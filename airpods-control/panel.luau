@@ -263,6 +263,12 @@ end
 
 local function controlsSection()
 	local rows = {}
+	-- What press-and-hold does on each AirPod, as Apple's settings list them.
+	for _, side in ipairs({ "left", "right" }) do
+		if common.supports(state, "hold_" .. side) then
+			table.insert(rows, selectRow("hold_" .. side, "settings_ui.hold_" .. side, { "noise_control", "siri" }))
+		end
+	end
 	if common.supports(state, "listening_cycle") then
 		local cycle = common.setting(state, "listening_cycle") or {}
 		local tiles = {}
