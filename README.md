@@ -79,7 +79,8 @@ Settings names: `listening_mode`, `adaptive_strength` (0-100),
 `listening_cycle`, `volume_swipe`, `volume_swipe_interval`, `press_speed`,
 `press_hold_duration`, `sleep_detection`, `ear_detection`, `in_case_tone`,
 `mic_mode`, `charge_limit` (optimized charge limit), `heart_rate` (heart rate
-sensing), `tone_volume` (0-100).
+sensing), `tone_volume` (0-100), `hold_left` and `hold_right` (`noise_control`
+or `siri`).
 
 ## Audio quality and the mic
 
@@ -129,8 +130,8 @@ another mic, and the AirPods mic at voice quality.
 ## Notes
 
 - Some settings are not reported back by every model: the press-and-hold
-  cycle, "Allow Off", automatic ear detection, the microphone choice and the
-  case sounds. When they aren't, the panel still offers them on the models
+  cycle, "Allow Off", automatic ear detection, the microphone choice, the
+  case sounds and each AirPod's press-and-hold action. When they aren't, the panel still offers them on the models
   Apple's settings show them for, with the last value set here (stored in
   `~/.local/state/noctalia-airpods/`) or Apple's default, and says so.
 - The case battery isn't in the AirPods' accessory-protocol battery report on
