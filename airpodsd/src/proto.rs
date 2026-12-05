@@ -83,6 +83,7 @@ pub const SETTINGS: &[Setting] = &[
     Setting { name: "mic_mode", id: 0x01, kind: Kind::Enum(&["automatic", "right", "left"]) },
     Setting { name: "charge_limit", id: 0x3B, kind: Kind::Bool },
     Setting { name: "heart_rate", id: 0x30, kind: Kind::Bool },
+    Setting { name: "tone_volume", id: 0x1F, kind: Kind::Int(0, 100) },
 ];
 
 /// Settings the device accepts but does not always report back on connect.
@@ -1035,6 +1036,23 @@ pub(crate) mod tests {
             s.set("heart_rate", "off").unwrap();
             assert_eq!(sent(&peer), ["04000400090030".to_owned() + "02000000"]);
             assert_eq!(s.settings()["heart_rate"], false);
+        });
+    }
+
+    #[test]
+    fn tone_volume() {
+        with_state_dir(|_| {
+            let (mut s, peer) = connected();
+            // As AirPods Pro 3 report it: the volume, then a byte they ignore on writes.
+            assert!(s.handle(&pkt("04000400 0900 1f 22500000")));
+            assert_eq!(s.settings()["tone_volume"], 34);
+            s.set("tone_volume", "80").unwrap();
+            s.set("tone_volume", "120").unwrap();
+            assert_eq!(
+                sent(&peer),
+                ["0400040009001f".to_owned() + "50000000", "0400040009001f".to_owned() + "64000000"]
+            );
+            assert_eq!(s.settings()["tone_volume"], 100);
         });
     }
 

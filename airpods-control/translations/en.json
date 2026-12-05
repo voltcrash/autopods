@@ -151,6 +151,8 @@
     "press_speed": "Press speed",
     "sleep_detection": "Pause media when falling asleep",
     "sleep_detection_caption": "The AirPods pause playback when they detect you have fallen asleep.",
+    "tone_volume": "Tone volume",
+    "tone_volume_caption": "How loud the AirPods' own sounds are, like the connect chime and low battery alert.",
     "volume_swipe": "Volume control",
     "volume_swipe_caption": "Swipe up or down on the stem to change the volume.",
     "volume_swipe_interval": "Volume swipe length"
