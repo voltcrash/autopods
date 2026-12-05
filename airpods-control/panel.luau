@@ -7,6 +7,7 @@ local common = require("./lib/common.luau")
 
 local state = noctalia.state.get(common.STATE_KEY) or {}
 local strengthDraft = nil -- adaptive strength while the slider is dragged
+local toneDraft = nil -- tone volume while the slider is dragged
 local showMore = false
 
 local CARD = "surface_container_high"
@@ -372,8 +373,37 @@ local function audioLinkSection()
 	return ui.column({ gap = 8 }, { sectionTitle("panel.audio_link"), card(rows) })
 end
 
+local function toneVolumeRow()
+	local value = toneDraft or common.setting(state, "tone_volume") or 100
+	return ui.column({ key = "row-tone_volume", gap = 6, tooltip = noctalia.tr("settings_ui.tone_volume_caption") }, {
+		ui.row({ align = "center" }, {
+			ui.label({ text = noctalia.tr("settings_ui.tone_volume"), fontSize = 13, color = "on_surface", flexGrow = 1 }),
+			ui.label({ text = tostring(math.floor(value + 0.5)) .. "%", fontSize = 13, color = "on_surface_variant" }),
+		}),
+		ui.slider({
+			key = "tone-volume",
+			min = 0,
+			max = 100,
+			step = 1,
+			value = value,
+			onChange = function(v)
+				toneDraft = tonumber(v)
+				render()
+			end,
+			onDragEnd = function()
+				if toneDraft ~= nil then
+					common.send("set", "tone_volume", tostring(math.floor(toneDraft + 0.5)))
+				end
+			end,
+		}),
+	})
+end
+
 local function accessibilitySection()
 	local rows = {}
+	if common.supports(state, "tone_volume") then
+		table.insert(rows, toneVolumeRow())
+	end
 	if common.supports(state, "press_speed") then
 		table.insert(rows, selectRow("press_speed", "settings_ui.press_speed", { "default", "slower", "slowest" }))
 	end
@@ -548,6 +578,9 @@ noctalia.state.watch(common.STATE_KEY, function(value)
 		if strengthDraft ~= nil and common.setting(state, "adaptive_strength") == math.floor(strengthDraft + 0.5) then
 			strengthDraft = nil
 		end
+		if toneDraft ~= nil and common.setting(state, "tone_volume") == math.floor(toneDraft + 0.5) then
+			toneDraft = nil
+		end
 		render()
 	end
 end)
@@ -555,6 +588,7 @@ end)
 function onOpen(_context)
 	state = noctalia.state.get(common.STATE_KEY) or state
 	strengthDraft = nil
+	toneDraft = nil
 	render()
 end
 
