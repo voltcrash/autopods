@@ -578,7 +578,8 @@ noctalia.state.watch(common.STATE_KEY, function(value)
 		if strengthDraft ~= nil and common.setting(state, "adaptive_strength") == math.floor(strengthDraft + 0.5) then
 			strengthDraft = nil
 		end
-		if toneDraft ~= nil and common.setting(state, "tone_volume") == math.floor(toneDraft + 0.5) then
+		-- Or once the AirPods disconnect: the write may never have arrived.
+		if toneDraft ~= nil and (not common.isConnected(state) or common.setting(state, "tone_volume") == math.floor(toneDraft + 0.5)) then
 			toneDraft = nil
 		end
 		render()
