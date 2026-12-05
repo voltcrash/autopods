@@ -57,7 +57,14 @@ pub enum Kind {
     Int(i64, i64),
     /// The listening cycle bitmask.
     Mask,
+    /// What press-and-hold does on one bud: 0 right, 1 left. Both buds share
+    /// one control, right then left.
+    Hold(usize),
 }
+
+/// Press-and-hold actions by their wire value.
+const HOLD_ACTIONS: [(u8, &str); 2] = [(0x01, "noise_control"), (0x05, "siri")];
+const HOLD_SIDES: [&str; 2] = ["hold_right", "hold_left"];
 
 pub struct Setting {
     pub name: &'static str,
@@ -84,12 +91,15 @@ pub const SETTINGS: &[Setting] = &[
     Setting { name: "charge_limit", id: 0x3B, kind: Kind::Bool },
     Setting { name: "heart_rate", id: 0x30, kind: Kind::Bool },
     Setting { name: "tone_volume", id: 0x1F, kind: Kind::Int(0, 100) },
+    Setting { name: "hold_right", id: 0x16, kind: Kind::Hold(0) },
+    Setting { name: "hold_left", id: 0x16, kind: Kind::Hold(1) },
 ];
 
 /// Settings the device accepts but does not always report back on connect.
 /// They are offered anyway, on the AirPods that have them (Session::offers),
 /// with the last value we set (or Apple's default) marked as assumed.
-pub const ALWAYS_OFFERED: [&str; 5] = ["listening_cycle", "allow_off", "ear_detection", "mic_mode", "in_case_tone"];
+pub const ALWAYS_OFFERED: [&str; 7] =
+    ["listening_cycle", "allow_off", "ear_detection", "mic_mode", "in_case_tone", "hold_right", "hold_left"];
 
 /// AirPods whose charging case has a speaker (for its sounds). The standard
 /// AirPods 4 case has none.
@@ -118,8 +128,12 @@ pub fn setting(name: &str) -> Option<&'static Setting> {
     SETTINGS.iter().find(|s| s.name == name)
 }
 
-fn setting_by_id(id: u8) -> Option<&'static Setting> {
-    SETTINGS.iter().find(|s| s.id == id)
+fn hold_name(v: u8) -> Option<&'static str> {
+    HOLD_ACTIONS.iter().find(|(b, _)| *b == v).map(|(_, n)| *n)
+}
+
+fn hold_value(name: &str) -> Option<u8> {
+    HOLD_ACTIONS.iter().find(|(_, n)| *n == name).map(|(b, _)| *b)
 }
 
 fn mode_name(v: u8) -> Option<&'static str> {
@@ -281,7 +295,7 @@ impl Session {
         let op = data[4];
         let body = &data[6..];
         match op {
-            OP_CONTROL if body.len() >= 2 => self.control(body[0], body[1]),
+            OP_CONTROL if body.len() >= 2 => self.control(body[0], &body[1..]),
             OP_BATTERY if !body.is_empty() => self.battery(body),
             OP_EAR if body.len() >= 2 => {
                 self.ear = (ear(body[0]), ear(body[1]));
@@ -307,8 +321,18 @@ impl Session {
         }
     }
 
-    fn control(&mut self, cid: u8, v: u8) -> bool {
-        let Some(s) = setting_by_id(cid) else { return false };
+    /// A control report: the id's data bytes. Press-and-hold carries both
+    /// buds, so one report can set two settings.
+    fn control(&mut self, cid: u8, data: &[u8]) -> bool {
+        let mut changed = false;
+        for s in SETTINGS.iter().filter(|s| s.id == cid) {
+            changed |= self.control_value(s, data);
+        }
+        changed
+    }
+
+    fn control_value(&mut self, s: &Setting, data: &[u8]) -> bool {
+        let v = data[0];
         let value = match s.kind {
             Kind::Mode => mode_name(v).map(Value::from),
             Kind::Bool => match v {
@@ -321,6 +345,7 @@ impl Session {
             Kind::Mask => Some(Value::from(
                 CYCLE_BITS.iter().filter(|(_, bit)| v & bit != 0).map(|(m, _)| *m).collect::<Vec<_>>(),
             )),
+            Kind::Hold(side) => data.get(side).and_then(|b| hold_name(*b)).map(Value::from),
         };
         let Some(value) = value else { return false };
         // A first report changes the snapshot even when it matches the value
@@ -515,6 +540,23 @@ impl Session {
                 self.send_control(s.id, &[mask])?;
                 Value::from(CYCLE_BITS.iter().filter(|(m, _)| modes.contains(m)).map(|(m, _)| *m).collect::<Vec<_>>())
             }
+            Kind::Hold(side) => {
+                let Some(byte) = hold_value(&raw) else {
+                    return usage(format!("{name} takes one of: noise_control, siri"));
+                };
+                // One control carries both buds: keep the other bud's action.
+                let other = HOLD_SIDES[1 - side];
+                let kept = self.shown_value(other);
+                let mut both = [0u8; 2];
+                both[side] = byte;
+                both[1 - side] = kept.as_str().and_then(hold_value).unwrap_or(0x01);
+                self.send_control(s.id, &both)?;
+                if !self.settings.contains_key(other) {
+                    self.settings.insert(other.to_string(), kept.clone());
+                    self.remember(other, kept);
+                }
+                Value::from(raw)
+            }
         };
         self.settings.insert(name.to_string(), value.clone());
         if ALWAYS_OFFERED.contains(&name) {
@@ -581,6 +623,7 @@ impl Session {
             "ear_detection" => true,
             "mic_mode" => family != "max",
             "in_case_tone" => CASE_SPEAKER.contains(&self.dev.product),
+            "hold_right" | "hold_left" => matches!(family, "pro" | "buds-anc"),
             _ => false,
         }
     }
@@ -591,6 +634,7 @@ impl Session {
             "allow_off" => Value::Bool(false),
             "ear_detection" | "in_case_tone" => Value::Bool(true),
             "mic_mode" => Value::from("automatic"),
+            "hold_right" | "hold_left" => Value::from("noise_control"),
             _ => Value::from(
                 ["transparency", "adaptive", "anc"]
                     .iter()
@@ -599,6 +643,16 @@ impl Session {
                     .collect::<Vec<_>>(),
             ),
         }
+    }
+
+    /// The value shown for a setting: reported or set here, else remembered,
+    /// else Apple's default.
+    fn shown_value(&self, name: &str) -> Value {
+        self.settings
+            .get(name)
+            .or_else(|| self.remembered.get(name))
+            .cloned()
+            .unwrap_or_else(|| self.default_value(name))
     }
 
     fn snapshot_parts(&self) -> (Map<String, Value>, Vec<String>, Vec<String>) {
@@ -612,10 +666,7 @@ impl Session {
             supported.push(name.to_string());
             // Assumed until the AirPods report it, even after we set it here:
             // they may not have applied the write.
-            if !settings.contains_key(name) {
-                let value = self.remembered.get(name).cloned().unwrap_or_else(|| self.default_value(name));
-                settings.insert(name.to_string(), value);
-            }
+            settings.insert(name.to_string(), self.shown_value(name));
             assumed.push(name.to_string());
         }
         supported.sort();
@@ -1057,6 +1108,52 @@ pub(crate) mod tests {
     }
 
     #[test]
+    fn press_and_hold_action_per_bud() {
+        with_state_dir(|_| {
+            let (mut s, peer) = connected();
+            s.handle(&pkt("04000400 0900 0d 02000000"));
+            // Not reported: offered on AirPods Pro with Apple's default, assumed.
+            let snap = s.snapshot();
+            assert_eq!(snap["settings"]["hold_right"], "noise_control");
+            assert_eq!(snap["settings"]["hold_left"], "noise_control");
+            assert!(snap["assumed"].as_array().unwrap().contains(&json!("hold_left")));
+            // One control carries both buds, right then left: the other bud keeps its action.
+            s.set("hold_left", "Siri").unwrap();
+            s.set("hold_right", "siri").unwrap();
+            s.set("hold_left", "noise_control").unwrap();
+            assert_eq!(
+                sent(&peer),
+                [
+                    "04000400090016".to_owned() + "01050000",
+                    "04000400090016".to_owned() + "05050000",
+                    "04000400090016".to_owned() + "05010000",
+                ]
+            );
+            assert!(matches!(s.set("hold_left", "off"), Err(Error::Usage(_))));
+            // A new session remembers both buds.
+            let mut again = Session::new(pods());
+            again.handle(&pkt("04000400 0900 0d 02000000"));
+            assert_eq!(again.snapshot()["settings"]["hold_right"], "siri");
+            assert_eq!(again.snapshot()["settings"]["hold_left"], "noise_control");
+            // A report sets both and confirms them; an unknown action is ignored.
+            assert!(s.handle(&pkt("04000400 0900 16 01050000")));
+            let snap = s.snapshot();
+            assert_eq!(snap["settings"]["hold_right"], "noise_control");
+            assert_eq!(snap["settings"]["hold_left"], "siri");
+            assert!(!snap["assumed"].as_array().unwrap().contains(&json!("hold_left")));
+            assert!(!s.handle(&pkt("04000400 0900 16 01050000")));
+            assert!(!s.handle(&pkt("04000400 0900 16 02020000")));
+            assert_eq!(s.settings()["hold_left"], "siri");
+            // Not offered where press-and-hold has no choice.
+            for product in [0x2013, 0x2019, 0x200A] {
+                let mut other = Session::new(Device { product, ..pods() });
+                other.handle(&pkt("04000400 0900 0d 02000000"));
+                assert!(!other.snapshot()["supported"].as_array().unwrap().contains(&json!("hold_left")));
+            }
+        });
+    }
+
+    #[test]
     fn off_turns_allow_off_on_first() {
         with_state_dir(|dir| {
             let (mut s, peer) = connected();
@@ -1155,14 +1252,22 @@ pub(crate) mod tests {
             assert_eq!(snap["settings"]["mic_mode"], "left");
             assert_eq!(
                 snap["assumed"],
-                json!(["allow_off", "ear_detection", "in_case_tone", "listening_cycle", "mic_mode"])
+                json!([
+                    "allow_off",
+                    "ear_detection",
+                    "hold_left",
+                    "hold_right",
+                    "in_case_tone",
+                    "listening_cycle",
+                    "mic_mode"
+                ])
             );
             // Echoed back: confirmed, which is a change to publish.
             assert!(s.handle(&pkt("04000400 0900 01 02000000")));
             assert!(!s.handle(&pkt("04000400 0900 01 02000000")));
             assert_eq!(
                 s.snapshot()["assumed"],
-                json!(["allow_off", "ear_detection", "in_case_tone", "listening_cycle"])
+                json!(["allow_off", "ear_detection", "hold_left", "hold_right", "in_case_tone", "listening_cycle"])
             );
             let mut again = Session::new(pods());
             again.handle(&pkt("04000400 0900 0d 02000000"));
@@ -1172,7 +1277,15 @@ pub(crate) mod tests {
             assert_eq!(snap["settings"]["in_case_tone"], true);
             assert_eq!(
                 snap["assumed"],
-                json!(["allow_off", "ear_detection", "in_case_tone", "listening_cycle", "mic_mode"])
+                json!([
+                    "allow_off",
+                    "ear_detection",
+                    "hold_left",
+                    "hold_right",
+                    "in_case_tone",
+                    "listening_cycle",
+                    "mic_mode"
+                ])
             );
         });
     }
@@ -1186,11 +1299,28 @@ pub(crate) mod tests {
             let snap = s.snapshot();
             assert_eq!(
                 snap["supported"],
-                json!(["allow_off", "ear_detection", "in_case_tone", "listening_cycle", "listening_mode", "mic_mode"])
+                json!([
+                    "allow_off",
+                    "ear_detection",
+                    "hold_left",
+                    "hold_right",
+                    "in_case_tone",
+                    "listening_cycle",
+                    "listening_mode",
+                    "mic_mode"
+                ])
             );
             assert_eq!(
                 snap["assumed"],
-                json!(["allow_off", "ear_detection", "in_case_tone", "listening_cycle", "mic_mode"])
+                json!([
+                    "allow_off",
+                    "ear_detection",
+                    "hold_left",
+                    "hold_right",
+                    "in_case_tone",
+                    "listening_cycle",
+                    "mic_mode"
+                ])
             );
             assert_eq!(snap["settings"]["allow_off"], false);
             assert_eq!(snap["settings"]["listening_cycle"], json!(["transparency", "anc"]));
@@ -1204,12 +1334,15 @@ pub(crate) mod tests {
             s.handle(&pkt("04000400 0900 34 02000000"));
             assert_eq!(
                 s.snapshot()["assumed"],
-                json!(["ear_detection", "in_case_tone", "listening_cycle", "mic_mode"])
+                json!(["ear_detection", "hold_left", "hold_right", "in_case_tone", "listening_cycle", "mic_mode"])
             );
             // Reported values win over the assumed ones.
             s.handle(&pkt("04000400 0900 0a 02000000"));
             assert_eq!(s.snapshot()["settings"]["ear_detection"], false);
-            assert_eq!(s.snapshot()["assumed"], json!(["in_case_tone", "listening_cycle", "mic_mode"]));
+            assert_eq!(
+                s.snapshot()["assumed"],
+                json!(["hold_left", "hold_right", "in_case_tone", "listening_cycle", "mic_mode"])
+            );
             let keys: Vec<&String> = snap.keys().collect();
             assert_eq!(
                 keys,
