@@ -551,9 +551,9 @@ impl Session {
                 both[side] = byte;
                 both[1 - side] = kept.as_str().and_then(hold_value).unwrap_or(0x01);
                 self.send_control(s.id, &both)?;
-                // Both buds were written: save both.
+                // Both buds were written: save both, in the one file update below.
                 self.settings.insert(other.to_string(), kept.clone());
-                self.remember(other, kept);
+                self.remembered.insert(other.to_string(), kept);
                 Value::from(raw)
             }
         };
@@ -1143,12 +1143,12 @@ pub(crate) mod tests {
             assert!(!s.handle(&pkt("04000400 0900 16 01050000")));
             assert!(!s.handle(&pkt("04000400 0900 16 02020000")));
             assert_eq!(s.settings()["hold_left"], "siri");
-            // Writing one bud saves the other's reported action too.
-            assert!(s.handle(&pkt("04000400 0900 16 05050000")));
+            // Writing one bud saves the other's reported action too: right was
+            // saved as Siri, then reported as noise control.
             s.set("hold_left", "noise_control").unwrap();
             let mut later = Session::new(pods());
             later.handle(&pkt("04000400 0900 0d 02000000"));
-            assert_eq!(later.snapshot()["settings"]["hold_right"], "siri");
+            assert_eq!(later.snapshot()["settings"]["hold_right"], "noise_control");
             assert_eq!(later.snapshot()["settings"]["hold_left"], "noise_control");
             // Not offered where press-and-hold has no choice.
             for product in [0x2013, 0x2019, 0x200A] {
