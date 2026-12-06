@@ -1,16 +1,16 @@
 # AirPods Control for Noctalia
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
-[![Platform: Linux](https://img.shields.io/badge/Platform-Linux%20(x86__64%20%7C%20aarch64)-lightgrey.svg)](#requirements)
+[![Platform: Linux](https://img.shields.io/badge/Platform-Linux%20x86__64%20%7C%20aarch64-lightgrey.svg)](#requirements)
 [![Noctalia Plugin](https://img.shields.io/badge/Noctalia-Plugin-purple.svg)](#installation)
 
-Native AirPods management for the [Noctalia](https://noctalia.dev) desktop shell on Linux. View battery levels, switch listening modes, customize stem controls, and keep high-quality stereo audio while apps use your microphone—all from your status bar and Control Center.
+Native AirPods management for the Noctalia desktop shell on Linux. View battery levels, switch listening modes, customize stem controls, and keep high-quality stereo audio while apps use your microphone—all from your status bar and Control Center.
 
 **Zero setup friction:** no compiling, no root access, and no BlueZ configuration edits required.
 
 ---
 
-[Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Usage](#usage) · [Audio Quality & Mic](#audio-quality--microphone) · [Configuration](#configuration) · [Good to Know](#good-to-know) · [Development](#development)
+[Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Usage](#usage) · [Audio Quality & Mic](#audio-quality--microphone) · [Configuration](#configuration) · [Good to Know](#good-to-know) · [Repository](#repository-structure) · [Development](#development)
 
 ---
 
