@@ -38,17 +38,17 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 1. **Clone this repository:**
 
    ```sh
-   git clone https://github.com/voltcrash/linuxpods.git
+   git clone https://github.com/voltcrash/nocpods.git
    ```
 
 2. **Add the local plugin source and enable the plugin in Noctalia:**
 
    ```sh
-   noctalia msg plugins source add local path /path/to/linuxpods
+   noctalia msg plugins source add local path /path/to/nocpods
    noctalia msg plugins enable oltt/airpods-control
    ```
 
-   *(Replace `/path/to/linuxpods` with the path where you cloned the repository.)*
+   *(Replace `/path/to/nocpods` with the path where you cloned the repository.)*
 
 3. **Add the widget to your status bar:**
 
