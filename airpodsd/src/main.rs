@@ -31,7 +31,8 @@ Two modes:
       set <setting> <value>  e.g. set conversation_awareness on
       rename <name>          rename the AirPods (up to 32 bytes)
       settings               list the settings the connected device reported
-      reconnect              drop and re-open the AAP connection
+      reconnect              connect the paired AirPods over Bluetooth if
+                             needed, then re-open the AAP connection
       audio                  print the Bluetooth audio link (profile, codec, mic)
       audio keep_quality on|off
                              on: stay in high-quality A2DP when an app uses the
