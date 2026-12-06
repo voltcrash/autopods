@@ -27,7 +27,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
-        working-directory: airpodsd
+        working-directory: nocpodsd
     steps:
       - name: Check out
         # This repository uses SHA-256 object ids, which actions/checkout
@@ -75,7 +75,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: airpodsd
+          workspaces: nocpodsd
 
       - name: Format
         run: cargo fmt --check
@@ -98,39 +98,39 @@ jobs:
       - name: Release build
         run: |
           cargo build --release --locked
-          cp target/release/airpodsd "airpodsd-${{ matrix.arch }}"
-          ./airpodsd-${{ matrix.arch }} help | head -1
-          ls -l "airpodsd-${{ matrix.arch }}"
+          cp target/release/nocpodsd "nocpodsd-${{ matrix.arch }}"
+          ./nocpodsd-${{ matrix.arch }} help | head -1
+          ls -l "nocpodsd-${{ matrix.arch }}"
           echo "glibc symbols needed:"
-          objdump -T "airpodsd-${{ matrix.arch }}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
-          ldd "airpodsd-${{ matrix.arch }}"
+          objdump -T "nocpodsd-${{ matrix.arch }}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          ldd "nocpodsd-${{ matrix.arch }}"
           ./source-hash.sh > source-sha256
 
       - uses: actions/upload-artifact@v4
         with:
-          name: airpodsd-${{ matrix.arch }}
+          name: nocpodsd-${{ matrix.arch }}
           path: |
-            airpodsd/airpodsd-${{ matrix.arch }}
-            airpodsd/source-sha256
+            nocpodsd/nocpodsd-${{ matrix.arch }}
+            nocpodsd/source-sha256
           if-no-files-found: error
 
       - name: Committed binaries
-        # The plugin ships airpods-control/bin/airpodsd-<arch>. Fail when they
+        # The plugin ships airpods-control/bin/nocpodsd-<arch>. Fail when they
         # were built from other source, and check this CPU's one runs here
         # (22.04: the oldest glibc and PipeWire we build for). Runs after the
         # upload, so update-binaries.sh can fetch new binaries from a run
         # that fails here.
         run: |
           want=$(./source-hash.sh)
-          got=$(cat ../airpods-control/bin/airpodsd.source-sha256)
+          got=$(cat ../airpods-control/bin/nocpodsd.source-sha256)
           if [ "$want" != "$got" ]; then
-            echo "::error::airpods-control/bin holds helpers built from other source; push, then run airpodsd/update-binaries.sh"
+            echo "::error::airpods-control/bin holds helpers built from other source; push, then run nocpodsd/update-binaries.sh"
             exit 1
           fi
-          ../airpods-control/bin/airpodsd help | head -1
+          ../airpods-control/bin/nocpodsd help | head -1
           export XDG_RUNTIME_DIR="$(mktemp -d)" XDG_STATE_HOME="$(mktemp -d)"
           # timeout exits 124 when the daemon was still running after 3 s.
-          rc=0; timeout 3 ../airpods-control/bin/airpodsd daemon > lines.jsonl || rc=$?
+          rc=0; timeout 3 ../airpods-control/bin/nocpodsd daemon > lines.jsonl || rc=$?
           cat lines.jsonl
           if [ "$rc" -ne 124 ]; then echo "::error::the daemon exited early (status $rc)"; exit 1; fi
           grep -q '"type":"state"' lines.jsonl

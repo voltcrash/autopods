@@ -23,7 +23,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "airpodsd"
+name = "nocpodsd"
 version = "0.4.0"
 dependencies = [
  "aes",

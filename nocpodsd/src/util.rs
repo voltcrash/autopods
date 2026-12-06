@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 /// Log to stderr with the helper's prefix. The service only reads stdout.
 macro_rules! log {
     ($($arg:tt)*) => {
-        eprintln!("airpodsd: {}", format!($($arg)*))
+        eprintln!("nocpodsd: {}", format!($($arg)*))
     };
 }
 pub(crate) use log;
@@ -27,7 +27,7 @@ fn env_nonempty(name: &str) -> Option<String> {
 pub fn runtime_dir() -> PathBuf {
     let base = env_nonempty("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/tmp/airpodsd-{}", unsafe { libc::getuid() })));
+        .unwrap_or_else(|| PathBuf::from(format!("/tmp/nocpodsd-{}", unsafe { libc::getuid() })));
     let path = base.join("noctalia-airpods");
     let _ = DirBuilder::new().recursive(true).mode(0o700).create(&path);
     path
@@ -204,7 +204,7 @@ mod tests {
         let err = run("sleep", &["5"], Duration::from_millis(200)).err().unwrap();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(2));
-        assert!(run("/nonexistent/airpodsd-test", &[], Duration::from_secs(1)).is_err());
+        assert!(run("/nonexistent/nocpodsd-test", &[], Duration::from_secs(1)).is_err());
     }
 
     #[test]

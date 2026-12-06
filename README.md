@@ -117,13 +117,13 @@ noctalia msg plugin oltt/airpods-control:service all rename Desk Pods
 While the plugin is running, you can also talk to the helper directly. The paths below are relative to the repository root; with the git-source install, Noctalia keeps the plugin in `~/.local/state/noctalia/plugins/materialized/nocpods/airpods-control/`.
 
 ```sh
-airpods-control/bin/airpodsd status
-airpods-control/bin/airpodsd mode transparency
-airpods-control/bin/airpodsd set adaptive_strength 70
-airpods-control/bin/airpodsd set listening_cycle transparency,adaptive,anc
-airpods-control/bin/airpodsd audio                 # show profile, codec, and mic
-airpods-control/bin/airpodsd audio keep_quality on
-airpods-control/bin/airpodsd audio profile a2dp
+airpods-control/bin/nocpodsd status
+airpods-control/bin/nocpodsd mode transparency
+airpods-control/bin/nocpodsd set adaptive_strength 70
+airpods-control/bin/nocpodsd set listening_cycle transparency,adaptive,anc
+airpods-control/bin/nocpodsd audio                 # show profile, codec, and mic
+airpods-control/bin/nocpodsd audio keep_quality on
+airpods-control/bin/nocpodsd audio profile a2dp
 ```
 
 **Supported setting names:**
@@ -180,7 +180,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | Path | Purpose |
 | --- | --- |
 | [`airpods-control/`](airpods-control/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, and prebuilt helper binaries) |
-| [`airpodsd/`](airpodsd/) | Rust source code for the background helper daemon and CLI |
+| [`nocpodsd/`](nocpodsd/) | Rust source code for the background helper daemon and CLI |
 | [`catalog.toml`](catalog.toml) | Plugin catalog Noctalia reads when this repository is a plugin source |
 
 ## Development
@@ -192,22 +192,22 @@ noctalia msg plugins source add local path /path/to/nocpods
 noctalia msg plugins enable oltt/airpods-control
 ```
 
-For architecture details, local build dependencies, and test instructions for the Rust helper, see [`airpodsd/README.md`](airpodsd/README.md).
+For architecture details, local build dependencies, and test instructions for the Rust helper, see [`nocpodsd/README.md`](nocpodsd/README.md).
 
 ### Updating Prebuilt Binaries
 
-CI builds release binaries for both `x86_64` and `aarch64` on every push. After modifying source files in `airpodsd/`:
+CI builds release binaries for both `x86_64` and `aarch64` on every push. After modifying source files in `nocpodsd/`:
 
 1. Push your changes and wait for the `helper` GitHub Actions workflow to finish.
 2. Pull the updated artifacts and commit them:
 
    ```sh
-   airpodsd/update-binaries.sh
+   nocpodsd/update-binaries.sh
    git add airpods-control/bin
    git commit -m "Update the prebuilt helpers"
    ```
 
-*(CI will flag a mismatch until the committed binaries match the current `airpodsd/` source.)*
+*(CI will flag a mismatch until the committed binaries match the current `nocpodsd/` source.)*
 
 ## Acknowledgments
 

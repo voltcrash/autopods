@@ -1,14 +1,14 @@
 #!/bin/sh
 # Runs the prebuilt helper for this CPU. The helpers are built by CI from
-# airpodsd/ in the plugin's repository (see airpodsd/README.md); run
-# `airpodsd help` for the commands.
+# nocpodsd/ in the plugin's repository (see nocpodsd/README.md); run
+# `nocpodsd help` for the commands.
 here=$(dirname -- "$(readlink -f -- "$0")")
 arch=$(uname -m)
 case $arch in
     arm64) arch=aarch64 ;;
     amd64) arch=x86_64 ;;
 esac
-bin=$here/airpodsd-$arch
+bin=$here/nocpodsd-$arch
 if [ -x "$bin" ]; then
     exec "$bin" "$@"
 fi
@@ -16,5 +16,5 @@ if [ "${1-}" = daemon ]; then
     # Tell the plugin, which shows it in the panel instead of restarting us.
     printf '{"type":"state","schema":1,"status":"error","error":"No helper for %s","bluetooth":true,"connected":false,"helper":"missing"}\n' "$arch"
 fi
-echo "airpodsd: no helper for $arch (looked for $bin)" >&2
+echo "nocpodsd: no helper for $arch (looked for $bin)" >&2
 exit 127

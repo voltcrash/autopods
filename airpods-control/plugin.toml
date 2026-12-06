@@ -1,7 +1,7 @@
 # AirPods Control for Noctalia.
 #
-# The service starts bin/airpodsd (a prebuilt Rust helper for x86_64 and
-# aarch64, built by CI from airpodsd/ in this repository), which opens Apple's
+# The service starts bin/nocpodsd (a prebuilt Rust helper for x86_64 and
+# aarch64, built by CI from nocpodsd/ in this repository), which opens Apple's
 # accessory protocol channel (L2CAP PSM 0x1001) to the connected AirPods and
 # streams their state as JSON lines. The bar widget, panel and control-center
 # tile read that state through noctalia.state and send commands back through

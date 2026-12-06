@@ -1,5 +1,5 @@
 --!nonstrict
--- AirPods service. Owns the bin/airpodsd helper: starts it with runStream,
+-- AirPods service. Owns the bin/nocpodsd helper: starts it with runStream,
 -- republishes every state line it prints, restarts it if it goes quiet, and
 -- runs the client side of every command so the UI entries never shell out.
 -- Also does the host-side niceties: pause media when an AirPod comes out, a
@@ -12,7 +12,7 @@ local ERROR_SHOW_MS = 5000
 local LOW_BATTERY = 15
 local LOW_BATTERY_RESET = 25
 
-local helper = (noctalia.pluginDir() or ".") .. "/bin/airpodsd"
+local helper = (noctalia.pluginDir() or ".") .. "/bin/nocpodsd"
 
 local state = { status = "starting", connected = false, helper = "starting" }
 local lastLineMs = 0
@@ -124,7 +124,7 @@ local function onLine(line)
 		return
 	end
 	lastLineMs = noctalia.nowMs()
-	-- The bin/airpodsd wrapper reports "missing" when there's no helper for this CPU.
+	-- The bin/nocpodsd wrapper reports "missing" when there's no helper for this CPU.
 	if event.helper ~= "missing" then
 		event.helper = "ok"
 	end
@@ -160,7 +160,7 @@ local function showModeOsd(mode)
 	noctalia.osd.show(common.modeGlyph(mode), common.modeLabel(mode), { inactive = mode == "off" })
 end
 
--- args: the airpodsd client argv, e.g. { "set", "conversation_awareness", "on" }.
+-- args: the nocpodsd client argv, e.g. { "set", "conversation_awareness", "on" }.
 local function run(args, osd)
 	local argv = { helper }
 	for _, a in ipairs(args) do
