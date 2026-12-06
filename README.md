@@ -27,17 +27,36 @@ Native AirPods management for the [Noctalia](https://noctalia.dev) desktop shell
 
 Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are included in the repository—no Rust toolchain or build step is needed.
 
-## Install (local source)
+## Installation
 
-```sh
-noctalia msg plugins source add local path ~/Developer/projects/airpodsettings
-noctalia msg plugins enable oltt/airpods-control
-# put it in the bar, e.g. before bluetooth:
-noctalia msg config-set widget.airpods.type '"oltt/airpods-control:airpods"'
-```
+1. **Clone this repository:**
 
-Then add `airpods` to a bar list (Settings → Bar works too). The **AirPods**
-tile for the control center is under Settings → Control Center shortcuts.
+   ```sh
+   git clone https://github.com/voltcrash/linuxpods.git
+   ```
+
+2. **Add the local plugin source and enable the plugin in Noctalia:**
+
+   ```sh
+   noctalia msg plugins source add local path /path/to/linuxpods
+   noctalia msg plugins enable oltt/airpods-control
+   ```
+
+   *(Replace `/path/to/linuxpods` with the path where you cloned the repository.)*
+
+3. **Add the widget to your status bar:**
+
+   ```sh
+   noctalia msg config-set widget.airpods.type '"oltt/airpods-control:airpods"'
+   ```
+
+   Then add `airpods` to your bar layout (or configure it directly in **Settings → Bar**).
+
+4. *(Optional)* **Add the Control Center tile:**
+
+   Open **Settings → Control Center shortcuts** and enable the **AirPods** tile for quick mode switching.
+
+5. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect.
 
 ## Using it
 
