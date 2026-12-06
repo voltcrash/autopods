@@ -1265,6 +1265,68 @@ mod tests {
         });
     }
 
+    /// Times the fake connectors were called.
+    static CONNECTS: Mutex<u32> = Mutex::new(0);
+
+    fn connect_ok(_: Option<&str>) -> Result<Device, String> {
+        *CONNECTS.lock().unwrap() += 1;
+        thread::sleep(Duration::from_millis(100));
+        Ok(pods())
+    }
+
+    fn connect_fails(_: Option<&str>) -> Result<Device, String> {
+        *CONNECTS.lock().unwrap() += 1;
+        Err("Could not reach the AirPods".into())
+    }
+
+    /// Step until the connect a reconnect started has been answered.
+    fn finish_connect(d: &mut Daemon) {
+        let give_up = Instant::now() + Duration::from_secs(5);
+        while d.connecting.is_some() {
+            assert!(Instant::now() < give_up, "the connect never answered");
+            d.step();
+        }
+    }
+
+    #[test]
+    fn reconnect_connects_the_paired_airpods() {
+        with_state_dir(|_| {
+            let mut d = Daemon::new(None, shared(Default::default()), None, None).unwrap();
+            let out = Out::default();
+            d.out = Box::new(out.clone());
+            d.find = no_device;
+            d.step();
+            assert_eq!(d.status, "no_device");
+            *CONNECTS.lock().unwrap() = 0;
+
+            // Reconnect asks BlueZ to connect them, once at a time.
+            d.connect = connect_ok;
+            assert_eq!(d.command("reconnect", &[]), json!({"ok": true, "changed": true}));
+            assert_eq!(d.command("reconnect", &[]), json!({"ok": true, "changed": true}));
+            assert_eq!(d.state()["status"], "connecting");
+            finish_connect(&mut d);
+            assert_eq!(*CONNECTS.lock().unwrap(), 1);
+            // Then they are looked for again (here BlueZ still lists none).
+            assert_eq!(out.lines().last().unwrap()["status"], "no_device");
+            assert_eq!(d.error, "");
+
+            // A failed connect says why, until the next attempt.
+            d.connect = connect_fails;
+            d.command("reconnect", &[]);
+            finish_connect(&mut d);
+            assert_eq!(d.status, "no_device");
+            assert_eq!(d.error, "Could not reach the AirPods");
+            d.next_discover = Instant::now();
+            d.step();
+            assert_eq!(out.lines().last().unwrap()["error"], "Could not reach the AirPods");
+            d.connect = connect_ok;
+            d.command("reconnect", &[]);
+            assert_eq!(d.state()["error"], "");
+            finish_connect(&mut d);
+            assert_eq!(*CONNECTS.lock().unwrap(), 3);
+        });
+    }
+
     #[test]
     fn socket_round_trip_and_takeover() {
         with_state_dir(|_| {
