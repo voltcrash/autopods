@@ -243,6 +243,8 @@ impl Daemon {
             self.next_discover = Instant::now() + DISCOVER;
             return;
         };
+        // Connected over Bluetooth: a failed connect no longer applies.
+        self.connect_error.clear();
         let mut session = Session::new(dev);
         self.status = "connecting".into();
         self.emit(false);
@@ -258,7 +260,6 @@ impl Daemon {
         self.session = Some(session);
         self.status = "connected".into();
         self.error.clear();
-        self.connect_error.clear();
         self.backoff = DISCOVER;
         self.next_audio = Instant::now();
         self.last_rx = Instant::now();
