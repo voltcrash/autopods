@@ -163,6 +163,39 @@ pub fn find_airpods(prefer: Option<&str>) -> (Option<Device>, bool) {
     }
 }
 
+/// Ask BlueZ to connect the paired AirPods, as the Bluetooth menu does.
+/// Blocks until BlueZ answers: a few seconds when they are out of reach.
+pub fn connect_airpods(prefer: Option<&str>) -> Result<Device, String> {
+    let objects = managed_objects().ok_or("Could not ask BlueZ for the paired devices")?;
+    let Some(paired) = pick_paired(&objects, prefer) else {
+        return Err("No paired AirPods. Pair them from the Bluetooth menu first.".into());
+    };
+    if paired.connected {
+        return Ok(paired.device);
+    }
+    log!("asking BlueZ to connect {} {}", paired.device.name, paired.device.address);
+    let out = util::run(
+        "busctl",
+        &["--system", "--timeout=30", "call", "org.bluez", &paired.path, "org.bluez.Device1", "Connect"],
+        Duration::from_secs(35),
+    )
+    .map_err(|e| connect_error(&util::strerror(&e)))?;
+    if !out.success {
+        return Err(connect_error(&out.stderr));
+    }
+    Ok(paired.device)
+}
+
+/// What to show for a failed `Device1.Connect`, from busctl's error.
+fn connect_error(detail: &str) -> String {
+    let detail = detail.trim();
+    let lower = detail.to_lowercase();
+    if ["page-timeout", "host is down", "timed out", "timeout"].iter().any(|t| lower.contains(t)) {
+        return "Could not reach the AirPods. Take them out of the case and keep them close.".into();
+    }
+    format!("Could not connect the AirPods: {}", detail.strip_prefix("Call failed: ").unwrap_or(detail))
+}
+
 /// The object paths of the devices with this address (one per adapter).
 fn device_paths(objects: &Value, address: &str) -> Vec<String> {
     let Some(objects) = objects.as_object() else { return Vec::new() };
@@ -355,6 +388,18 @@ mod tests {
         paths.sort();
         assert_eq!(paths, ["/org/bluez/hci0/dev_74_77_86_2D_57_28", "/org/bluez/hci1/dev_74_77_86_2D_57_28"]);
         assert!(device_paths(&o, "99:99:99:99:99:99").is_empty());
+    }
+
+    #[test]
+    fn connect_errors_read_well() {
+        let unreachable = "Could not reach the AirPods. Take them out of the case and keep them close.";
+        assert_eq!(connect_error("Call failed: br-connection-page-timeout\n"), unreachable);
+        assert_eq!(connect_error("Call failed: Host is down"), unreachable);
+        assert_eq!(connect_error("Call failed: Connection timed out"), unreachable);
+        assert_eq!(
+            connect_error("Call failed: br-connection-profile-unavailable"),
+            "Could not connect the AirPods: br-connection-profile-unavailable"
+        );
     }
 
     #[test]
