@@ -4,9 +4,9 @@
 
 local M = {}
 
-M.STATE_KEY = "airpods_state"
-M.COMMAND_KEY = "airpods_command"
-M.PANEL_ID = "oltt/airpods-control:panel"
+M.STATE_KEY = "nocpods_state"
+M.COMMAND_KEY = "nocpods_command"
+M.PANEL_ID = "voltcrash/nocpods:panel"
 
 -- Display order, matching Apple's picker.
 M.MODES = { "off", "transparency", "adaptive", "anc" }

@@ -1,4 +1,4 @@
-# AirPods Control for Noctalia.
+# nocpods for Noctalia.
 #
 # The service starts bin/nocpodsd (a prebuilt Rust helper for x86_64 and
 # aarch64, built by CI from nocpodsd/ in this repository), which opens Apple's
@@ -7,11 +7,11 @@
 # tile read that state through noctalia.state and send commands back through
 # the service. Nothing to build or install, no root, no BlueZ changes.
 
-id = "oltt/airpods-control"
-name = "AirPods Control"
+id = "voltcrash/nocpods"
+name = "nocpods"
 version = "0.4.0"
 plugin_api = 51
-author = "oltt"
+author = "voltcrash"
 license = "MIT"
 icon = "device-airpods"
 description = "AirPods battery, listening modes (ANC, Transparency, Adaptive), Conversation Awareness, Personalized Volume, press-and-hold and more, right in the bar."
@@ -51,13 +51,13 @@ id = "service"
 entry = "service.luau"
 
 [[widget]]
-id = "airpods"
+id = "nocpods"
 entry = "widget.luau"
 
   # Left opens the panel, right cycles the listening mode.
   [widget.actions]
-  left = "panel-toggle oltt/airpods-control:panel"
-  right = "plugin oltt/airpods-control:service all cycle"
+  left = "panel-toggle voltcrash/nocpods:panel"
+  right = "plugin voltcrash/nocpods:service all cycle"
 
   [[widget.setting]]
   key = "hide_when_disconnected"

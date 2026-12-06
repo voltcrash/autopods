@@ -1,6 +1,6 @@
 # nocpodsd
 
-The helper behind the AirPods Control plugin, in Rust. It keeps Apple's
+The helper behind the nocpods plugin, in Rust. It keeps Apple's
 accessory protocol (AAP) channel to the AirPods open, prints the state as
 JSON lines for the plugin's service, and takes commands on a Unix socket.
 Run `nocpodsd help` for the commands.
