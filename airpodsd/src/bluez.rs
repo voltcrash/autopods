@@ -46,6 +46,31 @@ fn modalias_product(modalias: &str) -> u16 {
     }
 }
 
+/// The AirPods behind a `Device1` interface, or None for any other device:
+/// they offer the AAP service, or are an Apple product we know.
+fn airpods(dev: &Value) -> Option<Device> {
+    let has_aap = prop(dev, "UUIDs")
+        .as_array()
+        .is_some_and(|l| l.iter().any(|u| u.as_str().is_some_and(|u| u.to_lowercase() == AAP_UUID)));
+    let modalias = prop(dev, "Modalias").as_str().unwrap_or("").to_lowercase();
+    let product_id = modalias_product(&modalias);
+    let is_apple = modalias.contains(&format!("v{APPLE_VENDOR}"));
+    if !has_aap && !(is_apple && product(product_id).is_some()) {
+        return None;
+    }
+    let address = prop(dev, "Address").as_str()?;
+    let name = text(prop(dev, "Alias")).or(text(prop(dev, "Name"))).unwrap_or("AirPods");
+    Some(Device { address: address.to_string(), name: name.to_string(), product: product_id })
+}
+
+/// The preferred device, or the first one when there is no preference.
+fn choose<T>(found: Vec<(Device, T)>, prefer: Option<&str>) -> Option<(Device, T)> {
+    match prefer {
+        Some(p) => found.into_iter().find(|(d, _)| d.address.eq_ignore_ascii_case(p)),
+        None => found.into_iter().next(),
+    }
+}
+
 /// Pick the AirPods from `GetManagedObjects` output. Returns
 /// (device, adapter powered).
 pub fn pick(objects: &Value, prefer: Option<&str>) -> (Option<Device>, bool) {
@@ -62,24 +87,49 @@ pub fn pick(objects: &Value, prefer: Option<&str>) -> (Option<Device>, bool) {
         if !truthy(prop(dev, "Connected")) {
             continue;
         }
-        let has_aap = prop(dev, "UUIDs")
-            .as_array()
-            .is_some_and(|l| l.iter().any(|u| u.as_str().is_some_and(|u| u.to_lowercase() == AAP_UUID)));
-        let modalias = prop(dev, "Modalias").as_str().unwrap_or("").to_lowercase();
-        let product_id = modalias_product(&modalias);
-        let is_apple = modalias.contains(&format!("v{APPLE_VENDOR}"));
-        if !has_aap && !(is_apple && product(product_id).is_some()) {
+        if let Some(d) = airpods(dev) {
+            found.push((d, ()));
+        }
+    }
+    (choose(found, prefer).map(|(d, _)| d), powered)
+}
+
+/// Paired AirPods that BlueZ can connect.
+#[derive(Debug, PartialEq)]
+pub struct Paired {
+    /// The BlueZ object path, e.g. /org/bluez/hci0/dev_74_77_86_2D_57_28.
+    pub path: String,
+    pub device: Device,
+    pub connected: bool,
+}
+
+/// Pick the paired AirPods to connect from `GetManagedObjects` output: on
+/// a powered adapter, and connected ones first.
+pub fn pick_paired(objects: &Value, prefer: Option<&str>) -> Option<Paired> {
+    let objects = objects.as_object()?;
+    let powered = |adapter: &Value| {
+        adapter
+            .as_str()
+            .and_then(|a| objects.get(a))
+            .and_then(|i| i.get("org.bluez.Adapter1"))
+            .is_some_and(|a| truthy(prop(a, "Powered")))
+    };
+    let mut found = Vec::new();
+    for (path, ifaces) in objects {
+        let Some(dev) = ifaces.get("org.bluez.Device1") else { continue };
+        if !truthy(prop(dev, "Paired")) && !truthy(prop(dev, "Bonded")) {
             continue;
         }
-        let Some(address) = prop(dev, "Address").as_str() else { continue };
-        let name = text(prop(dev, "Alias")).or(text(prop(dev, "Name"))).unwrap_or("AirPods");
-        found.push(Device { address: address.to_string(), name: name.to_string(), product: product_id });
+        if !powered(prop(dev, "Adapter")) {
+            continue;
+        }
+        if let Some(d) = airpods(dev) {
+            found.push((d, (path.clone(), truthy(prop(dev, "Connected")))));
+        }
     }
-    let dev = match prefer {
-        Some(p) => found.into_iter().find(|d| d.address.to_lowercase() == p.to_lowercase()),
-        None => found.into_iter().next(),
-    };
-    (dev, powered)
+    // Stable: among equals, BlueZ's order.
+    found.sort_by_key(|(_, (_, connected))| !connected);
+    choose(found, prefer).map(|(device, (path, connected))| Paired { path, device, connected })
 }
 
 /// BlueZ's objects, as `GetManagedObjects` returns them.
@@ -111,6 +161,45 @@ pub fn find_airpods(prefer: Option<&str>) -> (Option<Device>, bool) {
         Some(objects) => pick(&objects, prefer),
         None => (None, false),
     }
+}
+
+/// Ask BlueZ to connect the paired AirPods, as the Bluetooth menu does.
+/// Blocks until BlueZ answers: a few seconds when they are out of reach.
+pub fn connect_airpods(prefer: Option<&str>) -> Result<Device, String> {
+    let objects = managed_objects().ok_or("Could not ask BlueZ for the paired devices")?;
+    let Some(paired) = pick_paired(&objects, prefer) else {
+        let (_, powered) = pick(&objects, prefer);
+        return Err(if powered {
+            "No paired AirPods. Pair them from the Bluetooth menu first."
+        } else {
+            "Could not connect the AirPods: Bluetooth was off."
+        }
+        .into());
+    };
+    if paired.connected {
+        return Ok(paired.device);
+    }
+    log!("asking BlueZ to connect {} {}", paired.device.name, paired.device.address);
+    let out = util::run(
+        "busctl",
+        &["--system", "--timeout=30", "call", "org.bluez", &paired.path, "org.bluez.Device1", "Connect"],
+        Duration::from_secs(35),
+    )
+    .map_err(|e| connect_error(&util::strerror(&e)))?;
+    if !out.success {
+        return Err(connect_error(&out.stderr));
+    }
+    Ok(paired.device)
+}
+
+/// What to show for a failed `Device1.Connect`, from busctl's error.
+fn connect_error(detail: &str) -> String {
+    let detail = detail.trim();
+    let lower = detail.to_lowercase();
+    if ["page-timeout", "host is down", "timed out", "timeout"].iter().any(|t| lower.contains(t)) {
+        return "Could not reach the AirPods. Take them out of the case and keep them close.".into();
+    }
+    format!("Could not connect the AirPods: {}", detail.strip_prefix("Call failed: ").unwrap_or(detail))
 }
 
 /// The object paths of the devices with this address (one per adapter).
@@ -201,6 +290,15 @@ mod tests {
         }})
     }
 
+    /// A paired device on `adapter`, as BlueZ shows it.
+    fn paired(adapter: &str, addr: &str, connected: bool, uuids: &[&str], modalias: &str, alias: &str) -> Value {
+        let mut v = device(addr, connected, uuids, modalias, alias);
+        let d = v["org.bluez.Device1"].as_object_mut().unwrap();
+        d.insert("Paired".into(), json!({"type": "b", "data": true}));
+        d.insert("Adapter".into(), json!({"type": "o", "data": adapter}));
+        v
+    }
+
     fn objects(devs: Vec<(&str, Value)>, powered: bool) -> Value {
         let mut m = serde_json::Map::new();
         m.insert("/org/bluez/hci0".into(), json!({"org.bluez.Adapter1": {"Powered": {"type": "b", "data": powered}}}));
@@ -239,6 +337,43 @@ mod tests {
     }
 
     #[test]
+    fn picks_paired_airpods_to_connect() {
+        let mut o = objects(
+            vec![
+                (
+                    "/org/bluez/hci0/dev_11",
+                    paired("/org/bluez/hci0", "11:11:11:11:11:11", true, &[], "usb:v046dp4023", "Keys"),
+                ),
+                // Seen nearby, never paired.
+                ("/org/bluez/hci0/dev_22", device("22:22:22:22:22:22", false, &[AAP_UUID], "", "Stranger")),
+                (
+                    "/org/bluez/hci0/dev_74",
+                    paired("/org/bluez/hci0", "74:77:86:2D:57:28", false, &[], "bluetooth:v004Cp2027d242F", "Pods"),
+                ),
+                ("/org/bluez/hci0/dev_33", paired("/org/bluez/hci0", "33:33:33:33:33:33", false, &[AAP_UUID], "", "")),
+            ],
+            true,
+        );
+        let pods = Device { address: "74:77:86:2D:57:28".into(), name: "Pods".into(), product: 0x2027 };
+        assert_eq!(
+            pick_paired(&o, None),
+            Some(Paired { path: "/org/bluez/hci0/dev_74".into(), device: pods.clone(), connected: false })
+        );
+        assert_eq!(pick_paired(&o, Some("33:33:33:33:33:33")).unwrap().device.name, "Name");
+        assert_eq!(pick_paired(&o, Some("99:99:99:99:99:99")), None);
+        assert_eq!(pick_paired(&o, Some("22:22:22:22:22:22")), None, "not paired");
+
+        // Connected AirPods come first.
+        o["/org/bluez/hci0/dev_33"]["org.bluez.Device1"]["Connected"]["data"] = json!(true);
+        let first = pick_paired(&o, None).unwrap();
+        assert_eq!((first.device.address.as_str(), first.connected), ("33:33:33:33:33:33", true));
+
+        // Nothing to connect while the adapter is off.
+        o["/org/bluez/hci0"]["org.bluez.Adapter1"]["Powered"]["data"] = json!(false);
+        assert_eq!(pick_paired(&o, None), None);
+    }
+
+    #[test]
     fn unknown_apple_product_needs_the_uuid() {
         let o =
             objects(vec![("/d/mouse", device("44:44:44:44:44:44", true, &[], "bluetooth:v004cp0269", "Mouse"))], false);
@@ -259,6 +394,18 @@ mod tests {
         paths.sort();
         assert_eq!(paths, ["/org/bluez/hci0/dev_74_77_86_2D_57_28", "/org/bluez/hci1/dev_74_77_86_2D_57_28"]);
         assert!(device_paths(&o, "99:99:99:99:99:99").is_empty());
+    }
+
+    #[test]
+    fn connect_errors_read_well() {
+        let unreachable = "Could not reach the AirPods. Take them out of the case and keep them close.";
+        assert_eq!(connect_error("Call failed: br-connection-page-timeout\n"), unreachable);
+        assert_eq!(connect_error("Call failed: Host is down"), unreachable);
+        assert_eq!(connect_error("Call failed: Connection timed out"), unreachable);
+        assert_eq!(
+            connect_error("Call failed: br-connection-profile-unavailable"),
+            "Could not connect the AirPods: br-connection-profile-unavailable"
+        );
     }
 
     #[test]

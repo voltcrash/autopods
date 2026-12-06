@@ -42,9 +42,9 @@
   },
   "hint": {
     "bluetooth_off": "Turn Bluetooth on and connect your AirPods.",
-    "connecting": "Opening the AirPods control channel…",
+    "connecting": "Connecting to your AirPods. Keep them out of the case and nearby.",
     "error": "Connected over Bluetooth, but the control channel could not be opened. Try reconnecting the AirPods.",
-    "no_device": "Connect your AirPods from the Bluetooth menu. Settings appear here as soon as they connect.",
+    "no_device": "Press Reconnect, or connect your AirPods from the Bluetooth menu. Settings appear here as soon as they connect.",
     "no_helper": "This plugin has no helper for this computer's CPU. Prebuilt helpers cover x86_64 and aarch64."
   },
   "link": {

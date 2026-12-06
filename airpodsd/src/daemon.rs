@@ -8,6 +8,8 @@ use std::os::fd::{AsRawFd, FromRawFd, OwnedFd, RawFd};
 use std::os::unix::fs::PermissionsExt;
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::sync::atomic::{AtomicI32, Ordering};
+use std::sync::mpsc::{self, Receiver, TryRecvError};
+use std::thread;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 use serde_json::{Map, Value, json};
@@ -36,6 +38,8 @@ const SCHEMA: u32 = 1;
 pub const CASE_FRESH: Duration = Duration::from_secs(30);
 
 pub type Finder = fn(Option<&str>) -> (Option<Device>, bool);
+/// Connects the paired AirPods over Bluetooth; blocks until BlueZ answers.
+pub type Connector = fn(Option<&str>) -> Result<Device, String>;
 
 fn reply_error(msg: impl Into<String>) -> Value {
     json!({"ok": false, "error": msg.into()})
@@ -112,6 +116,11 @@ pub struct Daemon {
     signals: Option<OwnedFd>,
     pub wpctl: String,
     pub find: Finder,
+    pub connect: Connector,
+    /// The Bluetooth connect a reconnect started, until BlueZ answers.
+    connecting: Option<Receiver<Result<Device, String>>>,
+    /// Why that connect failed, shown until the next attempt.
+    connect_error: String,
     pub aliases: bluez::Aliases,
     pub out: Box<dyn Write + Send>,
     /// Shared with the broadcast scanner (ble.rs).
@@ -158,6 +167,9 @@ impl Daemon {
             signals,
             wpctl: "wpctl".into(),
             find: bluez::find_airpods,
+            connect: bluez::connect_airpods,
+            connecting: None,
+            connect_error: String::new(),
             aliases: bluez::Aliases::spawn(bluez::set_alias),
             out: Box::new(io::stdout()),
             scan: Default::default(),
@@ -227,10 +239,12 @@ impl Daemon {
         self.bt_powered = powered;
         let Some(dev) = dev.filter(|_| powered) else {
             self.status = if powered { "no_device" } else { "bluetooth_off" }.into();
-            self.error.clear();
+            self.error = self.connect_error.clone();
             self.next_discover = Instant::now() + DISCOVER;
             return;
         };
+        // Connected over Bluetooth: a failed connect no longer applies.
+        self.connect_error.clear();
         let mut session = Session::new(dev);
         self.status = "connecting".into();
         self.emit(false);
@@ -250,6 +264,47 @@ impl Daemon {
         self.next_audio = Instant::now();
         self.last_rx = Instant::now();
         self.probes = 0;
+    }
+
+    /// Connect the paired AirPods over Bluetooth on a thread of its own:
+    /// BlueZ can take seconds to give up on AirPods out of reach.
+    fn start_connect(&mut self) {
+        if self.connecting.is_some() {
+            return;
+        }
+        let (tx, rx) = mpsc::channel();
+        let (connect, prefer) = (self.connect, self.prefer.clone());
+        let spawned = thread::Builder::new().name("connect".into()).spawn(move || {
+            let _ = tx.send(connect(prefer.as_deref()));
+        });
+        self.connect_error.clear();
+        self.error.clear();
+        if let Err(e) = spawned {
+            self.connect_error = format!("Could not connect the AirPods: {}", util::strerror(&e));
+            return;
+        }
+        self.connecting = Some(rx);
+        self.status = "connecting".into();
+    }
+
+    /// Pick up the answer to `start_connect`; once it is in, look for the
+    /// AirPods again.
+    fn poll_connect(&mut self) {
+        let Some(rx) = &self.connecting else { return };
+        let result = match rx.try_recv() {
+            Ok(r) => r,
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => Err("Could not connect the AirPods".into()),
+        };
+        self.connecting = None;
+        match result {
+            Ok(dev) => log!("Bluetooth connected {} {}", dev.name, dev.address),
+            Err(e) => {
+                log!("{e}");
+                self.connect_error = e;
+            }
+        }
+        self.next_discover = Instant::now();
     }
 
     /// Tell the scanner what to look for, and pick up its latest case
@@ -456,7 +511,9 @@ impl Daemon {
             "reconnect" => {
                 self.drop_session("reconnect requested");
                 self.next_discover = Instant::now();
-                return json!({"ok": true});
+                // The AirPods may not be connected over Bluetooth at all.
+                self.start_connect();
+                return json!({"ok": true, "changed": true});
             }
             _ => {}
         }
@@ -568,8 +625,9 @@ impl Daemon {
     /// One pass of the loop: due work, then wait up to the next deadline for
     /// a socket, the PipeWire thread or a signal.
     pub fn step(&mut self) {
+        self.poll_connect();
         let now = Instant::now();
-        if self.session.is_none() && now >= self.next_discover {
+        if self.session.is_none() && self.connecting.is_none() && now >= self.next_discover {
             self.discover();
             self.emit(false);
         }
@@ -589,7 +647,13 @@ impl Daemon {
             self.running = false;
             return;
         }
-        let deadline = if self.session.is_some() { self.next_audio.min(self.probe_due()) } else { self.next_discover };
+        let deadline = if self.session.is_some() {
+            self.next_audio.min(self.probe_due())
+        } else if self.connecting.is_some() {
+            Instant::now() + Duration::from_millis(250) // check on the connect
+        } else {
+            self.next_discover
+        };
         let timeout = deadline.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(200), HEARTBEAT);
 
         let aap = self.session.as_ref().and_then(|s| s.sock.as_ref()).map(|s| s.as_raw_fd());
@@ -1199,6 +1263,67 @@ mod tests {
                 last,
                 json!({"type": "state", "schema": 1, "status": "no_device", "error": "", "bluetooth": true, "connected": false})
             );
+        });
+    }
+
+    /// Times the fake connectors were called.
+    static CONNECTS: Mutex<u32> = Mutex::new(0);
+
+    fn connect_ok(_: Option<&str>) -> Result<Device, String> {
+        *CONNECTS.lock().unwrap() += 1;
+        Ok(pods())
+    }
+
+    fn connect_fails(_: Option<&str>) -> Result<Device, String> {
+        *CONNECTS.lock().unwrap() += 1;
+        Err("Could not reach the AirPods".into())
+    }
+
+    /// Step until the connect a reconnect started has been answered.
+    fn finish_connect(d: &mut Daemon) {
+        let give_up = Instant::now() + Duration::from_secs(5);
+        while d.connecting.is_some() {
+            assert!(Instant::now() < give_up, "the connect never answered");
+            d.step();
+        }
+    }
+
+    #[test]
+    fn reconnect_connects_the_paired_airpods() {
+        with_state_dir(|_| {
+            let mut d = Daemon::new(None, shared(Default::default()), None, None).unwrap();
+            let out = Out::default();
+            d.out = Box::new(out.clone());
+            d.find = no_device;
+            d.step();
+            assert_eq!(d.status, "no_device");
+            *CONNECTS.lock().unwrap() = 0;
+
+            // Reconnect asks BlueZ to connect them, once at a time.
+            d.connect = connect_ok;
+            assert_eq!(d.command("reconnect", &[]), json!({"ok": true, "changed": true}));
+            assert_eq!(d.command("reconnect", &[]), json!({"ok": true, "changed": true}));
+            assert_eq!(d.state()["status"], "connecting");
+            finish_connect(&mut d);
+            assert_eq!(*CONNECTS.lock().unwrap(), 1);
+            // Then they are looked for again (here BlueZ still lists none).
+            assert_eq!(out.lines().last().unwrap()["status"], "no_device");
+            assert_eq!(d.error, "");
+
+            // A failed connect says why, until the next attempt.
+            d.connect = connect_fails;
+            d.command("reconnect", &[]);
+            finish_connect(&mut d);
+            assert_eq!(d.status, "no_device");
+            assert_eq!(d.error, "Could not reach the AirPods");
+            d.next_discover = Instant::now();
+            d.step();
+            assert_eq!(out.lines().last().unwrap()["error"], "Could not reach the AirPods");
+            d.connect = connect_ok;
+            d.command("reconnect", &[]);
+            assert_eq!(d.state()["error"], "");
+            finish_connect(&mut d);
+            assert_eq!(*CONNECTS.lock().unwrap(), 3);
         });
     }
 
