@@ -1,4 +1,4 @@
-# Local Noctalia plugin source. One [[plugin]] row per plugin subdirectory.
+# Noctalia plugin source (git or path). One [[plugin]] row per plugin subdirectory.
 
 [[plugin]]
 id = "oltt/airpods-control"
