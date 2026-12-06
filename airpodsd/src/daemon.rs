@@ -1271,7 +1271,6 @@ mod tests {
 
     fn connect_ok(_: Option<&str>) -> Result<Device, String> {
         *CONNECTS.lock().unwrap() += 1;
-        thread::sleep(Duration::from_millis(100));
         Ok(pods())
     }
 
