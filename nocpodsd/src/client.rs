@@ -1,4 +1,4 @@
-//! `airpodsd <command> ...`: send one command to the running daemon.
+//! `nocpodsd <command> ...`: send one command to the running daemon.
 
 use std::io::{BufRead, BufReader, Write};
 use std::os::unix::net::UnixStream;
@@ -42,12 +42,12 @@ pub fn client(cmd: &str, args: &[String]) -> i32 {
     let buf = match exchange() {
         Ok(b) => b,
         Err(e) => {
-            eprintln!("airpodsd is not running ({})", util::strerror(&e));
+            eprintln!("nocpodsd is not running ({})", util::strerror(&e));
             return 2;
         }
     };
     let Ok(reply) = serde_json::from_slice::<Value>(&buf) else {
-        eprintln!("bad reply from airpodsd");
+        eprintln!("bad reply from nocpodsd");
         return 1;
     };
     match render(&reply) {
