@@ -156,6 +156,14 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 - **Tested environment:**
   Actively tested with AirPods Pro 3 (`A3063`) on Fedora Asahi with Noctalia 5.6.0.
 
+## Repository Structure
+
+| Path | Purpose |
+| --- | --- |
+| [`airpods-control/`](airpods-control/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, and prebuilt helper binaries) |
+| [`airpodsd/`](airpodsd/) | Rust source code for the background helper daemon and CLI |
+| [`catalog.toml`](catalog.toml) | Noctalia local plugin source catalog |
+
 ## Developing the helper
 
 The helper's source is in [`airpodsd/`](airpodsd/README.md). CI builds both
