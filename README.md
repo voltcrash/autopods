@@ -120,40 +120,16 @@ airpods-control/bin/airpodsd audio profile a2dp
 
 </details>
 
-## Audio quality and the mic
+## Audio Quality & Microphone
 
-Bluetooth headsets on Linux have two modes. A2DP plays high-quality stereo
-but has no mic. Headset mode (HFP) has the mic, but playback drops to mono
-voice quality. By default WirePlumber switches to headset mode as soon as any
-app records, so music and calls sound muffled.
+On Linux, Bluetooth headsets operate in one of two profiles: **High Quality (A2DP)** for stereo playback without a mic, or **Headset Mode (HFP)** to enable the AirPods' mic at lower mono voice quality. Normally, audio drops to muffled headset mode the moment any app opens a microphone.
 
-The panel's **Audio quality** card shows the current mode and codec, e.g.
-`High quality · AAC` or `Headset mode · LC3 · 24 kHz`, plus the default mic.
+The panel's **Audio quality** card displays your active profile, codec (for example, `High quality · AAC` or `Headset mode · LC3 · 24 kHz`), and default microphone, along with a single toggle:
 
-While any app records, the bar shows a red mic next to the AirPods icon, and
-the card names the app and mic, e.g. "Helium is using MacBook Air J313
-Microphone". With high quality kept on, the music doesn't change when an app
-starts recording, so this is how you can tell the mic is live. It updates
-as soon as an app starts or stops recording.
+- **Keep high quality with the mic on (On):** Your AirPods stay in stereo high quality while apps record from your computer's default microphone (such as your laptop's built-in mic). *Note: this updates a WirePlumber setting that applies to all Bluetooth headsets.*
+- **Keep high quality with the mic on (Off):** Standard Linux behavior—recording switches your AirPods to headset mode so apps can use the AirPods microphone, and switches back when recording stops. *(PipeWire 1.6+ automatically selects the higher-clarity 24 kHz LC3 codec when supported.)*
 
-The card has one switch, **Keep high quality with the mic on**:
-
-- **On:** the AirPods stay in high quality while an app records, and apps
-  record from your default mic, such as the laptop's built-in one. This
-  turns off WirePlumber's `bluetooth.autoswitch-to-headset-profile` (saved
-  with `wpctl settings --save`), so it applies to every Bluetooth headset,
-  not only the AirPods.
-- **Off:** WirePlumber's default. Recording switches the AirPods to headset
-  mode so apps can use the AirPods mic, and playback drops to voice
-  quality until the recording stops. PipeWire picks the best codec both
-  sides support; PipeWire 1.6+ includes Apple's 24 kHz LC3 headset codec
-  and uses it when the AirPods offer it, instead of 16 kHz mSBC. The two
-  modes keep separate volumes, so the volume can change with the switch.
-
-macOS 26 can keep AirPods in 48 kHz stereo *with* the AirPods mic. It does
-that with an Apple-only extension of headset mode, which BlueZ and PipeWire
-don't implement. On Linux you choose between high-quality playback with
-another mic, and the AirPods mic at voice quality.
+Whenever an app is actively recording, a **red mic indicator** appears next to the AirPods icon in your bar, and the panel shows which app is using which microphone.
 
 ## Plugin settings
 
