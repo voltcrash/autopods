@@ -172,7 +172,7 @@ pub fn connect_airpods(prefer: Option<&str>) -> Result<Device, String> {
         return Err(if powered {
             "No paired AirPods. Pair them from the Bluetooth menu first."
         } else {
-            "Bluetooth is off."
+            "Could not connect the AirPods: Bluetooth was off."
         }
         .into());
     };
