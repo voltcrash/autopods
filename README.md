@@ -1,38 +1,12 @@
 # AirPods Control for Noctalia
 
-Control AirPods from the Noctalia bar on Linux: battery, listening mode (Off,
-Transparency, Adaptive, Noise Cancellation), adaptive strength, Conversation
-Awareness, Personalized Volume, press-and-hold cycle, volume swipe, sleep
-detection, press speed, renaming and more. It also keeps the AirPods in high-quality
-audio while an app uses the mic (see [Audio quality and the mic](#audio-quality-and-the-mic)).
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
+[![Platform: Linux](https://img.shields.io/badge/Platform-Linux%20(x86__64%20%7C%20aarch64)-lightgrey.svg)](#requirements)
+[![Noctalia Plugin](https://img.shields.io/badge/Noctalia-Plugin-purple.svg)](#installation)
 
-No build step, no root, no BlueZ config changes. Needs a running BlueZ and
-PipeWire (with WirePlumber for the audio quality card). The helper ships
-prebuilt for x86_64 and aarch64 Linux (glibc 2.34 or newer).
+Native AirPods management for the [Noctalia](https://noctalia.dev) desktop shell on Linux. View battery levels, switch listening modes, customize stem controls, and keep high-quality stereo audio while apps use your microphone—all from your status bar and Control Center.
 
-## How it works
-
-```
-AirPods ──L2CAP PSM 0x1001 (AAP)──> bin/airpodsd ──JSON lines──> service.luau ──noctalia.state──> bar widget / panel / CC tile
-                                       ^                                                              │
-                                       └──────── unix socket ($XDG_RUNTIME_DIR/noctalia-airpods) <─────┘  (commands)
-```
-
-- `airpods-control/bin/airpodsd` runs the prebuilt helper for your CPU
-  (`airpodsd-x86_64` or `airpodsd-aarch64`). It finds the connected AirPods
-  via BlueZ, opens Apple's accessory protocol channel, decodes battery, ear
-  detection, metadata and control settings, and sends setting changes. It
-  also watches PipeWire for the audio card and, while a bud is in the case,
-  the AirPods' Bluetooth LE broadcasts for the case battery. It hands the
-  battery level to BlueZ as a battery provider, so the rest of the system
-  (Bluetooth menus, UPower) shows it too. It's written in
-  Rust and uses about 2 MB of memory of its own; the source is in
-  [`airpodsd/`](airpodsd/).
-- The plugin service starts it with `runStream`, restarts it if it goes quiet,
-  and relays commands. The helper exits with the shell.
-- The panel only shows settings that the connected model actually reports.
-- Protocol reference: the LibrePods project (librepods-org/librepods), its
-  docs and, for the broadcast format, its sources. No LibrePods code is used.
+**Zero setup friction:** no compiling, no root access, and no BlueZ configuration edits required.
 
 ## Install (local source)
 
