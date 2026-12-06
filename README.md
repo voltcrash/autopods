@@ -153,7 +153,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 
 ## Good to Know
 
-- **Why are some settings marked as assumed?**
+- **Why do some settings say "Not reported by the AirPods"?**
   Certain settings (such as press-and-hold actions, Allow Off mode, automatic ear detection, microphone choice, and case sounds) are not always reported back by AirPods when connecting. For supported models, the panel still lets you change them and remembers the last value you set (falling back to Apple's default).
 - **How does case battery reporting work?**
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
