@@ -25,10 +25,10 @@ if ! cmp -s "$tmp/nocpodsd-x86_64/source-sha256" "$tmp/nocpodsd-aarch64/source-s
     exit 1
 fi
 for arch in x86_64 aarch64; do
-    install -m 755 "$tmp/nocpodsd-$arch/nocpodsd-$arch" "airpods-control/bin/nocpodsd-$arch"
+    install -m 755 "$tmp/nocpodsd-$arch/nocpodsd-$arch" "nocpods/bin/nocpodsd-$arch"
 done
-install -m 644 "$tmp/nocpodsd-x86_64/source-sha256" airpods-control/bin/nocpodsd.source-sha256
-if [ "$(cat airpods-control/bin/nocpodsd.source-sha256)" != "$(nocpodsd/source-hash.sh)" ]; then
+install -m 644 "$tmp/nocpodsd-x86_64/source-sha256" nocpods/bin/nocpodsd.source-sha256
+if [ "$(cat nocpods/bin/nocpodsd.source-sha256)" != "$(nocpodsd/source-hash.sh)" ]; then
     echo "warning: the working tree's helper source differs from what CI built for $sha" >&2
 fi
 echo "updated from run $run ($sha)"

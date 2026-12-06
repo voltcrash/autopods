@@ -1168,7 +1168,7 @@ pub(crate) mod tests {
             s.set("listening_mode", "off").unwrap();
             assert_eq!(sent(&peer), ["0400040009000d01000000"]);
             let saved: Value =
-                serde_json::from_slice(&fs::read(dir.join("noctalia-airpods/7477862d5728.json")).unwrap()).unwrap();
+                serde_json::from_slice(&fs::read(dir.join("nocpods/7477862d5728.json")).unwrap()).unwrap();
             assert_eq!(saved, json!({"allow_off": true}));
         });
     }

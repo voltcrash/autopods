@@ -1,4 +1,4 @@
-# AirPods Control for Noctalia
+# nocpods
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
 [![Platform: Linux](https://img.shields.io/badge/Platform-Linux%20x86__64%20%7C%20aarch64-lightgrey.svg)](#requirements)
@@ -39,7 +39,7 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 
    ```sh
    noctalia msg plugins source add nocpods git https://github.com/voltcrash/nocpods
-   noctalia msg plugins enable oltt/airpods-control
+   noctalia msg plugins enable voltcrash/nocpods
    ```
 
    Noctalia downloads the plugin in the background; it is ready a few seconds later.
@@ -47,14 +47,14 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 2. **Add the widget to your status bar:**
 
    ```sh
-   noctalia msg config-set widget.airpods.type '"oltt/airpods-control:airpods"'
+   noctalia msg config-set widget.nocpods.type '"voltcrash/nocpods:nocpods"'
    ```
 
-   Then add `airpods` to your bar layout (or configure it directly in **Settings → Bar**).
+   Then add `nocpods` to your bar layout (or configure it directly in **Settings → Bar**).
 
 3. *(Optional)* **Add the Control Center tile:**
 
-   Open **Settings → Control Center shortcuts** and enable the **AirPods** tile for quick mode switching.
+   Open **Settings → Control Center shortcuts** and enable the **nocpods** tile for quick mode switching.
 
 4. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for you.
 
@@ -89,41 +89,41 @@ Bind any action to a compositor shortcut or shell script using `noctalia msg`:
 
 ```sh
 # Cycle through listening modes
-noctalia msg plugin oltt/airpods-control:service all cycle
+noctalia msg plugin voltcrash/nocpods:service all cycle
 
 # Set a specific mode (off | transparency | adaptive | anc)
-noctalia msg plugin oltt/airpods-control:service all mode anc
+noctalia msg plugin voltcrash/nocpods:service all mode anc
 
 # Toggle a setting
-noctalia msg plugin oltt/airpods-control:service all set conversation_awareness on
+noctalia msg plugin voltcrash/nocpods:service all set conversation_awareness on
 
 # Open or close the AirPods panel
-noctalia msg plugin oltt/airpods-control:service all toggle-panel
+noctalia msg plugin voltcrash/nocpods:service all toggle-panel
 
 # Connect the paired AirPods over Bluetooth and re-open the control channel
-noctalia msg plugin oltt/airpods-control:service all reconnect
+noctalia msg plugin voltcrash/nocpods:service all reconnect
 
 # Toggle high-quality audio with mic, or switch audio profile (a2dp | headset)
-noctalia msg plugin oltt/airpods-control:service all audio keep_quality on
-noctalia msg plugin oltt/airpods-control:service all audio profile headset
+noctalia msg plugin voltcrash/nocpods:service all audio keep_quality on
+noctalia msg plugin voltcrash/nocpods:service all audio profile headset
 
 # Rename your AirPods (up to 32 bytes)
-noctalia msg plugin oltt/airpods-control:service all rename Desk Pods
+noctalia msg plugin voltcrash/nocpods:service all rename Desk Pods
 ```
 
 <details>
 <summary><strong>Direct CLI usage &amp; full list of scriptable settings</strong></summary>
 
-While the plugin is running, you can also talk to the helper directly. The paths below are relative to the repository root; with the git-source install, Noctalia keeps the plugin in `~/.local/state/noctalia/plugins/materialized/nocpods/airpods-control/`.
+While the plugin is running, you can also talk to the helper directly. The paths below are relative to the repository root; with the git-source install, Noctalia keeps the plugin in `~/.local/state/noctalia/plugins/materialized/nocpods/nocpods/`.
 
 ```sh
-airpods-control/bin/nocpodsd status
-airpods-control/bin/nocpodsd mode transparency
-airpods-control/bin/nocpodsd set adaptive_strength 70
-airpods-control/bin/nocpodsd set listening_cycle transparency,adaptive,anc
-airpods-control/bin/nocpodsd audio                 # show profile, codec, and mic
-airpods-control/bin/nocpodsd audio keep_quality on
-airpods-control/bin/nocpodsd audio profile a2dp
+nocpods/bin/nocpodsd status
+nocpods/bin/nocpodsd mode transparency
+nocpods/bin/nocpodsd set adaptive_strength 70
+nocpods/bin/nocpodsd set listening_cycle transparency,adaptive,anc
+nocpods/bin/nocpodsd audio                 # show profile, codec, and mic
+nocpods/bin/nocpodsd audio keep_quality on
+nocpods/bin/nocpodsd audio profile a2dp
 ```
 
 **Supported setting names:**
@@ -169,7 +169,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 - **How does case battery reporting work?**
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
 - **Where does the plugin store local state?**
-  Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/noctalia-airpods/`. Delete this directory to reset saved state.
+  Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/nocpods/`. Delete this directory to reset saved state.
 - **Why aren't Hearing Aid or Loud Sound Reduction included?**
   Those features require modifying BlueZ to spoof an Apple Bluetooth vendor ID, which conflicts with this plugin's zero-configuration design.
 - **Tested environment:**
@@ -179,7 +179,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 
 | Path | Purpose |
 | --- | --- |
-| [`airpods-control/`](airpods-control/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, and prebuilt helper binaries) |
+| [`nocpods/`](nocpods/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, and prebuilt helper binaries) |
 | [`nocpodsd/`](nocpodsd/) | Rust source code for the background helper daemon and CLI |
 | [`catalog.toml`](catalog.toml) | Plugin catalog Noctalia reads when this repository is a plugin source |
 
@@ -189,7 +189,7 @@ To work on the plugin, add your clone as a `path` source instead of the git sour
 
 ```sh
 noctalia msg plugins source add local path /path/to/nocpods
-noctalia msg plugins enable oltt/airpods-control
+noctalia msg plugins enable voltcrash/nocpods
 ```
 
 For architecture details, local build dependencies, and test instructions for the Rust helper, see [`nocpodsd/README.md`](nocpodsd/README.md).
@@ -203,7 +203,7 @@ CI builds release binaries for both `x86_64` and `aarch64` on every push. After 
 
    ```sh
    nocpodsd/update-binaries.sh
-   git add airpods-control/bin
+   git add nocpods/bin
    git commit -m "Update the prebuilt helpers"
    ```
 
@@ -215,4 +215,4 @@ CI builds release binaries for both `x86_64` and `aarch64` on every push. After 
 
 ## License
 
-MIT License. See [`airpods-control/plugin.toml`](airpods-control/plugin.toml) for plugin metadata.
+MIT License. See [`nocpods/plugin.toml`](nocpods/plugin.toml) for plugin metadata.
