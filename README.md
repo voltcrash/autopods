@@ -58,11 +58,18 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 
 5. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect.
 
-## Using it
+## Usage
 
-- Bar icon: left click opens the panel, right click cycles the listening mode.
-- Control-center tile: click cycles the mode, right click opens the panel.
-- Keybinds / scripts:
+### Status Bar & Control Center
+
+| Control | Left Click | Right Click |
+| --- | --- | --- |
+| **Bar Widget** | Open / close the AirPods panel | Cycle listening mode |
+| **Control Center Tile** | Cycle listening mode | Open / close the AirPods panel |
+
+From the **AirPods panel**, you can check individual bud and case batteries, switch listening modes, adjust Adaptive strength and tone volume, configure stem press-and-hold actions, manage audio quality, and rename your AirPods.
+
+### Keybinds & Scripting
 
 ```sh
 noctalia msg plugin oltt/airpods-control:service all cycle
