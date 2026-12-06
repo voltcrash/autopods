@@ -18,6 +18,15 @@ Native AirPods management for the [Noctalia](https://noctalia.dev) desktop shell
 
 > The panel automatically adapts to your connected AirPods model and only displays settings your hardware supports.
 
+## Requirements
+
+- **OS & Architecture:** Linux on `x86_64` or `aarch64` (glibc 2.34+)
+- **Desktop Shell:** Noctalia
+- **Bluetooth:** BlueZ
+- **Audio:** PipeWire (with WirePlumber for the audio quality toggle)
+
+Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are included in the repository—no Rust toolchain or build step is needed.
+
 ## Install (local source)
 
 ```sh
