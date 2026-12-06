@@ -131,15 +131,19 @@ The panel's **Audio quality** card displays your active profile, codec (for exam
 
 Whenever an app is actively recording, a **red mic indicator** appears next to the AirPods icon in your bar, and the panel shows which app is using which microphone.
 
-## Plugin settings
+## Configuration
 
-| Setting | Default | |
+All plugin and bar widget options can be changed in Noctalia's settings UI:
+
+| Setting | Default | Description |
 | --- | --- | --- |
-| Device address | empty | Pick one pair when several are connected |
-| Pause when removed | on | Pauses media when an AirPod comes out, resumes when it goes back in |
-| Low battery notification | on | Notifies once at 15% |
-| Show mode changes on screen | on | OSD when cycling from the bar, tile or a keybind |
-| Bar: show battery / show mode / hide when disconnected | on / off / off | |
+| **Device address** | *(empty)* | Bluetooth MAC address (`AA:BB:CC:DD:EE:FF`) to target a specific pair when multiple AirPods are connected |
+| **Pause when removed** | `On` | Automatically pause media when an AirPod is removed and resume when put back in |
+| **Low battery notification** | `On` | Send a desktop notification when an AirPod drops to 15% |
+| **Show mode changes on screen** | `On` | Display an on-screen popup (OSD) when cycling listening modes |
+| **Bar: Show battery** | `On` | Show the lowest AirPod battery percentage next to the bar icon |
+| **Bar: Show listening mode** | `Off` | Show the active listening-mode icon next to the bar icon |
+| **Bar: Hide when disconnected** | `Off` | Hide the widget from the bar when no AirPods are connected |
 
 ## Notes
 
