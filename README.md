@@ -8,6 +8,16 @@ Native AirPods management for the [Noctalia](https://noctalia.dev) desktop shell
 
 **Zero setup friction:** no compiling, no root access, and no BlueZ configuration edits required.
 
+## Features
+
+- **Battery & Status** — Live battery levels for left bud, right bud, and charging case, ear detection, low-battery notifications, and system-wide battery reporting (Bluetooth menus & UPower).
+- **Listening Modes & Audio** — Switch between Off, Transparency, Adaptive, and Noise Cancellation, adjust Adaptive strength, and toggle Conversation Awareness, Personalized Volume, and One-Bud ANC.
+- **High-Quality Audio with Mic** — Keep AirPods in high-quality stereo while apps use your computer's microphone, with a live red mic indicator in the bar showing which app is recording.
+- **Controls & Accessibility** — Customize press-and-hold actions and cycle modes, stem volume swipe, press speed, hold duration, tone volume, case sounds, microphone selection, sleep detection, heart rate sensing, and optimized charge limit.
+- **Desktop Integration** — Auto-pause media when you remove an AirPod, rename your AirPods directly from the panel, Control Center shortcut tile, and full keybind/CLI support.
+
+> The panel automatically adapts to your connected AirPods model and only displays settings your hardware supports.
+
 ## Install (local source)
 
 ```sh
