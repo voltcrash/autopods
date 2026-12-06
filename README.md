@@ -164,15 +164,21 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | [`airpodsd/`](airpodsd/) | Rust source code for the background helper daemon and CLI |
 | [`catalog.toml`](catalog.toml) | Noctalia local plugin source catalog |
 
-## Developing the helper
+## Development
 
-The helper's source is in [`airpodsd/`](airpodsd/README.md). CI builds both
-binaries on every push. After changing the source, push, wait for the
-`helper` workflow, then commit the new binaries:
+For architecture details, local build dependencies, and test instructions for the Rust helper, see [`airpodsd/README.md`](airpodsd/README.md).
 
-```sh
-airpodsd/update-binaries.sh
-git add airpods-control/bin && git commit -m "Update the prebuilt helpers"
-```
+### Updating Prebuilt Binaries
 
-CI fails while the committed binaries were built from older source.
+CI builds release binaries for both `x86_64` and `aarch64` on every push. After modifying source files in `airpodsd/`:
+
+1. Push your changes and wait for the `helper` GitHub Actions workflow to finish.
+2. Pull the updated artifacts and commit them:
+
+   ```sh
+   airpodsd/update-binaries.sh
+   git add airpods-control/bin
+   git commit -m "Update the prebuilt helpers"
+   ```
+
+*(CI will flag a mismatch until the committed binaries match the current `airpodsd/` source.)*
