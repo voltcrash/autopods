@@ -182,3 +182,11 @@ CI builds release binaries for both `x86_64` and `aarch64` on every push. After 
    ```
 
 *(CI will flag a mismatch until the committed binaries match the current `airpodsd/` source.)*
+
+## Acknowledgments
+
+- Protocol documentation and Bluetooth LE broadcast format reference from the [LibrePods](https://github.com/librepods-org/librepods) project. No LibrePods code is used.
+
+## License
+
+MIT License. See [`airpods-control/plugin.toml`](airpods-control/plugin.toml) for plugin metadata.
