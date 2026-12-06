@@ -62,7 +62,7 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 
    Open **Settings → Control Center shortcuts** and enable the **AirPods** tile for quick mode switching.
 
-5. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect.
+5. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for you.
 
 ## Usage
 
@@ -91,6 +91,9 @@ noctalia msg plugin oltt/airpods-control:service all set conversation_awareness 
 
 # Open or close the AirPods panel
 noctalia msg plugin oltt/airpods-control:service all toggle-panel
+
+# Connect the paired AirPods over Bluetooth and re-open the control channel
+noctalia msg plugin oltt/airpods-control:service all reconnect
 
 # Toggle high-quality audio with mic, or switch audio profile (a2dp | headset)
 noctalia msg plugin oltt/airpods-control:service all audio keep_quality on
