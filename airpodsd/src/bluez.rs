@@ -46,6 +46,31 @@ fn modalias_product(modalias: &str) -> u16 {
     }
 }
 
+/// The AirPods behind a `Device1` interface, or None for any other device:
+/// they offer the AAP service, or are an Apple product we know.
+fn airpods(dev: &Value) -> Option<Device> {
+    let has_aap = prop(dev, "UUIDs")
+        .as_array()
+        .is_some_and(|l| l.iter().any(|u| u.as_str().is_some_and(|u| u.to_lowercase() == AAP_UUID)));
+    let modalias = prop(dev, "Modalias").as_str().unwrap_or("").to_lowercase();
+    let product_id = modalias_product(&modalias);
+    let is_apple = modalias.contains(&format!("v{APPLE_VENDOR}"));
+    if !has_aap && !(is_apple && product(product_id).is_some()) {
+        return None;
+    }
+    let address = prop(dev, "Address").as_str()?;
+    let name = text(prop(dev, "Alias")).or(text(prop(dev, "Name"))).unwrap_or("AirPods");
+    Some(Device { address: address.to_string(), name: name.to_string(), product: product_id })
+}
+
+/// The preferred device, or the first one when there is no preference.
+fn choose<T>(found: Vec<(Device, T)>, prefer: Option<&str>) -> Option<(Device, T)> {
+    match prefer {
+        Some(p) => found.into_iter().find(|(d, _)| d.address.eq_ignore_ascii_case(p)),
+        None => found.into_iter().next(),
+    }
+}
+
 /// Pick the AirPods from `GetManagedObjects` output. Returns
 /// (device, adapter powered).
 pub fn pick(objects: &Value, prefer: Option<&str>) -> (Option<Device>, bool) {
@@ -62,24 +87,11 @@ pub fn pick(objects: &Value, prefer: Option<&str>) -> (Option<Device>, bool) {
         if !truthy(prop(dev, "Connected")) {
             continue;
         }
-        let has_aap = prop(dev, "UUIDs")
-            .as_array()
-            .is_some_and(|l| l.iter().any(|u| u.as_str().is_some_and(|u| u.to_lowercase() == AAP_UUID)));
-        let modalias = prop(dev, "Modalias").as_str().unwrap_or("").to_lowercase();
-        let product_id = modalias_product(&modalias);
-        let is_apple = modalias.contains(&format!("v{APPLE_VENDOR}"));
-        if !has_aap && !(is_apple && product(product_id).is_some()) {
-            continue;
+        if let Some(d) = airpods(dev) {
+            found.push((d, ()));
         }
-        let Some(address) = prop(dev, "Address").as_str() else { continue };
-        let name = text(prop(dev, "Alias")).or(text(prop(dev, "Name"))).unwrap_or("AirPods");
-        found.push(Device { address: address.to_string(), name: name.to_string(), product: product_id });
     }
-    let dev = match prefer {
-        Some(p) => found.into_iter().find(|d| d.address.to_lowercase() == p.to_lowercase()),
-        None => found.into_iter().next(),
-    };
-    (dev, powered)
+    (choose(found, prefer).map(|(d, _)| d), powered)
 }
 
 /// BlueZ's objects, as `GetManagedObjects` returns them.
