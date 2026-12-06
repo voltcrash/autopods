@@ -71,35 +71,54 @@ From the **AirPods panel**, you can check individual bud and case batteries, swi
 
 ### Keybinds & Scripting
 
+Bind any action to a compositor shortcut or shell script using `noctalia msg`:
+
 ```sh
+# Cycle through listening modes
 noctalia msg plugin oltt/airpods-control:service all cycle
-noctalia msg plugin oltt/airpods-control:service all mode anc        # off|transparency|adaptive|anc
+
+# Set a specific mode (off | transparency | adaptive | anc)
+noctalia msg plugin oltt/airpods-control:service all mode anc
+
+# Toggle a setting
 noctalia msg plugin oltt/airpods-control:service all set conversation_awareness on
+
+# Open or close the AirPods panel
 noctalia msg plugin oltt/airpods-control:service all toggle-panel
+
+# Toggle high-quality audio with mic, or switch audio profile (a2dp | headset)
 noctalia msg plugin oltt/airpods-control:service all audio keep_quality on
-noctalia msg plugin oltt/airpods-control:service all audio profile headset   # a2dp|headset
-noctalia msg plugin oltt/airpods-control:service all rename Desk Pods          # up to 32 bytes
+noctalia msg plugin oltt/airpods-control:service all audio profile headset
+
+# Rename your AirPods (up to 32 bytes)
+noctalia msg plugin oltt/airpods-control:service all rename Desk Pods
 ```
 
-- The helper is also a CLI while the plugin is running:
+<details>
+<summary><strong>Direct CLI usage &amp; full list of scriptable settings</strong></summary>
+
+While the plugin is running, you can also talk to the helper directly:
 
 ```sh
 airpods-control/bin/airpodsd status
 airpods-control/bin/airpodsd mode transparency
 airpods-control/bin/airpodsd set adaptive_strength 70
 airpods-control/bin/airpodsd set listening_cycle transparency,adaptive,anc
-airpods-control/bin/airpodsd audio                      # profile, codec, mic
+airpods-control/bin/airpodsd audio                 # show profile, codec, and mic
 airpods-control/bin/airpodsd audio keep_quality on
 airpods-control/bin/airpodsd audio profile a2dp
 ```
 
-Settings names: `listening_mode`, `adaptive_strength` (0-100),
-`conversation_awareness`, `personalized_volume`, `one_bud_anc`, `allow_off`,
-`listening_cycle`, `volume_swipe`, `volume_swipe_interval`, `press_speed`,
-`press_hold_duration`, `sleep_detection`, `ear_detection`, `in_case_tone`,
-`mic_mode`, `charge_limit` (optimized charge limit), `heart_rate` (heart rate
-sensing), `tone_volume` (0-100), `hold_left` and `hold_right` (`noise_control`
-or `siri`).
+**Supported setting names:**
+
+| Category | Setting Keys |
+| --- | --- |
+| **Noise Control** | `listening_mode`, `adaptive_strength` (`0`–`100`), `one_bud_anc`, `allow_off`, `listening_cycle` |
+| **Audio** | `conversation_awareness`, `personalized_volume`, `tone_volume` (`0`–`100`), `in_case_tone`, `mic_mode` |
+| **Controls** | `hold_left`, `hold_right` (`noise_control` \| `siri`), `volume_swipe`, `volume_swipe_interval`, `press_speed`, `press_hold_duration` |
+| **Sensors & Battery** | `ear_detection`, `sleep_detection`, `heart_rate`, `charge_limit` |
+
+</details>
 
 ## Audio quality and the mic
 
