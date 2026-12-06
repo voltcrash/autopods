@@ -8,6 +8,12 @@ Native AirPods management for the [Noctalia](https://noctalia.dev) desktop shell
 
 **Zero setup friction:** no compiling, no root access, and no BlueZ configuration edits required.
 
+---
+
+[Features](#features) · [Requirements](#requirements) · [Installation](#installation) · [Usage](#usage) · [Audio Quality & Mic](#audio-quality--microphone) · [Configuration](#configuration) · [Good to Know](#good-to-know) · [Development](#development)
+
+---
+
 ## Features
 
 - **Battery & Status** — Live battery levels for left bud, right bud, and charging case, ear detection, low-battery notifications, and system-wide battery reporting (Bluetooth menus & UPower).
