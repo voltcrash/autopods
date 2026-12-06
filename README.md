@@ -145,23 +145,16 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | **Bar: Show listening mode** | `Off` | Show the active listening-mode icon next to the bar icon |
 | **Bar: Hide when disconnected** | `Off` | Hide the widget from the bar when no AirPods are connected |
 
-## Notes
+## Good to Know
 
-- Some settings are not reported back by every model: the press-and-hold
-  cycle, "Allow Off", automatic ear detection, the microphone choice, the
-  case sounds and each AirPod's press-and-hold action. When they aren't, the panel still offers them on the models
-  Apple's settings show them for, with the last value set here (stored in
-  `~/.local/state/noctalia-airpods/`) or Apple's default, and says so.
-- The case battery isn't in the AirPods' accessory-protocol battery report on
-  every model, so the helper also reads it from their Bluetooth LE
-  broadcasts, as Apple's devices do. The broadcasts are encrypted: the helper
-  asks the AirPods for the keys and keeps them in
-  `~/.local/state/noctalia-airpods/<address>.keys`, readable only by you. It
-  scans only while a bud is in the case. After 30 s without a broadcast (the
-  lid closed), the panel keeps the last known level.
-- Hearing-aid and Loud Sound Reduction features need BlueZ vendor-ID spoofing
-  (`DeviceID = bluetooth:004C:0000:0000`), so they are not exposed.
-- Tested with AirPods Pro 3 (A3063) on Fedora Asahi, Noctalia 5.6.0.
+- **Why are some settings marked as assumed?**
+  Certain settings (such as press-and-hold actions, Allow Off mode, automatic ear detection, microphone choice, and case sounds) are not always reported back by AirPods when connecting. For supported models, the panel still lets you change them and remembers the last value you set (falling back to Apple's default).
+- **How does case battery reporting work?**
+  The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
+- **Why aren't Hearing Aid or Loud Sound Reduction included?**
+  Those features require modifying BlueZ to spoof an Apple Bluetooth vendor ID, which conflicts with this plugin's zero-configuration design.
+- **Tested environment:**
+  Actively tested with AirPods Pro 3 (`A3063`) on Fedora Asahi with Noctalia 5.6.0.
 
 ## Developing the helper
 
