@@ -35,22 +35,16 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 
 ## Installation
 
-1. **Clone this repository:**
+1. **Add this repository as a plugin source and enable the plugin:**
 
    ```sh
-   git clone https://github.com/voltcrash/nocpods.git
-   ```
-
-2. **Add the local plugin source and enable the plugin in Noctalia:**
-
-   ```sh
-   noctalia msg plugins source add local path /path/to/nocpods
+   noctalia msg plugins source add nocpods git https://github.com/voltcrash/nocpods
    noctalia msg plugins enable oltt/airpods-control
    ```
 
-   *(Replace `/path/to/nocpods` with the path where you cloned the repository.)*
+   Noctalia downloads the plugin in the background; it is ready a few seconds later.
 
-3. **Add the widget to your status bar:**
+2. **Add the widget to your status bar:**
 
    ```sh
    noctalia msg config-set widget.airpods.type '"oltt/airpods-control:airpods"'
@@ -58,11 +52,25 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 
    Then add `airpods` to your bar layout (or configure it directly in **Settings → Bar**).
 
-4. *(Optional)* **Add the Control Center tile:**
+3. *(Optional)* **Add the Control Center tile:**
 
    Open **Settings → Control Center shortcuts** and enable the **AirPods** tile for quick mode switching.
 
-5. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for you.
+4. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for you.
+
+### Updating & Uninstalling
+
+Pull the latest version:
+
+```sh
+noctalia msg plugins update nocpods
+```
+
+To uninstall, remove the source. This disables the plugin and deletes the downloaded copy:
+
+```sh
+noctalia msg plugins source remove nocpods
+```
 
 ## Usage
 
@@ -106,7 +114,7 @@ noctalia msg plugin oltt/airpods-control:service all rename Desk Pods
 <details>
 <summary><strong>Direct CLI usage &amp; full list of scriptable settings</strong></summary>
 
-While the plugin is running, you can also talk to the helper directly:
+While the plugin is running, you can also talk to the helper directly. The paths below are relative to the repository root; with the git-source install, Noctalia keeps the plugin in `~/.local/state/noctalia/plugins/materialized/nocpods/airpods-control/`.
 
 ```sh
 airpods-control/bin/airpodsd status
@@ -173,9 +181,16 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | --- | --- |
 | [`airpods-control/`](airpods-control/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, and prebuilt helper binaries) |
 | [`airpodsd/`](airpodsd/) | Rust source code for the background helper daemon and CLI |
-| [`catalog.toml`](catalog.toml) | Noctalia local plugin source catalog |
+| [`catalog.toml`](catalog.toml) | Plugin catalog Noctalia reads when this repository is a plugin source |
 
 ## Development
+
+To work on the plugin, add your clone as a `path` source instead of the git source, so edits to `.luau` files hot-reload:
+
+```sh
+noctalia msg plugins source add local path /path/to/nocpods
+noctalia msg plugins enable oltt/airpods-control
+```
 
 For architecture details, local build dependencies, and test instructions for the Rust helper, see [`airpodsd/README.md`](airpodsd/README.md).
 
