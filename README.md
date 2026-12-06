@@ -157,6 +157,8 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
   Certain settings (such as press-and-hold actions, Allow Off mode, automatic ear detection, microphone choice, and case sounds) are not always reported back by AirPods when connecting. For supported models, the panel still lets you change them and remembers the last value you set (falling back to Apple's default).
 - **How does case battery reporting work?**
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
+- **Where does the plugin store local state?**
+  Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/noctalia-airpods/`. Delete this directory to reset saved state.
 - **Why aren't Hearing Aid or Loud Sound Reduction included?**
   Those features require modifying BlueZ to spoof an Apple Bluetooth vendor ID, which conflicts with this plugin's zero-configuration design.
 - **Tested environment:**
