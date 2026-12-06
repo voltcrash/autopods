@@ -168,7 +168,13 @@ pub fn find_airpods(prefer: Option<&str>) -> (Option<Device>, bool) {
 pub fn connect_airpods(prefer: Option<&str>) -> Result<Device, String> {
     let objects = managed_objects().ok_or("Could not ask BlueZ for the paired devices")?;
     let Some(paired) = pick_paired(&objects, prefer) else {
-        return Err("No paired AirPods. Pair them from the Bluetooth menu first.".into());
+        let (_, powered) = pick(&objects, prefer);
+        return Err(if powered {
+            "No paired AirPods. Pair them from the Bluetooth menu first."
+        } else {
+            "Bluetooth is off."
+        }
+        .into());
     };
     if paired.connected {
         return Ok(paired.device);
