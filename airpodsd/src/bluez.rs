@@ -94,6 +94,44 @@ pub fn pick(objects: &Value, prefer: Option<&str>) -> (Option<Device>, bool) {
     (choose(found, prefer).map(|(d, _)| d), powered)
 }
 
+/// Paired AirPods that BlueZ can connect.
+#[derive(Debug, PartialEq)]
+pub struct Paired {
+    /// The BlueZ object path, e.g. /org/bluez/hci0/dev_74_77_86_2D_57_28.
+    pub path: String,
+    pub device: Device,
+    pub connected: bool,
+}
+
+/// Pick the paired AirPods to connect from `GetManagedObjects` output: on
+/// a powered adapter, and connected ones first.
+pub fn pick_paired(objects: &Value, prefer: Option<&str>) -> Option<Paired> {
+    let objects = objects.as_object()?;
+    let powered = |adapter: &Value| {
+        adapter
+            .as_str()
+            .and_then(|a| objects.get(a))
+            .and_then(|i| i.get("org.bluez.Adapter1"))
+            .is_some_and(|a| truthy(prop(a, "Powered")))
+    };
+    let mut found = Vec::new();
+    for (path, ifaces) in objects {
+        let Some(dev) = ifaces.get("org.bluez.Device1") else { continue };
+        if !truthy(prop(dev, "Paired")) && !truthy(prop(dev, "Bonded")) {
+            continue;
+        }
+        if !powered(prop(dev, "Adapter")) {
+            continue;
+        }
+        if let Some(d) = airpods(dev) {
+            found.push((d, (path.clone(), truthy(prop(dev, "Connected")))));
+        }
+    }
+    // Stable: among equals, BlueZ's order.
+    found.sort_by_key(|(_, (_, connected))| !connected);
+    choose(found, prefer).map(|(device, (path, connected))| Paired { path, device, connected })
+}
+
 /// BlueZ's objects, as `GetManagedObjects` returns them.
 fn managed_objects() -> Option<Value> {
     let out = util::run(
@@ -213,6 +251,15 @@ mod tests {
         }})
     }
 
+    /// A paired device on `adapter`, as BlueZ shows it.
+    fn paired(adapter: &str, addr: &str, connected: bool, uuids: &[&str], modalias: &str, alias: &str) -> Value {
+        let mut v = device(addr, connected, uuids, modalias, alias);
+        let d = v["org.bluez.Device1"].as_object_mut().unwrap();
+        d.insert("Paired".into(), json!({"type": "b", "data": true}));
+        d.insert("Adapter".into(), json!({"type": "o", "data": adapter}));
+        v
+    }
+
     fn objects(devs: Vec<(&str, Value)>, powered: bool) -> Value {
         let mut m = serde_json::Map::new();
         m.insert("/org/bluez/hci0".into(), json!({"org.bluez.Adapter1": {"Powered": {"type": "b", "data": powered}}}));
@@ -248,6 +295,43 @@ mod tests {
         let (dev, _) = pick(&o, Some("33:33:33:33:33:33"));
         assert_eq!(dev, Some(Device { address: "33:33:33:33:33:33".into(), name: "Name".into(), product: 0 }));
         assert_eq!(pick(&o, Some("99:99:99:99:99:99")), (None, true));
+    }
+
+    #[test]
+    fn picks_paired_airpods_to_connect() {
+        let mut o = objects(
+            vec![
+                (
+                    "/org/bluez/hci0/dev_11",
+                    paired("/org/bluez/hci0", "11:11:11:11:11:11", true, &[], "usb:v046dp4023", "Keys"),
+                ),
+                // Seen nearby, never paired.
+                ("/org/bluez/hci0/dev_22", device("22:22:22:22:22:22", false, &[AAP_UUID], "", "Stranger")),
+                (
+                    "/org/bluez/hci0/dev_74",
+                    paired("/org/bluez/hci0", "74:77:86:2D:57:28", false, &[], "bluetooth:v004Cp2027d242F", "Pods"),
+                ),
+                ("/org/bluez/hci0/dev_33", paired("/org/bluez/hci0", "33:33:33:33:33:33", false, &[AAP_UUID], "", "")),
+            ],
+            true,
+        );
+        let pods = Device { address: "74:77:86:2D:57:28".into(), name: "Pods".into(), product: 0x2027 };
+        assert_eq!(
+            pick_paired(&o, None),
+            Some(Paired { path: "/org/bluez/hci0/dev_74".into(), device: pods.clone(), connected: false })
+        );
+        assert_eq!(pick_paired(&o, Some("33:33:33:33:33:33")).unwrap().device.name, "Name");
+        assert_eq!(pick_paired(&o, Some("99:99:99:99:99:99")), None);
+        assert_eq!(pick_paired(&o, Some("22:22:22:22:22:22")), None, "not paired");
+
+        // Connected AirPods come first.
+        o["/org/bluez/hci0/dev_33"]["org.bluez.Device1"]["Connected"]["data"] = json!(true);
+        let first = pick_paired(&o, None).unwrap();
+        assert_eq!((first.device.address.as_str(), first.connected), ("33:33:33:33:33:33", true));
+
+        // Nothing to connect while the adapter is off.
+        o["/org/bluez/hci0"]["org.bluez.Adapter1"]["Powered"]["data"] = json!(false);
+        assert_eq!(pick_paired(&o, None), None);
     }
 
     #[test]
