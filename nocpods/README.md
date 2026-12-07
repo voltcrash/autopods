@@ -1,0 +1,145 @@
+# nocpods
+
+Control your AirPods from the Noctalia bar on Linux. See the battery of each bud and the case, switch between Off,
+Transparency, Adaptive and Noise Cancellation, change the AirPods' own settings, and keep stereo audio while an app
+uses your computer's microphone. There is nothing to build and no root access or BlueZ configuration is needed.
+
+## Plugin
+
+| Field | Value |
+| --- | --- |
+| ID | `voltcrash/nocpods` |
+| Entries | Bar widget: `nocpods`; panel: `panel`; service: `service`; shortcut: `mode` |
+
+## Requirements
+
+- Linux on `x86_64` or `aarch64` with glibc 2.34 or newer. The plugin ships a prebuilt helper, `bin/nocpodsd`, for
+  both; its Rust source is in [`nocpodsd/`](https://github.com/voltcrash/nocpods/tree/main/nocpodsd).
+- BlueZ, with your AirPods paired through your usual Bluetooth menu.
+- PipeWire with WirePlumber. `wpctl` switches the AirPods between high quality and headset mode and saves the
+  audio quality setting.
+- `busctl` from systemd. It pauses and resumes media when you take an AirPod out, and the helper uses it to connect
+  and rename the AirPods through BlueZ.
+- `readlink`, `dirname` and `uname`, which the `bin/nocpodsd` launcher uses to pick the helper for your CPU.
+
+## Usage
+
+Add the `nocpods` widget to a bar section in **Settings → Bar**, or from a terminal:
+
+```sh
+noctalia msg config-set widget.nocpods.type '"voltcrash/nocpods:nocpods"'
+```
+
+and then add `nocpods` to your bar layout. Connect your AirPods through your usual Bluetooth menu; the icon and the
+battery level appear as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for
+you.
+
+| Control | Left click | Right click |
+| --- | --- | --- |
+| Bar widget | Open or close the AirPods panel | Cycle the listening mode |
+| Control Center tile | Cycle the listening mode | Open or close the AirPods panel |
+
+To add the tile, open **Settings → Control Center shortcuts** and enable the **nocpods** tile.
+
+The panel shows the battery of each bud and the case, the listening mode and Adaptive strength, Conversation Awareness,
+Personalized Volume, press-and-hold actions, stem and accessibility controls, the audio quality card, and lets you
+rename the AirPods. It only shows the settings your AirPods model supports. Open it from a keybind with:
+
+```sh
+noctalia msg panel-toggle voltcrash/nocpods:panel
+```
+
+### Audio quality and the microphone
+
+Bluetooth headsets on Linux play either in high quality stereo (A2DP) or in headset mode (HFP), which turns on the
+AirPods' microphone at lower, mono quality. The panel's **Audio quality** card shows the active profile, codec and
+default microphone, and has one toggle:
+
+- **Keep high quality with the mic on** on: WirePlumber stops switching Bluetooth headsets to headset mode when an
+  app starts recording, so the AirPods stay in stereo while apps use another microphone, such as your laptop's
+  built-in one (pick it in your sound settings or the app if needed). This saves a WirePlumber setting that applies to
+  every Bluetooth headset.
+- Off: turns WirePlumber's automatic switching back on and saves that. Recording switches the AirPods to headset mode
+  so apps can use their microphone, and back when it stops.
+
+While an app records, a red mic indicator appears next to the AirPods icon in the bar, and the panel shows which app
+uses which microphone.
+
+## Settings
+
+Plugin settings, in **Settings → Plugins**:
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `device_address` | `string` | empty | Bluetooth address (`AA:BB:CC:DD:EE:FF`) of the AirPods to control. When set, the plugin only finds, connects and controls that pair. Empty uses the first connected pair. |
+| `pause_on_removal` | `bool` | `true` | Pause media when you take an AirPod out, and resume the same player when you put it back. |
+| `low_battery_alert` | `bool` | `true` | Send a notification when the lowest AirPod that is not charging is at 15% or lower. It alerts again once that lowest level is back at 25% or higher. |
+| `osd_on_mode_change` | `bool` | `true` | Show an on-screen popup when the listening mode is cycled from the bar, the tile or a keybind. |
+
+Bar widget settings, in **Settings → Bar**:
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `show_battery` | `bool` | `true` | Show the lowest AirPod battery level next to the icon. |
+| `show_mode` | `bool` | `false` | Show the listening-mode icon next to the AirPods icon. |
+| `hide_when_disconnected` | `bool` | `false` | Remove the icon from the bar while no AirPods are connected. |
+
+## IPC
+
+The service takes these events, for keybinds and scripts:
+
+```sh
+# Cycle the listening mode, or set one (off | transparency | adaptive | anc)
+noctalia msg plugin voltcrash/nocpods:service all cycle
+noctalia msg plugin voltcrash/nocpods:service all mode anc
+
+# Change one of the AirPods' settings
+noctalia msg plugin voltcrash/nocpods:service all set conversation_awareness on
+
+# Keep high quality with the mic on, or switch the audio profile (a2dp | headset)
+noctalia msg plugin voltcrash/nocpods:service all audio keep_quality on
+noctalia msg plugin voltcrash/nocpods:service all audio profile headset
+
+# Connect the paired AirPods and reopen the control channel
+noctalia msg plugin voltcrash/nocpods:service all reconnect
+
+# Rename the AirPods (up to 32 bytes)
+noctalia msg plugin voltcrash/nocpods:service all rename Desk Pods
+
+# Open or close the panel
+noctalia msg plugin voltcrash/nocpods:service all toggle-panel
+```
+
+`set` takes these setting names:
+
+| Category | Settings |
+| --- | --- |
+| Noise control | `listening_mode`, `adaptive_strength` (`0`–`100`), `one_bud_anc`, `allow_off`, `listening_cycle` |
+| Audio | `conversation_awareness`, `personalized_volume`, `tone_volume` (`0`–`100`), `in_case_tone`, `mic_mode` |
+| Controls | `hold_left`, `hold_right` (`noise_control` or `siri`), `volume_swipe`, `volume_swipe_interval`, `press_speed`, `press_hold_duration` |
+| Sensors and battery | `ear_detection`, `sleep_detection`, `heart_rate`, `charge_limit` |
+
+## Notes
+
+- **What runs.** The service starts `bin/nocpodsd daemon` and restarts it if it goes quiet. The helper opens Apple's
+  accessory protocol channel (L2CAP PSM `0x1001`) to the connected AirPods, reads the case battery from their
+  Bluetooth LE broadcasts through BlueZ, registers a BlueZ battery provider so Bluetooth menus and UPower show the
+  battery, and reads the PipeWire graph for the audio card. Each change you make runs `bin/nocpodsd <command>`, which
+  passes it to the running helper. The helper runs `busctl` to find, connect and rename the AirPods through BlueZ, and
+  `wpctl` for the audio profile and setting. The plugin makes no network requests.
+- **Files written.** Remembered settings (`<address>.json`), the name you gave the AirPods (`<address>.alias`) and
+  their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `$XDG_STATE_HOME/nocpods/`
+  (`~/.local/state/nocpods/` by default). Deleting that folder clears what the plugin remembers; the AirPods keep
+  their own name and settings. The control socket (`control.sock`, `control.lock`, `control.owner`) lives in
+  `$XDG_RUNTIME_DIR/nocpods/`. The audio quality toggle saves WirePlumber's `bluetooth.autoswitch-to-headset-profile`
+  setting with `wpctl settings --save`.
+- **Settings marked "Not reported by the AirPods".** Some settings, such as press-and-hold actions, Allow Off, ear
+  detection, the microphone choice and case sounds, are not always reported when the AirPods connect. The panel
+  still lets you change them, and shows the last value you set or Apple's default.
+- **Case battery.** It updates while at least one AirPod is in the open case; after the lid closes the panel keeps
+  the last level.
+- **Not included.** Hearing Aid and Loud Sound Reduction need BlueZ to present an Apple vendor ID, which this plugin
+  does not change.
+- **Tested with** AirPods Pro 3 (`A3063`) on Fedora Asahi with Noctalia 5.6.0.
+- Protocol notes come from the [LibrePods](https://github.com/librepods-org/librepods) project. No LibrePods code is
+  used.
