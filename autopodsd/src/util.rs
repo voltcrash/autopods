@@ -23,23 +23,23 @@ fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// `$XDG_RUNTIME_DIR/nocpods`, created 0700.
+/// `$XDG_RUNTIME_DIR/autopods`, created 0700.
 pub fn runtime_dir() -> PathBuf {
     let base = env_nonempty("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
         .unwrap_or_else(|| PathBuf::from(format!("/tmp/autopodsd-{}", unsafe { libc::getuid() })));
-    let path = base.join("nocpods");
+    let path = base.join("autopods");
     let _ = DirBuilder::new().recursive(true).mode(0o700).create(&path);
     path
 }
 
-/// `$XDG_STATE_HOME/nocpods` (default `~/.local/state/...`).
+/// `$XDG_STATE_HOME/autopods` (default `~/.local/state/...`).
 pub fn state_dir() -> PathBuf {
     let base = env_nonempty("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| {
         let home = env_nonempty("HOME").unwrap_or_else(|| "/".into());
         PathBuf::from(home).join(".local/state")
     });
-    let path = base.join("nocpods");
+    let path = base.join("autopods");
     let _ = fs::create_dir_all(&path);
     path
 }
