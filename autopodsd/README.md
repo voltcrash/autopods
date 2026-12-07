@@ -1,9 +1,9 @@
-# nocpodsd
+# autopodsd
 
 The helper behind the nocpods plugin, in Rust. It keeps Apple's
 accessory protocol (AAP) channel to the AirPods open, prints the state as
 JSON lines for the plugin's service, and takes commands on a Unix socket.
-Run `nocpodsd help` for the commands.
+Run `autopodsd help` for the commands.
 
 It uses about 2 MB of its own memory (the Python helper it replaces used
 about 18 MB). PipeWire is read through libpipewire, so the audio card and
@@ -44,4 +44,4 @@ need glibc 2.34 or newer and PipeWire's `libpipewire-0.3.so.0` at runtime.
 | `pw.rs` | The PipeWire thread that mirrors the graph |
 | `audio.rs` | Profile, codec, mic and recording apps from that graph; `wpctl` calls |
 | `daemon.rs` | The poll loop, the control socket and every command |
-| `client.rs` | `nocpodsd <command>` |
+| `client.rs` | `autopodsd <command>` |

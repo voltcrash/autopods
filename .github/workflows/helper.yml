@@ -98,19 +98,19 @@ jobs:
       - name: Release build
         run: |
           cargo build --release --locked
-          cp target/release/nocpodsd "nocpodsd-${{ matrix.arch }}"
-          ./nocpodsd-${{ matrix.arch }} help | head -1
-          ls -l "nocpodsd-${{ matrix.arch }}"
+          cp target/release/autopodsd "autopodsd-${{ matrix.arch }}"
+          ./autopodsd-${{ matrix.arch }} help | head -1
+          ls -l "autopodsd-${{ matrix.arch }}"
           echo "glibc symbols needed:"
-          objdump -T "nocpodsd-${{ matrix.arch }}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
-          ldd "nocpodsd-${{ matrix.arch }}"
+          objdump -T "autopodsd-${{ matrix.arch }}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          ldd "autopodsd-${{ matrix.arch }}"
           ./source-hash.sh > source-sha256
 
       - uses: actions/upload-artifact@v4
         with:
-          name: nocpodsd-${{ matrix.arch }}
+          name: autopodsd-${{ matrix.arch }}
           path: |
-            autopodsd/nocpodsd-${{ matrix.arch }}
+            autopodsd/autopodsd-${{ matrix.arch }}
             autopodsd/source-sha256
           if-no-files-found: error
 

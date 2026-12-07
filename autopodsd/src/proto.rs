@@ -821,7 +821,7 @@ pub(crate) mod tests {
     pub fn with_state_dir<T>(f: impl FnOnce(&std::path::Path) -> T) -> T {
         let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!(
-            "nocpodsd-test-{}-{:?}",
+            "autopodsd-test-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
