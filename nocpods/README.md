@@ -21,3 +21,44 @@ uses your computer's microphone. There is nothing to build and no root access or
 - `busctl` from systemd. It pauses and resumes media when you take an AirPod out, and the helper uses it to connect
   and rename the AirPods through BlueZ.
 - `readlink`, `dirname` and `uname`, which the `bin/nocpodsd` launcher uses to pick the helper for your CPU.
+
+## Usage
+
+Add the `nocpods` widget to a bar section in **Settings → Bar**, or from a terminal:
+
+```sh
+noctalia msg config-set widget.nocpods.type '"voltcrash/nocpods:nocpods"'
+```
+
+and then add `nocpods` to your bar layout. Connect your AirPods through your usual Bluetooth menu; the icon and the
+battery level appear as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for
+you.
+
+| Control | Left click | Right click |
+| --- | --- | --- |
+| Bar widget | Open or close the AirPods panel | Cycle the listening mode |
+| Control Center tile | Cycle the listening mode | Open or close the AirPods panel |
+
+To add the tile, open **Settings → Control Center shortcuts** and enable the **nocpods** tile.
+
+The panel shows the battery of each bud and the case, the listening mode and Adaptive strength, Conversation Awareness,
+Personalized Volume, press-and-hold actions, stem and accessibility controls, the audio quality card, and lets you
+rename the AirPods. It only shows the settings your AirPods model supports. Open it from a keybind with:
+
+```sh
+noctalia msg panel-toggle voltcrash/nocpods:panel
+```
+
+### Audio quality and the microphone
+
+Bluetooth headsets on Linux play either in high quality stereo (A2DP) or in headset mode (HFP), which turns on the
+AirPods' microphone at lower, mono quality. The panel's **Audio quality** card shows the active profile, codec and
+default microphone, and has one toggle:
+
+- **Keep high quality with the mic on** on: the AirPods stay in stereo while apps record from your computer's
+  default microphone. This saves a WirePlumber setting that applies to every Bluetooth headset; turn the toggle off to
+  restore the default.
+- Off: recording switches the AirPods to headset mode so apps can use their microphone, and back when it stops.
+
+While an app records, a red mic indicator appears next to the AirPods icon in the bar, and the panel shows which app
+uses which microphone.
