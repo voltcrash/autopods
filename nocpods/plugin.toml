@@ -20,8 +20,9 @@ tags = ["audio", "bar", "panel", "service", "hardware", "indicator"]
 # busctl (systemd) pauses and resumes MPRIS players when an AirPod comes out,
 # and the helper uses it to connect and rename the AirPods through BlueZ;
 # wpctl (WirePlumber) switches the audio profile and saves the
-# keep-high-quality setting.
-dependencies = ["busctl", "wpctl"]
+# keep-high-quality setting. The bin/nocpodsd launcher runs readlink,
+# dirname and uname to pick the helper for this CPU.
+dependencies = ["busctl", "wpctl", "readlink", "dirname", "uname"]
 
 # Plugin-level settings, read by the service.
 [[setting]]
