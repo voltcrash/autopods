@@ -180,7 +180,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 
 | Path | Purpose |
 | --- | --- |
-| [`nocpods/`](nocpods/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, and prebuilt helper binaries) |
+| [`nocpods/`](nocpods/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, store thumbnail, and prebuilt helper binaries) |
 | [`nocpods/README.md`](nocpods/README.md) | The plugin's page in the Noctalia plugin store |
 | [`nocpodsd/`](nocpodsd/) | Rust source code for the background helper daemon and CLI |
 | [`catalog.toml`](catalog.toml) | Plugin catalog Noctalia reads when this repository is a plugin source |
