@@ -124,12 +124,15 @@ noctalia msg plugin voltcrash/nocpods:service all toggle-panel
 - **What runs.** The service starts `bin/nocpodsd daemon` and restarts it if it goes quiet. The helper opens Apple's
   accessory protocol channel (L2CAP PSM `0x1001`) to the connected AirPods, reads the case battery from their
   Bluetooth LE broadcasts through BlueZ, registers a BlueZ battery provider so Bluetooth menus and UPower show the
-  battery, and reads the PipeWire graph for the audio card. It runs `wpctl` and `busctl` as described under
-  Requirements. The plugin makes no network requests.
+  battery, and reads the PipeWire graph for the audio card. Each change you make runs `bin/nocpodsd <command>`, which
+  passes it to the running helper. The helper runs `busctl` to find, connect and rename the AirPods through BlueZ, and
+  `wpctl` for the audio profile and setting. The plugin makes no network requests.
 - **Files written.** Remembered settings (`<address>.json`), the name you gave the AirPods (`<address>.alias`) and
-  their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `~/.local/state/nocpods/`. Delete
-  that folder to reset them. The control socket and its lock live in `$XDG_RUNTIME_DIR/nocpods/`. The audio quality
-  toggle saves WirePlumber's `bluetooth.autoswitch-to-headset-profile` setting with `wpctl settings --save`.
+  their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `$XDG_STATE_HOME/nocpods/`
+  (`~/.local/state/nocpods/` by default). Deleting that folder clears what the plugin remembers; the AirPods keep
+  their own name and settings. The control socket (`control.sock`, `control.lock`, `control.owner`) lives in
+  `$XDG_RUNTIME_DIR/nocpods/`. The audio quality toggle saves WirePlumber's `bluetooth.autoswitch-to-headset-profile`
+  setting with `wpctl settings --save`.
 - **Settings marked "Not reported by the AirPods".** Some settings, such as press-and-hold actions, Allow Off, ear
   detection, the microphone choice and case sounds, are not always reported when the AirPods connect. The panel
   still lets you change them, and shows the last value you set or Apple's default.
