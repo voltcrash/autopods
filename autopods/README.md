@@ -1,4 +1,4 @@
-# nocpods
+# autopods
 
 Control your AirPods from the Noctalia bar on Linux. See the battery of each bud and the case, switch between Off,
 Transparency, Adaptive and Noise Cancellation, change the AirPods' own settings, and keep stereo audio while an app
@@ -8,29 +8,29 @@ uses your computer's microphone. There is nothing to build and no root access or
 
 | Field | Value |
 | --- | --- |
-| ID | `voltcrash/nocpods` |
-| Entries | Bar widget: `nocpods`; panel: `panel`; service: `service`; shortcut: `mode` |
+| ID | `voltcrash/autopods` |
+| Entries | Bar widget: `autopods`; panel: `panel`; service: `service`; shortcut: `mode` |
 
 ## Requirements
 
-- Linux on `x86_64` or `aarch64` with glibc 2.34 or newer. The plugin ships a prebuilt helper, `bin/nocpodsd`, for
-  both; its Rust source is in [`nocpodsd/`](https://github.com/voltcrash/nocpods/tree/main/nocpodsd).
+- Linux on `x86_64` or `aarch64` with glibc 2.34 or newer. The plugin ships a prebuilt helper, `bin/autopodsd`, for
+  both; its Rust source is in [`autopodsd/`](https://github.com/voltcrash/autopods/tree/main/autopodsd).
 - BlueZ, with your AirPods paired through your usual Bluetooth menu.
 - PipeWire with WirePlumber. `wpctl` switches the AirPods between high quality and headset mode and saves the
   audio quality setting.
 - `busctl` from systemd. It pauses and resumes media when you take an AirPod out, and the helper uses it to connect
   and rename the AirPods through BlueZ.
-- `readlink`, `dirname` and `uname`, which the `bin/nocpodsd` launcher uses to pick the helper for your CPU.
+- `readlink`, `dirname` and `uname`, which the `bin/autopodsd` launcher uses to pick the helper for your CPU.
 
 ## Usage
 
-Add the `nocpods` widget to a bar section in **Settings → Bar**, or from a terminal:
+Add the `autopods` widget to a bar section in **Settings → Bar**, or from a terminal:
 
 ```sh
-noctalia msg config-set widget.nocpods.type '"voltcrash/nocpods:nocpods"'
+noctalia msg config-set widget.autopods.type '"voltcrash/autopods:autopods"'
 ```
 
-and then add `nocpods` to your bar layout. Connect your AirPods through your usual Bluetooth menu; the icon and the
+and then add `autopods` to your bar layout. Connect your AirPods through your usual Bluetooth menu; the icon and the
 battery level appear as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for
 you.
 
@@ -39,14 +39,14 @@ you.
 | Bar widget | Open or close the AirPods panel | Cycle the listening mode |
 | Control Center tile | Cycle the listening mode | Open or close the AirPods panel |
 
-To add the tile, open **Settings → Control Center shortcuts** and enable the **nocpods** tile.
+To add the tile, open **Settings → Control Center shortcuts** and enable the **autopods** tile.
 
 The panel shows the battery of each bud and the case, the listening mode and Adaptive strength, Conversation Awareness,
 Personalized Volume, press-and-hold actions, stem and accessibility controls, the audio quality card, and lets you
 rename the AirPods. It only shows the settings your AirPods model supports. Open it from a keybind with:
 
 ```sh
-noctalia msg panel-toggle voltcrash/nocpods:panel
+noctalia msg panel-toggle voltcrash/autopods:panel
 ```
 
 ### Audio quality and the microphone
@@ -90,24 +90,24 @@ The service takes these events, for keybinds and scripts:
 
 ```sh
 # Cycle the listening mode, or set one (off | transparency | adaptive | anc)
-noctalia msg plugin voltcrash/nocpods:service all cycle
-noctalia msg plugin voltcrash/nocpods:service all mode anc
+noctalia msg plugin voltcrash/autopods:service all cycle
+noctalia msg plugin voltcrash/autopods:service all mode anc
 
 # Change one of the AirPods' settings
-noctalia msg plugin voltcrash/nocpods:service all set conversation_awareness on
+noctalia msg plugin voltcrash/autopods:service all set conversation_awareness on
 
 # Keep high quality with the mic on, or switch the audio profile (a2dp | headset)
-noctalia msg plugin voltcrash/nocpods:service all audio keep_quality on
-noctalia msg plugin voltcrash/nocpods:service all audio profile headset
+noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
+noctalia msg plugin voltcrash/autopods:service all audio profile headset
 
 # Connect the paired AirPods and reopen the control channel
-noctalia msg plugin voltcrash/nocpods:service all reconnect
+noctalia msg plugin voltcrash/autopods:service all reconnect
 
 # Rename the AirPods (up to 32 bytes)
-noctalia msg plugin voltcrash/nocpods:service all rename Desk Pods
+noctalia msg plugin voltcrash/autopods:service all rename Desk Pods
 
 # Open or close the panel
-noctalia msg plugin voltcrash/nocpods:service all toggle-panel
+noctalia msg plugin voltcrash/autopods:service all toggle-panel
 ```
 
 `set` takes these setting names:
@@ -121,17 +121,17 @@ noctalia msg plugin voltcrash/nocpods:service all toggle-panel
 
 ## Notes
 
-- **What runs.** The service starts `bin/nocpodsd daemon` and restarts it if it goes quiet. The helper opens Apple's
+- **What runs.** The service starts `bin/autopodsd daemon` and restarts it if it goes quiet. The helper opens Apple's
   accessory protocol channel (L2CAP PSM `0x1001`) to the connected AirPods, reads the case battery from their
   Bluetooth LE broadcasts through BlueZ, registers a BlueZ battery provider so Bluetooth menus and UPower show the
-  battery, and reads the PipeWire graph for the audio card. Each change you make runs `bin/nocpodsd <command>`, which
+  battery, and reads the PipeWire graph for the audio card. Each change you make runs `bin/autopodsd <command>`, which
   passes it to the running helper. The helper runs `busctl` to find, connect and rename the AirPods through BlueZ, and
   `wpctl` for the audio profile and setting. The plugin makes no network requests.
 - **Files written.** Remembered settings (`<address>.json`), the name you gave the AirPods (`<address>.alias`) and
-  their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `$XDG_STATE_HOME/nocpods/`
-  (`~/.local/state/nocpods/` by default). Deleting that folder clears what the plugin remembers; the AirPods keep
+  their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `$XDG_STATE_HOME/autopods/`
+  (`~/.local/state/autopods/` by default). Deleting that folder clears what the plugin remembers; the AirPods keep
   their own name and settings. The control socket (`control.sock`, `control.lock`, `control.owner`) lives in
-  `$XDG_RUNTIME_DIR/nocpods/`. The audio quality toggle saves WirePlumber's `bluetooth.autoswitch-to-headset-profile`
+  `$XDG_RUNTIME_DIR/autopods/`. The audio quality toggle saves WirePlumber's `bluetooth.autoswitch-to-headset-profile`
   setting with `wpctl settings --save`.
 - **Settings marked "Not reported by the AirPods".** Some settings, such as press-and-hold actions, Allow Off, ear
   detection, the microphone choice and case sounds, are not always reported when the AirPods connect. The panel
