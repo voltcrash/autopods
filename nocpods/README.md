@@ -81,3 +81,38 @@ Bar widget settings, in **Settings → Bar**:
 | `show_battery` | `bool` | `true` | Show the lowest AirPod battery level next to the icon. |
 | `show_mode` | `bool` | `false` | Show the listening-mode icon next to the AirPods icon. |
 | `hide_when_disconnected` | `bool` | `false` | Remove the icon from the bar while no AirPods are connected. |
+
+## IPC
+
+The service takes these events, for keybinds and scripts:
+
+```sh
+# Cycle the listening mode, or set one (off | transparency | adaptive | anc)
+noctalia msg plugin voltcrash/nocpods:service all cycle
+noctalia msg plugin voltcrash/nocpods:service all mode anc
+
+# Change one of the AirPods' settings
+noctalia msg plugin voltcrash/nocpods:service all set conversation_awareness on
+
+# Keep high quality with the mic on, or switch the audio profile (a2dp | headset)
+noctalia msg plugin voltcrash/nocpods:service all audio keep_quality on
+noctalia msg plugin voltcrash/nocpods:service all audio profile headset
+
+# Connect the paired AirPods and reopen the control channel
+noctalia msg plugin voltcrash/nocpods:service all reconnect
+
+# Rename the AirPods (up to 32 bytes)
+noctalia msg plugin voltcrash/nocpods:service all rename Desk Pods
+
+# Open or close the panel
+noctalia msg plugin voltcrash/nocpods:service all toggle-panel
+```
+
+`set` takes these setting names:
+
+| Category | Settings |
+| --- | --- |
+| Noise control | `listening_mode`, `adaptive_strength` (`0`–`100`), `one_bud_anc`, `allow_off`, `listening_cycle` |
+| Audio | `conversation_awareness`, `personalized_volume`, `tone_volume` (`0`–`100`), `in_case_tone`, `mic_mode` |
+| Controls | `hold_left`, `hold_right` (`noise_control` or `siri`), `volume_swipe`, `volume_swipe_interval`, `press_speed`, `press_hold_duration` |
+| Sensors and battery | `ear_detection`, `sleep_detection`, `heart_rate`, `charge_limit` |
