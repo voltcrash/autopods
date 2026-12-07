@@ -29,7 +29,8 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 - **OS & Architecture:** Linux on `x86_64` or `aarch64` (glibc 2.34+)
 - **Desktop Shell:** Noctalia
 - **Bluetooth:** BlueZ
-- **Audio:** PipeWire (with WirePlumber for the audio quality toggle)
+- **Audio:** PipeWire, with WirePlumber's `wpctl` for the audio quality toggle and profile switching
+- **Media control:** `busctl` (part of systemd), used to pause and resume media when you remove an AirPod
 
 Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are included in the repository—no Rust toolchain or build step is needed.
 

@@ -14,8 +14,15 @@ plugin_api = 51
 author = "voltcrash"
 license = "MIT"
 icon = "device-airpods"
-description = "AirPods battery, listening modes (ANC, Transparency, Adaptive), Conversation Awareness, Personalized Volume, press-and-hold and more, right in the bar."
+description = "AirPods battery, listening modes (ANC, Transparency, Adaptive), Conversation Awareness and more, right in the bar."
 tags = ["audio", "bar", "panel", "service", "hardware", "indicator"]
+# Commands the plugin runs (bin/nocpodsd itself ships with the plugin):
+# busctl (systemd) pauses and resumes MPRIS players when an AirPod comes out,
+# and the helper uses it to connect and rename the AirPods through BlueZ;
+# wpctl (WirePlumber) switches the audio profile and saves the
+# keep-high-quality setting. The bin/nocpodsd launcher runs readlink,
+# dirname and uname to pick the helper for this CPU.
+dependencies = ["busctl", "wpctl", "readlink", "dirname", "uname"]
 
 # Plugin-level settings, read by the service.
 [[setting]]
