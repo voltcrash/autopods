@@ -55,10 +55,12 @@ Bluetooth headsets on Linux play either in high quality stereo (A2DP) or in head
 AirPods' microphone at lower, mono quality. The panel's **Audio quality** card shows the active profile, codec and
 default microphone, and has one toggle:
 
-- **Keep high quality with the mic on** on: the AirPods stay in stereo while apps record from your computer's
-  default microphone. This saves a WirePlumber setting that applies to every Bluetooth headset; turn the toggle off to
-  restore the default.
-- Off: recording switches the AirPods to headset mode so apps can use their microphone, and back when it stops.
+- **Keep high quality with the mic on** on: WirePlumber stops switching Bluetooth headsets to headset mode when an
+  app starts recording, so the AirPods stay in stereo while apps use another microphone, such as your laptop's
+  built-in one (pick it in your sound settings or the app if needed). This saves a WirePlumber setting that applies to
+  every Bluetooth headset.
+- Off: turns WirePlumber's automatic switching back on and saves that. Recording switches the AirPods to headset mode
+  so apps can use their microphone, and back when it stops.
 
 While an app records, a red mic indicator appears next to the AirPods icon in the bar, and the panel shows which app
 uses which microphone.
