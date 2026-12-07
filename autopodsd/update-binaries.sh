@@ -25,10 +25,10 @@ if ! cmp -s "$tmp/autopodsd-x86_64/source-sha256" "$tmp/autopodsd-aarch64/source
     exit 1
 fi
 for arch in x86_64 aarch64; do
-    install -m 755 "$tmp/autopodsd-$arch/autopodsd-$arch" "nocpods/bin/nocpodsd-$arch"
+    install -m 755 "$tmp/autopodsd-$arch/autopodsd-$arch" "autopods/bin/nocpodsd-$arch"
 done
-install -m 644 "$tmp/autopodsd-x86_64/source-sha256" nocpods/bin/nocpodsd.source-sha256
-if [ "$(cat nocpods/bin/nocpodsd.source-sha256)" != "$(autopodsd/source-hash.sh)" ]; then
+install -m 644 "$tmp/autopodsd-x86_64/source-sha256" autopods/bin/nocpodsd.source-sha256
+if [ "$(cat autopods/bin/nocpodsd.source-sha256)" != "$(autopodsd/source-hash.sh)" ]; then
     echo "warning: the working tree's helper source differs from what CI built for $sha" >&2
 fi
 echo "updated from run $run ($sha)"
