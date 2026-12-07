@@ -16,6 +16,9 @@ license = "MIT"
 icon = "device-airpods"
 description = "AirPods battery, listening modes (ANC, Transparency, Adaptive), Conversation Awareness, Personalized Volume, press-and-hold and more, right in the bar."
 tags = ["audio", "bar", "panel", "service", "hardware", "indicator"]
+# Run by the service: busctl (systemd) pauses and resumes MPRIS players when
+# an AirPod comes out. bin/nocpodsd ships with the plugin.
+dependencies = ["busctl"]
 
 # Plugin-level settings, read by the service.
 [[setting]]
