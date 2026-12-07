@@ -32,10 +32,10 @@ pub fn set(shared: &Shared, want: Option<(String, u8)>) {
     *lock(shared) = want;
 }
 
-const ROOT: &str = "/org/noctalia/nocpods";
+const ROOT: &str = "/org/noctalia/autopods";
 const PROVIDER: &str = "org.bluez.BatteryProvider1";
 const MANAGER: &str = "org.bluez.BatteryProviderManager1";
-const SOURCE: &str = "nocpods";
+const SOURCE: &str = "autopods";
 /// Register again this often, in case BlueZ restarted and forgot us.
 const REFRESH: Duration = Duration::from_secs(60);
 
@@ -299,7 +299,7 @@ mod tests {
         let p = pods(62);
         let reply = answer(&call(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects"), Some(&p));
         let objects: HashMap<Path<'static>, HashMap<String, PropMap>> = reply.read1().unwrap();
-        let props = &objects[&Path::from("/org/noctalia/nocpods/dev_74_77_86_2D_57_28")][PROVIDER];
+        let props = &objects[&Path::from("/org/noctalia/autopods/dev_74_77_86_2D_57_28")][PROVIDER];
         assert_eq!(props["Percentage"].0.as_u64(), Some(62));
         assert_eq!(props["Device"].0.as_str(), Some("/org/bluez/hci0/dev_74_77_86_2D_57_28"));
         assert_eq!(props["Source"].0.as_str(), Some(SOURCE));
@@ -335,7 +335,7 @@ mod tests {
             answer(&call(path, "org.freedesktop.DBus.Introspectable", "Introspect"), Some(&p)).read1().unwrap()
         };
         assert!(read("/").contains("<node name=\"org\"/>"));
-        assert!(read("/org/noctalia").contains("<node name=\"nocpods\"/>"));
+        assert!(read("/org/noctalia").contains("<node name=\"autopods\"/>"));
         assert!(read(ROOT).contains("<node name=\"dev_74_77_86_2D_57_28\"/>"));
         assert!(read(&p.object()).contains(PROVIDER));
     }
@@ -353,7 +353,7 @@ mod tests {
     #[test]
     fn a_new_level_is_signalled() {
         let sig = level_changed(&pods(41));
-        assert_eq!(sig.path().unwrap().to_string(), "/org/noctalia/nocpods/dev_74_77_86_2D_57_28");
+        assert_eq!(sig.path().unwrap().to_string(), "/org/noctalia/autopods/dev_74_77_86_2D_57_28");
         let (iface, changed, gone): (String, PropMap, Vec<String>) = sig.read3().unwrap();
         assert_eq!(iface, PROVIDER);
         assert_eq!(changed["Percentage"].0.as_u64(), Some(41));
