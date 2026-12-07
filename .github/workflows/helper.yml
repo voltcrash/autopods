@@ -27,7 +27,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
-        working-directory: nocpodsd
+        working-directory: autopodsd
     steps:
       - name: Check out
         # This repository uses SHA-256 object ids, which actions/checkout
@@ -75,7 +75,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: nocpodsd
+          workspaces: autopodsd
 
       - name: Format
         run: cargo fmt --check
@@ -110,8 +110,8 @@ jobs:
         with:
           name: nocpodsd-${{ matrix.arch }}
           path: |
-            nocpodsd/nocpodsd-${{ matrix.arch }}
-            nocpodsd/source-sha256
+            autopodsd/nocpodsd-${{ matrix.arch }}
+            autopodsd/source-sha256
           if-no-files-found: error
 
       - name: Committed binaries
@@ -124,7 +124,7 @@ jobs:
           want=$(./source-hash.sh)
           got=$(cat ../nocpods/bin/nocpodsd.source-sha256)
           if [ "$want" != "$got" ]; then
-            echo "::error::nocpods/bin holds helpers built from other source; push, then run nocpodsd/update-binaries.sh"
+            echo "::error::nocpods/bin holds helpers built from other source; push, then run autopodsd/update-binaries.sh"
             exit 1
           fi
           ../nocpods/bin/nocpodsd help | head -1
