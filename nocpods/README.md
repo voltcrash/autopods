@@ -116,3 +116,25 @@ noctalia msg plugin voltcrash/nocpods:service all toggle-panel
 | Audio | `conversation_awareness`, `personalized_volume`, `tone_volume` (`0`–`100`), `in_case_tone`, `mic_mode` |
 | Controls | `hold_left`, `hold_right` (`noise_control` or `siri`), `volume_swipe`, `volume_swipe_interval`, `press_speed`, `press_hold_duration` |
 | Sensors and battery | `ear_detection`, `sleep_detection`, `heart_rate`, `charge_limit` |
+
+## Notes
+
+- **What runs.** The service starts `bin/nocpodsd daemon` and restarts it if it goes quiet. The helper opens Apple's
+  accessory protocol channel (L2CAP PSM `0x1001`) to the connected AirPods, reads the case battery from their
+  Bluetooth LE broadcasts through BlueZ, registers a BlueZ battery provider so Bluetooth menus and UPower show the
+  battery, and reads the PipeWire graph for the audio card. It runs `wpctl` and `busctl` as described under
+  Requirements. The plugin makes no network requests.
+- **Files written.** Remembered settings (`<address>.json`), the name you gave the AirPods (`<address>.alias`) and
+  their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `~/.local/state/nocpods/`. Delete
+  that folder to reset them. The control socket and its lock live in `$XDG_RUNTIME_DIR/nocpods/`. The audio quality
+  toggle saves WirePlumber's `bluetooth.autoswitch-to-headset-profile` setting with `wpctl settings --save`.
+- **Settings marked "Not reported by the AirPods".** Some settings, such as press-and-hold actions, Allow Off, ear
+  detection, the microphone choice and case sounds, are not always reported when the AirPods connect. The panel
+  still lets you change them, and shows the last value you set or Apple's default.
+- **Case battery.** It updates while at least one AirPod is in the open case; after the lid closes the panel keeps
+  the last level.
+- **Not included.** Hearing Aid and Loud Sound Reduction need BlueZ to present an Apple vendor ID, which this plugin
+  does not change.
+- **Tested with** AirPods Pro 3 (`A3063`) on Fedora Asahi with Noctalia 5.6.0.
+- Protocol notes come from the [LibrePods](https://github.com/librepods-org/librepods) project. No LibrePods code is
+  used.
