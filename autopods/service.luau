@@ -192,12 +192,12 @@ noctalia.state.watch(common.COMMAND_KEY, function(cmd)
 end)
 
 -- IPC, for keybinds:
---   noctalia msg plugin voltcrash/nocpods:service all cycle
---   noctalia msg plugin voltcrash/nocpods:service all mode anc
---   noctalia msg plugin voltcrash/nocpods:service all set conversation_awareness on
---   noctalia msg plugin voltcrash/nocpods:service all audio keep_quality on
---   noctalia msg plugin voltcrash/nocpods:service all audio profile headset
---   noctalia msg plugin voltcrash/nocpods:service all rename Desk Pods
+--   noctalia msg plugin voltcrash/autopods:service all cycle
+--   noctalia msg plugin voltcrash/autopods:service all mode anc
+--   noctalia msg plugin voltcrash/autopods:service all set conversation_awareness on
+--   noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
+--   noctalia msg plugin voltcrash/autopods:service all audio profile headset
+--   noctalia msg plugin voltcrash/autopods:service all rename Desk Pods
 function onIpc(event, payload)
 	local args = { event }
 	if type(payload) == "string" and payload ~= "" then

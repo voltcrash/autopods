@@ -1,4 +1,4 @@
-# nocpods for Noctalia.
+# autopods for Noctalia.
 #
 # The service starts bin/autopodsd (a prebuilt Rust helper for x86_64 and
 # aarch64, built by CI from autopodsd/ in this repository), which opens Apple's
@@ -7,8 +7,8 @@
 # tile read that state through noctalia.state and send commands back through
 # the service. Nothing to build or install, no root, no BlueZ changes.
 
-id = "voltcrash/nocpods"
-name = "nocpods"
+id = "voltcrash/autopods"
+name = "autopods"
 version = "0.4.0"
 plugin_api = 51
 author = "voltcrash"
@@ -58,13 +58,13 @@ id = "service"
 entry = "service.luau"
 
 [[widget]]
-id = "nocpods"
+id = "autopods"
 entry = "widget.luau"
 
   # Left opens the panel, right cycles the listening mode.
   [widget.actions]
-  left = "panel-toggle voltcrash/nocpods:panel"
-  right = "plugin voltcrash/nocpods:service all cycle"
+  left = "panel-toggle voltcrash/autopods:panel"
+  right = "plugin voltcrash/autopods:service all cycle"
 
   [[widget.setting]]
   key = "hide_when_disconnected"
