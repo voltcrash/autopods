@@ -4,9 +4,9 @@
 
 local M = {}
 
-M.STATE_KEY = "nocpods_state"
-M.COMMAND_KEY = "nocpods_command"
-M.PANEL_ID = "voltcrash/nocpods:panel"
+M.STATE_KEY = "autopods_state"
+M.COMMAND_KEY = "autopods_command"
+M.PANEL_ID = "voltcrash/autopods:panel"
 
 -- Display order, matching Apple's picker.
 M.MODES = { "off", "transparency", "adaptive", "anc" }

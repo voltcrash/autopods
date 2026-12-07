@@ -27,7 +27,7 @@ jobs:
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
-        working-directory: nocpodsd
+        working-directory: autopodsd
     steps:
       - name: Check out
         # This repository uses SHA-256 object ids, which actions/checkout
@@ -75,7 +75,7 @@ jobs:
 
       - uses: Swatinem/rust-cache@v2
         with:
-          workspaces: nocpodsd
+          workspaces: autopodsd
 
       - name: Format
         run: cargo fmt --check
@@ -98,39 +98,39 @@ jobs:
       - name: Release build
         run: |
           cargo build --release --locked
-          cp target/release/nocpodsd "nocpodsd-${{ matrix.arch }}"
-          ./nocpodsd-${{ matrix.arch }} help | head -1
-          ls -l "nocpodsd-${{ matrix.arch }}"
+          cp target/release/autopodsd "autopodsd-${{ matrix.arch }}"
+          ./autopodsd-${{ matrix.arch }} help | head -1
+          ls -l "autopodsd-${{ matrix.arch }}"
           echo "glibc symbols needed:"
-          objdump -T "nocpodsd-${{ matrix.arch }}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
-          ldd "nocpodsd-${{ matrix.arch }}"
+          objdump -T "autopodsd-${{ matrix.arch }}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          ldd "autopodsd-${{ matrix.arch }}"
           ./source-hash.sh > source-sha256
 
       - uses: actions/upload-artifact@v4
         with:
-          name: nocpodsd-${{ matrix.arch }}
+          name: autopodsd-${{ matrix.arch }}
           path: |
-            nocpodsd/nocpodsd-${{ matrix.arch }}
-            nocpodsd/source-sha256
+            autopodsd/autopodsd-${{ matrix.arch }}
+            autopodsd/source-sha256
           if-no-files-found: error
 
       - name: Committed binaries
-        # The plugin ships nocpods/bin/nocpodsd-<arch>. Fail when they
+        # The plugin ships autopods/bin/autopodsd-<arch>. Fail when they
         # were built from other source, and check this CPU's one runs here
         # (22.04: the oldest glibc and PipeWire we build for). Runs after the
         # upload, so update-binaries.sh can fetch new binaries from a run
         # that fails here.
         run: |
           want=$(./source-hash.sh)
-          got=$(cat ../nocpods/bin/nocpodsd.source-sha256)
+          got=$(cat ../autopods/bin/autopodsd.source-sha256)
           if [ "$want" != "$got" ]; then
-            echo "::error::nocpods/bin holds helpers built from other source; push, then run nocpodsd/update-binaries.sh"
+            echo "::error::autopods/bin holds helpers built from other source; push, then run autopodsd/update-binaries.sh"
             exit 1
           fi
-          ../nocpods/bin/nocpodsd help | head -1
+          ../autopods/bin/autopodsd help | head -1
           export XDG_RUNTIME_DIR="$(mktemp -d)" XDG_STATE_HOME="$(mktemp -d)"
           # timeout exits 124 when the daemon was still running after 3 s.
-          rc=0; timeout 3 ../nocpods/bin/nocpodsd daemon > lines.jsonl || rc=$?
+          rc=0; timeout 3 ../autopods/bin/autopodsd daemon > lines.jsonl || rc=$?
           cat lines.jsonl
           if [ "$rc" -ne 124 ]; then echo "::error::the daemon exited early (status $rc)"; exit 1; fi
           grep -q '"type":"state"' lines.jsonl

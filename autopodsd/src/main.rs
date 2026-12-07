@@ -1,4 +1,4 @@
-//! nocpodsd - talk to AirPods over Apple's accessory protocol (AAP) on Linux.
+//! autopodsd - talk to AirPods over Apple's accessory protocol (AAP) on Linux.
 
 mod audio;
 mod ble;
@@ -14,17 +14,17 @@ mod util;
 use std::sync::{Arc, Mutex};
 
 const HELP: &str = "\
-nocpodsd - talk to AirPods over Apple's accessory protocol (AAP) on Linux.
+autopodsd - talk to AirPods over Apple's accessory protocol (AAP) on Linux.
 
 Two modes:
 
-  nocpodsd daemon            Find the connected AirPods, open the AAP L2CAP
+  autopodsd daemon            Find the connected AirPods, open the AAP L2CAP
                              channel (PSM 0x1001) and keep it open. Prints one
                              JSON object per line on stdout whenever the state
                              changes (and a heartbeat every few seconds), and
                              accepts commands on a Unix socket.
 
-  nocpodsd <command> ...     Client: send one command to the running daemon.
+  autopodsd <command> ...     Client: send one command to the running daemon.
       status                 print the current state as JSON
       mode off|anc|transparency|adaptive
       cycle                  next listening mode in the press-and-hold cycle

@@ -1,4 +1,4 @@
-# nocpods
+# autopods
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](#license)
 [![Platform: Linux](https://img.shields.io/badge/Platform-Linux%20x86__64%20%7C%20aarch64-lightgrey.svg)](#requirements)
@@ -39,8 +39,8 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 1. **Add this repository as a plugin source and enable the plugin:**
 
    ```sh
-   noctalia msg plugins source add nocpods git https://github.com/voltcrash/nocpods
-   noctalia msg plugins enable voltcrash/nocpods
+   noctalia msg plugins source add autopods git https://github.com/voltcrash/autopods
+   noctalia msg plugins enable voltcrash/autopods
    ```
 
    Noctalia downloads the plugin in the background; it is ready a few seconds later.
@@ -48,14 +48,14 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 2. **Add the widget to your status bar:**
 
    ```sh
-   noctalia msg config-set widget.nocpods.type '"voltcrash/nocpods:nocpods"'
+   noctalia msg config-set widget.autopods.type '"voltcrash/autopods:autopods"'
    ```
 
-   Then add `nocpods` to your bar layout (or configure it directly in **Settings → Bar**).
+   Then add `autopods` to your bar layout (or configure it directly in **Settings → Bar**).
 
 3. *(Optional)* **Add the Control Center tile:**
 
-   Open **Settings → Control Center shortcuts** and enable the **nocpods** tile for quick mode switching.
+   Open **Settings → Control Center shortcuts** and enable the **autopods** tile for quick mode switching.
 
 4. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for you.
 
@@ -64,13 +64,13 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 Pull the latest version:
 
 ```sh
-noctalia msg plugins update nocpods
+noctalia msg plugins update autopods
 ```
 
 To uninstall, remove the source. This disables the plugin and deletes the downloaded copy:
 
 ```sh
-noctalia msg plugins source remove nocpods
+noctalia msg plugins source remove autopods
 ```
 
 ## Usage
@@ -90,41 +90,41 @@ Bind any action to a compositor shortcut or shell script using `noctalia msg`:
 
 ```sh
 # Cycle through listening modes
-noctalia msg plugin voltcrash/nocpods:service all cycle
+noctalia msg plugin voltcrash/autopods:service all cycle
 
 # Set a specific mode (off | transparency | adaptive | anc)
-noctalia msg plugin voltcrash/nocpods:service all mode anc
+noctalia msg plugin voltcrash/autopods:service all mode anc
 
 # Toggle a setting
-noctalia msg plugin voltcrash/nocpods:service all set conversation_awareness on
+noctalia msg plugin voltcrash/autopods:service all set conversation_awareness on
 
 # Open or close the AirPods panel
-noctalia msg plugin voltcrash/nocpods:service all toggle-panel
+noctalia msg plugin voltcrash/autopods:service all toggle-panel
 
 # Connect the paired AirPods over Bluetooth and re-open the control channel
-noctalia msg plugin voltcrash/nocpods:service all reconnect
+noctalia msg plugin voltcrash/autopods:service all reconnect
 
 # Toggle high-quality audio with mic, or switch audio profile (a2dp | headset)
-noctalia msg plugin voltcrash/nocpods:service all audio keep_quality on
-noctalia msg plugin voltcrash/nocpods:service all audio profile headset
+noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
+noctalia msg plugin voltcrash/autopods:service all audio profile headset
 
 # Rename your AirPods (up to 32 bytes)
-noctalia msg plugin voltcrash/nocpods:service all rename Desk Pods
+noctalia msg plugin voltcrash/autopods:service all rename Desk Pods
 ```
 
 <details>
 <summary><strong>Direct CLI usage &amp; full list of scriptable settings</strong></summary>
 
-While the plugin is running, you can also talk to the helper directly. The paths below are relative to the repository root; with the git-source install, Noctalia keeps the plugin in `~/.local/state/noctalia/plugins/materialized/nocpods/nocpods/`.
+While the plugin is running, you can also talk to the helper directly. The paths below are relative to the repository root; with the git-source install, Noctalia keeps the plugin in `~/.local/state/noctalia/plugins/materialized/autopods/autopods/`.
 
 ```sh
-nocpods/bin/nocpodsd status
-nocpods/bin/nocpodsd mode transparency
-nocpods/bin/nocpodsd set adaptive_strength 70
-nocpods/bin/nocpodsd set listening_cycle transparency,adaptive,anc
-nocpods/bin/nocpodsd audio                 # show profile, codec, and mic
-nocpods/bin/nocpodsd audio keep_quality on
-nocpods/bin/nocpodsd audio profile a2dp
+autopods/bin/autopodsd status
+autopods/bin/autopodsd mode transparency
+autopods/bin/autopodsd set adaptive_strength 70
+autopods/bin/autopodsd set listening_cycle transparency,adaptive,anc
+autopods/bin/autopodsd audio                 # show profile, codec, and mic
+autopods/bin/autopodsd audio keep_quality on
+autopods/bin/autopodsd audio profile a2dp
 ```
 
 **Supported setting names:**
@@ -170,7 +170,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 - **How does case battery reporting work?**
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
 - **Where does the plugin store local state?**
-  Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/nocpods/`. Delete this directory to reset saved state.
+  Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/autopods/`. Delete this directory to reset saved state.
 - **Why aren't Hearing Aid or Loud Sound Reduction included?**
   Those features require modifying BlueZ to spoof an Apple Bluetooth vendor ID, which conflicts with this plugin's zero-configuration design.
 - **Tested environment:**
@@ -180,9 +180,9 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 
 | Path | Purpose |
 | --- | --- |
-| [`nocpods/`](nocpods/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, store thumbnail, and prebuilt helper binaries) |
-| [`nocpods/README.md`](nocpods/README.md) | The plugin's page in the Noctalia plugin store |
-| [`nocpodsd/`](nocpodsd/) | Rust source code for the background helper daemon and CLI |
+| [`autopods/`](autopods/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, store thumbnail, and prebuilt helper binaries) |
+| [`autopods/README.md`](autopods/README.md) | The plugin's page in the Noctalia plugin store |
+| [`autopodsd/`](autopodsd/) | Rust source code for the background helper daemon and CLI |
 | [`catalog.toml`](catalog.toml) | Plugin catalog Noctalia reads when this repository is a plugin source |
 
 ## Development
@@ -190,26 +190,26 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 To work on the plugin, add your clone as a `path` source instead of the git source, so edits to `.luau` files hot-reload:
 
 ```sh
-noctalia msg plugins source add local path /path/to/nocpods
-noctalia msg plugins enable voltcrash/nocpods
+noctalia msg plugins source add local path /path/to/autopods
+noctalia msg plugins enable voltcrash/autopods
 ```
 
-For architecture details, local build dependencies, and test instructions for the Rust helper, see [`nocpodsd/README.md`](nocpodsd/README.md).
+For architecture details, local build dependencies, and test instructions for the Rust helper, see [`autopodsd/README.md`](autopodsd/README.md).
 
 ### Updating Prebuilt Binaries
 
-CI builds release binaries for both `x86_64` and `aarch64` on every push. After modifying source files in `nocpodsd/`:
+CI builds release binaries for both `x86_64` and `aarch64` on every push. After modifying source files in `autopodsd/`:
 
 1. Push your changes and wait for the `helper` GitHub Actions workflow to finish.
 2. Pull the updated artifacts and commit them:
 
    ```sh
-   nocpodsd/update-binaries.sh
-   git add nocpods/bin
+   autopodsd/update-binaries.sh
+   git add autopods/bin
    git commit -m "Update the prebuilt helpers"
    ```
 
-*(CI will flag a mismatch until the committed binaries match the current `nocpodsd/` source.)*
+*(CI will flag a mismatch until the committed binaries match the current `autopodsd/` source.)*
 
 ## Acknowledgments
 
@@ -217,4 +217,4 @@ CI builds release binaries for both `x86_64` and `aarch64` on every push. After 
 
 ## License
 
-MIT License. See [`nocpods/plugin.toml`](nocpods/plugin.toml) for plugin metadata.
+MIT License. See [`autopods/plugin.toml`](autopods/plugin.toml) for plugin metadata.

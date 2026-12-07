@@ -13,7 +13,7 @@ use std::time::{Duration, Instant};
 /// Log to stderr with the helper's prefix. The service only reads stdout.
 macro_rules! log {
     ($($arg:tt)*) => {
-        eprintln!("nocpodsd: {}", format!($($arg)*))
+        eprintln!("autopodsd: {}", format!($($arg)*))
     };
 }
 pub(crate) use log;
@@ -23,23 +23,23 @@ fn env_nonempty(name: &str) -> Option<String> {
     std::env::var(name).ok().filter(|v| !v.is_empty())
 }
 
-/// `$XDG_RUNTIME_DIR/nocpods`, created 0700.
+/// `$XDG_RUNTIME_DIR/autopods`, created 0700.
 pub fn runtime_dir() -> PathBuf {
     let base = env_nonempty("XDG_RUNTIME_DIR")
         .map(PathBuf::from)
-        .unwrap_or_else(|| PathBuf::from(format!("/tmp/nocpodsd-{}", unsafe { libc::getuid() })));
-    let path = base.join("nocpods");
+        .unwrap_or_else(|| PathBuf::from(format!("/tmp/autopodsd-{}", unsafe { libc::getuid() })));
+    let path = base.join("autopods");
     let _ = DirBuilder::new().recursive(true).mode(0o700).create(&path);
     path
 }
 
-/// `$XDG_STATE_HOME/nocpods` (default `~/.local/state/...`).
+/// `$XDG_STATE_HOME/autopods` (default `~/.local/state/...`).
 pub fn state_dir() -> PathBuf {
     let base = env_nonempty("XDG_STATE_HOME").map(PathBuf::from).unwrap_or_else(|| {
         let home = env_nonempty("HOME").unwrap_or_else(|| "/".into());
         PathBuf::from(home).join(".local/state")
     });
-    let path = base.join("nocpods");
+    let path = base.join("autopods");
     let _ = fs::create_dir_all(&path);
     path
 }
@@ -204,7 +204,7 @@ mod tests {
         let err = run("sleep", &["5"], Duration::from_millis(200)).err().unwrap();
         assert_eq!(err.kind(), io::ErrorKind::TimedOut);
         assert!(start.elapsed() < Duration::from_secs(2));
-        assert!(run("/nonexistent/nocpodsd-test", &[], Duration::from_secs(1)).is_err());
+        assert!(run("/nonexistent/autopodsd-test", &[], Duration::from_secs(1)).is_err());
     }
 
     #[test]

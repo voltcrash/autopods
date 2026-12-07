@@ -576,7 +576,7 @@ mod tests {
     fn live_recording_is_seen_within_a_second() {
         let (graph, rx) = live_graph();
         assert!(lock(&graph).recording_apps().is_empty(), "something is already recording");
-        let wav = std::env::temp_dir().join(format!("nocpodsd-live-{}.wav", std::process::id()));
+        let wav = std::env::temp_dir().join(format!("autopodsd-live-{}.wav", std::process::id()));
         let start = std::time::Instant::now();
         let mut rec = std::process::Command::new("pw-record").arg(&wav).spawn().unwrap();
         let seen = loop {

@@ -821,7 +821,7 @@ pub(crate) mod tests {
     pub fn with_state_dir<T>(f: impl FnOnce(&std::path::Path) -> T) -> T {
         let _g = ENV.lock().unwrap_or_else(|e| e.into_inner());
         let dir = std::env::temp_dir().join(format!(
-            "nocpodsd-test-{}-{:?}",
+            "autopodsd-test-{}-{:?}",
             std::process::id(),
             std::thread::current().id()
         ));
@@ -1168,7 +1168,7 @@ pub(crate) mod tests {
             s.set("listening_mode", "off").unwrap();
             assert_eq!(sent(&peer), ["0400040009000d01000000"]);
             let saved: Value =
-                serde_json::from_slice(&fs::read(dir.join("nocpods/7477862d5728.json")).unwrap()).unwrap();
+                serde_json::from_slice(&fs::read(dir.join("autopods/7477862d5728.json")).unwrap()).unwrap();
             assert_eq!(saved, json!({"allow_off": true}));
         });
     }

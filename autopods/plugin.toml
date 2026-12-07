@@ -1,14 +1,14 @@
-# nocpods for Noctalia.
+# autopods for Noctalia.
 #
-# The service starts bin/nocpodsd (a prebuilt Rust helper for x86_64 and
-# aarch64, built by CI from nocpodsd/ in this repository), which opens Apple's
+# The service starts bin/autopodsd (a prebuilt Rust helper for x86_64 and
+# aarch64, built by CI from autopodsd/ in this repository), which opens Apple's
 # accessory protocol channel (L2CAP PSM 0x1001) to the connected AirPods and
 # streams their state as JSON lines. The bar widget, panel and control-center
 # tile read that state through noctalia.state and send commands back through
 # the service. Nothing to build or install, no root, no BlueZ changes.
 
-id = "voltcrash/nocpods"
-name = "nocpods"
+id = "voltcrash/autopods"
+name = "autopods"
 version = "0.4.0"
 plugin_api = 51
 author = "voltcrash"
@@ -16,11 +16,11 @@ license = "MIT"
 icon = "device-airpods"
 description = "AirPods battery, listening modes (ANC, Transparency, Adaptive), Conversation Awareness and more, right in the bar."
 tags = ["audio", "bar", "panel", "service", "hardware", "indicator"]
-# Commands the plugin runs (bin/nocpodsd itself ships with the plugin):
+# Commands the plugin runs (bin/autopodsd itself ships with the plugin):
 # busctl (systemd) pauses and resumes MPRIS players when an AirPod comes out,
 # and the helper uses it to connect and rename the AirPods through BlueZ;
 # wpctl (WirePlumber) switches the audio profile and saves the
-# keep-high-quality setting. The bin/nocpodsd launcher runs readlink,
+# keep-high-quality setting. The bin/autopodsd launcher runs readlink,
 # dirname and uname to pick the helper for this CPU.
 dependencies = ["busctl", "wpctl", "readlink", "dirname", "uname"]
 
@@ -58,13 +58,13 @@ id = "service"
 entry = "service.luau"
 
 [[widget]]
-id = "nocpods"
+id = "autopods"
 entry = "widget.luau"
 
   # Left opens the panel, right cycles the listening mode.
   [widget.actions]
-  left = "panel-toggle voltcrash/nocpods:panel"
-  right = "plugin voltcrash/nocpods:service all cycle"
+  left = "panel-toggle voltcrash/autopods:panel"
+  right = "plugin voltcrash/autopods:service all cycle"
 
   [[widget.setting]]
   key = "hide_when_disconnected"
