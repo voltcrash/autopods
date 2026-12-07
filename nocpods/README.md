@@ -62,3 +62,22 @@ default microphone, and has one toggle:
 
 While an app records, a red mic indicator appears next to the AirPods icon in the bar, and the panel shows which app
 uses which microphone.
+
+## Settings
+
+Plugin settings, in **Settings → Plugins**:
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `device_address` | `string` | empty | Bluetooth address (`AA:BB:CC:DD:EE:FF`) of the AirPods to control when more than one pair is connected. Empty uses the first connected pair. |
+| `pause_on_removal` | `bool` | `true` | Pause media when you take an AirPod out, and resume the same player when you put it back. |
+| `low_battery_alert` | `bool` | `true` | Send a notification when an AirPod drops to 15%. |
+| `osd_on_mode_change` | `bool` | `true` | Show an on-screen popup when the listening mode is cycled from the bar, the tile or a keybind. |
+
+Bar widget settings, in **Settings → Bar**:
+
+| Setting | Type | Default | Description |
+| --- | --- | --- | --- |
+| `show_battery` | `bool` | `true` | Show the lowest AirPod battery level next to the icon. |
+| `show_mode` | `bool` | `false` | Show the listening-mode icon next to the AirPods icon. |
+| `hide_when_disconnected` | `bool` | `false` | Remove the icon from the bar while no AirPods are connected. |
