@@ -73,7 +73,7 @@ Plugin settings, in **Settings → Plugins**:
 | --- | --- | --- | --- |
 | `device_address` | `string` | empty | Bluetooth address (`AA:BB:CC:DD:EE:FF`) of the AirPods to control. When set, the plugin only finds, connects and controls that pair. Empty uses the first connected pair. |
 | `pause_on_removal` | `bool` | `true` | Pause media when you take an AirPod out, and resume the same player when you put it back. |
-| `low_battery_alert` | `bool` | `true` | Send a notification when the lowest AirPod that is not charging is at 15% or lower. It alerts again after that AirPod has charged to 25%. |
+| `low_battery_alert` | `bool` | `true` | Send a notification when the lowest AirPod that is not charging is at 15% or lower. It alerts again once that lowest level is back at 25% or higher. |
 | `osd_on_mode_change` | `bool` | `true` | Show an on-screen popup when the listening mode is cycled from the bar, the tile or a keybind. |
 
 Bar widget settings, in **Settings → Bar**:
