@@ -1,0 +1,98 @@
+namespace dbus
+
+/// A PropertiesChanged signal as GLib serializes it: integers, nested variants, byte arrays, a
+/// struct, dictionaries and an empty array.
+const SIGNAL_HEX: str = "6c040101f5000000070000008200000007017300040000003a312e350000000001016f00160000002f6f72672f626c75657a2f686369302f6465765f36430000020173001f0000006f72672e667265656465736b746f702e444275732e50726f7065727469657300080167000873617b73767d6173000000030173001100000050726f706572746965734368616e67656400000000000000110000006f72672e626c75657a2e44657669636531000000c800000000000000040000005253534900016e00c4ff0000100000004d616e756661637475726572446174610005617b71767d001f000000060002617900000002000000010200004c00026179000000030000000719010009000000436f6e6e65637465640001620000000001000000050000005555494473000261730000000f00000001000000610000000200000062630000000000000100000053000c2874617b6f617b73767d7d29000000000005000000000000001000000000000000020000002f78000000000000000000000900000004000000476f6e6500"
+/// SetDiscoveryFilter's body as GLib serializes it.
+const FILTER_HEX: str = "3c00000000000000090000005472616e73706f727400017300000000020000006c650000000000000d0000004475706c6963617465446174610001620000000001000000"
+
+fn bytes(hex: str) -> std.bytes.Bytes fails { std.Malformed } {
+    std.bytes.Bytes.from_vec(std.text.from_hex(hex)?)
+}
+
+fn at(v: Value, key: str) -> Value fails { std.NotFound } {
+    let .Some(found) = v.get(key) else { fail std.NotFound {} }
+    found.to_owned()
+}
+
+test "reads a signal GLib wrote" {
+    let unread = bytes(SIGNAL_HEX)?
+    let .Some(m) = take(mut unread)? else { assert false; return }
+    assert unread.is_empty()
+    assert m.kind == SIGNAL && m.serial == 7 && m.sender == ":1.5"
+    assert m.path == "/org/bluez/hci0/dev_6C" && m.member == "PropertiesChanged"
+    assert m.interface == "org.freedesktop.DBus.Properties" && m.signature == "sa{sv}as"
+    let args = m.args()?
+    assert args.len() == 3 && args[0].as_text() == "org.bluez.Device1"
+    assert args[1].flag_at("Connected") && !args[1].flag_at("RSSX")
+    assert at(args[1], "RSSI")? == Value.Num { n: 0xffc4 }
+    let manufacturers = at(args[1], "ManufacturerData")?
+    assert manufacturers == Value.Map { entries: [
+        Entry { key: .Num { n: 6 }, value: .Bytes { data: [1, 2] } },
+        Entry { key: .Num { n: 0x4c }, value: .Bytes { data: [7, 0x19, 1] } },
+    ] }
+    assert at(args[1], "UUIDs")? == Value.List { items: [.Text { text: "a" }, .Text { text: "bc" }] }
+    assert at(args[1], "S")? == Value.List { items: [
+        .Num { n: 5 },
+        .Map { entries: [Entry { key: .Text { text: "/x" }, value: .Map { entries: [] } }] },
+    ] }
+    assert args[2] == Value.List { items: [.Text { text: "Gone" }] }
+}
+
+test "writes a body the way GLib does" {
+    let e = Encoder.new()
+    let filter = e.begin_array(8)
+    e.text_entry("Transport", "s", "le")
+    e.bool_entry("DuplicateData", true)
+    e.end_array(filter)
+    assert e.out.view_of() == bytes(FILTER_HEX)?.view_of()
+}
+
+test "a message survives a round trip, and waits for its last byte" {
+    let body = Encoder.new()
+    body.text("’")
+    body.u32(42)
+    let m = Message.call(":1.9", "/a/b", "x.Y", "Z").with("su", body)
+    m.serial = 12
+    m.reply_to = 5
+    m.error = "x.E"
+    let raw = m.encode()
+    let unread = std.bytes.Bytes.new()
+    for i in 0..raw.len() {
+        assert take(mut unread)? is .None
+        unread.push_byte(raw.byte(i))
+    }
+    let .Some(got) = take(mut unread)? else { assert false; return }
+    assert got.kind == CALL && got.serial == 12 && got.reply_to == 5 && got.member == "Z" && got.error == "x.E"
+    assert got.args()? == [.Text { text: "’" }, .Num { n: 42 }]
+    assert got.error_text() == "’"
+}
+
+test "an error without a message reads as its name" {
+    assert (Message { kind: ERROR, error: "org.bluez.Error.Failed" }).error_text() == "org.bluez.Error.Failed"
+}
+
+test "damaged messages are refused, never fatal" (seed: u64) {
+    let raw = bytes(SIGNAL_HEX)?
+    let x = seed.wrapping_mul(0x9e3779b97f4a7c15).wrapping_add(99)
+    for _ in 0..400 {
+        let damaged = raw.clone()
+        for _ in 0..3 {
+            x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+            damaged.set((x >> 33) % damaged.len(), (x >> 20).to_u8())
+        }
+        // Either outcome is fine; a trap is not.
+        try { if take(mut damaged)? is .Some(m) { let _ = m.args()? } } catch { std.Malformed { .. } => () }
+    }
+    assert true
+}
+
+test "signatures that lie are refused" {
+    for sig in ["a", "(s", "a{s", "z", "v", "aaaa", "s"] {
+        assert try { decode(b"\x01\x00\x00\x00", sig)?; false } catch { std.Malformed { .. } => true }
+    }
+    // A thousand nested variants.
+    let deep = std.bytes.Bytes.new()
+    for _ in 0..1000 { deep.push_bytes(b"\x01v\x00") }
+    assert try { decode(deep, "v")?; false } catch { std.Malformed { .. } => true }
+}
