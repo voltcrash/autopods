@@ -11,25 +11,76 @@ local toneDraft = nil -- tone volume while the slider is dragged
 local showMore = false
 
 local CARD = "surface_container_high"
+local QUIET = "on_surface_variant"
+-- Fills and tracks that sit on a card. Tints of the text color, so they work in
+-- light and dark palettes.
+local TRACK = "on_surface/0.12"
+local WELL = "on_surface/0.07"
+local TINT = "primary/0.16"
 
 -- ── small builders ─────────────────────────────────────────────────────────
 
 local function sectionTitle(key)
-	return ui.label({
-		text = noctalia.tr(key),
-		fontSize = 12,
-		fontWeight = "semibold",
-		color = "on_surface_variant",
+	return ui.row({ paddingH = 4 }, {
+		ui.label({ text = noctalia.tr(key), fontSize = 13, fontWeight = "semibold", color = "on_surface" }),
 	})
 end
 
 local function card(children, props)
-	local p = { gap = 8, paddingH = 12, paddingV = 10, radius = 14, fill = CARD }
+	local p = { gap = 10, padding = 14, radius = 18, fill = CARD }
 	for k, v in pairs(props or {}) do
 		p[k] = v
 	end
 	return ui.column(p, children)
 end
+
+-- One card of settings, a hairline between each two. The line starts where the
+-- titles do.
+local function group(rows)
+	local out = {}
+	for i, row in ipairs(rows) do
+		if i > 1 then
+			table.insert(out, ui.row({ key = "line-" .. i }, {
+				ui.box({ width = 40, height = 1, fill = "on_surface/0.0" }),
+				ui.box({ height = 1, flexGrow = 1, fill = "on_surface/0.08" }),
+			}))
+		end
+		table.insert(out, row)
+	end
+	return card(out, { gap = 9, paddingV = 12 })
+end
+
+-- A setting's icon, lit while the setting is on.
+local function badge(glyph, on)
+	return ui.column({ width = 28, height = 28, radius = 9, fill = on and TINT or WELL, align = "center", justify = "center" }, {
+		ui.glyph({ name = glyph, size = 16, color = on and "primary" or QUIET }),
+	})
+end
+
+local function rowTitle(titleKey)
+	return ui.label({ text = noctalia.tr(titleKey), fontSize = 13, color = "on_surface", flexGrow = 1, maxLines = 1 })
+end
+
+local GLYPH = {
+	conversation_awareness = "messages",
+	personalized_volume = "adjustments-horizontal",
+	sleep_detection = "zzz",
+	ear_detection = "ear",
+	in_case_tone = "bell",
+	heart_rate = "heartbeat",
+	charge_limit = "battery-eco",
+	hold_left = "hand-finger",
+	hold_right = "hand-finger",
+	listening_cycle = "repeat",
+	volume_swipe = "arrows-vertical",
+	allow_off = "circle-off",
+	one_bud_anc = "device-airpods",
+	tone_volume = "volume",
+	press_speed = "hand-click",
+	press_hold_duration = "clock",
+	volume_swipe_interval = "arrows-vertical",
+	mic_mode = "microphone",
+}
 
 local function caption(name, captionKey)
 	local text = noctalia.tr(captionKey)
@@ -42,7 +93,8 @@ end
 local function toggleRow(name, titleKey, captionKey)
 	local value = common.setting(state, name)
 	return ui.row({ key = "row-" .. name, align = "center", gap = 12, tooltip = caption(name, captionKey) }, {
-		ui.label({ text = noctalia.tr(titleKey), fontSize = 13, color = "on_surface", flexGrow = 1, maxLines = 1 }),
+		badge(GLYPH[name], value == true),
+		rowTitle(titleKey),
 		ui.toggle({
 			key = "toggle-" .. name,
 			checked = value == true,
@@ -64,10 +116,11 @@ local function selectRow(name, titleKey, values)
 	end
 	local tooltip = common.isAssumed(state, name) and noctalia.tr("panel.assumed") or nil
 	return ui.row({ key = "row-" .. name, align = "center", gap = 12, tooltip = tooltip }, {
-		ui.label({ text = noctalia.tr(titleKey), fontSize = 13, color = "on_surface", flexGrow = 1 }),
+		badge(GLYPH[name], false),
+		rowTitle(titleKey),
 		ui.select({
 			key = "select-" .. name,
-			width = 150,
+			width = 134,
 			controlSize = "sm",
 			options = labels,
 			selectedIndex = index,
@@ -83,12 +136,16 @@ end
 
 -- ── sections ───────────────────────────────────────────────────────────────
 
-local function batteryTile(labelKey, glyph, p, where)
+local RING = 64
+
+local function batteryRing(labelKey, glyph, p, where)
 	local level = p and p.level or nil
+	local charging = p ~= nil and p.charging == true
 	-- The case's level from the AirPods' broadcasts, when they've stopped.
 	local stale = p ~= nil and p.last_known == true
-	local status = ""
-	if p and p.charging then
+	local low = level ~= nil and level <= 20 and not charging
+	local status = nil
+	if charging then
 		status = noctalia.tr("battery.charging")
 	elseif stale then
 		status = noctalia.tr("battery.last_known")
@@ -99,50 +156,46 @@ local function batteryTile(labelKey, glyph, p, where)
 	elseif where == "out" then
 		status = noctalia.tr("battery.out")
 	end
-	local low = level ~= nil and level <= 20 and not (p and p.charging)
-	return ui.column({ flexGrow = 1, gap = 3, paddingV = 8, paddingH = 6, radius = 14, fill = CARD, align = "center" }, {
-		ui.row({ gap = 4, align = "center" }, {
-			ui.glyph({ name = (p and p.charging) and "bolt" or glyph, size = 14, color = (p and p.charging) and "primary" or "on_surface_variant" }),
-			ui.label({ text = noctalia.tr(labelKey), fontSize = 11, color = "on_surface_variant" }),
+	local color = low and "error" or (stale and QUIET or "primary")
+	local known = level ~= nil
+	return ui.column({ flexGrow = 1, gap = 8, align = "center" }, {
+		-- The glyph follows the ring in the column and is drawn up into its middle.
+		ui.column({ width = RING, height = RING, align = "center", gap = 0 }, {
+			ui.ring({ progress = known and level / 100 or 0, fill = color, track = TRACK, thickness = 5, width = RING, height = RING }),
+			ui.glyph({
+				name = charging and "bolt" or glyph,
+				size = 24,
+				color = low and "error" or (charging and "primary" or (known and "on_surface" or QUIET)),
+				translateY = -(RING + 24) / 2,
+			}),
 		}),
-		ui.label({
-			text = level ~= nil and (tostring(level) .. "%") or "--",
-			fontSize = 17,
-			fontWeight = "bold",
-			color = stale and "on_surface_variant" or (low and "error" or "on_surface"),
+		ui.column({ gap = 1, align = "center" }, {
+			ui.label({
+				text = known and (tostring(level) .. "%") or "–",
+				fontSize = 18,
+				fontWeight = "bold",
+				color = low and "error" or ((stale or not known) and QUIET or "on_surface"),
+			}),
+			ui.label({ text = noctalia.tr(labelKey), fontSize = 12, color = "on_surface" }),
+			status ~= nil and ui.label({ text = status, fontSize = 11, color = QUIET }) or nil,
 		}),
-		ui.progress({
-			progress = level ~= nil and level / 100 or 0,
-			height = 4,
-			radius = 2,
-			fill = low and "error" or "primary",
-		}),
-		ui.label({ text = status ~= "" and status or " ", fontSize = 10, color = "on_surface_variant" }),
-	})
-end
-
-local function batteryTiles()
-	local ear = state.ear or {}
-	local single = common.pod(state, "single")
-	if single then
-		return ui.row({ gap = 8 }, { batteryTile("battery.headphones", "headphones", single, nil) })
-	end
-	return ui.row({ gap = 8 }, {
-		batteryTile("battery.left", "device-airpods", common.pod(state, "left"), ear.left),
-		batteryTile("battery.right", "device-airpods", common.pod(state, "right"), ear.right),
-		batteryTile("battery.case", "device-airpods-case", common.pod(state, "case"), nil),
 	})
 end
 
 local function batterySection()
-	local tiles = batteryTiles()
-	if not common.supports(state, "charge_limit") then
-		return tiles
+	local ear = state.ear or {}
+	local single = common.pod(state, "single")
+	local rings
+	if single then
+		rings = { batteryRing("battery.headphones", "headphones", single, nil) }
+	else
+		rings = {
+			batteryRing("battery.left", "device-airpods", common.pod(state, "left"), ear.left),
+			batteryRing("battery.right", "device-airpods", common.pod(state, "right"), ear.right),
+			batteryRing("battery.case", "device-airpods-case", common.pod(state, "case"), nil),
+		}
 	end
-	return ui.column({ gap = 8 }, {
-		tiles,
-		card({ toggleRow("charge_limit", "settings_ui.charge_limit", "settings_ui.charge_limit_caption") }),
-	})
+	return ui.row({ gap = 8, paddingV = 16, paddingH = 8, radius = 18, fill = CARD }, rings)
 end
 
 local function modeTile(mode, current)
@@ -150,12 +203,13 @@ local function modeTile(mode, current)
 	return ui.column({
 		key = "mode-" .. mode,
 		flexGrow = 1,
-		gap = 4,
-		paddingV = 8,
+		minWidth = 82,
+		gap = 5,
+		paddingV = 10,
 		paddingH = 2,
 		radius = 14,
 		align = "center",
-		fill = selected and "primary" or CARD,
+		fill = selected and "primary" or "primary/0.0",
 		tooltip = noctalia.tr("mode_hint." .. mode),
 		onClick = function()
 			if not selected then
@@ -163,13 +217,44 @@ local function modeTile(mode, current)
 			end
 		end,
 	}, {
-		ui.glyph({ name = common.modeGlyph(mode), size = 18, color = selected and "on_primary" or "on_surface" }),
+		ui.glyph({ name = common.modeGlyph(mode), size = 20, color = selected and "on_primary" or "on_surface" }),
 		ui.label({
 			text = noctalia.tr("mode_short." .. mode),
 			fontSize = 11,
 			fontWeight = selected and "semibold" or "normal",
-			color = selected and "on_primary" or "on_surface",
+			color = selected and "on_primary" or QUIET,
 			maxLines = 1,
+		}),
+	})
+end
+
+local function strengthSlider()
+	local value = strengthDraft or common.setting(state, "adaptive_strength") or 50
+	return ui.column({ gap = 2, paddingH = 10, paddingV = 6 }, {
+		ui.row({ align = "center" }, {
+			rowTitle("settings_ui.adaptive_strength"),
+			ui.label({ text = tostring(math.floor(value + 0.5)), fontSize = 13, fontWeight = "semibold", color = QUIET }),
+		}),
+		ui.slider({
+			key = "adaptive-strength",
+			min = 0,
+			max = 100,
+			step = 1,
+			controlSize = "sm",
+			value = value,
+			onChange = function(v)
+				strengthDraft = tonumber(v)
+				render()
+			end,
+			onDragEnd = function()
+				if strengthDraft ~= nil then
+					common.send("set", "adaptive_strength", tostring(math.floor(strengthDraft + 0.5)))
+				end
+			end,
+		}),
+		ui.row({}, {
+			ui.label({ text = noctalia.tr("settings_ui.adaptive_less"), fontSize = 11, color = QUIET, flexGrow = 1 }),
+			ui.label({ text = noctalia.tr("settings_ui.adaptive_more"), fontSize = 11, color = QUIET }),
 		}),
 	})
 end
@@ -180,40 +265,15 @@ local function listeningSection()
 	for _, m in ipairs(common.availableModes(state)) do
 		table.insert(tiles, modeTile(m, current))
 	end
-	local out = {
-		sectionTitle("panel.listening_mode"),
-		ui.row({ gap = 6 }, tiles),
-	}
+	-- One card for the whole picker, so the modes read as one choice.
+	local picker = { ui.row({ gap = 4 }, tiles) }
 	if current == "adaptive" and common.supports(state, "adaptive_strength") then
-		local value = strengthDraft or common.setting(state, "adaptive_strength") or 50
-		table.insert(out, card({
-			ui.row({ align = "center" }, {
-				ui.label({ text = noctalia.tr("settings_ui.adaptive_strength"), fontSize = 13, color = "on_surface", flexGrow = 1 }),
-				ui.label({ text = tostring(math.floor(value + 0.5)), fontSize = 13, color = "on_surface_variant" }),
-			}),
-			ui.slider({
-				key = "adaptive-strength",
-				min = 0,
-				max = 100,
-				step = 1,
-				value = value,
-				onChange = function(v)
-					strengthDraft = tonumber(v)
-					render()
-				end,
-				onDragEnd = function()
-					if strengthDraft ~= nil then
-						common.send("set", "adaptive_strength", tostring(math.floor(strengthDraft + 0.5)))
-					end
-				end,
-			}),
-			ui.row({}, {
-				ui.label({ text = noctalia.tr("settings_ui.adaptive_less"), fontSize = 10, color = "on_surface_variant", flexGrow = 1 }),
-				ui.label({ text = noctalia.tr("settings_ui.adaptive_more"), fontSize = 10, color = "on_surface_variant" }),
-			}),
-		}))
+		table.insert(picker, strengthSlider())
 	end
-	return ui.column({ gap = 8 }, out)
+	return ui.column({ gap = 8 }, {
+		sectionTitle("panel.listening_mode"),
+		card(picker, { padding = 5, gap = 8 }),
+	})
 end
 
 local function cycleTile(mode, cycle)
@@ -226,14 +286,13 @@ local function cycleTile(mode, cycle)
 	return ui.column({
 		key = "cycle-" .. mode,
 		flexGrow = 1,
+		minWidth = 74,
 		gap = 4,
-		paddingV = 6,
+		paddingV = 8,
 		paddingH = 2,
-		radius = 10,
+		radius = 12,
 		align = "center",
-		fill = included and "secondary_container" or "surface_container_highest/0.0",
-		border = included and "secondary_container" or "outline_variant",
-		borderWidth = 1,
+		fill = included and TINT or WELL,
 		tooltip = noctalia.tr(included and "panel.cycle_remove" or "panel.cycle_add"),
 		onClick = function()
 			local nextCycle = {}
@@ -256,8 +315,14 @@ local function cycleTile(mode, cycle)
 			end
 		end,
 	}, {
-		ui.glyph({ name = included and "circle-check" or common.modeGlyph(mode), size = 16, color = included and "on_secondary_container" or "on_surface_variant" }),
-		ui.label({ text = noctalia.tr("mode_short." .. mode), fontSize = 10, color = included and "on_secondary_container" or "on_surface_variant", maxLines = 1 }),
+		ui.glyph({ name = common.modeGlyph(mode), size = 16, color = included and "primary" or QUIET }),
+		ui.label({
+			text = noctalia.tr("mode_short." .. mode),
+			fontSize = 11,
+			fontWeight = included and "semibold" or "normal",
+			color = included and "primary" or QUIET,
+			maxLines = 1,
+		}),
 	})
 end
 
@@ -275,9 +340,9 @@ local function controlsSection()
 		for _, m in ipairs(common.availableModes(state)) do
 			table.insert(tiles, cycleTile(m, cycle))
 		end
-		table.insert(rows, ui.column({ gap = 6, tooltip = caption("listening_cycle", "settings_ui.listening_cycle_caption") }, {
-			ui.label({ text = noctalia.tr("settings_ui.listening_cycle"), fontSize = 13, color = "on_surface" }),
-			ui.row({ gap = 4 }, tiles),
+		table.insert(rows, ui.column({ gap = 10, tooltip = caption("listening_cycle", "settings_ui.listening_cycle_caption") }, {
+			ui.row({ align = "center", gap = 12 }, { badge(GLYPH.listening_cycle, false), rowTitle("settings_ui.listening_cycle") }),
+			ui.row({ gap = 6 }, tiles),
 		}))
 	end
 	if common.supports(state, "volume_swipe") then
@@ -292,7 +357,7 @@ local function controlsSection()
 	if #rows == 0 then
 		return nil
 	end
-	return ui.column({ gap = 8 }, { sectionTitle("panel.controls"), card(rows) })
+	return ui.column({ gap = 8 }, { sectionTitle("panel.controls"), group(rows) })
 end
 
 local function audioSection()
@@ -301,10 +366,14 @@ local function audioSection()
 		local row = toggleRow("conversation_awareness", "settings_ui.conversation_awareness", "settings_ui.conversation_awareness_caption")
 		table.insert(rows, row)
 		if state.speaking == true then
-			table.insert(rows, ui.row({ gap = 6, align = "center" }, {
-				ui.glyph({ name = "messages", size = 14, color = "primary" }),
-				ui.label({ text = noctalia.tr("panel.speaking"), fontSize = 11, color = "primary" }),
-			}))
+			-- Right under its setting, so it reads as part of that row.
+			rows[#rows] = ui.column({ gap = 6 }, {
+				row,
+				ui.row({ gap = 6, align = "center", paddingV = 6, paddingH = 10, radius = 10, fill = TINT }, {
+					ui.glyph({ name = "messages", size = 14, color = "primary" }),
+					ui.label({ text = noctalia.tr("panel.speaking"), fontSize = 12, color = "primary" }),
+				}),
+			})
 		end
 	end
 	if common.supports(state, "personalized_volume") then
@@ -325,7 +394,7 @@ local function audioSection()
 	if #rows == 0 then
 		return nil
 	end
-	return ui.column({ gap = 8 }, { sectionTitle("panel.audio"), card(rows) })
+	return ui.column({ gap = 8 }, { sectionTitle("panel.audio"), group(rows) })
 end
 
 -- Bluetooth audio link (from PipeWire): high-quality A2DP or headset mode, and
@@ -347,26 +416,28 @@ local function audioLinkSection()
 		title ..= " · " .. codec
 	end
 	local status = {
-		ui.label({ text = title, fontSize = 13, fontWeight = "semibold", color = "on_surface", maxLines = 1 }),
+		ui.label({ text = title, fontSize = 14, fontWeight = "semibold", color = "on_surface", maxLines = 1 }),
 	}
 	if type(a.mic) == "string" and a.mic ~= "" then
-		table.insert(status, ui.label({ text = noctalia.tr("link.mic", { name = a.mic }), fontSize = 11, color = "on_surface_variant", maxLines = 1 }))
+		table.insert(status, ui.label({ text = noctalia.tr("link.mic", { name = a.mic }), fontSize = 12, color = QUIET, maxLines = 1 }))
 	end
-	local rows = {
-		ui.row({ align = "center", gap = 10 }, {
-			ui.glyph({ name = glyph, size = 18, color = a.profile == "a2dp" and "primary" or "on_surface_variant" }),
+	local summary = {
+		ui.row({ align = "center", gap = 12 }, {
+			badge(glyph, a.profile == "a2dp"),
 			ui.column({ flexGrow = 1, gap = 1 }, status),
 		}),
 	}
 	for _, entry in ipairs(common.recording(state)) do
-		table.insert(rows, ui.row({ gap = 8, align = "center", paddingV = 6, paddingH = 10, radius = 10, fill = "error/0.15" }, {
+		table.insert(summary, ui.row({ gap = 8, align = "center", paddingV = 7, paddingH = 10, radius = 10, fill = "error/0.15" }, {
 			ui.glyph({ name = "microphone", size = 14, color = "error" }),
 			ui.label({ text = common.recordingText(entry), fontSize = 12, color = "error", flexGrow = 1, maxLines = 1 }),
 		}))
 	end
+	local rows = { ui.column({ gap = 10 }, summary) }
 	if a.wireplumber == true then
 		table.insert(rows, ui.row({ key = "row-keep-quality", align = "center", gap = 12, tooltip = noctalia.tr("link.keep_quality_caption") }, {
-			ui.label({ text = noctalia.tr("link.keep_quality"), fontSize = 13, color = "on_surface", flexGrow = 1, maxLines = 1 }),
+			badge("diamond", a.keep_quality == true),
+			rowTitle("link.keep_quality"),
 			ui.toggle({
 				key = "toggle-keep-quality",
 				checked = a.keep_quality == true,
@@ -376,21 +447,23 @@ local function audioLinkSection()
 			}),
 		}))
 	end
-	return ui.column({ gap = 8 }, { sectionTitle("panel.audio_link"), card(rows) })
+	return ui.column({ gap = 8 }, { sectionTitle("panel.audio_link"), group(rows) })
 end
 
 local function toneVolumeRow()
 	local value = toneDraft or common.setting(state, "tone_volume") or 100
-	return ui.column({ key = "row-tone_volume", gap = 6, tooltip = noctalia.tr("settings_ui.tone_volume_caption") }, {
-		ui.row({ align = "center" }, {
-			ui.label({ text = noctalia.tr("settings_ui.tone_volume"), fontSize = 13, color = "on_surface", flexGrow = 1 }),
-			ui.label({ text = tostring(math.floor(value + 0.5)) .. "%", fontSize = 13, color = "on_surface_variant" }),
+	return ui.column({ key = "row-tone_volume", gap = 4, tooltip = noctalia.tr("settings_ui.tone_volume_caption") }, {
+		ui.row({ align = "center", gap = 12 }, {
+			badge(GLYPH.tone_volume, false),
+			rowTitle("settings_ui.tone_volume"),
+			ui.label({ text = tostring(math.floor(value + 0.5)) .. "%", fontSize = 13, fontWeight = "semibold", color = QUIET }),
 		}),
 		ui.slider({
 			key = "tone-volume",
 			min = 0,
 			max = 100,
 			step = 1,
+			controlSize = "sm",
 			value = value,
 			onChange = function(v)
 				toneDraft = tonumber(v)
@@ -425,31 +498,31 @@ local function accessibilitySection()
 	if #rows == 0 then
 		return nil
 	end
-	return ui.column({ gap = 8 }, { sectionTitle("panel.accessibility"), card(rows) })
+	return ui.column({ gap = 8 }, { sectionTitle("panel.accessibility"), group(rows) })
 end
 
-local function moreSection()
-	local infoRows = {}
+local function aboutSection()
+	local rows = {}
 	local function info(key, value)
 		if value ~= nil and value ~= "" then
-			table.insert(infoRows, ui.row({ gap = 8 }, {
-				ui.label({ text = noctalia.tr(key), fontSize = 12, color = "on_surface_variant", width = 90 }),
-				ui.label({ text = tostring(value), fontSize = 12, color = "on_surface", flexGrow = 1, maxLines = 1 }),
+			table.insert(rows, ui.row({ gap = 12, align = "center" }, {
+				ui.label({ text = noctalia.tr(key), fontSize = 13, color = "on_surface", flexGrow = 1 }),
+				ui.label({ text = tostring(value), fontSize = 13, color = QUIET, maxLines = 1, textAlign = "end" }),
 			}))
 		end
 	end
 	-- The name, editable as in Apple's settings. Keyed by the name, so a
 	-- rename from elsewhere refills the field.
 	local name = state.name or ""
-	table.insert(infoRows, ui.row({ gap = 8, align = "center" }, {
-		ui.label({ text = noctalia.tr("about.name"), fontSize = 12, color = "on_surface_variant", width = 90 }),
+	table.insert(rows, ui.row({ gap = 12, align = "center" }, {
+		ui.label({ text = noctalia.tr("about.name"), fontSize = 13, color = "on_surface", flexGrow = 1 }),
 		ui.input({
 			key = "name-" .. name,
 			value = name,
 			placeholder = noctalia.tr("about.name_placeholder"),
-			fontSize = 12,
+			fontSize = 13,
 			controlSize = "sm",
-			flexGrow = 1,
+			width = 220,
 			submitOnEnter = true,
 			onSubmit = function(v)
 				v = noctalia.string.trim(v or "")
@@ -464,27 +537,41 @@ local function moreSection()
 	info("about.firmware", state.firmware)
 	info("about.serial", state.serial)
 	info("about.address", state.address)
+	return ui.column({ gap = 8 }, { sectionTitle("panel.about"), card(rows, { gap = 10 }) })
+end
 
-	local rows = {}
-	local access = accessibilitySection()
-	if access ~= nil then
-		table.insert(rows, access)
-	end
-	table.insert(rows, ui.column({ gap = 8 }, { sectionTitle("panel.about"), card(infoRows, { gap = 4 }) }))
-
-	return ui.column({ gap = 10 }, {
+local function moreSection()
+	local children = {
 		ui.row({
+			key = "more",
 			align = "center",
+			paddingV = 11,
+			paddingH = 14,
+			radius = 18,
+			fill = CARD,
 			onClick = function()
 				showMore = not showMore
 				render()
 			end,
 		}, {
-			ui.label({ text = noctalia.tr("panel.more"), fontSize = 12, fontWeight = "semibold", color = "on_surface_variant", flexGrow = 1 }),
-			ui.glyph({ name = showMore and "chevron-up" or "chevron-down", size = 14, color = "on_surface_variant" }),
+			ui.label({ text = noctalia.tr("panel.more"), fontSize = 13, fontWeight = "semibold", color = "on_surface", flexGrow = 1 }),
+			ui.glyph({ name = showMore and "chevron-up" or "chevron-down", size = 16, color = QUIET }),
 		}),
-		ui.column({ visible = showMore, gap = 12 }, rows),
-	})
+	}
+	if showMore then
+		if common.supports(state, "charge_limit") then
+			table.insert(children, ui.column({ gap = 8 }, {
+				sectionTitle("panel.battery"),
+				group({ toggleRow("charge_limit", "settings_ui.charge_limit", "settings_ui.charge_limit_caption") }),
+			}))
+		end
+		local access = accessibilitySection()
+		if access ~= nil then
+			table.insert(children, access)
+		end
+		table.insert(children, aboutSection())
+	end
+	return ui.column({ gap = 16 }, children)
 end
 
 local function disconnectedBody()
@@ -500,9 +587,11 @@ local function disconnectedBody()
 		hintKey = "hint.connecting"
 	end
 	local children = {
-		ui.glyph({ name = s == "bluetooth_off" and "bluetooth-off" or "device-airpods", size = 40, color = "on_surface_variant" }),
-		ui.label({ text = common.statusText(state), fontSize = 15, fontWeight = "semibold", color = "on_surface" }),
-		ui.label({ text = noctalia.tr(hintKey), fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 4, maxWidth = 320 }),
+		ui.column({ width = 72, height = 72, radius = 36, fill = WELL, align = "center", justify = "center" }, {
+			ui.glyph({ name = s == "bluetooth_off" and "bluetooth-off" or "device-airpods", size = 34, color = QUIET }),
+		}),
+		ui.label({ text = common.statusText(state), fontSize = 16, fontWeight = "semibold", color = "on_surface" }),
+		ui.label({ text = noctalia.tr(hintKey), fontSize = 13, color = QUIET, textAlign = "center", maxLines = 4, maxWidth = 320 }),
 	}
 	if type(state.error) == "string" and state.error ~= "" then
 		table.insert(children, ui.label({ text = state.error, fontSize = 11, color = "error", textAlign = "center", maxLines = 3, maxWidth = 320 }))
@@ -511,14 +600,14 @@ local function disconnectedBody()
 		table.insert(children, ui.button({
 			text = noctalia.tr("panel.retry"),
 			glyph = "refresh",
-			variant = "outline",
+			variant = "primary",
 			controlSize = "sm",
 			onClick = function()
 				common.send("reconnect")
 			end,
 		}))
 	end
-	return card(children, { align = "center", padding = 24, gap = 10 })
+	return card(children, { align = "center", padding = 28, gap = 12 })
 end
 
 -- ── render ─────────────────────────────────────────────────────────────────
@@ -557,22 +646,15 @@ function render()
 
 	local subtitle = connected and (state.product or "AirPods") or common.statusText(state)
 	panel.render(ui.scroll({ flexGrow = 1 }, {
-		ui.column({ gap = 12, padding = 12 }, {
-			ui.row({ align = "center", gap = 12 }, {
-				ui.column({ width = 34, height = 34, radius = 17, fill = connected and "primary_container" or CARD, align = "center", justify = "center" }, {
-					ui.glyph({
-						name = state.family == "max" and "headphones" or "device-airpods",
-						size = 19,
-						color = connected and "on_primary_container" or "on_surface_variant",
-					}),
-				}),
-				ui.column({ flexGrow = 1, gap = 2 }, {
-					ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 16, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
-					ui.label({ text = subtitle, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
+		ui.column({ gap = 16, padding = 12 }, {
+			ui.row({ align = "center", gap = 12, paddingH = 4 }, {
+				ui.column({ flexGrow = 1, gap = 1 }, {
+					ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
+					ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
 				}),
 				ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
 			}),
-			ui.column({ gap = 12 }, body),
+			ui.column({ gap = 18 }, body),
 		}),
 	}))
 end
