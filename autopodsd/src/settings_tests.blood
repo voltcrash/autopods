@@ -1,0 +1,39 @@
+namespace settings
+
+test "every setting has a name of its own and is found by it" {
+    for i in 0..TABLE.len() { assert find(TABLE[i].name) == .Some(i) }
+    assert find("bogus") == .None
+}
+
+test "wire values and names map both ways" {
+    assert name_of(MODES, 4) == .Some("adaptive") && value_of(MODES, "adaptive") == .Some(4)
+    assert name_of(HOLD_ACTIONS, 5) == .Some("siri") && name_of(HOLD_ACTIONS, 2) == .None
+    assert value_of(CYCLE_BITS, "loud") == .None
+}
+
+test "unknown products fall back to plain AirPods" {
+    assert product(0x2027).name == "AirPods Pro 3" && product(0x2027).family == "pro"
+    assert product(0).name == "AirPods" && product(0).family == "buds"
+    assert !known_product(0) && known_product(0x200a)
+}
+
+test "values keep their first place and survive a round trip" {
+    let v = Values.new()
+    v.put("mic_mode", text("left"))
+    v.put("allow_off", .Bool { on: false })
+    v.put("listening_cycle", .List { items: ["anc", "off"] })
+    v.put("mic_mode", text("right"))
+    v.put("tone_volume", .Num { n: 80 })
+    let w = std.json.Writer.new()
+    v.write(mut w)
+    let saved = w.finish()
+    assert saved == "{\"mic_mode\":\"right\",\"allow_off\":false,\"listening_cycle\":[\"anc\",\"off\"],\"tone_volume\":80}"
+    assert Values.parse(saved).entries == v.entries
+}
+
+test "unreadable saved values are left out" {
+    assert Values.parse(b"not json").entries.len() == 0
+    assert Values.parse(b"[1]").entries.len() == 0
+    let v = Values.parse(b"{\"a\":null,\"b\":[1],\"c\":true,\"d\":{}}")
+    assert v.entries.len() == 1 && v.get("c") is .Some(_)
+}
