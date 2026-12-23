@@ -317,6 +317,10 @@ noctalia.state.watch(common.COMMAND_KEY, function(cmd)
 		return
 	end
 	local verb = cmd.args[1]
+	if verb == "release" then
+		letGo()
+		return
+	end
 	run(cmd.args, verb == "cycle" or verb == "mode")
 end)
 
@@ -327,6 +331,8 @@ end)
 --   noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
 --   noctalia msg plugin voltcrash/autopods:service all audio profile headset
 --   noctalia msg plugin voltcrash/autopods:service all rename Desk Pods
+--   noctalia msg plugin voltcrash/autopods:service all reconnect
+--   noctalia msg plugin voltcrash/autopods:service all release
 function onIpc(event, payload)
 	local args = { event }
 	if type(payload) == "string" and payload ~= "" then
@@ -339,6 +345,8 @@ function onIpc(event, payload)
 		run({ "rename", noctalia.string.trim(type(payload) == "string" and payload or "") }, false)
 	elseif event == "cycle" or event == "mode" or event == "set" or event == "reconnect" or event == "audio" then
 		run(args, event == "cycle" or event == "mode")
+	elseif event == "release" then
+		letGo()
 	elseif event == "toggle-panel" then
 		noctalia.togglePanel(common.PANEL_ID)
 	end
