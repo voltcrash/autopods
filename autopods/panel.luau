@@ -340,9 +340,9 @@ local function controlsSection()
 		for _, m in ipairs(common.availableModes(state)) do
 			table.insert(tiles, cycleTile(m, cycle))
 		end
-		table.insert(rows, ui.column({ gap = 6, tooltip = caption("listening_cycle", "settings_ui.listening_cycle_caption") }, {
-			ui.label({ text = noctalia.tr("settings_ui.listening_cycle"), fontSize = 13, color = "on_surface" }),
-			ui.row({ gap = 4 }, tiles),
+		table.insert(rows, ui.column({ gap = 10, tooltip = caption("listening_cycle", "settings_ui.listening_cycle_caption") }, {
+			ui.row({ align = "center", gap = 12 }, { badge(GLYPH.listening_cycle, false), rowTitle("settings_ui.listening_cycle") }),
+			ui.row({ gap = 6 }, tiles),
 		}))
 	end
 	if common.supports(state, "volume_swipe") then
@@ -357,7 +357,7 @@ local function controlsSection()
 	if #rows == 0 then
 		return nil
 	end
-	return ui.column({ gap = 8 }, { sectionTitle("panel.controls"), card(rows) })
+	return ui.column({ gap = 8 }, { sectionTitle("panel.controls"), group(rows) })
 end
 
 local function audioSection()
