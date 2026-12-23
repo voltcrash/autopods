@@ -175,3 +175,6 @@ test "keeps trying, and says why it fails once" {
         assert p.next_deadline(now + 90 * sys.SEC) == now + RETRY
     }
 }
+
+/// The level the provider was last asked to show.
+pub fn Provider.level(p: Provider) -> Option<u8> { if p.tried is .Some(w) { .Some(w.level) } else { .None } }

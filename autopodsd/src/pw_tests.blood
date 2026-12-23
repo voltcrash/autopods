@@ -143,7 +143,7 @@ fn Server.metadata(s: Server, object: u32, subject: i32, key: Option<str>, value
 }
 
 /// A client connected to a server the test plays, past the first sync.
-fn connected() -> (Client, Server) needs { sys.C, std.sys.Env, std.sys.Stdio } fails { std.os.Errno, std.Malformed } {
+fn connected() -> (Client, Server) needs { sys.C } fails { std.os.Errno, std.Malformed } {
     let fds = sys.pair(sys.SOCK_STREAM)?
     let p = Client.new()
     p.fd = fds.0
@@ -361,4 +361,12 @@ test "only a broken connection counts as an error" {
         assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: PipeWire connection lost: why\n"
         sys.close_fd(s.fd)
     }
+}
+
+/// A client that never connects, showing `graph`.
+pub fn offline(move graph: audio.Graph) -> Client {
+    let p = Client.new()
+    p.graph = graph
+    p.next_try = 0xffff_ffff_ffff_ffff
+    p
 }
