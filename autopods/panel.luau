@@ -174,15 +174,14 @@ local function batteryRing(labelKey, glyph, p, where)
 	end
 	local color = low and "error" or (stale and QUIET or "primary")
 	local known = level ~= nil
+	local shown = charging and "bolt" or glyph
+	local size = 24
 	return ui.column({ flexGrow = 1, gap = 8, align = "center" }, {
 		-- The glyph follows the ring in the column and is drawn up into its middle.
 		ui.column({ width = RING, height = RING, align = "center", gap = 0 }, {
 			ui.ring({ progress = known and level / 100 or 0, fill = color, track = TRACK, thickness = 5, width = RING, height = RING }),
-			ui.glyph({
-				name = charging and "bolt" or glyph,
-				size = 24,
-				color = low and "error" or (charging and "primary" or (known and "on_surface" or QUIET)),
-				translateY = -(RING + 24) / 2,
+			ui.column({ translateY = -(RING + size) / 2 }, {
+				icon(shown, size, low and "error" or (charging and "primary" or (known and "on_surface" or QUIET))),
 			}),
 		}),
 		ui.column({ gap = 1, align = "center" }, {
