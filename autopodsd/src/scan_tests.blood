@@ -1,0 +1,161 @@
+namespace scan
+
+pub bundle Bench = { requests.Bench, std.sys.Stdio.Capture }
+
+const PODS: str = "74:77:86:2D:57:28"
+const NOW: u64 = 1000 * sys.SEC
+
+fn target() -> Option<Target> { .Some(Target { keys: ble.KEYS, address: PODS }) }
+
+/// A scanner on a bus the test plays itself.
+fn scanner() -> (Scanner, bus.Bus) needs { sys.C } fails { std.os.Errno } {
+    let f = requests.fake()?
+    let s = Scanner.new()
+    s.requests = f.0
+    (s, f.1)
+}
+
+/// Writes ManufacturerData as BlueZ sends it, inside a device's properties.
+fn write_props(mut e: dbus.Encoder, data: [u8]) {
+    let props = e.begin_array(8)
+    e.align(8)
+    e.text("ManufacturerData")
+    e.signature("a{qv}")
+    let companies = e.begin_array(8)
+    e.align(8)
+    e.byte(0x4c)
+    e.byte(0)
+    e.signature("ay")
+    let bytes = e.begin_array(1)
+    for b in data { e.byte(b) }
+    e.end_array(bytes)
+    e.end_array(companies)
+    e.end_array(props)
+}
+
+fn changed(path: str, data: [u8]) -> dbus.Message {
+    let e = dbus.Encoder.new()
+    e.text(bluez.DEVICE)
+    write_props(mut e, data)
+    let gone = e.begin_array(4)
+    e.end_array(gone)
+    let m = dbus.Message { kind: dbus.SIGNAL, path: path.clone(), interface: "org.freedesktop.DBus.Properties", member: "PropertiesChanged" }
+    m.with("sa{sv}as", e)
+}
+
+fn added(path: str, data: [u8]) -> dbus.Message {
+    let e = dbus.Encoder.new()
+    e.text(path)
+    let interfaces = e.begin_array(8)
+    e.align(8)
+    e.text(bluez.DEVICE)
+    write_props(mut e, data)
+    e.end_array(interfaces)
+    let m = dbus.Message { kind: dbus.SIGNAL, path: "/", interface: "org.freedesktop.DBus.ObjectManager", member: "InterfacesAdded" }
+    m.with("oa{sa{sv}}", e)
+}
+
+fn object_of(address: str) -> str { "/org/bluez/hci0/dev_${address.replace_ascii_byte(':', '_')}" }
+
+fn level(s: Scanner) -> str {
+    let .Some(seen) = s.seen else { return "none" }
+    if seen.case.charging { "${seen.case.level}% charging" } else { "${seen.case.level}%" }
+}
+
+/// Lets the fake BlueZ list the AirPods on `adapter`.
+fn list(mut far: bus.Bus, adapter: str) needs { sys.C } fails { std.os.Errno, std.NotFound } {
+    let asked = requests.received(mut far)?
+    let device: Option<bluez.Remote> = .Some(bluez.device(PODS, true, true, "", "Pods"))
+    let m = bluez.answer([bluez.Object { path: "$adapter/dev_74_77_86_2D_57_28", powered: false, device }])
+    m.reply_to = asked.serial
+    let _ = far.send(m)?
+}
+
+test "reads the case from the AirPods' broadcasts only" {
+    provide { Bench } {
+        let f = scanner()?
+        let s = f.0
+        let far = f.1
+        let path = object_of(ble.private_address(ble.KEYS.irk, 1, 2, 3))
+        let data = ble.broadcast(ble.KEYS, ble.payload(0x80 | 54))
+        let _ = far.send(changed(path, data.view_of()))?
+        s.read(NOW)
+        assert level(s) == "none" // nothing wanted yet
+        s.want = target()
+        let _ = far.send(changed("/org/bluez/hci0/dev_11_22_33_44_55_66", data.view_of()))?
+        let _ = far.send(changed(path, [0x10, 0x02, 0x0b, 0x1c]))?
+        s.read(NOW)
+        assert level(s) == "none"
+        let _ = far.send(changed(path, data.view_of()))?
+        s.read(NOW)
+        assert level(s) == "54% charging"
+        let _ = far.send(added(path, ble.broadcast(ble.KEYS, ble.payload(53)).view_of()))?
+        s.read(NOW + 1)
+        assert level(s) == "53%"
+        assert s.seen == Option.Some(Seen { case: ble.CaseReading { level: 53, charging: false }, at: NOW + 1 })
+        s.stop()
+        far.close()
+    }
+}
+
+test "asks BlueZ for a scan and repeats it" {
+    provide { Bench } {
+        let f = scanner()?
+        let s = f.0
+        let far = f.1
+        s.sync(target(), NOW)
+        s.sync(target(), NOW + RETRY) // still waiting
+        list(mut far, "/org/bluez/hci0")?
+        s.read(NOW)
+        let filter = requests.received(mut far)?
+        assert filter.path == "/org/bluez/hci0" && filter.member == "SetDiscoveryFilter"
+        let entries = filter.args()?
+        assert entries[0].text_at("Transport") == "le" && entries[0].flag_at("DuplicateData")
+        let _ = far.send(requests.reply(filter))?
+        s.read(NOW)
+        let start = requests.received(mut far)?
+        assert start.member == "StartDiscovery"
+        let _ = far.send(requests.reply(start))?
+        s.read(NOW)
+        assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: scanning for the AirPods' broadcasts\n"
+        assert s.next_deadline(NOW + 99 * sys.SEC) == NOW + RESCAN
+
+        // Later the AirPods are on another adapter: the first one stops scanning.
+        s.sync(target(), NOW + RESCAN)
+        list(mut far, "/org/bluez/hci1")?
+        s.read(NOW + RESCAN)
+        let stop = requests.received(mut far)?
+        assert stop.path == "/org/bluez/hci0" && stop.member == "StopDiscovery"
+        let again = requests.received(mut far)?
+        assert again.path == "/org/bluez/hci1" && again.member == "SetDiscoveryFilter"
+        let _ = far.send(requests.reply(again))?
+        s.read(NOW + RESCAN)
+        let _ = far.send(requests.refusal(requests.received(mut far)?, "org.bluez.Error.InProgress", "busy"))?
+        s.read(NOW + RESCAN)
+        assert std.sys.Stdio.Capture.stderr_text()?.count("\n") == 1 // already scanning is fine
+
+        // Not wanted any more: leaving the bus ends the scan.
+        s.sync(.None, NOW)
+        assert !s.requests.bus.is_open()
+        far.close()
+    }
+}
+
+test "a refused scan is tried again" {
+    provide { Bench } {
+        let f = scanner()?
+        let s = f.0
+        let far = f.1
+        s.sync(target(), NOW)
+        list(mut far, "/org/bluez/hci0")?
+        s.read(NOW)
+        let _ = far.send(requests.refusal(requests.received(mut far)?, "org.bluez.Error.NotReady", "Resource Not Ready"))?
+        s.read(NOW)
+        assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: could not scan for the AirPods' broadcasts: Resource Not Ready\n"
+        assert s.next_deadline(NOW + 99 * sys.SEC) == NOW + RETRY
+        far.close()
+        s.read(NOW)
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("broadcast scanner: ")
+        assert !s.requests.bus.is_open()
+    }
+}
