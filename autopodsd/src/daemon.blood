@@ -59,6 +59,8 @@ pub struct Daemon {
     connect_error: str,
     /// BlueZ is disconnecting the AirPods, for a release.
     releasing: bool,
+    /// The address of the paired AirPods while none are connected, or "".
+    paired: str,
     aliases: alias.Aliases,
     battery: provider.Provider,
     scanner: scan.Scanner,
@@ -104,6 +106,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         connecting: false,
         connect_error: "",
         releasing: false,
+        paired: "",
         aliases: alias.Aliases.new(),
         battery: provider.Provider.new(),
         scanner: scan.Scanner.new(),
@@ -187,6 +190,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     } else {
         d.status = if d.powered { "no_device" } else { "bluetooth_off" }
         d.error = d.connect_error.clone()
+        d.paired = if bluez.pick_paired(objects, d.prefer) is .Some(p) { p.device.address.clone() } else { "" }
         d.next_discover = sys.now() + DISCOVER
     }
     d.emit(false)
