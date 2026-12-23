@@ -127,6 +127,10 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
   battery, and reads the PipeWire graph for the audio card. Each change you make runs `bin/autopodsd <command>`, which
   passes it to the running helper. The helper finds, connects and renames the AirPods through BlueZ, and runs `wpctl`
   for the audio profile and setting. The plugin makes no network requests.
+- **Heart rate.** On AirPods with a heart rate sensor, the panel shows your live heart rate and the last two hours
+  while **Heart rate sensing** is on. The AirPods measure all the time while the panel is open, and for a few seconds
+  every 5 minutes otherwise, because measuring uses their battery. The readings stay in the helper's memory. They are
+  never written to disk, and are gone when you turn sensing off or restart the shell.
 - **Files written.** Remembered settings (`<address>.json`), the name you gave the AirPods (`<address>.alias`) and
   their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `$XDG_STATE_HOME/autopods/`
   (`~/.local/state/autopods/` by default). Deleting that folder clears what the plugin remembers; the AirPods keep
