@@ -124,13 +124,6 @@ pub fn listen_unix(path: str) -> i32 needs { C } fails { std.os.Errno } {
     fd
 }
 
-/// Two connected sockets of `kind`.
-pub fn pair(kind: i32) -> (i32, i32) needs { C } fails { std.os.Errno } {
-    let fds: [i32; 2] = [-1; 2]
-    C.socketpair(std.os.AF_UNIX, kind | std.os.SOCK_CLOEXEC, 0, mut fds)?;
-    (fds[0], fds[1])
-}
-
 /// One `send` that never blocks and never raises SIGPIPE.
 pub fn send_now(fd: i32, data: [u8]) -> u64 needs { C } fails { std.os.Errno } {
     C.send(fd, data, std.os.MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()

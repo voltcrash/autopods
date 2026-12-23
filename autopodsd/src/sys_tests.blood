@@ -1,5 +1,12 @@
 namespace sys
 
+/// Two connected sockets of `kind`.
+pub fn pair(kind: i32) -> (i32, i32) needs { C } fails { std.os.Errno } {
+    let fds: [i32; 2] = [-1; 2]
+    C.socketpair(std.os.AF_UNIX, kind | std.os.SOCK_CLOEXEC, 0, mut fds)?;
+    (fds[0], fds[1])
+}
+
 test "a line is read whole, and the end of the stream ends it" {
     provide { C } {
         let p = pair(SOCK_STREAM)?
