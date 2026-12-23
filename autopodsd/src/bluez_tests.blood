@@ -1,0 +1,147 @@
+namespace bluez
+
+const PODS: str = "74:77:86:2D:57:28"
+
+/// A connected or paired device as BlueZ shows it.
+pub fn device(address: str, connected: bool, aap: bool, modalias: str, alias: str) -> Remote {
+    Remote {
+        address: address.clone(),
+        alias: alias.clone(),
+        name: "Name",
+        modalias: std.text.ascii_lower_str(modalias),
+        adapter: "/org/bluez/hci0",
+        connected,
+        paired: false,
+        aap,
+    }
+}
+
+fn on(path: str, move device: Remote) -> Object { Object { path: path.clone(), powered: false, device: .Some(device) } }
+
+pub fn adapter(powered: bool) -> Object { Object { path: "/org/bluez/hci0", powered, device: .None } }
+
+fn address(found: Option<proto.Device>) -> str { if found is .Some(d) { d.address.clone() } else { "none" } }
+
+fn path_of(found: Option<Paired>) -> str {
+    if found is .Some(p) { if p.connected { "${p.path} connected" } else { p.path.clone() } } else { "none" }
+}
+
+/// A `GetManagedObjects` answer listing `objects`.
+pub fn answer(objects: Vec<Object>) -> dbus.Message {
+    let e = dbus.Encoder.new()
+    let all = e.begin_array(8)
+    for o in objects {
+        e.align(8)
+        e.text(o.path)
+        let interfaces = e.begin_array(8)
+        e.align(8)
+        if o.device is .Some(d) {
+            e.text(DEVICE)
+            let props = e.begin_array(8)
+            e.text_entry("Address", "s", d.address)
+            e.text_entry("Alias", "s", d.alias)
+            e.text_entry("Name", "s", d.name)
+            e.text_entry("Modalias", "s", d.modalias)
+            e.text_entry("Adapter", "o", d.adapter)
+            e.bool_entry("Connected", d.connected)
+            e.bool_entry("Paired", d.paired)
+            e.align(8)
+            e.text("UUIDs")
+            e.signature("as")
+            let uuids = e.begin_array(4)
+            e.text("00001124-0000-1000-8000-00805f9b34fb")
+            if d.aap { e.text(std.text.ascii_upper_str(proto.AAP_UUID)) }
+            e.end_array(uuids)
+            e.end_array(props)
+        } else {
+            e.text(ADAPTER)
+            let props = e.begin_array(8)
+            e.bool_entry("Powered", o.powered)
+            e.end_array(props)
+        }
+        e.end_array(interfaces)
+    }
+    e.end_array(all)
+    dbus.Message { kind: dbus.RETURN }.with("a{oa{sa{sv}}}", e)
+}
+
+test "objects come out of BlueZ's answer in its order" {
+    let want: Vec<Object> = [adapter(true), on("/org/bluez/hci0/dev_1", device(PODS, true, true, "bluetooth:v004Cp2027d1", "Pods"))]
+    assert objects(answer(want)) == want
+    assert objects(dbus.Message { kind: dbus.RETURN }).is_empty()
+}
+
+test "finds AirPods by the AAP service or an Apple modalias" {
+    let o: Vec<Object> = [
+        adapter(true),
+        on("/d/keyboard", device("11:11:11:11:11:11", true, false, "usb:v046dp4023", "Keys")),
+        on("/d/off", device("22:22:22:22:22:22", false, true, "bluetooth:v004cp2027", "Old")),
+        on("/d/pods", device(PODS, true, false, "bluetooth:v004Cp2027d1234", "Pods")),
+        on("/d/beats", device("33:33:33:33:33:33", true, true, "", "")),
+    ]
+    assert any_powered(o)
+    assert pick(o, "") == .Some(proto.Device { address: PODS, name: "Pods", product: 0x2027 })
+    assert pick(o, "33:33:33:33:33:33") == .Some(proto.Device { address: "33:33:33:33:33:33", name: "Name", product: 0 })
+    assert pick(o, "99:99:99:99:99:99") == .None
+    assert address(pick(o, std.text.ascii_lower_str(PODS))) == PODS
+}
+
+test "an unknown Apple product needs the service" {
+    let o: Vec<Object> = [adapter(false), on("/d/mouse", device("44:44:44:44:44:44", true, false, "bluetooth:v004cp0269", "Mouse"))]
+    assert pick(o, "") == .None && !any_powered(o)
+}
+
+test "picks the paired AirPods to connect" {
+    let pods = Remote { paired: true, ..device(PODS, false, false, "bluetooth:v004Cp2027d242F", "Pods") }
+    let other = Remote { paired: true, ..device("33:33:33:33:33:33", false, true, "", "") }
+    let o: Vec<Object> = [
+        adapter(true),
+        on("/k", Remote { paired: true, ..device("11:11:11:11:11:11", true, false, "usb:v046dp4023", "Keys") }),
+        on("/s", device("22:22:22:22:22:22", false, true, "", "Stranger")), // seen nearby, never paired
+        on("/p", pods.clone()),
+        on("/o", other.clone()),
+    ]
+    assert pick_paired(o, "") == .Some(Paired {
+        path: "/p",
+        device: proto.Device { address: PODS, name: "Pods", product: 0x2027 },
+        connected: false,
+    })
+    assert path_of(pick_paired(o, "33:33:33:33:33:33")) == "/o"
+    assert pick_paired(o, "99:99:99:99:99:99") == .None
+    assert pick_paired(o, "22:22:22:22:22:22") == .None // not paired
+    // Connected AirPods come first.
+    o[4] = on("/o", Remote { connected: true, ..other })
+    assert path_of(pick_paired(o, "")) == "/o connected"
+    // Nothing to connect while the adapter is off.
+    o[0] = adapter(false)
+    assert pick_paired(o, "") == .None
+}
+
+test "finds the device paths for an address" {
+    let o: Vec<Object> = [
+        on("/org/bluez/hci0/dev_a", device(PODS, false, false, "", "Pods")),
+        on("/org/bluez/hci1/dev_a", device(PODS, true, false, "", "Pods")),
+        on("/org/bluez/hci0/dev_b", device("11:11:11:11:11:11", true, false, "", "Keys")),
+    ]
+    assert device_paths(o, "74:77:86:2d:57:28") .view_of() == ["/org/bluez/hci0/dev_a", "/org/bluez/hci1/dev_a"]
+    assert device_paths(o, "99:99:99:99:99:99").is_empty()
+    assert device_path(o, PODS) == .Some("/org/bluez/hci1/dev_a") // where they're connected
+    assert device_path(o, "99:99:99:99:99:99") == .None
+    assert adapter_of("/org/bluez/hci1/dev_a") == .Some("/org/bluez/hci1")
+    assert adapter_of("/org/bluez") == .None
+}
+
+test "connect errors read well" {
+    let unreachable = "Could not reach the AirPods. Take them out of the case and keep them close."
+    assert connect_error("br-connection-page-timeout\n") == unreachable
+    assert connect_error("Host is down") == unreachable
+    assert connect_error("Connection timed out") == unreachable
+    assert connect_error("br-connection-profile-unavailable") == "Could not connect the AirPods: br-connection-profile-unavailable"
+}
+
+test "product ids come from the modalias" {
+    assert modalias_product("bluetooth:v004cp2027d1234") == 0x2027
+    assert modalias_product("usb:v1d6bp0246d0558") == 0x0246
+    assert modalias_product("bluetooth:v004c") == 0
+    assert modalias_product("bluetooth:v004cpzz") == 0
+}
