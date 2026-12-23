@@ -119,6 +119,29 @@ test "decodes battery, ears and speaking" {
     }
 }
 
+test "tells which device the AirPods play for" {
+    provide { Bench } {
+        let s = connected(pods())?.0
+        s.own = ble.octets("60:3E:5F:01:02:03")
+        assert s.source is .None && s.hosts == 0
+        // Two of the three devices they know are connected.
+        assert s.handle(packet("040004002e00 010203 aabbccddeeff0207 1122334455660001 603e5f0102030200")?.view_of())
+        assert s.hosts == 2
+        assert !s.handle(packet("040004002e00 010203 aabbccddeeff0207 1122334455660001 603e5f0102030200")?.view_of())
+        assert s.handle(packet("040004002e00 010203 aabbccddeeff0207 1122334455")?.view_of()) // cut short
+        assert s.hosts == 1
+        // Addresses come the other way round here.
+        assert s.handle(packet("040004000e00 0302015f3e60 02")?.view_of())
+        assert s.source == Option.Some(Source { here: true, call: false })
+        assert !s.handle(packet("040004000e00 0302015f3e60 02")?.view_of())
+        assert s.handle(packet("040004000e00 ffeeddccbbaa 01")?.view_of())
+        assert s.source == Option.Some(Source { here: false, call: true })
+        assert s.handle(packet("040004000e00 000000000000 00")?.view_of())
+        assert s.source is .None
+        assert !s.handle(packet("040004000e00 0302")?.view_of())
+    }
+}
+
 test "a truncated battery report keeps its whole entries" {
     provide { Bench } {
         let s = Session.new(pods())
@@ -428,9 +451,9 @@ test "the snapshot offers unreported settings" {
         assert same(s.shown().assumed, ALL_ASSUMED[2..])
         let snap = snapshot(s)?
         if snap is .Object { keys, .. } {
-            assert keys[0] == "connected" && keys[13] == "assumed"
+            assert keys[0] == "connected" && keys[15] == "assumed"
         }
-        assert snap.len() == 14
+        assert snap.len() == 16
     }
 }
 
@@ -441,7 +464,7 @@ test "an unknown product falls back" {
         w.begin_object()
         s.write(mut w, .None)
         w.end_object()
-        assert w.finish() == "{\"connected\":false,\"address\":\"AA:BB:CC:DD:EE:FF\",\"name\":\"AirPods\",\"product\":\"AirPods\",\"family\":\"buds\",\"model\":\"\",\"firmware\":\"\",\"serial\":\"\",\"battery\":{},\"ear\":{},\"speaking\":false,\"settings\":{},\"supported\":[],\"assumed\":[]}"
+        assert w.finish() == "{\"connected\":false,\"address\":\"AA:BB:CC:DD:EE:FF\",\"name\":\"AirPods\",\"product\":\"AirPods\",\"family\":\"buds\",\"model\":\"\",\"firmware\":\"\",\"serial\":\"\",\"battery\":{},\"ear\":{},\"speaking\":false,\"hosts\":0,\"source\":null,\"settings\":{},\"supported\":[],\"assumed\":[]}"
     }
 }
 
