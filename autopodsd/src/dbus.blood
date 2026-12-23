@@ -1,0 +1,421 @@
+/// The D-Bus wire format and a connection to the system bus: what the helper needs to talk to
+/// BlueZ, spoken directly over the bus's Unix socket.
+///
+/// Only little-endian messages are read. Every sender on the bus is on this machine, and both
+/// architectures the helper is built for are little-endian.
+namespace dbus
+
+// ── Values ───────────────────────────────────────────────────────────────────
+
+/// A decoded value. Variants are unwrapped, integers and booleans widened.
+@derive(std.Eq)
+pub enum Value {
+    Num { n: u64 },
+    Text { text: str },
+    /// An array of bytes.
+    Bytes { data: Vec<u8> },
+    /// Any other array, or a struct.
+    List { items: Vec<Value> },
+    /// A dictionary, in the sender's order.
+    Map { entries: Vec<Entry> },
+}
+
+@derive(std.Eq)
+pub struct Entry {
+    pub key: Value,
+    pub value: Value,
+}
+
+/// The entry of a dictionary keyed by text.
+pub fn Value.get(v: Value, key: str) -> Option<view Value> {
+    if v is .Map { entries } {
+        for i in 0..entries.len() {
+            if entries[i].key is .Text { text } { if text == key { return .Some(entries[i].value) } }
+        }
+    }
+    .None
+}
+
+/// The text under `key`, or "".
+pub fn Value.text_at(v: Value, key: str) -> str {
+    if v.get(key) is .Some(found) { if found is .Text { text } { return text.clone() } }
+    ""
+}
+
+/// Whether the boolean under `key` is there and true.
+pub fn Value.flag_at(v: Value, key: str) -> bool {
+    if v.get(key) is .Some(found) { if found is .Num { n } { return n != 0 } }
+    false
+}
+
+pub fn Value.as_text(v: Value) -> str {
+    if v is .Text { text } { text.clone() } else { "" }
+}
+
+// ── Decoding ─────────────────────────────────────────────────────────────────
+
+/// Deeper nesting than the D-Bus specification allows is refused.
+const MAX_DEPTH: u64 = 64
+
+fn bad() -> std.Malformed { std.Malformed { at: 0 } }
+
+/// A read position in `data`, and one in the signature that describes it.
+@derive(Copy)
+struct Cursor {
+    at: u64,
+    sig: u64,
+}
+
+fn align(mut c: Cursor, data: [u8], to: u64) fails { std.Malformed } {
+    c.at = (c.at + to - 1) / to * to
+    if c.at > data.len() { fail bad() }
+}
+
+/// A little-endian integer of `size` bytes, aligned to its size.
+fn read_int(mut c: Cursor, data: [u8], size: u64) -> u64 fails { std.Malformed } {
+    align(mut c, data, size)?
+    if c.at + size > data.len() { fail bad() }
+    let n: u64 = 0
+    for i in 0..size { n = n | (data[c.at + i].to_u64() << (8 * i)) }
+    c.at += size
+    n
+}
+
+/// `len` bytes of text and the NUL after them.
+fn read_text(mut c: Cursor, data: [u8], len: u64) -> str fails { std.Malformed } {
+    if len >= data.len() - c.at { fail bad() }
+    let text = std.text.from_utf8_slice(data[c.at..c.at + len])?
+    c.at += len + 1
+    text
+}
+
+/// The alignment of a type, by its first signature character.
+fn alignment(code: u8) -> u64 {
+    match code {
+        'y' | 'g' | 'v' => 1,
+        'n' | 'q' => 2,
+        'x' | 't' | 'd' | '(' | '{' => 8,
+        _ => 4,
+    }
+}
+
+/// The end of the complete type that starts at `from` in `sig`.
+fn type_end(sig: [u8], from: u64) -> u64 fails { std.Malformed } {
+    let at = from
+    while at < sig.len() && sig[at] == 'a' { at += 1 }
+    if at >= sig.len() { fail bad() }
+    if sig[at] != '(' && sig[at] != '{' { return at + 1 }
+    let depth: u64 = 0
+    while at < sig.len() {
+        if sig[at] == '(' || sig[at] == '{' { depth += 1 }
+        if sig[at] == ')' || sig[at] == '}' {
+            depth -= 1
+            if depth == 0 { return at + 1 }
+        }
+        at += 1
+    }
+    fail bad()
+}
+
+fn read(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails { std.Malformed } {
+    if depth > MAX_DEPTH || c.sig >= sig.len() { fail bad() }
+    let code = sig[c.sig]
+    c.sig += 1
+    match code {
+        'y' => .Num { n: read_int(mut c, data, 1)? },
+        'n' | 'q' => .Num { n: read_int(mut c, data, 2)? },
+        'b' | 'i' | 'u' | 'h' => .Num { n: read_int(mut c, data, 4)? },
+        'x' | 't' | 'd' => .Num { n: read_int(mut c, data, 8)? },
+        's' | 'o' => {
+            let len = read_int(mut c, data, 4)?
+            .Text { text: read_text(mut c, data, len)? }
+        },
+        'g' => {
+            let len = read_int(mut c, data, 1)?
+            .Text { text: read_text(mut c, data, len)? }
+        },
+        'v' => {
+            let len = read_int(mut c, data, 1)?
+            let inner = read_text(mut c, data, len)?
+            let at = Cursor { at: c.at, sig: 0 }
+            let value = read(mut at, data, inner, depth + 1)?
+            c.at = at.at
+            value
+        },
+        '(' => {
+            align(mut c, data, 8)?
+            let items: Vec<Value> = []
+            loop {
+                if c.sig >= sig.len() { fail bad() }
+                if sig[c.sig] == ')' { break }
+                items.push(read(mut c, data, sig, depth + 1)?)
+            }
+            c.sig += 1
+            .List { items }
+        },
+        'a' => read_array(mut c, data, sig, depth)?,
+        _ => fail bad(),
+    }
+}
+
+fn read_array(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails { std.Malformed } {
+    let after = type_end(sig, c.sig)?
+    let element = sig[c.sig]
+    let len = read_int(mut c, data, 4)?
+    align(mut c, data, alignment(element))?
+    if len > data.len() - c.at { fail bad() }
+    let end = c.at + len
+    let out: Value = match element {
+        'y' => {
+            let bytes = data[c.at..end].to_vec()
+            c.at = end
+            .Bytes { data: bytes }
+        },
+        '{' => {
+            let entries: Vec<Entry> = []
+            while c.at < end {
+                align(mut c, data, 8)?
+                let item = Cursor { at: c.at, sig: c.sig + 1 }
+                let key = read(mut item, data, sig, depth + 1)?
+                let value = read(mut item, data, sig, depth + 1)?
+                entries.push(Entry { key, value })
+                c.at = item.at
+            }
+            .Map { entries }
+        },
+        _ => {
+            let items: Vec<Value> = []
+            while c.at < end {
+                let item = c
+                items.push(read(mut item, data, sig, depth + 1)?)
+                c.at = item.at
+            }
+            .List { items }
+        },
+    }
+    if c.at != end { fail bad() }
+    c.sig = after
+    out
+}
+
+/// The values `sig` describes at the start of `data`.
+pub fn decode(data: [u8], sig: str) -> Vec<Value> fails { std.Malformed } {
+    let c = Cursor { at: 0, sig: 0 }
+    let out: Vec<Value> = []
+    while c.sig < sig.len() { out.push(read(mut c, data, sig, 0)?) }
+    out
+}
+
+// ── Encoding ─────────────────────────────────────────────────────────────────
+
+/// Builds a message body or header, aligned from its own start.
+pub struct Encoder {
+    pub out: std.bytes.Bytes,
+}
+
+/// An array whose length is written once it is known.
+@derive(Copy)
+pub struct OpenArray {
+    len_at: u64,
+    start: u64,
+}
+
+pub fn Encoder.new() -> Encoder { Encoder { out: std.bytes.Bytes.new() } }
+
+pub fn Encoder.align(mut e: Encoder, to: u64) {
+    while e.out.len() % to != 0 { e.out.push_byte(0) }
+}
+
+pub fn Encoder.byte(mut e: Encoder, n: u8) { e.out.push_byte(n) }
+
+pub fn Encoder.u32(mut e: Encoder, n: u32) {
+    e.align(4)
+    e.out.push_u32_le(n)
+}
+
+pub fn Encoder.text(mut e: Encoder, s: str) {
+    e.u32(s.len().to_u32())
+    e.out.push_str(s)
+    e.out.push_byte(0)
+}
+
+pub fn Encoder.signature(mut e: Encoder, sig: str) {
+    e.out.push_byte(sig.len().to_u8())
+    e.out.push_str(sig)
+    e.out.push_byte(0)
+}
+
+/// Opens an array of elements aligned to `to`.
+pub fn Encoder.begin_array(mut e: Encoder, to: u64) -> OpenArray {
+    e.u32(0)
+    let len_at = e.out.len() - 4
+    e.align(to)
+    OpenArray { len_at, start: e.out.len() }
+}
+
+pub fn Encoder.end_array(mut e: Encoder, a: OpenArray) {
+    e.out.put_u32_le(a.len_at, (e.out.len() - a.start).to_u32())
+}
+
+/// A dictionary entry `key` whose value is a variant holding text of type `sig` ("s" or "o").
+pub fn Encoder.text_entry(mut e: Encoder, key: str, sig: str, value: str) {
+    e.align(8)
+    e.text(key)
+    e.signature(sig)
+    e.text(value)
+}
+
+pub fn Encoder.byte_entry(mut e: Encoder, key: str, value: u8) {
+    e.align(8)
+    e.text(key)
+    e.signature("y")
+    e.byte(value)
+}
+
+pub fn Encoder.bool_entry(mut e: Encoder, key: str, value: bool) {
+    e.align(8)
+    e.text(key)
+    e.signature("b")
+    e.u32(if value { 1 } else { 0 })
+}
+
+// ── Messages ─────────────────────────────────────────────────────────────────
+
+pub const CALL: u8 = 1
+pub const RETURN: u8 = 2
+pub const ERROR: u8 = 3
+pub const SIGNAL: u8 = 4
+
+pub const NO_REPLY: u8 = 1
+
+/// One message. Header fields that don't apply are empty.
+pub struct Message {
+    pub kind: u8,
+    pub flags: u8 = 0,
+    pub serial: u32 = 0,
+    /// The serial this answers, or 0.
+    pub reply_to: u32 = 0,
+    pub path: str = "",
+    pub interface: str = "",
+    pub member: str = "",
+    pub error: str = "",
+    pub destination: str = "",
+    pub sender: str = "",
+    pub signature: str = "",
+    pub body: Vec<u8> = [],
+}
+
+pub fn Message.call(destination: str, path: str, interface: str, member: str) -> Message {
+    Message {
+        kind: CALL,
+        path: path.clone(),
+        interface: interface.clone(),
+        member: member.clone(),
+        destination: destination.clone(),
+    }
+}
+
+/// The same message carrying `body`, whose type is `signature`.
+pub fn Message.with(move m: Message, signature: str, move body: Encoder) -> Message {
+    m.signature = signature.clone()
+    m.body = body.out.into_vec()
+    m
+}
+
+pub fn Message.args(m: Message) -> Vec<Value> fails { std.Malformed } { decode(m.body, m.signature)? }
+
+/// Why a call failed, from its error reply: the message, or the error's name.
+pub fn Message.error_text(m: Message) -> str {
+    let args = m.args() ?? []
+    let text = if args.is_empty() { "" } else { args[0].as_text() }
+    if text.is_empty() { m.error.clone() } else { text }
+}
+
+fn header_text(mut e: Encoder, field: u8, sig: str, value: str) {
+    if value.is_empty() { return }
+    e.align(8)
+    e.byte(field)
+    e.signature("$sig")
+    if sig == "g" { e.signature(value) } else { e.text(value) }
+}
+
+pub fn Message.encode(m: Message) -> std.bytes.Bytes {
+    let e = Encoder.new()
+    e.byte('l')
+    e.byte(m.kind)
+    e.byte(m.flags)
+    e.byte(1)
+    e.u32(m.body.len().to_u32())
+    e.u32(m.serial)
+    let fields = e.begin_array(8)
+    header_text(mut e, 1, "o", m.path)
+    header_text(mut e, 2, "s", m.interface)
+    header_text(mut e, 3, "s", m.member)
+    header_text(mut e, 4, "s", m.error)
+    if m.reply_to != 0 {
+        e.align(8)
+        e.byte(5)
+        e.signature("u")
+        e.u32(m.reply_to)
+    }
+    header_text(mut e, 6, "s", m.destination)
+    header_text(mut e, 7, "s", m.sender)
+    header_text(mut e, 8, "g", m.signature)
+    e.end_array(fields)
+    e.align(8)
+    e.out.push_bytes(m.body.view_of())
+    let Encoder { out } = move e
+    out
+}
+
+/// The longest message the D-Bus specification allows.
+const MAX_MESSAGE: u64 = 128 * 1024 * 1024
+
+fn u32_at(data: [u8], at: u64) -> u64 {
+    data[at].to_u64() | (data[at + 1].to_u64() << 8) | (data[at + 2].to_u64() << 16) | (data[at + 3].to_u64() << 24)
+}
+
+/// The length of the message at the start of `data`, or nothing until enough of it has arrived.
+fn message_len(data: [u8]) -> Option<u64> fails { std.Malformed } {
+    if data.len() < 16 { return .None }
+    if data[0] != 'l' || data[3] != 1 { fail bad() }
+    let fields = u32_at(data, 12)
+    let len = (16 + fields + 7) / 8 * 8 + u32_at(data, 4)
+    if len > MAX_MESSAGE { fail bad() }
+    if len > data.len() { .None } else { .Some(len) }
+}
+
+/// The one message in `data`.
+fn parse(data: [u8]) -> Message fails { std.Malformed } {
+    let fields = u32_at(data, 12)
+    let body_at = (16 + fields + 7) / 8 * 8
+    let m = Message { kind: data[1], flags: data[2], serial: u32_at(data, 8).to_u32(), body: data[body_at..].to_vec() }
+    let c = Cursor { at: 12, sig: 0 }
+    let header = read(mut c, data[..16 + fields], "a(yv)", 0)?
+    if header is .List { items } {
+        for item in items {
+            if item is .List { items: field } {
+                let code = if field[0] is .Num { n } { n } else { 0 }
+                match code {
+                    1 => m.path = field[1].as_text(),
+                    2 => m.interface = field[1].as_text(),
+                    3 => m.member = field[1].as_text(),
+                    4 => m.error = field[1].as_text(),
+                    5 => if field[1] is .Num { n } { m.reply_to = n.to_u32() },
+                    7 => m.sender = field[1].as_text(),
+                    8 => m.signature = field[1].as_text(),
+                    _ => (),
+                }
+            }
+        }
+    }
+    m
+}
+
+/// Takes the message at the front of `unread`, once all of it is there.
+pub fn take(mut unread: std.bytes.Bytes) -> Option<Message> fails { std.Malformed } {
+    let .Some(len) = message_len(unread.view_of())? else { return .None }
+    let m = parse(unread.view_of()[..len])?
+    unread.consume(len)
+    .Some(m)
+}
