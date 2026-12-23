@@ -82,16 +82,16 @@
     "low_battery_title": "AirPods battery low"
   },
   "panel": {
-    "about": "ABOUT",
-    "accessibility": "ACCESSIBILITY",
+    "about": "About",
+    "accessibility": "Accessibility",
     "assumed": "(Not reported by the AirPods; showing the last value set here, or Apple's default.)",
-    "audio": "AUDIO",
-    "audio_link": "AUDIO QUALITY",
-    "controls": "CONTROLS",
+    "audio": "Audio",
+    "audio_link": "Audio quality",
+    "controls": "Controls",
     "cycle_add": "Add to the press-and-hold cycle",
     "cycle_remove": "Remove from the press-and-hold cycle",
-    "listening_mode": "LISTENING MODE",
-    "more": "MORE SETTINGS",
+    "listening_mode": "Listening mode",
+    "more": "More settings",
     "retry": "Reconnect",
     "speaking": "You're talking, media is lowered",
     "title": "autopods"
