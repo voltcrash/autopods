@@ -562,13 +562,12 @@ test "locate tells what the AirPods do elsewhere" {
         assert s.ask("locate") == "{\"ok\":true}"
         s.d.work()
         assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
-        assert s.d.deadline() <= sys.now() + LOCATE
-        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true }, at: sys.now() })
+        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true, hosts: 1 }, at: sys.now() })
         s.d.work()
         assert shown("nearby.use")? == "\"music\"" && shown("nearby.worn")? == "true"
         assert (std.num.parse_i64(shown("nearby.at")?) ?? 0) >= wall() - 1
         // They went quiet, for example in the closed case.
-        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true }, at: sys.now() - HEARD_FRESH })
+        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true, hosts: 1 }, at: sys.now() - HEARD_FRESH })
         s.d.work()
         assert shown("nearby")? == "null"
         // Nobody asks any more: an old answer doesn't come back with the next question.

@@ -80,14 +80,17 @@ test "reads how the AirPods are used" {
     let data: Vec<u8> = [b for b in broadcast(KEYS, payload(0xff)).view_of()]
     // The status is the 10th byte: after the "nearby" record, type, length, prefix and model.
     for case in [
-        (0x00u8, 0x03u8, "\"use\":\"none\",\"worn\":true"),
-        (0x04u8, 0x09u8, "\"use\":\"idle\",\"worn\":true"),
-        (0x08u8, 0x23u8, "\"use\":\"idle\",\"worn\":true"),
-        (0x05u8, 0x2bu8, "\"use\":\"music\",\"worn\":true"),
-        (0x06u8, 0x01u8, "\"use\":\"call\",\"worn\":false"),
-        (0x09u8, 0x55u8, "\"use\":\"music\",\"worn\":false"),
-        (0x07u8, 0x75u8, "\"use\":\"ringing\",\"worn\":false"),
-        (0x42u8, 0x00u8, "\"use\":\"other\",\"worn\":false"),
+        (0x00u8, 0x03u8, "\"use\":\"none\",\"worn\":true,\"hosts\":0"),
+        (0x04u8, 0x09u8, "\"use\":\"idle\",\"worn\":true,\"hosts\":1"),
+        (0x08u8, 0x23u8, "\"use\":\"idle\",\"worn\":true,\"hosts\":2"),
+        (0x05u8, 0x2bu8, "\"use\":\"music\",\"worn\":true,\"hosts\":1"),
+        (0x09u8, 0x55u8, "\"use\":\"music\",\"worn\":false,\"hosts\":2"),
+        (0x06u8, 0x01u8, "\"use\":\"call\",\"worn\":false,\"hosts\":1"),
+        (0x0au8, 0x03u8, "\"use\":\"call\",\"worn\":true,\"hosts\":2"),
+        (0x07u8, 0x75u8, "\"use\":\"ringing\",\"worn\":false,\"hosts\":1"),
+        (0x0bu8, 0x75u8, "\"use\":\"ringing\",\"worn\":false,\"hosts\":2"),
+        (0x01u8, 0x00u8, "\"use\":\"other\",\"worn\":false,\"hosts\":0"),
+        (0x42u8, 0x00u8, "\"use\":\"other\",\"worn\":false,\"hosts\":0"),
     ] {
         data[14] = case.0
         data[9] = case.1

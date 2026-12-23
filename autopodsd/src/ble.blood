@@ -42,6 +42,8 @@ pub struct Presence {
     pub usage: Use,
     /// Whether an AirPod is in an ear.
     pub worn: bool,
+    /// How many devices they are connected to, as far as we know.
+    pub hosts: u8,
 }
 
 /// `at` is when they said so, in seconds since 1970.
@@ -56,6 +58,7 @@ pub fn Presence.write(p: Presence, mut w: std.json.Writer, at: i64) {
         .Other => "other",
     })
     w.field_bool("worn", p.worn)
+    w.field_u64("hosts", p.hosts.to_u64())
     w.key("at")
     w.i64(at)
     w.end_object()
@@ -145,17 +148,23 @@ pub fn case_battery(keys: Keys, address: str, data: [u8]) -> Option<CaseReading>
 pub fn presence(keys: Keys, address: str, data: [u8]) -> Option<Presence> {
     let .Some(at) = payload_at(data) else { return .None }
     if !resolves(keys.irk, address) { return .None }
-    let usage: Use = match data[at - 1].to_i32() {
-        0 => .Nothing,
-        // 8 is what they send some time after an iPhone paused.
-        4 | 8 => .Idle,
-        // Some call 9 "hanging up", but an iPhone that plays music for a while sends it too.
-        5 | 9 => .Music,
-        6 => .Call,
-        7 => .Ringing,
-        _ => .Other,
+    // Two bits for what they do, and above those the number of devices: 5 is music with one
+    // device connected, 9 with two.
+    let state = data[at - 1]
+    let hosts = state >> 2
+    let usage: Use = if state == 0 {
+        .Nothing
+    } else if hosts == 0 || hosts > 2 {
+        .Other
+    } else {
+        match (state & 3).to_i32() {
+            0 => .Idle,
+            1 => .Music,
+            2 => .Call,
+            _ => .Ringing,
+        }
     }
-    .Some(Presence { usage, worn: data[at - 6] & IN_EAR != 0 })
+    .Some(Presence { usage, worn: data[at - 6] & IN_EAR != 0, hosts: if usage is .Other { 0 } else { hosts } })
 }
 
 /// "/org/bluez/hci0/dev_6C_EF_A2_9B_B4_95" -> "6C:EF:A2:9B:B4:95".
