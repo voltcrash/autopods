@@ -17,8 +17,8 @@ const PROBE_IDLE: u64 = 10 * sys.SEC
 const PROBE_WAIT: u64 = 3 * sys.SEC
 /// A case reading older than this is shown as the last known level.
 const CASE_FRESH: u64 = 30 * sys.SEC
-/// How long to listen for AirPods that aren't connected after someone asks where they are.
-const LOCATE: u64 = 30 * sys.SEC
+/// How long to listen for AirPods that aren't connected after someone asks where they are, at most.
+const LOCATE_S: u64 = 30
 /// A broadcast older than this no longer says how they are used. BlueZ often passes on only one
 /// every 10 seconds.
 const HEARD_FRESH: u64 = 25 * sys.SEC
@@ -531,9 +531,11 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
             return control.done()
         },
         "locate" => {
+            let seconds = if request.args.is_empty() { LOCATE_S } else { std.num.parse_u64(request.args[0]) ?? 0 }
+            if seconds == 0 || seconds > LOCATE_S { return control.failed("locate takes 1 to $LOCATE_S seconds") }
             // Connected AirPods are here.
             if !d.session.connected() {
-                d.locate_until = sys.now() + LOCATE
+                d.locate_until = sys.now() + seconds * sys.SEC
                 d.scanner.restart()
             }
             return control.finish(control.ok_writer(false), false)

@@ -573,9 +573,12 @@ test "locate tells what the AirPods do elsewhere" {
         s.list([bluez.adapter(true), paired()])?
         s.d.work()
         assert s.d.scanner.want is .None // nobody asks
+        for seconds in ["0", "31", "soon"] { assert s.error("locate $seconds") == "locate takes 1 to 30 seconds" }
+        assert s.ask("locate 5") == "{\"ok\":true}" && s.d.locate_until <= sys.now() + 5 * sys.SEC
         assert s.ask("locate") == "{\"ok\":true}"
         s.d.work()
         assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
+        assert s.d.deadline() <= sys.now() + LOCATE_S * sys.SEC
         s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true, hosts: 1 }, at: sys.now() })
         s.d.work()
         assert shown("nearby.use")? == "\"music\"" && shown("nearby.worn")? == "true"
