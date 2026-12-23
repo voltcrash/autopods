@@ -1,0 +1,190 @@
+/// The libc calls the helper makes itself: packet and stream sockets, polling, signals and the
+/// few file calls that need a mode or a lock. Everything else goes through `std.sys`.
+namespace sys
+
+/// `struct pollfd`.
+@derive(Copy)
+@repr(C)
+pub struct PollFd {
+    pub fd: i32,
+    pub events: i16,
+    pub revents: i16,
+}
+
+/// Raw libc. Socket addresses, paths and signal sets cross as plain bytes, laid out by the
+/// helpers below, so no C struct definition is needed for them.
+pub extern service C {
+    fn socket(domain: i32, kind: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket";
+    fn socketpair(domain: i32, kind: i32, proto: i32, @ptr mut fds: [i32]) -> i32 fails { std.os.Errno } = "socketpair";
+    fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect";
+    fn bind(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "bind";
+    fn listen(fd: i32, backlog: i32) -> i32 fails { std.os.Errno } = "listen";
+    fn accept4(fd: i32, addr: u64, len: u64, flags: i32) -> i32 fails { std.os.Errno } = "accept4";
+    fn getsockopt(fd: i32, level: i32, name: i32, @ptr mut value: [i32], @ptr mut len: [u32]) -> i32 fails { std.os.Errno } = "getsockopt";
+    fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send";
+    fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv";
+    fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read";
+    fn write(fd: i32, data: [u8]) -> i64 fails { std.os.Errno } = "write";
+    fn close(fd: i32) -> i32 = "close";
+    fn poll(@ptr mut fds: [PollFd], count: u64, timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll";
+    fn open(@ptr path: [u8], flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open";
+    fn chmod(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "chmod";
+    fn unlink(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "unlink";
+    fn rename(@ptr from: [u8], @ptr to: [u8]) -> i32 fails { std.os.Errno } = "rename";
+    fn flock(fd: i32, how: i32) -> i32 fails { std.os.Errno } = "flock";
+    fn sigprocmask(how: i32, @ptr set: [u64], old: u64) -> i32 fails { std.os.Errno } = "sigprocmask";
+    fn signalfd(fd: i32, @ptr set: [u64], flags: i32) -> i32 fails { std.os.Errno } = "signalfd";
+    fn prctl(option: i32, ...arg: u64) -> i32 = "prctl";
+    fn getpid() -> i32 = "getpid";
+    fn getppid() -> i32 = "getppid";
+    fn getuid() -> u32 = "getuid";
+}
+
+/// Not an errno: a wait of our own ran out. Reads "timed out".
+pub const TIMED_OUT: i32 = -1
+/// Not an errno: the text wasn't a Bluetooth address.
+pub const BAD_ADDRESS: i32 = -2
+
+pub const SOCK_STREAM: i32 = 1
+pub const SOCK_SEQPACKET: i32 = 5
+const MSG_DONTWAIT: i32 = 0x40
+const PR_SET_PDEATHSIG: i32 = 1
+const SIG_BLOCK: i32 = 0
+
+/// The two failures that only mean "try again".
+pub fn interrupted(e: std.os.Errno) -> bool { e.code == std.os.EINTR }
+pub fn would_block(e: std.os.Errno) -> bool { e.code == std.os.EAGAIN }
+
+/// Now, in nanoseconds on a clock that never jumps.
+pub fn now() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() }
+
+pub const MS: u64 = 1_000_000
+pub const SEC: u64 = 1_000_000_000
+
+pub fn sleep_ms(ms: u64) needs { std.sys.Clock } {
+    std.sys.Clock.sleep(std.time.nanos(ms * MS))
+}
+
+/// `path` as a C string.
+pub fn cpath(path: str) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(path.len() + 1)
+    out.push_str(path)
+    out.push_byte(0)
+    out
+}
+
+pub fn close_fd(fd: i32) needs { C } {
+    let _ = C.close(fd)
+}
+
+/// Closes `fd` if it is open and marks it closed.
+pub fn close(mut fd: i32) needs { C } {
+    if fd >= 0 { close_fd(fd) }
+    fd = -1
+}
+
+/// Waits up to `timeout_ms` for `events` on `fd`. Fails `TIMED_OUT` when nothing happened.
+pub fn wait(fd: i32, events: i16, timeout_ms: u64) needs { C } fails { std.os.Errno } {
+    let fds: [PollFd; 1] = [PollFd { fd, events, revents: 0 }]
+    loop {
+        let ready = try { C.poll(mut fds, 1, timeout_ms.to_i32())? } catch {
+            std.os.Errno { code } => if code == std.os.EINTR { -1 } else { fail std.os.Errno { code } }
+        }
+        if ready > 0 { return }
+        if ready == 0 { fail std.os.Errno { code: TIMED_OUT } }
+    }
+}
+
+/// `struct sockaddr_un` for `path`.
+fn unix_address(path: str) -> std.bytes.Bytes fails { std.os.Errno } {
+    if path.len() > 107 { fail std.os.Errno { code: std.os.EINVAL } }
+    let out = std.bytes.Bytes.with_capacity(110)
+    out.push_u16_le(std.os.AF_UNIX.to_u16())
+    out.push_str(path)
+    out.push_byte(0)
+    out
+}
+
+/// A stream connected to the Unix socket at `path`.
+pub fn connect_unix(path: str) -> i32 needs { C } fails { std.os.Errno } {
+    let addr = unix_address(path)?
+    let fd = C.socket(std.os.AF_UNIX, SOCK_STREAM | std.os.SOCK_CLOEXEC, 0)?
+    errdefer close_fd(fd)
+    C.connect(fd, addr.view_of(), addr.len().to_u32())?;
+    fd
+}
+
+/// Listens on a new Unix socket at `path`, without blocking on accept.
+pub fn listen_unix(path: str) -> i32 needs { C } fails { std.os.Errno } {
+    let addr = unix_address(path)?
+    let fd = C.socket(std.os.AF_UNIX, SOCK_STREAM | std.os.SOCK_CLOEXEC | std.os.SOCK_NONBLOCK, 0)?
+    errdefer close_fd(fd)
+    C.bind(fd, addr.view_of(), addr.len().to_u32())?;
+    C.listen(fd, 128)?;
+    fd
+}
+
+/// Two connected sockets of `kind`.
+pub fn pair(kind: i32) -> (i32, i32) needs { C } fails { std.os.Errno } {
+    let fds: [i32; 2] = [-1; 2]
+    C.socketpair(std.os.AF_UNIX, kind | std.os.SOCK_CLOEXEC, 0, mut fds)?;
+    (fds[0], fds[1])
+}
+
+/// One `send` that never blocks and never raises SIGPIPE.
+pub fn send_now(fd: i32, data: [u8]) -> u64 needs { C } fails { std.os.Errno } {
+    C.send(fd, data, std.os.MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64()
+}
+
+/// Sends all of `data` on a stream, waiting up to `timeout_ms` each time the peer's buffer is full.
+pub fn send_all(fd: i32, data: [u8], timeout_ms: u64) needs { C } fails { std.os.Errno } {
+    let at: u64 = 0
+    while at < data.len() {
+        at += try { send_now(fd, data[at..])? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN { wait(fd, std.os.POLLOUT, timeout_ms)? }
+                else if code != std.os.EINTR { fail std.os.Errno { code } }
+                0
+            }
+        }
+    }
+}
+
+/// One `recv` that never blocks. 0 means the peer closed.
+pub fn recv_now(fd: i32, mut buf: [u8]) -> u64 needs { C } fails { std.os.Errno } {
+    C.recv(fd, mut buf, MSG_DONTWAIT)?.to_u64()
+}
+
+/// Reads up to and including the first newline, or to the end of the stream, or `cap` bytes.
+/// Waits up to `timeout_ms` for each piece.
+pub fn read_line(fd: i32, timeout_ms: u64, cap: u64) -> std.bytes.Bytes needs { C } fails { std.os.Errno } {
+    let out = std.bytes.Bytes.new()
+    let buf: [u8; 4096] = [0; 4096]
+    while out.len() < cap {
+        wait(fd, std.os.POLLIN, timeout_ms)?
+        let n = try { recv_now(fd, mut buf)? } catch {
+            std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { continue } else { fail std.os.Errno { code } }
+        }
+        if n == 0 { break }
+        let take = std.num.min(n, cap - out.len())
+        for i in 0..take {
+            out.push_byte(buf[i])
+            if buf[i] == '\n' { return out }
+        }
+    }
+    out
+}
+
+/// Turns SIGTERM and SIGINT into readable events on the returned descriptor, so the daemon's loop
+/// can remove its socket on the way out.
+pub fn catch_signals() -> i32 needs { C } fails { std.os.Errno } {
+    let set: [u64; 16] = [0; 16]
+    set[0] = (1u64 << (std.os.SIGTERM - 1).to_u64()) | (1u64 << (std.os.SIGINT - 1).to_u64())
+    C.sigprocmask(SIG_BLOCK, set, 0)?;
+    C.signalfd(-1, set, std.os.SFD_NONBLOCK_CLOEXEC)?
+}
+
+/// Get SIGTERM when the shell that started us dies.
+pub fn die_with_parent() needs { C } {
+    let _ = C.prctl(PR_SET_PDEATHSIG, std.os.SIGTERM.to_u64())
+}
