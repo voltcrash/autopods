@@ -61,6 +61,27 @@ local function rowTitle(titleKey)
 	return ui.label({ text = noctalia.tr(titleKey), fontSize = 13, color = "on_surface", flexGrow = 1, maxLines = 1 })
 end
 
+local GLYPH = {
+	conversation_awareness = "messages",
+	personalized_volume = "adjustments-horizontal",
+	sleep_detection = "zzz",
+	ear_detection = "ear",
+	in_case_tone = "bell",
+	heart_rate = "heartbeat",
+	charge_limit = "battery-eco",
+	hold_left = "hand-finger",
+	hold_right = "hand-finger",
+	listening_cycle = "repeat",
+	volume_swipe = "arrows-vertical",
+	allow_off = "circle-off",
+	one_bud_anc = "device-airpods",
+	tone_volume = "volume",
+	press_speed = "hand-click",
+	press_hold_duration = "clock",
+	volume_swipe_interval = "arrows-vertical",
+	mic_mode = "microphone",
+}
+
 local function caption(name, captionKey)
 	local text = noctalia.tr(captionKey)
 	if common.isAssumed(state, name) then
@@ -72,7 +93,8 @@ end
 local function toggleRow(name, titleKey, captionKey)
 	local value = common.setting(state, name)
 	return ui.row({ key = "row-" .. name, align = "center", gap = 12, tooltip = caption(name, captionKey) }, {
-		ui.label({ text = noctalia.tr(titleKey), fontSize = 13, color = "on_surface", flexGrow = 1, maxLines = 1 }),
+		badge(GLYPH[name], value == true),
+		rowTitle(titleKey),
 		ui.toggle({
 			key = "toggle-" .. name,
 			checked = value == true,
