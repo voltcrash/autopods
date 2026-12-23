@@ -427,6 +427,9 @@ local function heartReading(h)
 			}),
 		}),
 	}
+	if lost then
+		table.insert(children, ui.label({ text = noctalia.tr("heart.no_reading_hint"), fontSize = 12, color = QUIET, maxLines = 2 }))
+	end
 	return ui.column({ key = "heart-reading", gap = 8 }, children)
 end
 
