@@ -2,7 +2,7 @@ namespace alias
 
 pub bundle Bench = { requests.Bench, std.sys.Stdio.Capture }
 
-const PODS: str = "74:77:86:2D:57:28"
+const PODS: str = "70:11:22:AB:CD:EF"
 
 /// Answers the helper's `GetManagedObjects` with `paths`, each one the AirPods.
 fn list(mut far: bus.Bus, paths: [str]) needs { sys.C } fails { std.os.Errno, std.NotFound } {

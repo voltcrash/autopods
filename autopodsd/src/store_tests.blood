@@ -1,6 +1,6 @@
 namespace store
 
-const ADDR: str = "74:77:86:2D:57:28"
+const ADDR: str = "70:11:22:AB:CD:EF"
 
 /// A state directory of its own on the real disk, for one test.
 pub fn temp_state() -> str needs { sys.C, std.sys.Clock, std.sys.Env.TestControl, std.sys.Fs } fails { std.sys.IoError } {
@@ -19,7 +19,7 @@ test "settings and the alias come back" {
         let v = settings.Values.new()
         v.put("allow_off", .Bool { on: true })
         save_settings(ADDR, v)
-        assert std.sys.Fs.read_text("/state/autopods/7477862d5728.json")? == "{\"allow_off\":true}"
+        assert std.sys.Fs.read_text("/state/autopods/701122abcdef.json")? == "{\"allow_off\":true}"
         assert load_settings(ADDR).entries == v.entries
         save_alias(ADDR, "Desk Pods")
         assert load_alias(ADDR) == .Some("Desk Pods")
@@ -40,12 +40,12 @@ test "broadcast keys are stored privately" {
         let dir = temp_state()?
         assert load_keys(ADDR) is .None
         // A readable temp file left behind by a crash doesn't leak them.
-        std.sys.Fs.write("$dir/autopods/7477862d5728.keys.tmp", std.bytes.of_str("old"))?
+        std.sys.Fs.write("$dir/autopods/701122abcdef.keys.tmp", std.bytes.of_str("old"))?
         save_keys(ADDR, ble.KEYS)
         assert load_keys(ADDR) == .Some(ble.KEYS)
-        let st = std.sys.Fs.stat("$dir/autopods/7477862d5728.keys")?
+        let st = std.sys.Fs.stat("$dir/autopods/701122abcdef.keys")?
         assert (st.mode & 0o777) == 0o600
-        assert std.sys.Fs.read_text("$dir/autopods/7477862d5728.keys")?.starts_with("{\"irk\":\"11223344")
+        assert std.sys.Fs.read_text("$dir/autopods/701122abcdef.keys")?.starts_with("{\"irk\":\"11223344")
         std.sys.Fs.remove_tree(dir)?
     }
 }

@@ -6,7 +6,7 @@ const BTPROTO_L2CAP: i32 = 0
 const SOL_SOCKET: i32 = 1
 const SO_ERROR: i32 = 4
 
-/// BlueZ's `struct sockaddr_l2` for `address` ("74:77:86:2D:57:28") and `psm`: family, PSM, the
+/// BlueZ's `struct sockaddr_l2` for `address` ("70:11:22:AB:CD:EF") and `psm`: family, PSM, the
 /// address least significant byte first, channel 0 and address type BR/EDR.
 fn socket_address(address: str, psm: u16) -> [u8; 14] fails { std.os.Errno } {
     let .Some(octets) = ble.octets(address) else { fail std.os.Errno { code: sys.BAD_ADDRESS } }

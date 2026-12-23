@@ -1,12 +1,12 @@
 namespace l2cap
 
 test "the address matches BlueZ's sockaddr_l2" {
-    let a = socket_address("74:77:86:2D:57:28", 0x1001)?
-    assert a == [31, 0, 0x01, 0x10, 0x28, 0x57, 0x2d, 0x86, 0x77, 0x74, 0, 0, 0, 0]
+    let a = socket_address("70:11:22:AB:CD:EF", 0x1001)?
+    assert a == [31, 0, 0x01, 0x10, 0xef, 0xcd, 0xab, 0x22, 0x11, 0x70, 0, 0, 0, 0]
 }
 
 test "bad addresses are refused" {
-    for bad in ["74:77:86:2D:57", "74:77:86:2D:57:ZZ", "74:77:86:2D:57:280", ""] {
+    for bad in ["70:11:22:AB:CD", "70:11:22:AB:CD:ZZ", "70:11:22:AB:CD:EF0", ""] {
         let code = try { socket_address(bad, 1)?; 0 } catch { std.os.Errno { code } => code }
         assert code == sys.BAD_ADDRESS
     }

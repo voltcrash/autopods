@@ -1,6 +1,6 @@
 namespace bluez
 
-const PODS: str = "74:77:86:2D:57:28"
+const PODS: str = "70:11:22:AB:CD:EF"
 
 /// A connected or paired device as BlueZ shows it.
 pub fn device(address: str, connected: bool, aap: bool, modalias: str, alias: str) -> Remote {
@@ -123,7 +123,7 @@ test "finds the device paths for an address" {
         on("/org/bluez/hci1/dev_a", device(PODS, true, false, "", "Pods")),
         on("/org/bluez/hci0/dev_b", device("11:11:11:11:11:11", true, false, "", "Keys")),
     ]
-    assert device_paths(o, "74:77:86:2d:57:28") .view_of() == ["/org/bluez/hci0/dev_a", "/org/bluez/hci1/dev_a"]
+    assert device_paths(o, "70:11:22:ab:cd:ef") .view_of() == ["/org/bluez/hci0/dev_a", "/org/bluez/hci1/dev_a"]
     assert device_paths(o, "99:99:99:99:99:99").is_empty()
     assert device_path(o, PODS) == .Some("/org/bluez/hci1/dev_a") // where they're connected
     assert device_path(o, "99:99:99:99:99:99") == .None

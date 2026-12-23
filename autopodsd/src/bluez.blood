@@ -105,7 +105,7 @@ pub fn pick(objects: Vec<Object>, prefer: str) -> Option<proto.Device> {
 /// Paired AirPods that BlueZ can connect.
 @derive(std.Eq)
 pub struct Paired {
-    /// The BlueZ object path, e.g. /org/bluez/hci0/dev_74_77_86_2D_57_28.
+    /// The BlueZ object path, e.g. /org/bluez/hci0/dev_70_11_22_AB_CD_EF.
     pub path: str,
     pub device: proto.Device,
     pub connected: bool,

@@ -2,9 +2,9 @@ namespace provider
 
 pub bundle Bench = { requests.Bench, std.sys.Stdio.Capture }
 
-const PODS: str = "74:77:86:2D:57:28"
-const DEVICE: str = "/org/bluez/hci0/dev_74_77_86_2D_57_28"
-const OBJECT: str = "/org/noctalia/autopods/dev_74_77_86_2D_57_28"
+const PODS: str = "70:11:22:AB:CD:EF"
+const DEVICE: str = "/org/bluez/hci0/dev_70_11_22_AB_CD_EF"
+const OBJECT: str = "/org/noctalia/autopods/dev_70_11_22_AB_CD_EF"
 
 fn pods(level: u8) -> Option<Published> {
     .Some(Published { adapter: "/org/bluez/hci0", device: DEVICE, address: PODS, level })
@@ -64,7 +64,7 @@ test "unknown calls get errors" {
 test "introspection leads to the object" {
     assert xml("/")?.contains("<node name=\"org\"/>")
     assert xml("/org/noctalia")?.contains("<node name=\"autopods\"/>")
-    assert xml(ROOT)?.contains("<node name=\"dev_74_77_86_2D_57_28\"/>")
+    assert xml(ROOT)?.contains("<node name=\"dev_70_11_22_AB_CD_EF\"/>")
     assert xml(OBJECT)?.contains(PROVIDER)
 }
 

@@ -1,6 +1,6 @@
 namespace audio
 
-pub const ADDR: str = "74:77:86:2D:57:28"
+pub const ADDR: str = "70:11:22:AB:CD:EF"
 pub const DEVICE_ID: u32 = 9001
 
 fn node(state: str, pairs: [str]) -> Node {
@@ -37,7 +37,7 @@ pub fn fixture(mode: str, codec: str, autoswitch: str) -> Graph {
     g.devices.put(DEVICE_ID, Device { props, profiles, current: [current] })
     let classes: Vec<str> = if mode == "headset" { ["Audio/Sink", "Audio/Source"] } else { ["Audio/Sink"] }
     for i in 0..classes.len() {
-        g.nodes.put(DEVICE_ID + 1 + i.to_u32(), node("running", ["media.class", classes[i].clone(), "api.bluez5.address", ADDR, "api.bluez5.codec", codec.clone(), "node.name", "bluez.74_77_86_2D_57_28", "node.description", "AirPods Pro"]))
+        g.nodes.put(DEVICE_ID + 1 + i.to_u32(), node("running", ["media.class", classes[i].clone(), "api.bluez5.address", ADDR, "api.bluez5.codec", codec.clone(), "node.name", "bluez.70_11_22_AB_CD_EF", "node.description", "AirPods Pro"]))
     }
     let default = Metadata.new("default")
     default.set(SOURCE_KEY, "Spa:String:JSON", "{\"name\": \"effect_output.j313-mic\"}")
@@ -243,10 +243,10 @@ test "reads what pw-dump prints" {
           {"id": 79, "type": "PipeWire:Interface:Metadata", "props": {"metadata.name": "sm-settings"},
            "metadata": [{"subject": 0, "key": "bluetooth.autoswitch-to-headset-profile", "type": "Spa:String:JSON", "value": true}]},
           {"id": 5, "type": "PipeWire:Interface:Node", "info": {"state": "idle", "props": {"node.name": "mic", "node.description": "Mic", "object.id": 5}}},
-          {"id": 9, "type": "PipeWire:Interface:Device", "info": {"props": {"api.bluez5.address": "74:77:86:2D:57:28"},
+          {"id": 9, "type": "PipeWire:Interface:Device", "info": {"props": {"api.bluez5.address": "70:11:22:AB:CD:EF"},
            "params": {"EnumProfile": [{"index": 1, "name": "a2dp-sink", "priority": 130, "available": "yes"}],
                       "Profile": [{"index": 1, "name": "a2dp-sink"}]}}},
-          {"id": 11, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"api.bluez5.address": "74:77:86:2D:57:28",
+          {"id": 11, "type": "PipeWire:Interface:Node", "info": {"state": "running", "props": {"api.bluez5.address": "70:11:22:AB:CD:EF",
            "api.bluez5.codec": "aac", "media.class": "Audio/Sink", "node.name": "out"}}}
         ]
         """

@@ -53,7 +53,7 @@ test "only these AirPods' addresses resolve" {
     let other = KEYS.irk
     other[0] = other[0] ^ 1
     assert !resolves(other, a) // another device's IRK
-    assert !resolves(KEYS.irk, "74:77:86:2D:57:28") // a public address
+    assert !resolves(KEYS.irk, "70:11:22:AB:CD:EF") // a public address
     assert !resolves(KEYS.irk, "not an address")
     assert !resolves(KEYS.irk, "zz:34:56:00:00:00")
 }
@@ -69,7 +69,7 @@ test "ignores what isn't a case reading" {
     assert case_battery(KEYS, a, broadcast(KEYS, payload(0xff))) == .None // a bud outside the case doesn't know
     assert case_battery(KEYS, a, broadcast(KEYS, payload(0xfe))) == .None // "charging, 126%"
     let data = broadcast(KEYS, payload(0x32))
-    assert case_battery(KEYS, "74:77:86:2D:57:28", data) == .None // not from these AirPods
+    assert case_battery(KEYS, "70:11:22:AB:CD:EF", data) == .None // not from these AirPods
     assert case_battery(KEYS, a, data.view_of()[..20]) == .None // cut short
     assert case_battery(KEYS, a, b"\x10\x05\x01") == .None // no proximity record
     assert case_battery(KEYS, a, b"") == .None

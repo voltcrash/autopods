@@ -3,7 +3,7 @@ namespace proto
 /// Files in memory, an environment of the test's own, and real sockets.
 pub bundle Bench = { sys.C, std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Null }
 
-pub fn pods() -> Device { Device { address: "74:77:86:2D:57:28", name: "Pods", product: 0x2027 } }
+pub fn pods() -> Device { Device { address: "70:11:22:AB:CD:EF", name: "Pods", product: 0x2027 } }
 
 /// Bytes from hex, spaces ignored.
 pub fn packet(hex: str) -> std.bytes.Bytes fails { std.Malformed } {
@@ -294,7 +294,7 @@ test "off turns allow off on first" {
         assert sent(c.1) == ["0400040009003401000000", "0400040009000d01000000"]
         s.set("listening_mode", "off")?
         assert sent(c.1) == ["0400040009000d01000000"]
-        assert std.sys.Fs.read_text("/state/autopods/7477862d5728.json")? == "{\"allow_off\":true}"
+        assert std.sys.Fs.read_text("/state/autopods/701122abcdef.json")? == "{\"allow_off\":true}"
         s.close()
         sys.close_fd(c.1)
     }

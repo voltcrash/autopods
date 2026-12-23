@@ -2,7 +2,7 @@ namespace scan
 
 pub bundle Bench = { requests.Bench, std.sys.Stdio.Capture }
 
-const PODS: str = "74:77:86:2D:57:28"
+const PODS: str = "70:11:22:AB:CD:EF"
 const NOW: u64 = 1000 * sys.SEC
 
 fn target() -> Option<Target> { .Some(Target { keys: ble.KEYS, address: PODS }) }
@@ -66,7 +66,7 @@ fn level(s: Scanner) -> str {
 fn list(mut far: bus.Bus, adapter: str) needs { sys.C } fails { std.os.Errno, std.NotFound } {
     let asked = requests.received(mut far)?
     let device: Option<bluez.Remote> = .Some(bluez.device(PODS, true, true, "", "Pods"))
-    let m = bluez.answer([bluez.Object { path: "$adapter/dev_74_77_86_2D_57_28", powered: false, device }])
+    let m = bluez.answer([bluez.Object { path: "$adapter/dev_70_11_22_AB_CD_EF", powered: false, device }])
     m.reply_to = asked.serial
     let _ = far.send(m)?
 }
