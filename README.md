@@ -191,6 +191,8 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
 - **How often is my heart rate measured, and who sees it?**
   With **Heart rate sensing** on and an AirPod in your ear, the AirPods measure all the time while the panel is open, and for a few seconds every 5 minutes otherwise, because measuring uses their battery. A new measurement needs about 5 seconds to settle. The readings stay in the helper's memory: they are never written to disk or sent anywhere, and are gone when you turn sensing off or restart the shell.
+- **Why not stay connected to both, as with a Mac?**
+  AirPods only do that with computers that present an Apple Bluetooth vendor ID. That needs a root-owned BlueZ setting, and with recent AirPods firmware [the connection then drops again and again](https://github.com/librepods-org/librepods/issues/782). autopods moves the AirPods between your devices instead.
 - **Where does the plugin store local state?**
   Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/autopods/`. Delete this directory to reset saved state.
 - **Why aren't Hearing Aid or Loud Sound Reduction included?**
