@@ -27,7 +27,7 @@ local function sectionTitle(key)
 end
 
 local function card(children, props)
-	local p = { gap = 8, paddingH = 12, paddingV = 10, radius = 14, fill = CARD }
+	local p = { gap = 10, padding = 14, radius = 18, fill = CARD }
 	for k, v in pairs(props or {}) do
 		p[k] = v
 	end
