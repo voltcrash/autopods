@@ -1,0 +1,42 @@
+/// `autopodsd`: talks to AirPods over Apple's accessory protocol (AAP) on Linux.
+///
+/// Pure Blood with no C code of its own: the only foreign symbols are libc's socket, signal and
+/// file calls, all declared in `src/sys.blood`.
+Package {
+    name: "autopodsd"
+    version: "0.1.0"
+    src: "src"
+    entry: "autopodsd.main"
+    ffi: Ffi {
+        symbols: [
+            "accept4",
+            "bind",
+            "chmod",
+            "close",
+            "connect",
+            "flock",
+            "getpid",
+            "getppid",
+            "getsockopt",
+            "getuid",
+            "listen",
+            "open",
+            "poll",
+            "prctl",
+            "read",
+            "recv",
+            "rename",
+            "send",
+            "signalfd",
+            "sigprocmask",
+            "socket",
+            "socketpair",
+            "unlink",
+            "write",
+        ]
+    }
+    batches: [
+        Batch { name: "autopodsd", include: ["src/*.blood"], exclude: ["src/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["src/*_tests.blood"] }
+    ]
+}
