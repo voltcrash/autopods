@@ -1,0 +1,84 @@
+/// autopodsd - talk to AirPods over Apple's accessory protocol (AAP) on Linux.
+namespace autopodsd
+
+const HELP: str = """
+    autopodsd - talk to AirPods over Apple's accessory protocol (AAP) on Linux.
+
+    Two modes:
+
+      autopodsd daemon            Find the connected AirPods, open the AAP L2CAP
+                                 channel (PSM 0x1001) and keep it open. Prints one
+                                 JSON object per line on stdout whenever the state
+                                 changes (and a heartbeat every few seconds), and
+                                 accepts commands on a Unix socket.
+
+      autopodsd <command> ...     Client: send one command to the running daemon.
+          status                 print the current state as JSON
+          mode off|anc|transparency|adaptive
+          cycle                  next listening mode in the press-and-hold cycle
+          set <setting> <value>  e.g. set conversation_awareness on
+          rename <name>          rename the AirPods (up to 32 bytes)
+          settings               list the settings the connected device reported
+          reconnect              connect the paired AirPods over Bluetooth if
+                                 needed, then re-open the AAP connection
+          audio                  print the Bluetooth audio link (profile, codec, mic)
+          audio keep_quality on|off
+                                 on: stay in high-quality A2DP when an app uses the
+                                 mic, and record from the default (built-in) mic
+          audio profile a2dp|headset
+                                 switch now: a2dp = high-quality playback, no
+                                 AirPods mic; headset = AirPods mic, voice quality
+
+    The protocol is documented by the LibrePods project
+    (https://github.com/librepods-org/librepods, docs/). Only the packet layouts are
+    used here; no LibrePods code is included.
+
+    """
+
+/// The address after `--address`. None, or an empty one, means any AirPods.
+fn preferred(args: Vec<str>) -> str {
+    for i in 1..args.len() { if args[i - 1] == "--address" { return args[i].clone() } }
+    ""
+}
+
+fn run_daemon(args: Vec<str>) -> u8 needs { daemon.System } {
+    let signals = try { sys.catch_signals()? } catch {
+        std.os.Errno { code } => {
+            util.log("could not catch signals: ${util.strerror(std.os.Errno { code })}")
+            -1
+        }
+    }
+    sys.die_with_parent()
+    // A closed reader is an error to handle, not a reason to die.
+    std.sys.Process.ignore_sigpipe()
+    let socket = try { control.Socket.open()? } catch {
+        std.os.Errno { code } => {
+            util.log("could not listen on ${util.socket_path()}: ${util.error_text(std.os.Errno { code })}")
+            return 1
+        }
+    }
+    let d = daemon.Daemon.new(preferred(args), socket, signals)
+    d.run()
+    0
+}
+
+fn run(args: Vec<str>) -> u8 needs { daemon.System } {
+    let command = if args.is_empty() { "help" } else { args[0].clone() }
+    match command {
+        "-h" | "--help" | "help" => {
+            std.sys.Stdio.write_out(std.bytes.of_str("$HELP\n")) ?? return 1
+            0
+        },
+        "daemon" => run_daemon(args),
+        _ => {
+            let rest: Vec<str> = [a.clone() for a in args[1..]]
+            client.run(command, rest)
+        },
+    }
+}
+
+fn main() -> u8 {
+    provide { sys.C, std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        run(std.os.args())
+    }
+}
