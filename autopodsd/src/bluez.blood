@@ -1,0 +1,171 @@
+/// Finding the AirPods among BlueZ's objects, and putting its errors into words.
+namespace bluez
+
+pub const NAME: str = "org.bluez"
+pub const DEVICE: str = "org.bluez.Device1"
+pub const ADAPTER: str = "org.bluez.Adapter1"
+const APPLE_VENDOR: str = "v004c"
+
+/// What the helper reads of a `Device1`.
+@derive(std.Eq)
+pub struct Remote {
+    pub address: str,
+    pub alias: str,
+    pub name: str,
+    pub modalias: str,
+    /// The adapter's object path.
+    pub adapter: str,
+    pub connected: bool,
+    pub paired: bool,
+    /// Whether it offers the AAP service.
+    pub aap: bool,
+}
+
+/// One of BlueZ's objects: an adapter, a device or something else.
+@derive(std.Eq)
+pub struct Object {
+    pub path: str,
+    /// Whether it is an adapter that is switched on.
+    pub powered: bool,
+    pub device: Option<Remote>,
+}
+
+fn remote(props: dbus.Value) -> Remote {
+    let aap = false
+    if props.get("UUIDs") is .Some(uuids) {
+        if uuids is .List { items } {
+            for uuid in items { if uuid.as_text().eq_ignore_ascii_case(proto.AAP_UUID) { aap = true } }
+        }
+    }
+    Remote {
+        address: props.text_at("Address"),
+        alias: props.text_at("Alias"),
+        name: props.text_at("Name"),
+        modalias: std.text.ascii_lower_str(props.text_at("Modalias")),
+        adapter: props.text_at("Adapter"),
+        connected: props.flag_at("Connected"),
+        paired: props.flag_at("Paired") || props.flag_at("Bonded"),
+        aap,
+    }
+}
+
+/// BlueZ's objects out of a `GetManagedObjects` answer, in BlueZ's order.
+pub fn objects(answer: dbus.Message) -> Vec<Object> {
+    let args = answer.args() ?? return []
+    if args.is_empty() { return [] }
+    let out: Vec<Object> = []
+    if args[0] is .Map { entries } {
+        for e in entries {
+            let adapter = if e.value.get(ADAPTER) is .Some(props) { props.flag_at("Powered") } else { false }
+            let device: Option<Remote> = if e.value.get(DEVICE) is .Some(props) { .Some(remote(props)) } else { .None }
+            out.push(Object { path: e.key.as_text(), powered: adapter, device })
+        }
+    }
+    out
+}
+
+/// The product id from a lowercase modalias such as `bluetooth:v004cp2027d...`, or 0.
+fn modalias_product(modalias: str) -> u16 {
+    let at = modalias.find("p") ?? return 0
+    let end = std.num.min(at + 5, modalias.len())
+    (std.num.parse_u64_radix(modalias[at + 1..end], 16) ?? 0).to_u16()
+}
+
+/// The AirPods behind a device, or nothing for any other device: they offer the AAP service, or
+/// are an Apple product we know.
+fn airpods(dev: Remote) -> Option<proto.Device> {
+    let product = modalias_product(dev.modalias)
+    let known = dev.modalias.contains(APPLE_VENDOR) && settings.known_product(product)
+    if dev.address.is_empty() || !(dev.aap || known) { return .None }
+    let name = if !dev.alias.is_empty() { dev.alias.clone() } else if !dev.name.is_empty() { dev.name.clone() } else { "AirPods" }
+    .Some(proto.Device { address: dev.address.clone(), name, product })
+}
+
+/// Whether `address` is the preferred one. "" prefers none.
+fn wanted(address: str, prefer: str) -> bool {
+    prefer.is_empty() || address.eq_ignore_ascii_case(prefer)
+}
+
+/// Whether any adapter is switched on.
+pub fn any_powered(objects: Vec<Object>) -> bool {
+    for o in objects { if o.powered { return true } }
+    false
+}
+
+/// The connected AirPods: the preferred pair, or the first when there is no preference.
+pub fn pick(objects: Vec<Object>, prefer: str) -> Option<proto.Device> {
+    for o in objects {
+        let .Some(dev) = o.device else { continue }
+        if !dev.connected || !wanted(dev.address, prefer) { continue }
+        if airpods(dev) is .Some(found) { return .Some(found) }
+    }
+    .None
+}
+
+/// Paired AirPods that BlueZ can connect.
+@derive(std.Eq)
+pub struct Paired {
+    /// The BlueZ object path, e.g. /org/bluez/hci0/dev_74_77_86_2D_57_28.
+    pub path: str,
+    pub device: proto.Device,
+    pub connected: bool,
+}
+
+/// The paired AirPods to connect: on an adapter that is on, and connected ones first.
+pub fn pick_paired(objects: Vec<Object>, prefer: str) -> Option<Paired> {
+    for connected in [true, false] {
+        for o in objects {
+            let .Some(dev) = o.device else { continue }
+            if !dev.paired || dev.connected != connected || !wanted(dev.address, prefer) { continue }
+            let on = false
+            for a in objects { if a.path == dev.adapter && a.powered { on = true } }
+            if !on { continue }
+            if airpods(dev) is .Some(device) { return .Some(Paired { path: o.path.clone(), device, connected }) }
+        }
+    }
+    .None
+}
+
+/// The object paths of the devices with this address (one per adapter).
+pub fn device_paths(objects: Vec<Object>, address: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in objects {
+        let .Some(dev) = o.device else { continue }
+        if dev.address.eq_ignore_ascii_case(address) { out.push(o.path.clone()) }
+    }
+    out
+}
+
+/// The AirPods' object. Pairs known to several adapters use the one they're connected on.
+pub fn device_path(objects: Vec<Object>, address: str) -> Option<str> {
+    let known: Option<str> = .None
+    for o in objects {
+        let .Some(dev) = o.device else { continue }
+        if !dev.address.eq_ignore_ascii_case(address) { continue }
+        if dev.connected { return .Some(o.path.clone()) }
+        if known is .None { known = .Some(o.path.clone()) }
+    }
+    known
+}
+
+/// The adapter a device object belongs to.
+pub fn adapter_of(device: str) -> Option<str> {
+    let at = device.rfind("/dev_") ?? return .None
+    .Some(device[..at].clone())
+}
+
+/// Asks BlueZ for all its objects.
+pub fn get_objects() -> dbus.Message {
+    dbus.Message.call(NAME, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+}
+
+/// What to show for a failed `Device1.Connect`.
+pub fn connect_error(detail: str) -> str {
+    let lower = detail.lower()
+    for sign in ["page-timeout", "host is down", "timed out", "timeout"] {
+        if lower.contains(sign) {
+            return "Could not reach the AirPods. Take them out of the case and keep them close."
+        }
+    }
+    "Could not connect the AirPods: ${util.strip(detail)}"
+}
