@@ -21,6 +21,7 @@ const CASE_FRESH: u64 = 30 * sys.SEC
 const MIN_WAIT_MS: u64 = 10
 const BLUEZ_TIMEOUT_MS: u64 = 5000
 const CONNECT_TIMEOUT_MS: u64 = 30000
+const RELEASE_TIMEOUT_MS: u64 = 10000
 const SCHEMA: u64 = 1
 const NEVER: u64 = 0xffff_ffff_ffff_ffff
 
@@ -56,6 +57,8 @@ pub struct Daemon {
     connecting: bool,
     /// Why that failed, shown until the next attempt.
     connect_error: str,
+    /// BlueZ is disconnecting the AirPods, for a release.
+    releasing: bool,
     aliases: alias.Aliases,
     battery: provider.Provider,
     scanner: scan.Scanner,
@@ -100,6 +103,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         bluez: requests.Requests.new(),
         connecting: false,
         connect_error: "",
+        releasing: false,
         aliases: alias.Aliases.new(),
         battery: provider.Provider.new(),
         scanner: scan.Scanner.new(),
@@ -172,7 +176,7 @@ fn Daemon.discover(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
 /// BlueZ listed its devices: open the AAP channel if the AirPods are among them.
 fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     d.finding = false
-    if d.connecting || d.session.connected() { return }
+    if d.connecting || d.releasing || d.session.connected() { return }
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
     d.powered = bluez.any_powered(objects)
     let found: Option<proto.Device> = if d.powered { bluez.pick(objects, d.prefer) } else { .None }
@@ -258,6 +262,35 @@ fn Daemon.on_connected(mut d: Daemon, dev: proto.Device) needs { std.sys.Clock, 
     d.finish_connect("")
 }
 
+/// Disconnects the AirPods from this computer, so that another device can have them.
+fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
+    let address = d.session.dev.address.clone()
+    // The AirPods would go on measuring for the next device.
+    d.heart.stop(d.session.fd)
+    d.drop_session("released")
+    d.status = "no_device"
+    d.error = ""
+    d.releasing = true
+    d.bluez.ask(bluez.get_objects(), .ReleaseObjects { address }, BLUEZ_TIMEOUT_MS)
+    control.done()
+}
+
+fn Daemon.on_release_objects(mut d: Daemon, address: str, answer: requests.Answer) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let path: Option<str> = if answer.reply is .Some(m) { bluez.device_path(bluez.objects(m), address) } else { .None }
+    let .Some(device) = path else {
+        d.finish_release("BlueZ doesn't list them")
+        return
+    }
+    d.bluez.ask(dbus.Message.call(bluez.NAME, device, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
+}
+
+/// The release is over. After a failed one the search finds the AirPods still connected.
+fn Daemon.finish_release(mut d: Daemon, error: str) needs { std.sys.Clock, std.sys.Stdio } {
+    d.releasing = false
+    if !error.is_empty() { util.log("could not disconnect the AirPods: $error") }
+    d.next_discover = sys.now()
+}
+
 /// Handles every answer and call from the bus.
 fn Daemon.on_bluez(mut d: Daemon) needs { System } {
     d.bluez.expire(sys.now())
@@ -267,6 +300,8 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
                 .Find => d.on_found(answer),
                 .ConnectObjects => d.on_paired(answer),
                 .Connect { device } => if answer.reply is .Some(_) { d.on_connected(device) } else { d.finish_connect(bluez.connect_error(answer.text)) },
+                .ReleaseObjects { address } => d.on_release_objects(address, answer),
+                .Release => d.finish_release(if answer.reply is .Some(_) { "" } else { answer.text }),
                 .AliasObjects => d.aliases.on_objects(answer, mut d.bluez),
                 .AliasSet => d.aliases.on_set(answer),
                 .BatteryObjects => d.battery.on_objects(answer, mut d.bluez),
@@ -450,6 +485,7 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
             "set" => d.set(request.args)?,
             "rename" => d.rename(request.args)?,
             "heart_rate" => d.watch_heart()?,
+            "release" => d.release(),
             "settings" => {
                 let w = control.ok_writer(false)
                 w.key("settings")
@@ -560,7 +596,7 @@ fn Daemon.work(mut d: Daemon) needs { System } {
     d.on_bluez()
     let now = sys.now()
     d.pipewire.open(now)
-    if !d.session.connected() && !d.connecting && !d.finding && now >= d.next_discover { d.discover() }
+    if !d.session.connected() && !d.connecting && !d.releasing && !d.finding && now >= d.next_discover { d.discover() }
     if d.session.connected() && now >= d.next_audio && d.refresh_audio() { d.emit(false) }
     d.check_alive(now)
     if d.sync_scan() { d.emit(false) }
