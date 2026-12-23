@@ -32,7 +32,7 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 - **Desktop Shell:** Noctalia
 - **Bluetooth:** BlueZ
 - **Audio:** PipeWire, with WirePlumber's `wpctl` for the audio quality toggle and profile switching
-- **Media control:** `busctl` (part of systemd), used to pause and resume media when you remove an AirPod
+- **Media control:** `busctl` (part of systemd), used to pause and resume media when you remove an AirPod or they change devices
 
 Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are included in the repository—no toolchain or build step is needed.
 
@@ -156,6 +156,17 @@ The panel's **Audio quality** card displays your active profile, codec (for exam
 
 Whenever an app is actively recording, a **red mic indicator** appears next to the AirPods icon in your bar, and the panel shows which app is using which microphone.
 
+## Switching Between Devices
+
+AirPods play from one device at a time here, so autopods moves them for you:
+
+- **To your computer:** start playback while you wear the AirPods on another device. Playback waits a few seconds for them to connect, and whatever plays on the other device is paused. A notification offers to **Move back**. During a call they stay where they are.
+- **To your iPhone:** just play something there. An iPhone can't take the AirPods while your computer holds them, so autopods lets go once your computer has been silent for 30 seconds. Until then the iPhone plays from its own speaker, and moves the sound to the AirPods when they are free. To not wait, press **Disconnect** in the panel.
+
+While the AirPods are elsewhere, the panel shows what they are doing there and has a **Move here** button. Their settings and battery show up again when they are back.
+
+To recognize your AirPods while they are elsewhere, autopods needs the keys they hand over the first time they connect with the plugin running.
+
 ## Configuration
 
 All plugin and bar widget options can be changed in Noctalia's settings UI:
@@ -166,6 +177,8 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | **Pause when removed** | `On` | Automatically pause media when an AirPod is removed and resume when put back in |
 | **Low battery notification** | `On` | Send a desktop notification when an AirPod drops to 15% |
 | **Show mode changes on screen** | `On` | Display an on-screen popup (OSD) when cycling listening modes |
+| **Move the AirPods here when you play something** | `On` | Connect AirPods you wear on another device when playback starts here, and pause what plays there; never during a call |
+| **Let the AirPods go after silence (seconds)** | `30` | Disconnect the AirPods after this long without sound from your computer, so an iPhone can take them (`0` = never) |
 | **Bar: Show battery** | `On` | Show the lowest AirPod battery percentage next to the bar icon |
 | **Bar: Show listening mode** | `Off` | Show the active listening-mode icon next to the bar icon |
 | **Bar: Hide when disconnected** | `Off` | Hide the widget from the bar when no AirPods are connected |
