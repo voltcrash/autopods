@@ -33,6 +33,8 @@ const HELP: str = """
           audio profile a2dp|headset
                                  switch now: a2dp = high-quality playback, no
                                  AirPods mic; headset = AirPods mic, voice quality
+          audio revive           get sound to the AirPods going again when another
+                                 device took them and an app got stuck
 
     The protocol is documented by the LibrePods project
     (https://github.com/librepods-org/librepods, docs/). Only the packet layouts are

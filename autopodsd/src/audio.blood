@@ -289,6 +289,38 @@ fn Graph.in_use(g: Graph, address: str) -> bool {
     false
 }
 
+/// The next step to get apps heard that play to the AirPods while nothing gets there.
+pub struct Revival {
+    /// The nodes to suspend now.
+    pub nodes: Vec<u32>,
+    /// Whether another step follows once PipeWire has done this one.
+    pub more: bool,
+}
+
+/// How to get a stuck stream going, if there is one.
+///
+/// Another device that takes shared AirPods ends the sound from here, which PipeWire treats as an
+/// error of their output. It doesn't start that output again for a stream that kept running, and
+/// browsers keep theirs for ten seconds after a pause. Starting the stream over helps, but only once
+/// the output has left its error state.
+pub fn Graph.revival(g: Graph, address: str) -> Revival {
+    for i in 0..g.nodes.ids.len() {
+        let sink = g.nodes.items[i]
+        if sink.props.get("media.class") != "Audio/Sink" || !same_address(sink.props, address) { continue }
+        if sink.state != "error" && sink.state != "suspended" { continue }
+        let streams: Vec<u32> = []
+        for link in g.links.items {
+            if link.input != g.nodes.ids[i] || streams.contains(link.output) { continue }
+            let .Some(from) = g.nodes.at(link.output) else { continue }
+            if g.nodes.items[from].state == "running" { streams.push(link.output) }
+        }
+        if streams.is_empty() { continue }
+        if sink.state == "error" { return Revival { nodes: [g.nodes.ids[i]], more: true } }
+        return Revival { nodes: streams, more: false }
+    }
+    Revival { nodes: [], more: false }
+}
+
 /// The AirPods' PipeWire profile and codec, and the mic apps record from. Nothing when PipeWire has
 /// no device for this address.
 pub fn Graph.audio_link(g: Graph, address: str) -> Option<Audio> {

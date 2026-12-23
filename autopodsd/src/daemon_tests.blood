@@ -125,7 +125,7 @@ test "profile commands" {
         assert s.error("audio profile bogus") == "profile takes a2dp or headset"
         assert s.error("audio keep_quality maybe") == "keep_quality takes on/off"
         for line in ["audio volume", "audio profile", "audio profile a2dp now"] {
-            assert s.error(line) == "usage: audio [keep_quality on|off | profile a2dp|headset]"
+            assert s.error(line) == "usage: audio [keep_quality on|off | profile a2dp|headset | revive]"
         }
         assert s.wpctl() == ""
         std.sys.Fs.write("${s.dir}/wpctl.fail", [])?
@@ -138,6 +138,19 @@ test "profile commands" {
         s.d.pipewire = pw.offline(audio.Graph.new())
         assert s.error("audio profile a2dp") == "Could not read PipeWire (is it running?)"
         assert s.wpctl() == ""
+        s.end()?
+    }
+}
+
+test "a stuck app is started over once the AirPods' output is suspended" {
+    provide { Bench } {
+        let s = stage(audio.stuck())?
+        assert s.ask("audio revive") == "{\"ok\":true,\"changed\":true}"
+        assert s.d.reviving
+        audio.set_state(mut s.d.pipewire.graph, 0, "suspended")
+        s.d.next_audio = 0
+        s.d.work()
+        assert !s.d.reviving
         s.end()?
     }
 }
