@@ -646,22 +646,15 @@ function render()
 
 	local subtitle = connected and (state.product or "AirPods") or common.statusText(state)
 	panel.render(ui.scroll({ flexGrow = 1 }, {
-		ui.column({ gap = 12, padding = 12 }, {
-			ui.row({ align = "center", gap = 12 }, {
-				ui.column({ width = 34, height = 34, radius = 17, fill = connected and "primary_container" or CARD, align = "center", justify = "center" }, {
-					ui.glyph({
-						name = state.family == "max" and "headphones" or "device-airpods",
-						size = 19,
-						color = connected and "on_primary_container" or "on_surface_variant",
-					}),
-				}),
-				ui.column({ flexGrow = 1, gap = 2 }, {
-					ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 16, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
-					ui.label({ text = subtitle, fontSize = 12, color = "on_surface_variant", maxLines = 1 }),
+		ui.column({ gap = 16, padding = 12 }, {
+			ui.row({ align = "center", gap = 12, paddingH = 4 }, {
+				ui.column({ flexGrow = 1, gap = 1 }, {
+					ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
+					ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
 				}),
 				ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
 			}),
-			ui.column({ gap = 12 }, body),
+			ui.column({ gap = 18 }, body),
 		}),
 	}))
 end
