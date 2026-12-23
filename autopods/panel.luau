@@ -10,6 +10,10 @@ local strengthDraft = nil -- adaptive strength while the slider is dragged
 local toneDraft = nil -- tone volume while the slider is dragged
 local showMore = false
 
+-- The panel's width in plugin.toml, less Noctalia's margins inside a panel (14 on
+-- each side) and inside a scroll area (4).
+local CONTENT_WIDTH = 440 - 2 * (14 + 4)
+
 local CARD = "surface_container_high"
 local QUIET = "on_surface_variant"
 -- Fills and tracks that sit on a card. Tints of the text color, so they work in
@@ -645,7 +649,7 @@ function render()
 	end
 
 	local subtitle = connected and (state.product or "AirPods") or common.statusText(state)
-	local content = ui.column({ gap = 16, padding = 12 }, {
+	local content = ui.column({ width = CONTENT_WIDTH, gap = 16, padding = 12 }, {
 		ui.row({ align = "center", gap = 12, paddingH = 4 }, {
 			ui.column({ flexGrow = 1, gap = 1 }, {
 				ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
