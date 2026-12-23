@@ -147,7 +147,8 @@ pub fn presence(keys: Keys, address: str, data: [u8]) -> Option<Presence> {
     if !resolves(keys.irk, address) { return .None }
     let usage: Use = match data[at - 1].to_i32() {
         0 => .Nothing,
-        4 => .Idle,
+        // 8 is what they send some time after an iPhone paused.
+        4 | 8 => .Idle,
         // Some call 9 "hanging up", but an iPhone that plays music for a while sends it too.
         5 | 9 => .Music,
         6 => .Call,
