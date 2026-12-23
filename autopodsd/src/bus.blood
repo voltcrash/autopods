@@ -1,0 +1,105 @@
+/// A connection to the system bus.
+namespace bus
+
+const DEFAULT_SOCKET: str = "/run/dbus/system_bus_socket"
+/// How long to wait for the bus to take a message, or to answer while connecting.
+const TIMEOUT_MS: u64 = 5000
+
+pub struct Bus {
+    /// The socket, or -1.
+    pub fd: i32,
+    serial: u32,
+    /// Bytes read but not yet taken as messages.
+    unread: std.bytes.Bytes,
+}
+
+/// A bus that isn't connected.
+pub fn Bus.closed() -> Bus { Bus { fd: -1, serial: 0, unread: std.bytes.Bytes.new() } }
+
+/// The first Unix socket path in `$DBUS_SYSTEM_BUS_ADDRESS`, or the usual one.
+fn socket_path() -> str needs { std.sys.Env } {
+    let address = std.sys.Env.var_non_empty("DBUS_SYSTEM_BUS_ADDRESS") ?? return DEFAULT_SOCKET
+    for server in address.split(";") {
+        let options = server.strip_prefix("unix:") ?? continue
+        for option in options.split(",") {
+            if option.starts_with("path=") { return option[5..].clone() }
+        }
+    }
+    DEFAULT_SOCKET
+}
+
+fn gone() -> std.os.Errno { std.os.Errno { code: std.os.ECONNRESET } }
+
+/// Connects, authenticates as this user and says hello.
+pub fn Bus.open() -> Bus needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    let b = Bus.closed()
+    b.fd = sys.connect_unix(socket_path())?
+    errdefer sys.close_fd(b.fd)
+    // The user id, as the hex of its decimal digits.
+    let uid = "${sys.C.getuid()}"
+    let hex = ""
+    for i in 0..uid.len() { hex.push_hex_u64(uid.byte(i).to_u64(), 2) }
+    sys.send_all(b.fd, "\0AUTH EXTERNAL $hex\r\n", TIMEOUT_MS)?
+    let answer = sys.read_line(b.fd, TIMEOUT_MS, 4096)?
+    if !(answer.to_str() ?? "").starts_with("OK ") { fail std.os.Errno { code: std.os.EACCES } }
+    sys.send_all(b.fd, "BEGIN\r\n", TIMEOUT_MS)?
+    let hello = b.send(dbus.Message.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello"))?
+    let deadline = sys.now() + TIMEOUT_MS * sys.MS
+    loop {
+        while b.next()? is .Some(m) {
+            if m.reply_to != hello { continue }
+            if m.kind == dbus.RETURN { return b }
+            fail std.os.Errno { code: std.os.EACCES }
+        }
+        let now = sys.now()
+        if now >= deadline { fail std.os.Errno { code: sys.TIMED_OUT } }
+        sys.wait(b.fd, std.os.POLLIN, (deadline - now) / sys.MS + 1)?
+        b.fill()?
+    }
+}
+
+pub fn Bus.is_open(b: Bus) -> bool { b.fd >= 0 }
+
+pub fn Bus.close(mut b: Bus) needs { sys.C } {
+    sys.close(mut b.fd)
+    b.unread.clear()
+}
+
+/// Sends `m` under the next serial, which it returns.
+pub fn Bus.send(mut b: Bus, move m: dbus.Message) -> u32 needs { sys.C } fails { std.os.Errno } {
+    b.serial = if b.serial == 0xffff_ffff { 1 } else { b.serial + 1 }
+    m.serial = b.serial
+    sys.send_all(b.fd, m.encode().view_of(), TIMEOUT_MS)?
+    b.serial
+}
+
+/// Asks the bus to deliver the signals `rule` describes.
+pub fn Bus.subscribe(mut b: Bus, rule: str) needs { sys.C } fails { std.os.Errno } {
+    let m = dbus.Message.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch")
+    m.flags = dbus.NO_REPLY
+    let body = dbus.Encoder.new()
+    body.text(rule)
+    let _ = b.send(m.with("s", body))?
+}
+
+/// Reads whatever has arrived, without blocking. Fails when the bus has gone away.
+pub fn Bus.fill(mut b: Bus) needs { sys.C } fails { std.os.Errno } {
+    let buf: [u8; 16384] = [0; 16384]
+    loop {
+        let n = try { sys.recv_now(b.fd, mut buf)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN { return }
+                if code == std.os.EINTR { continue }
+                fail std.os.Errno { code }
+            }
+        }
+        if n == 0 { fail gone() }
+        b.unread.push_bytes(buf[..n])
+    }
+}
+
+/// Takes the next whole message that has been read. Fails when the bus sends nonsense, after
+/// which nothing it sends can be trusted.
+pub fn Bus.next(mut b: Bus) -> Option<dbus.Message> fails { std.os.Errno } {
+    try { dbus.take(mut b.unread)? } catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.EPROTO } }
+}
