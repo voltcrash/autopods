@@ -132,6 +132,19 @@ function M.recordingText(entry)
 	return noctalia.tr("link.recording_unknown_mic", { app = entry.app or "?" })
 end
 
+-- The lowest and the highest heart rate of a record from the helper.
+function M.heartRange(history)
+	local low, high = nil, nil
+	for i = 1, #history do
+		local range = history[i]
+		if type(range) == "table" then
+			low = math.min(low or range[1], range[1])
+			high = math.max(high or range[2], range[2])
+		end
+	end
+	return low, high
+end
+
 function M.isConnected(state)
 	return type(state) == "table" and state.connected == true
 end
