@@ -28,6 +28,17 @@ pub struct Object {
     /// Whether it is an adapter that is switched on.
     pub powered: bool,
     pub device: Option<Remote>,
+    /// What this computer looks like to other devices, if it is an adapter.
+    pub host: Host = Host {},
+}
+
+/// This computer, as the AirPods see it.
+@derive(std.Eq)
+pub struct Host {
+    pub address: str = "",
+    /// Whether it says it is an Apple device. The AirPods only stay connected to another device
+    /// next to one that does.
+    pub apple: bool = false,
 }
 
 fn remote(props: dbus.Value) -> Remote {
@@ -56,9 +67,15 @@ pub fn objects(answer: dbus.Message) -> Vec<Object> {
     let out: Vec<Object> = []
     if args[0] is .Map { entries } {
         for e in entries {
-            let adapter = if e.value.get(ADAPTER) is .Some(props) { props.flag_at("Powered") } else { false }
+            let adapter = false
+            let host = Host {}
+            if e.value.get(ADAPTER) is .Some(props) {
+                adapter = props.flag_at("Powered")
+                let modalias = std.text.ascii_lower_str(props.text_at("Modalias"))
+                host = Host { address: props.text_at("Address"), apple: modalias.contains(APPLE_VENDOR) }
+            }
             let device: Option<Remote> = if e.value.get(DEVICE) is .Some(props) { .Some(remote(props)) } else { .None }
-            out.push(Object { path: e.key.as_text(), powered: adapter, device })
+            out.push(Object { path: e.key.as_text(), powered: adapter, device, host })
         }
     }
     out
@@ -90,6 +107,12 @@ fn wanted(address: str, prefer: str) -> bool {
 pub fn any_powered(objects: Vec<Object>) -> bool {
     for o in objects { if o.powered { return true } }
     false
+}
+
+/// This computer on the first adapter that is switched on.
+pub fn host(objects: Vec<Object>) -> Host {
+    for o in objects { if o.powered { return o.host.clone() } }
+    Host {}
 }
 
 /// The connected AirPods: the preferred pair, or the first when there is no preference.

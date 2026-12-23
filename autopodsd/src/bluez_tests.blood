@@ -57,6 +57,8 @@ pub fn answer(objects: Vec<Object>) -> dbus.Message {
             e.text(ADAPTER)
             let props = e.begin_array(8)
             e.bool_entry("Powered", o.powered)
+            e.text_entry("Address", "s", o.host.address)
+            e.text_entry("Modalias", "s", if o.host.apple { "bluetooth:v004Cp0000d0000" } else { "usb:v1D6Bp0246d0558" })
             e.end_array(props)
         }
         e.end_array(interfaces)
@@ -69,6 +71,16 @@ test "objects come out of BlueZ's answer in its order" {
     let want: Vec<Object> = [adapter(true), on("/org/bluez/hci0/dev_1", device(PODS, true, true, "bluetooth:v004Cp2027d1", "Pods"))]
     assert objects(answer(want)) == want
     assert objects(dbus.Message { kind: dbus.RETURN }).is_empty()
+}
+
+test "this computer is the first adapter that is on" {
+    let off = adapter(false)
+    off.host = Host { address: "60:3E:5F:01:02:03", apple: true }
+    let on = adapter(true)
+    on.host = Host { address: "60:3E:5F:04:05:06", apple: true }
+    assert objects(answer([off.clone(), on.clone()])) == [off.clone(), on.clone()]
+    assert host([off.clone(), on.clone()]) == on.host
+    assert host([off]) == Host {}
 }
 
 test "finds AirPods by the AAP service or an Apple modalias" {
