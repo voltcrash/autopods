@@ -1,0 +1,153 @@
+/// The control socket: how clients reach the running helper, and how a new helper takes over from
+/// an old one.
+namespace control
+
+const TIMEOUT_MS: u64 = 2000
+const MAX_REQUEST: u64 = 65536
+
+// ── Listening ────────────────────────────────────────────────────────────────
+
+/// The control socket, and the token that says whose it is.
+pub struct Socket {
+    pub fd: i32,
+    token: str,
+}
+
+/// Whether another helper answers at `path`; asks it to quit.
+fn retire(path: str) -> bool needs { sys.C } {
+    let fd = sys.connect_unix(path) ?? return false
+    defer sys.close_fd(fd)
+    sys.send_all(fd, "{\"cmd\":\"quit\"}\n", 1000) ?? return true
+    let _ = sys.read_line(fd, 1000, 256) ?? return true
+    true
+}
+
+/// Takes over from an older helper (e.g. one left behind by a shell reload), then listens.
+pub fn Socket.open() -> Socket needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { std.os.Errno } {
+    let lock = util.socket_lock()?
+    defer sys.close_fd(lock)
+    let path = util.socket_path()
+    if retire(path) { sys.sleep_ms(500) }
+    let name = sys.cpath(path)
+    try { let _ = sys.C.unlink(name.view_of())? } catch {
+        std.os.Errno { code } => if code != std.os.ENOENT { fail std.os.Errno { code } }
+    }
+    let fd = sys.listen_unix(path)?
+    errdefer sys.close_fd(fd)
+    let _ = sys.C.chmod(name.view_of(), 0o600)?
+    // Inode numbers can be reused after unlink, so the socket is only ever removed by the helper
+    // whose token is recorded.
+    let token = "${sys.C.getpid()}-${sys.now()}"
+    try { std.sys.Fs.write(util.owner_path(), std.bytes.of_str(token))? } catch {
+        std.sys.IoError { kind } => fail util.errno_of(kind)
+    }
+    Socket { fd, token }
+}
+
+/// Stops listening and removes the socket, unless a newer helper has taken the path over.
+pub fn Socket.close(mut s: Socket) needs { sys.C, std.sys.Env, std.sys.Fs } {
+    sys.close(mut s.fd)
+    let lock = util.socket_lock() ?? return
+    defer sys.close_fd(lock)
+    if (std.sys.Fs.read_text(util.owner_path()) ?? "") != s.token { return }
+    std.sys.Fs.remove(util.socket_path()) ?? ()
+    std.sys.Fs.remove(util.owner_path()) ?? ()
+}
+
+/// The next waiting client's connection, or nothing.
+pub fn Socket.accept(s: Socket) -> Option<i32> needs { sys.C } {
+    let fd = sys.C.accept4(s.fd, 0, 0, std.os.SOCK_CLOEXEC) ?? return .None
+    .Some(fd)
+}
+
+// ── Requests ─────────────────────────────────────────────────────────────────
+
+@derive(std.Eq)
+pub struct Request {
+    pub cmd: str,
+    pub args: Vec<str>,
+}
+
+/// Why a request can't be used.
+pub struct Bad { pub text: str }
+
+fn bad(text: str) -> Bad { Bad { text: text.clone() } }
+
+/// An argument as text. Anything but a string is spelled as Python would.
+fn as_text(v: std.json.Value) -> str {
+    match v {
+        .Str { value } => value.clone(),
+        .Bool { value } => if value { "True" } else { "False" },
+        .Null => "None",
+        _ => v.encode(),
+    }
+}
+
+fn parse(line: str) -> Request fails { Bad } {
+    let request = Request { cmd: "", args: [] }
+    if line.is_empty() { return request }
+    let json = try { std.json.Value.parse(line)? } catch { std.json.Bad { .. } => fail bad("the request is not valid JSON") }
+    if !json.is_object() { fail bad("request must be a JSON object") }
+    if json.get_view("cmd") is .Some(cmd) { request.cmd = as_text(cmd) }
+    if json.get_view("args") is .Some(args) {
+        if !args.is_array() { fail bad("args must be a list") }
+        for i in 0..args.len() { if args.at_view(i) is .Some(arg) { request.args.push(as_text(arg)) } }
+    }
+    request
+}
+
+/// Reads one request, a line of JSON.
+pub fn read_request(conn: i32) -> Request needs { sys.C } fails { Bad } {
+    let line = try { sys.read_line(conn, TIMEOUT_MS, MAX_REQUEST)? } catch {
+        std.os.Errno { code } => fail bad(util.error_text(std.os.Errno { code }))
+    }
+    let text = try { line.into_str()? } catch { std.Malformed { .. } => fail bad("the request is not valid UTF-8") }
+    parse(text)?
+}
+
+// ── Replies ──────────────────────────────────────────────────────────────────
+
+pub struct Reply {
+    pub json: str,
+    /// Whether the state line may have changed with it.
+    pub changed: bool,
+}
+
+/// A reply that starts with `"ok": true` and, when asked, `"changed": true`.
+pub fn ok_writer(changed: bool) -> std.json.Writer {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("ok", true)
+    if changed { w.field_bool("changed", true) }
+    w
+}
+
+/// The reply written into `w`, which came from `ok_writer`.
+pub fn finish(move w: std.json.Writer, changed: bool) -> Reply {
+    w.end_object()
+    Reply { json: w.finish(), changed }
+}
+
+/// A command that worked and changed something.
+pub fn done() -> Reply { finish(ok_writer(true), true) }
+
+/// As `done`, with one more text field.
+pub fn done_with(key: str, value: str) -> Reply {
+    let w = ok_writer(true)
+    w.field_str(key, value)
+    finish(w, true)
+}
+
+pub fn failed(text: str) -> Reply {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_bool("ok", false)
+    w.field_str("error", text)
+    finish(w, false)
+}
+
+/// Sends the reply and hangs up.
+pub fn answer(conn: i32, reply: Reply) needs { sys.C } {
+    sys.send_all(conn, "${reply.json}\n", TIMEOUT_MS) ?? ()
+    sys.close_fd(conn)
+}
