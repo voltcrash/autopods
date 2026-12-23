@@ -416,26 +416,28 @@ local function audioLinkSection()
 		title ..= " · " .. codec
 	end
 	local status = {
-		ui.label({ text = title, fontSize = 13, fontWeight = "semibold", color = "on_surface", maxLines = 1 }),
+		ui.label({ text = title, fontSize = 14, fontWeight = "semibold", color = "on_surface", maxLines = 1 }),
 	}
 	if type(a.mic) == "string" and a.mic ~= "" then
-		table.insert(status, ui.label({ text = noctalia.tr("link.mic", { name = a.mic }), fontSize = 11, color = "on_surface_variant", maxLines = 1 }))
+		table.insert(status, ui.label({ text = noctalia.tr("link.mic", { name = a.mic }), fontSize = 12, color = QUIET, maxLines = 1 }))
 	end
-	local rows = {
-		ui.row({ align = "center", gap = 10 }, {
-			ui.glyph({ name = glyph, size = 18, color = a.profile == "a2dp" and "primary" or "on_surface_variant" }),
+	local summary = {
+		ui.row({ align = "center", gap = 12 }, {
+			badge(glyph, a.profile == "a2dp"),
 			ui.column({ flexGrow = 1, gap = 1 }, status),
 		}),
 	}
 	for _, entry in ipairs(common.recording(state)) do
-		table.insert(rows, ui.row({ gap = 8, align = "center", paddingV = 6, paddingH = 10, radius = 10, fill = "error/0.15" }, {
+		table.insert(summary, ui.row({ gap = 8, align = "center", paddingV = 7, paddingH = 10, radius = 10, fill = "error/0.15" }, {
 			ui.glyph({ name = "microphone", size = 14, color = "error" }),
 			ui.label({ text = common.recordingText(entry), fontSize = 12, color = "error", flexGrow = 1, maxLines = 1 }),
 		}))
 	end
+	local rows = { ui.column({ gap = 10 }, summary) }
 	if a.wireplumber == true then
 		table.insert(rows, ui.row({ key = "row-keep-quality", align = "center", gap = 12, tooltip = noctalia.tr("link.keep_quality_caption") }, {
-			ui.label({ text = noctalia.tr("link.keep_quality"), fontSize = 13, color = "on_surface", flexGrow = 1, maxLines = 1 }),
+			badge("diamond", a.keep_quality == true),
+			rowTitle("link.keep_quality"),
 			ui.toggle({
 				key = "toggle-keep-quality",
 				checked = a.keep_quality == true,
@@ -445,7 +447,7 @@ local function audioLinkSection()
 			}),
 		}))
 	end
-	return ui.column({ gap = 8 }, { sectionTitle("panel.audio_link"), card(rows) })
+	return ui.column({ gap = 8 }, { sectionTitle("panel.audio_link"), group(rows) })
 end
 
 local function toneVolumeRow()
