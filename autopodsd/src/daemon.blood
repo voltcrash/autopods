@@ -62,10 +62,14 @@ pub struct Daemon {
     /// The case reading shown last, and which AirPods it is for.
     case_seen: Option<scan.Seen>,
     case_for: str,
+    heart: heart.Monitor,
 }
 
 /// Everything the daemon touches.
 pub bundle System = { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+/// Seconds since 1970.
+fn wall() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / sys.SEC.to_i64() }
 
 fn nobody() -> proto.Device { proto.Device { address: "", name: "", product: 0 } }
 
@@ -101,6 +105,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         scanner: scan.Scanner.new(),
         case_seen: .None,
         case_for: "",
+        heart: heart.Monitor.new(),
     }
 }
 
@@ -199,6 +204,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     }
     util.log("connected to ${session.dev.name} ${session.dev.address}")
     d.session = session
+    d.heart.connected(d.session.dev.address)
     d.status = "connected"
     d.error = ""
     d.backoff = DISCOVER
@@ -292,6 +298,18 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     let changed = d.scanner.seen != d.case_seen
     d.case_seen = d.scanner.seen
     changed
+}
+
+/// Measures the heart rate while it is turned on and an AirPod is in an ear. Returns whether what
+/// is shown changed.
+fn Daemon.sync_heart(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock } {
+    if !d.session.connected() { return false }
+    // Nothing until the AirPods have said whether it is on.
+    let .Some(on) = d.session.heart_rate_on() else { return false }
+    let worn = d.session.worn()
+    let before = d.heart.status(worn)
+    if on { d.heart.sync(d.session.fd, worn, sys.now()) } else { d.heart.turn_off(d.session.fd) }
+    d.heart.status(worn) != before
 }
 
 /// Once we have given BlueZ an alias for these AirPods, keeps it in step with their own name: a name
@@ -388,7 +406,11 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
             d.last_rx = sys.now()
             d.probes = 0
         }
-        if d.session.handle(packet) { changed = true }
+        if heart.is_sensor(packet) {
+            if d.heart.handle(packet, d.session.fd, sys.now(), wall()) { changed = true }
+        } else if d.session.handle(packet) {
+            changed = true
+        }
     }
     if changed { d.emit(false) }
 }
@@ -528,6 +550,7 @@ fn Daemon.work(mut d: Daemon) needs { System } {
     if d.session.connected() && now >= d.next_audio && d.refresh_audio() { d.emit(false) }
     d.check_alive(now)
     if d.sync_scan() { d.emit(false) }
+    if d.sync_heart() { d.emit(false) }
     d.sync_alias()
     d.sync_battery()
     // The heartbeat lets the shell notice a dead helper.
@@ -541,6 +564,7 @@ fn Daemon.deadline(d: Daemon) -> u64 {
     let at = d.last_emit + HEARTBEAT
     if d.session.connected() {
         at = std.num.min(at, std.num.min(d.next_audio, d.probe_due()))
+        if d.session.heart_rate_on() == Option.Some(true) && d.session.worn() { at = d.heart.next_deadline(at) }
     } else if !d.connecting && !d.finding {
         at = std.num.min(at, d.next_discover)
     }
@@ -576,6 +600,8 @@ fn Daemon.step(mut d: Daemon) needs { System } {
 pub fn Daemon.run(mut d: Daemon) needs { System } {
     d.emit(true)
     while d.running { d.step() }
+    // The AirPods would go on measuring.
+    if d.session.connected() { d.heart.stop(d.session.fd) }
     d.session.close()
     d.scanner.stop()
     d.bluez.close()
