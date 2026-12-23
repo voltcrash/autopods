@@ -309,7 +309,7 @@ fn Client.take_all(mut p: Client) -> str {
         if unread.len() - at - 16 < len { break }
         let body = unread.view_range(at + 16, at + 16 + len)
         // A message that makes no sense doesn't stop the rest.
-        error = try { p.handle(std.bytes.load_u32_le(unread.view_of(), at), size_and_opcode >> 24, body)? } catch { std.Malformed { .. } => "" }
+        error = p.handle(std.bytes.load_u32_le(unread.view_of(), at), size_and_opcode >> 24, body) ?? ""
         at += 16 + len
     }
     unread.consume(at)
