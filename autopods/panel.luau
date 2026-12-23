@@ -645,18 +645,17 @@ function render()
 	end
 
 	local subtitle = connected and (state.product or "AirPods") or common.statusText(state)
-	panel.render(ui.scroll({ flexGrow = 1 }, {
-		ui.column({ gap = 16, padding = 12 }, {
-			ui.row({ align = "center", gap = 12, paddingH = 4 }, {
-				ui.column({ flexGrow = 1, gap = 1 }, {
-					ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
-					ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
-				}),
-				ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
+	local content = ui.column({ gap = 16, padding = 12 }, {
+		ui.row({ align = "center", gap = 12, paddingH = 4 }, {
+			ui.column({ flexGrow = 1, gap = 1 }, {
+				ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
+				ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
 			}),
-			ui.column({ gap = 18 }, body),
+			ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
 		}),
-	}))
+		ui.column({ gap = 18 }, body),
+	})
+	panel.render(ui.scroll({ flexGrow = 1 }, { content }))
 end
 
 noctalia.state.watch(common.STATE_KEY, function(value)
