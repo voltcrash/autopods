@@ -46,6 +46,8 @@ pub struct Daemon {
     status: str,
     error: str,
     powered: bool,
+    /// This computer, as the AirPods see it.
+    host: bluez.Host,
     /// When to look for connected AirPods next, and whether BlueZ is being asked right now.
     next_discover: u64,
     finding: bool,
@@ -104,6 +106,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         status: "starting",
         error: "",
         powered: true,
+        host: bluez.Host {},
         next_discover: now,
         finding: false,
         backoff: DISCOVER,
@@ -153,6 +156,7 @@ fn Daemon.write_state(d: Daemon, mut w: std.json.Writer) needs { std.sys.Clock }
     w.field_str("status", d.status)
     w.field_str("error", d.error)
     w.field_bool("bluetooth", d.powered)
+    w.field_bool("shared", d.host.apple)
     if d.session.connected() {
         d.session.write(mut w, d.case_shown(sys.now()))
         w.key("audio")
@@ -203,6 +207,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     if d.connecting || d.releasing || d.session.connected() { return }
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
     d.powered = bluez.any_powered(objects)
+    d.host = bluez.host(objects)
     let found: Option<proto.Device> = if d.powered { bluez.pick(objects, d.prefer) } else { .None }
     if found is .Some(dev) {
         // Connected over Bluetooth: a failed connect no longer applies.
@@ -221,6 +226,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     d.status = "connecting"
     d.emit(false)
     let session = proto.Session.new(dev)
+    session.own = ble.octets(d.host.address)
     let error: Option<str> = try {
         session.open()?
         .None
