@@ -156,7 +156,7 @@ test "settings commands" {
         sys.close(mut s.pods)
         assert s.error("set volume_swipe on").starts_with("Lost the AirPods connection: [Errno ")
         assert s.error("mode anc") == "No AirPods connected"
-        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"connected\",\"error\":\"\",\"bluetooth\":true,\"connected\":false,\"nearby\":null}}"
+        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"connected\",\"error\":\"\",\"bluetooth\":true,\"shared\":false,\"connected\":false,\"nearby\":null}}"
         s.end()?
     }
 }
@@ -427,6 +427,20 @@ fn empty_stage() -> Stage needs { System, std.sys.Env.TestControl } fails { std.
     s
 }
 
+test "the state says whether the AirPods can be shared" {
+    provide { Bench } {
+        let s = empty_stage()?
+        let own = bluez.adapter(true)
+        own.host = bluez.Host { address: "60:3E:5F:01:02:03", apple: true }
+        s.list([own])?
+        assert shown("shared")? == "true" && s.d.host.address == "60:3E:5F:01:02:03"
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true)])?
+        assert shown("shared")? == "false"
+        s.end()?
+    }
+}
+
 test "the state says what is missing" {
     provide { Bench } {
         let s = empty_stage()?
@@ -434,7 +448,7 @@ test "the state says what is missing" {
         assert shown("status")? == "\"bluetooth_off\"" && shown("bluetooth")? == "false"
         s.d.next_discover = 0
         s.list([bluez.adapter(true)])?
-        assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"connected\":false,\"nearby\":null}"
+        assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"shared\":false,\"connected\":false,\"nearby\":null}"
         // It doesn't ask again before it is time.
         s.d.work()
         assert s.d.finding == false && s.d.next_discover > sys.now()
@@ -559,16 +573,18 @@ test "locate tells what the AirPods do elsewhere" {
         s.list([bluez.adapter(true), paired()])?
         s.d.work()
         assert s.d.scanner.want is .None // nobody asks
+        for seconds in ["0", "31", "soon"] { assert s.error("locate $seconds") == "locate takes 1 to 30 seconds" }
+        assert s.ask("locate 5") == "{\"ok\":true}" && s.d.locate_until <= sys.now() + 5 * sys.SEC
         assert s.ask("locate") == "{\"ok\":true}"
         s.d.work()
         assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
-        assert s.d.deadline() <= sys.now() + LOCATE
-        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true }, at: sys.now() })
+        assert s.d.deadline() <= sys.now() + LOCATE_S * sys.SEC
+        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true, hosts: 1 }, at: sys.now() })
         s.d.work()
         assert shown("nearby.use")? == "\"music\"" && shown("nearby.worn")? == "true"
         assert (std.num.parse_i64(shown("nearby.at")?) ?? 0) >= wall() - 1
         // They went quiet, for example in the closed case.
-        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true }, at: sys.now() - HEARD_FRESH })
+        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true, hosts: 1 }, at: sys.now() - HEARD_FRESH })
         s.d.work()
         assert shown("nearby")? == "null"
         // Nobody asks any more: an old answer doesn't come back with the next question.

@@ -17,8 +17,8 @@ const PROBE_IDLE: u64 = 10 * sys.SEC
 const PROBE_WAIT: u64 = 3 * sys.SEC
 /// A case reading older than this is shown as the last known level.
 const CASE_FRESH: u64 = 30 * sys.SEC
-/// How long to listen for AirPods that aren't connected after someone asks where they are.
-const LOCATE: u64 = 30 * sys.SEC
+/// How long to listen for AirPods that aren't connected after someone asks where they are, at most.
+const LOCATE_S: u64 = 30
 /// A broadcast older than this no longer says how they are used. BlueZ often passes on only one
 /// every 10 seconds.
 const HEARD_FRESH: u64 = 25 * sys.SEC
@@ -46,6 +46,8 @@ pub struct Daemon {
     status: str,
     error: str,
     powered: bool,
+    /// This computer, as the AirPods see it.
+    host: bluez.Host,
     /// When to look for connected AirPods next, and whether BlueZ is being asked right now.
     next_discover: u64,
     finding: bool,
@@ -104,6 +106,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         status: "starting",
         error: "",
         powered: true,
+        host: bluez.Host {},
         next_discover: now,
         finding: false,
         backoff: DISCOVER,
@@ -153,6 +156,7 @@ fn Daemon.write_state(d: Daemon, mut w: std.json.Writer) needs { std.sys.Clock }
     w.field_str("status", d.status)
     w.field_str("error", d.error)
     w.field_bool("bluetooth", d.powered)
+    w.field_bool("shared", d.host.apple)
     if d.session.connected() {
         d.session.write(mut w, d.case_shown(sys.now()))
         w.key("audio")
@@ -203,6 +207,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     if d.connecting || d.releasing || d.session.connected() { return }
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
     d.powered = bluez.any_powered(objects)
+    d.host = bluez.host(objects)
     let found: Option<proto.Device> = if d.powered { bluez.pick(objects, d.prefer) } else { .None }
     if found is .Some(dev) {
         // Connected over Bluetooth: a failed connect no longer applies.
@@ -221,6 +226,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     d.status = "connecting"
     d.emit(false)
     let session = proto.Session.new(dev)
+    session.own = ble.octets(d.host.address)
     let error: Option<str> = try {
         session.open()?
         .None
@@ -525,9 +531,11 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
             return control.done()
         },
         "locate" => {
+            let seconds = if request.args.is_empty() { LOCATE_S } else { std.num.parse_u64(request.args[0]) ?? 0 }
+            if seconds == 0 || seconds > LOCATE_S { return control.failed("locate takes 1 to $LOCATE_S seconds") }
             // Connected AirPods are here.
             if !d.session.connected() {
-                d.locate_until = sys.now() + LOCATE
+                d.locate_until = sys.now() + seconds * sys.SEC
                 d.scanner.restart()
             }
             return control.finish(control.ok_writer(false), false)

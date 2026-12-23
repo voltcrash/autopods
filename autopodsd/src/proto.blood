@@ -19,8 +19,10 @@ pub const PKT_KEYS_REQUEST: [u8; 8] = b"\x04\x00\x04\x00\x30\x00\x05\x00"
 const OP_BATTERY: u8 = 0x04
 const OP_EAR: u8 = 0x06
 const OP_CONTROL: u8 = 0x09
+const OP_SOURCE: u8 = 0x0e
 const OP_RENAME: u8 = 0x1a
 const OP_METADATA: u8 = 0x1d
+const OP_HOSTS: u8 = 0x2e
 const OP_KEYS: u8 = 0x31
 const OP_CONVERSATION: u8 = 0x4b
 
@@ -110,6 +112,44 @@ fn Ear.write(e: Ear, mut w: std.json.Writer) {
     }
 }
 
+// ── Sharing ──────────────────────────────────────────────────────────────────
+
+/// What the AirPods play or record for one of their devices.
+@derive(Copy, std.Eq)
+pub struct Source {
+    /// Whether that device is this computer.
+    pub here: bool,
+    pub call: bool,
+}
+
+/// Two bytes follow each address in the list of devices. The first is this once it is connected.
+const HOST_CONNECTED: u8 = 2
+
+/// How many devices the AirPods are connected to, from their list of the ones they know: a count,
+/// then eight bytes each.
+fn host_count(body: [u8]) -> u8 {
+    let connected: u8 = 0
+    let i: u64 = 3
+    for _ in 0..body[2].to_u64() {
+        if i + 8 > body.len() { break }
+        if body[i + 6] == HOST_CONNECTED { connected += 1 }
+        i += 8
+    }
+    connected
+}
+
+/// The device the AirPods play for: its address, last byte first, then 1 for a call and 2 for
+/// anything else. Nothing while they are silent.
+fn source(body: [u8], own: Option<[u8; 6]>) -> Option<Source> {
+    if body[6] == 0 { return .None }
+    let here = false
+    if own is .Some(address) {
+        here = true
+        for i in 0..6 { if body[i] != address[5 - i] { here = false } }
+    }
+    .Some(Source { here, call: body[6] == 1 })
+}
+
 // ── Session ──────────────────────────────────────────────────────────────────
 
 /// What the AirPods say about themselves.
@@ -145,6 +185,11 @@ pub struct Session {
     /// The name last handed to BlueZ on this connection.
     pub alias_asked: Option<str>,
     pub speaking: bool,
+    /// This computer's Bluetooth address, to tell it from the AirPods' other devices.
+    pub own: Option<[u8; 6]>,
+    /// How many devices they are connected to. 0 until they say so.
+    pub hosts: u8,
+    pub source: Option<Source>,
     pub remembered: settings.Values,
     /// The broadcast keys, from `OP_KEYS` or saved from an earlier connection.
     pub keys: Option<ble.Keys>,
@@ -164,6 +209,9 @@ pub fn Session.new(move dev: Device) -> Session needs { std.sys.Env, std.sys.Fs 
         shown_name: dev.name.clone(),
         alias_asked: .None,
         speaking: false,
+        own: .None,
+        hosts: 0,
+        source: .None,
         remembered: store.load_settings(dev.address),
         keys: store.load_keys(dev.address),
         dev,
@@ -258,6 +306,18 @@ pub fn Session.handle(mut s: Session, data: [u8]) -> bool needs { sys.C, std.sys
                 }
             }
             false
+        },
+        OP_HOSTS if body.len() >= 3 => {
+            let hosts = host_count(body)
+            let changed = hosts != s.hosts
+            s.hosts = hosts
+            changed
+        },
+        OP_SOURCE if body.len() >= 7 => {
+            let now = source(body, s.own)
+            let changed = now != s.source
+            s.source = now
+            changed
         },
         OP_CONVERSATION if body.len() >= 4 => {
             // 4B 00 02 00 01 <level>: 01/02 = speaking starts, 08/09 = stopped.
@@ -655,6 +715,16 @@ pub fn Session.write(s: Session, mut w: std.json.Writer, case: Option<CaseShown>
     }
     w.end_object()
     w.field_bool("speaking", s.speaking)
+    w.field_u64("hosts", s.hosts.to_u64())
+    w.key("source")
+    if s.source is .Some(source) {
+        w.begin_object()
+        w.field_bool("here", source.here)
+        w.field_str("use", if source.call { "call" } else { "music" })
+        w.end_object()
+    } else {
+        w.null()
+    }
     w.key("settings")
     shown.values.write(mut w)
     w.key("supported")
