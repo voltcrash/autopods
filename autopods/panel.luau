@@ -743,6 +743,9 @@ function render()
 	end
 
 	local subtitle = connected and (state.product or "AirPods") or common.statusText(state)
+	if connected and type(state.source) == "table" and state.source.here == false then
+		subtitle ..= " · " .. noctalia.tr(state.source.use == "call" and "status.elsewhere_call" or "status.elsewhere_music")
+	end
 	local content = ui.column({ width = CONTENT_WIDTH, gap = 16, padding = 12 }, {
 		ui.row({ align = "center", gap = 12, paddingH = 4 }, {
 			ui.column({ flexGrow = 1, gap = 1 }, {
