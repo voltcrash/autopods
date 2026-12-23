@@ -123,6 +123,7 @@ autopods/bin/autopodsd status
 autopods/bin/autopodsd mode transparency
 autopods/bin/autopodsd set adaptive_strength 70
 autopods/bin/autopodsd set listening_cycle transparency,adaptive,anc
+autopods/bin/autopodsd heart_rate            # measure for 20 seconds, show the last two hours
 autopods/bin/autopodsd audio                 # show profile, codec, and mic
 autopods/bin/autopodsd audio keep_quality on
 autopods/bin/autopodsd audio profile a2dp
