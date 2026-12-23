@@ -1,0 +1,61 @@
+namespace control
+
+pub bundle Bench = { sys.C, std.sys.Clock.Live, std.sys.Env.Test, std.sys.SystemFs, std.sys.Stdio.Capture }
+
+/// What a request comes to: its words, or why it is refused.
+fn read(line: str) -> str {
+    try {
+        let r = parse(line)?
+        "${r.cmd}(${std.text.join(r.args, ",")})"
+    } catch { Bad { text } => text }
+}
+
+test "requests are JSON objects with a list of arguments" {
+    assert read("{\"cmd\": \"set\", \"args\": [\"volume_swipe\", \"on\"]}\n") == "set(volume_swipe,on)"
+    assert read("") == "()"
+    assert read("{}") == "()"
+    assert read("{\"cmd\": 5, \"args\": [true, false, null, 1.0, {\"a\": [1]}]}") == "5(True,False,None,1.0,{\"a\":[1]})"
+    assert read("[1]\n") == "request must be a JSON object"
+    assert read("{\"cmd\": \"set\", \"args\": \"x\"}") == "args must be a list"
+    assert read("not json") == "the request is not valid JSON"
+}
+
+test "replies" {
+    assert done().json == "{\"ok\":true,\"changed\":true}" && done().changed
+    assert done_with("mode", "anc").json == "{\"ok\":true,\"changed\":true,\"mode\":\"anc\"}"
+    assert failed("no \"x\"").json == "{\"ok\":false,\"error\":\"no \\\"x\\\"\"}" && !failed("").changed
+}
+
+test "a request and its answer cross a socket" {
+    provide { Bench } {
+        let p = sys.pair(sys.SOCK_STREAM)?
+        sys.send_all(p.0, "{\"cmd\":\"status\"}\nmore", 1000)?
+        assert (try { read_request(p.1)?.cmd } catch { Bad { text } => text }) == "status"
+        answer(p.1, failed("x"))
+        assert sys.read_line(p.0, 1000, 4096)?.into_str()? == "{\"ok\":false,\"error\":\"x\"}\n"
+        assert sys.read_line(p.0, 1000, 4096)?.is_empty() // hung up
+        sys.close_fd(p.0)
+    }
+}
+
+test "the socket is private, and only its owner removes it" {
+    provide { Bench } {
+        let dir = store.temp_state()?
+        let path = util.socket_path()
+        let old = Socket.open()?
+        assert std.sys.Fs.stat(path)?.mode & 0o777 == 0o600
+        assert old.accept() is .None
+        // Nobody answers at the old socket, so the new helper goes on after a second.
+        let new = Socket.open()?
+        assert std.sys.Fs.read_text(util.owner_path())? == new.token
+        let conn = old.accept()
+        let .Some(conn) = conn else { fail std.NotFound {} }
+        assert (try { read_request(conn)?.cmd } catch { Bad { text } => text }) == "quit"
+        sys.close_fd(conn)
+        old.close()
+        assert std.sys.Fs.exists(path)? // still the new helper's
+        new.close()
+        assert !std.sys.Fs.exists(path)? && !std.sys.Fs.exists(util.owner_path())?
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
