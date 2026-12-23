@@ -1,0 +1,252 @@
+/// The settings, listening modes and products AAP knows, and the values settings hold.
+///
+/// The protocol is documented by the LibrePods project
+/// (https://github.com/librepods-org/librepods, docs/). Only the packet layouts are used here; no
+/// LibrePods code is included.
+namespace settings
+
+// ── Tables ───────────────────────────────────────────────────────────────────
+
+/// How a setting looks on the wire.
+@derive(std.Eq)
+pub enum Kind {
+    /// A listening mode.
+    Mode,
+    /// 0x01 on, 0x02 off.
+    Bool,
+    /// The wire value is the index into the list.
+    Enum { names: [str; 3] },
+    /// Clamped to 0..=max.
+    Int { max: i64 },
+    /// The listening cycle bitmask.
+    Mask,
+    /// What press-and-hold does on one bud: 0 right, 1 left. Both buds share one control, right
+    /// then left.
+    Hold { side: u64 },
+}
+
+pub struct Setting {
+    pub name: str,
+    pub id: u8,
+    pub kind: Kind,
+}
+
+pub const TABLE: [Setting; 20] = [
+    Setting { name: "listening_mode", id: 0x0d, kind: .Mode },
+    Setting { name: "adaptive_strength", id: 0x2e, kind: .Int { max: 100 } },
+    Setting { name: "conversation_awareness", id: 0x28, kind: .Bool },
+    Setting { name: "personalized_volume", id: 0x26, kind: .Bool },
+    Setting { name: "one_bud_anc", id: 0x1b, kind: .Bool },
+    Setting { name: "allow_off", id: 0x34, kind: .Bool },
+    Setting { name: "listening_cycle", id: 0x1a, kind: .Mask },
+    Setting { name: "volume_swipe", id: 0x25, kind: .Bool },
+    Setting { name: "volume_swipe_interval", id: 0x23, kind: .Enum { names: ["default", "longer", "longest"] } },
+    Setting { name: "press_speed", id: 0x17, kind: .Enum { names: ["default", "slower", "slowest"] } },
+    Setting { name: "press_hold_duration", id: 0x18, kind: .Enum { names: ["default", "shorter", "shortest"] } },
+    Setting { name: "sleep_detection", id: 0x35, kind: .Bool },
+    Setting { name: "ear_detection", id: 0x0a, kind: .Bool },
+    Setting { name: "in_case_tone", id: 0x31, kind: .Bool },
+    Setting { name: "mic_mode", id: 0x01, kind: .Enum { names: ["automatic", "right", "left"] } },
+    Setting { name: "charge_limit", id: 0x3b, kind: .Bool },
+    Setting { name: "heart_rate", id: 0x30, kind: .Bool },
+    Setting { name: "tone_volume", id: 0x1f, kind: .Int { max: 100 } },
+    Setting { name: "hold_right", id: 0x16, kind: .Hold { side: 0 } },
+    Setting { name: "hold_left", id: 0x16, kind: .Hold { side: 1 } },
+]
+
+/// Where `name` is in `TABLE`.
+pub fn find(name: str) -> Option<u64> {
+    for i in 0..TABLE.len() { if TABLE[i].name == name { return .Some(i) } }
+    .None
+}
+
+pub const HOLD_SIDES: [str; 2] = ["hold_right", "hold_left"]
+
+/// Settings the device accepts but does not always report back on connect. They are offered
+/// anyway, on the AirPods that have them (`proto.offers`), with the last value we set (or Apple's
+/// default) marked as assumed.
+pub const ALWAYS_OFFERED: [str; 7] = [
+    "listening_cycle", "allow_off", "ear_detection", "mic_mode", "in_case_tone", "hold_right", "hold_left",
+]
+
+pub fn always_offered(name: str) -> bool {
+    for offered in ALWAYS_OFFERED { if offered == name { return true } }
+    false
+}
+
+/// A name for a wire value.
+pub struct Code {
+    pub name: str,
+    pub value: u8,
+}
+
+/// Listening modes by their wire value.
+pub const MODES: [Code; 4] = [
+    Code { name: "off", value: 1 },
+    Code { name: "anc", value: 2 },
+    Code { name: "transparency", value: 3 },
+    Code { name: "adaptive", value: 4 },
+]
+
+/// Listening mode configs (0x1A) bitmask: which modes press-and-hold cycles.
+pub const CYCLE_BITS: [Code; 4] = [
+    Code { name: "off", value: 0x01 },
+    Code { name: "anc", value: 0x02 },
+    Code { name: "transparency", value: 0x04 },
+    Code { name: "adaptive", value: 0x08 },
+]
+
+/// Press-and-hold actions by their wire value.
+pub const HOLD_ACTIONS: [Code; 2] = [
+    Code { name: "noise_control", value: 0x01 },
+    Code { name: "siri", value: 0x05 },
+]
+
+/// The name `table` gives a wire value.
+pub fn name_of(table: [Code], value: u8) -> Option<str> {
+    for code in table { if code.value == value { return .Some(code.name.clone()) } }
+    .None
+}
+
+/// The wire value `table` gives a name.
+pub fn value_of(table: [Code], name: str) -> Option<u8> {
+    for code in table { if code.name == name { return .Some(code.value) } }
+    .None
+}
+
+/// A product by its modalias product id: its marketing name, and the family the panel draws.
+pub struct Product {
+    pub id: u16,
+    pub name: str,
+    pub family: str,
+}
+
+pub const PRODUCTS: [Product; 11] = [
+    Product { id: 0x2002, name: "AirPods", family: "buds" },
+    Product { id: 0x200f, name: "AirPods (2nd gen)", family: "buds" },
+    Product { id: 0x2013, name: "AirPods (3rd gen)", family: "buds" },
+    Product { id: 0x2019, name: "AirPods 4", family: "buds" },
+    Product { id: 0x201b, name: "AirPods 4 (ANC)", family: "buds-anc" },
+    Product { id: 0x200e, name: "AirPods Pro", family: "pro" },
+    Product { id: 0x2014, name: "AirPods Pro 2", family: "pro" },
+    Product { id: 0x2024, name: "AirPods Pro 2 (USB-C)", family: "pro" },
+    Product { id: 0x2027, name: "AirPods Pro 3", family: "pro" },
+    Product { id: 0x200a, name: "AirPods Max", family: "max" },
+    Product { id: 0x201f, name: "AirPods Max (USB-C)", family: "max" },
+]
+
+pub fn known_product(id: u16) -> bool {
+    for p in PRODUCTS { if p.id == id { return true } }
+    false
+}
+
+/// The product with this id, or plain "AirPods" for one we don't know.
+pub fn product(id: u16) -> Product {
+    for p in PRODUCTS { if p.id == id { return p.clone() } }
+    Product { id, name: "AirPods", family: "buds" }
+}
+
+/// AirPods whose charging case has a speaker (for its sounds). The standard AirPods 4 case has
+/// none.
+pub fn case_has_speaker(id: u16) -> bool {
+    id == 0x2014 || id == 0x2024 || id == 0x2027 || id == 0x201b
+}
+
+// ── Values ───────────────────────────────────────────────────────────────────
+
+@derive(std.Eq)
+pub enum Value {
+    Bool { on: bool },
+    Num { n: i64 },
+    Text { text: str },
+    List { items: Vec<str> },
+}
+
+pub fn text(s: str) -> Value { .Text { text: s.clone() } }
+
+/// The text of a text value.
+pub fn as_text(v: Value) -> str {
+    if v is .Text { text } { text.clone() } else { "" }
+}
+
+pub fn Value.write(v: Value, mut w: std.json.Writer) {
+    match v {
+        .Bool { on } => w.bool(on),
+        .Num { n } => w.i64(n),
+        .Text { text } => w.str(text),
+        .List { items } => write_list(mut w, items),
+    }
+}
+
+pub fn write_list(mut w: std.json.Writer, items: Vec<str>) {
+    w.begin_array()
+    for item in items { w.str(item) }
+    w.end_array()
+}
+
+/// A saved value, or nothing for a shape no setting has.
+fn from_json(v: std.json.Value) -> Option<Value> {
+    if v.as_bool() is .Some(on) { return .Some(.Bool { on }) }
+    if v.as_i64() is .Some(n) { return .Some(.Num { n }) }
+    if v.as_str() is .Some(text) { return .Some(.Text { text }) }
+    if !v.is_array() { return .None }
+    let items: Vec<str> = []
+    for i in 0..v.len() {
+        let .Some(item) = v.at_view(i) else { return .None }
+        let .Some(text) = item.as_str() else { return .None }
+        items.push(text)
+    }
+    .Some(.List { items })
+}
+
+@derive(std.Eq)
+pub struct Entry {
+    pub name: str,
+    pub value: Value,
+}
+
+/// Setting values in the order they were first set, which is the order the state line shows.
+pub struct Values {
+    pub entries: Vec<Entry>,
+}
+
+pub fn Values.new() -> Values { Values { entries: [] } }
+
+pub fn Values.get(v: Values, name: str) -> Option<view Value> {
+    for i in 0..v.entries.len() {
+        if v.entries[i].name == name { return .Some(v.entries[i].value) }
+    }
+    .None
+}
+
+/// Sets `name`, in its old place if it had one.
+pub fn Values.put(mut v: Values, name: str, move value: Value) {
+    for i in 0..v.entries.len() {
+        if v.entries[i].name == name {
+            v.entries[i].value = value
+            return
+        }
+    }
+    v.entries.push(Entry { name: name.clone(), value })
+}
+
+pub fn Values.write(v: Values, mut w: std.json.Writer) {
+    w.begin_object()
+    for e in v.entries {
+        w.key(e.name)
+        e.value.write(mut w)
+    }
+    w.end_object()
+}
+
+/// The values in a saved JSON object. Anything unreadable is left out.
+pub fn Values.parse(raw: [u8]) -> Values {
+    let out = Values.new()
+    let json = std.json.Value.parse_bytes(raw) ?? return out
+    if json is .Object { keys, values } {
+        for i in 0..keys.len() {
+            if from_json(values[i]) is .Some(value) { out.put(keys[i], value) }
+        }
+    }
+    out
+}
