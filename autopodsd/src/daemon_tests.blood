@@ -1,0 +1,486 @@
+namespace daemon
+
+pub bundle Bench = {
+    sys.C, std.sys.Clock.Live, std.sys.Env.Test, std.sys.SystemFs, std.sys.SystemProcess, std.sys.Stdio.Capture
+}
+
+const NOTIFICATIONS: str = "040004000f00ffffffff"
+
+/// A daemon with connected AirPods, and everything around it played by the test.
+struct Stage {
+    dir: str,
+    d: Daemon,
+    /// The AirPods' end of the AAP channel.
+    pods: i32,
+    /// BlueZ's end of the bus.
+    bluez: bus.Bus,
+}
+
+/// A `wpctl` that logs its arguments, and fails while `wpctl.fail` exists.
+fn fake_wpctl(dir: str) -> str needs { sys.C, std.sys.Fs } fails { std.sys.IoError, std.os.Errno } {
+    let path = "$dir/wpctl"
+    let script = "#!/bin/sh\necho \"$$*\" >> $dir/wpctl.log\n[ -e $dir/wpctl.fail ] && { echo 'wpctl: boom' >&2; exit 1; }\nexit 0\n"
+    std.sys.Fs.write(path, std.bytes.of_str(script))?
+    let _ = sys.C.chmod(sys.cpath(path).view_of(), 0o700)?
+    path
+}
+
+fn stage(move graph: audio.Graph) -> Stage needs { System, std.sys.Env.TestControl } fails { std.sys.IoError, std.os.Errno } {
+    let dir = store.temp_state()?
+    std.sys.Env.Test.set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent/bus")
+    let d = Daemon.new("", control.Socket.open()?, -1)
+    let s = proto.connected(proto.pods())?
+    let bus = requests.fake()?
+    d.session = s.0
+    d.bluez = bus.0
+    d.status = "connected"
+    d.pipewire = pw.offline(graph)
+    d.wpctl = fake_wpctl(dir)?
+    Stage { dir, d, pods: s.1, bluez: bus.1 }
+}
+
+fn Stage.end(mut s: Stage) needs { System } fails { std.sys.IoError } {
+    s.d.running = false
+    s.d.run()
+    sys.close(mut s.pods)
+    s.bluez.close()
+    std.sys.Fs.remove_tree(s.dir)?
+}
+
+/// Runs a command given as words, and returns the reply's JSON.
+fn Stage.ask(mut s: Stage, line: str) -> str needs { System } {
+    let words: Vec<str> = [w.clone() for w in line.split(" ")]
+    let cmd = words.remove(0) ?? ""
+    s.d.command(control.Request { cmd, args: words }).json
+}
+
+/// The reply's error, or "".
+fn Stage.error(mut s: Stage, line: str) -> str needs { System } {
+    let reply = std.json.Value.parse(s.ask(line)) ?? return "no JSON"
+    if reply.get_view("error") is .Some(e) { e.as_str() ?? "" } else { "" }
+}
+
+/// The arguments `wpctl` got since the last look, one call per line.
+fn Stage.wpctl(s: Stage) -> str needs { std.sys.Fs } {
+    let log = "${s.dir}/wpctl.log"
+    let calls = std.sys.Fs.read_text(log) ?? ""
+    std.sys.Fs.remove(log) ?? ()
+    calls
+}
+
+/// The AirPods send a packet.
+fn Stage.send(s: Stage, hex: str) needs { sys.C } fails { std.Malformed, std.os.Errno } {
+    let _ = sys.send_now(s.pods, proto.packet(hex)?.view_of())?
+}
+
+/// The last state line printed.
+fn printed() -> std.json.Value needs { std.sys.Stdio.CaptureControl } fails { std.Malformed, std.json.Bad } {
+    let text = std.sys.Stdio.Capture.stdout_text()?
+    let from = text[..std.num.max(text.len(), 1) - 1].rfind("\n") ?? 0
+    std.json.Value.parse(text[from..])?
+}
+
+/// The value at a path like "audio.codec" of the last state line, as JSON, or "missing".
+fn shown(path: str) -> str needs { std.sys.Stdio.CaptureControl } fails { std.Malformed, std.json.Bad } {
+    let v = printed()?
+    for key in path.split(".") { v = v.get(key) ?? return "missing" }
+    v.encode()
+}
+
+test "audio prints the link, and the state carries it" {
+    provide { Bench } {
+        let s = stage(audio.fixture("a2dp", "aac", "true"))?
+        let reply = s.ask("audio")
+        assert reply.starts_with("{\"ok\":true,\"audio\":{\"profile\":\"a2dp\",\"codec\":\"aac\",")
+        assert reply.ends_with(",\"changed\":true}")
+        s.d.emit(true)
+        assert shown("audio.profile")? == "\"a2dp\""
+        s.d.pipewire = pw.offline(audio.fixture("headset", "msbc", "true"))
+        assert s.ask("audio").ends_with(",\"changed\":true}")
+        assert s.ask("audio").ends_with(",\"changed\":false}")
+        s.end()?
+    }
+}
+
+test "keep_quality flips WirePlumber's setting and leaves headset mode" {
+    provide { Bench } {
+        let s = stage(audio.fixture("a2dp", "aac", "true"))?
+        let setting = "settings --save bluetooth.autoswitch-to-headset-profile"
+        assert s.ask("audio keep_quality on") == "{\"ok\":true,\"changed\":true}"
+        assert s.wpctl() == "$setting false\n" // already A2DP: only saves the setting
+        s.d.pipewire = pw.offline(audio.fixture("headset", "msbc", "true"))
+        assert s.error("audio keep_quality ON") == ""
+        assert s.wpctl() == "$setting false\nset-profile 9001 1\n"
+        assert s.error("audio keep_quality off") == ""
+        assert s.wpctl() == "$setting true\n" // no profile change
+        s.end()?
+    }
+}
+
+test "profile commands" {
+    provide { Bench } {
+        let s = stage(audio.fixture("a2dp", "aac", "true"))?
+        assert s.ask("audio profile headset") == "{\"ok\":true,\"changed\":true}"
+        assert s.wpctl() == "set-profile 9001 4\n"
+        assert s.error("audio profile bogus") == "profile takes a2dp or headset"
+        assert s.error("audio keep_quality maybe") == "keep_quality takes on/off"
+        for line in ["audio volume", "audio profile", "audio profile a2dp now"] {
+            assert s.error(line) == "usage: audio [keep_quality on|off | profile a2dp|headset]"
+        }
+        assert s.wpctl() == ""
+        std.sys.Fs.write("${s.dir}/wpctl.fail", [])?
+        assert s.ask("audio keep_quality on") == "{\"ok\":false,\"error\":\"wpctl: boom\"}"
+        let _ = s.wpctl()
+
+        s.d.session.dev.address = "AA:BB:CC:DD:EE:FF"
+        assert s.error("audio profile headset") == "The AirPods have no headset profile in PipeWire"
+        assert s.error("audio") == "PipeWire has no audio device for the AirPods"
+        s.d.pipewire = pw.offline(audio.Graph.new())
+        assert s.error("audio profile a2dp") == "Could not read PipeWire (is it running?)"
+        assert s.wpctl() == ""
+        s.end()?
+    }
+}
+
+test "settings commands" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        assert s.ask("mode Transparency") == "{\"ok\":true,\"changed\":true,\"mode\":\"Transparency\"}"
+        assert s.ask("set listening_cycle transparency anc") == "{\"ok\":true,\"changed\":true}"
+        assert s.ask("cycle") == "{\"ok\":true,\"changed\":true,\"mode\":\"anc\"}"
+        assert s.ask("settings").starts_with("{\"ok\":true,\"settings\":{\"listening_mode\":\"anc\"")
+        assert s.error("mode") == "usage: mode off|anc|transparency|adaptive"
+        assert s.error("set volume_swipe") == "usage: set <setting> <value>"
+        assert s.error("frobnicate") == "unknown command 'frobnicate'"
+        // The AirPods hang up: the next send fails and the connection is dropped.
+        sys.close(mut s.pods)
+        assert s.error("set volume_swipe on").starts_with("Lost the AirPods connection: [Errno ")
+        assert s.error("mode anc") == "No AirPods connected"
+        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"connected\",\"error\":\"\",\"bluetooth\":true,\"connected\":false}}"
+        s.end()?
+    }
+}
+
+// ── Names ────────────────────────────────────────────────────────────────────
+
+/// Plays BlueZ until it is asked nothing more. Returns the names it was given; it refuses those
+/// starting with "Fail".
+fn Stage.renames(mut s: Stage) -> str needs { System } fails { std.os.Errno } {
+    let names = ""
+    loop {
+        s.d.work()
+        let m = requests.received(mut s.bluez) ?? break
+        let answer = requests.reply(m)
+        if m.member == "GetManagedObjects" {
+            answer = bluez.answer([bluez.Object { path: "/org/bluez/hci0/dev_1", powered: false, device: .Some(bluez.device(audio.ADDR, true, true, "", "Pods")) }])
+            answer.reply_to = m.serial
+        }
+        if m.member == "Set" {
+            let name = (m.args() ?? [])[2].as_text()
+            names.push("$name;")
+            if name.starts_with("Fail") { answer = requests.refusal(m, "org.bluez.Error.Failed", "no") }
+        }
+        let _ = s.bluez.send(answer)?
+        s.d.bluez.read()
+    }
+    names
+}
+
+/// The AirPods report their name.
+fn Stage.report(mut s: Stage, name: str) needs { System } fails { std.os.Errno } {
+    let p = std.bytes.Bytes.new()
+    p.push_bytes(b"\x04\x00\x04\x00\x1d\x00\x00\x00\x00\x00\x00\x00")
+    p.push_str("$name\0A3063\0")
+    let _ = sys.send_now(s.pods, p.view_of())?
+    s.d.on_aap()
+}
+
+/// The AirPods connect again while BlueZ shows them as `shown`.
+fn Stage.reconnect(mut s: Stage, shown: str) needs { System } fails { std.os.Errno } {
+    s.d.session.close()
+    sys.close(mut s.pods)
+    let c = proto.connected(proto.Device { address: audio.ADDR, name: shown.clone(), product: 0x2027 })?
+    s.d.session = c.0
+    s.pods = c.1
+}
+
+test "a rename reaches the AirPods and BlueZ" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        assert s.renames()? == "" // never renamed here: BlueZ's name is left alone
+        assert s.ask("rename Desk Pods") == "{\"ok\":true,\"changed\":true,\"name\":\"Desk Pods\"}"
+        assert proto.sent(s.pods).view_of() == ["040004001a000109004465736b20506f6473"]
+        assert store.load_alias(audio.ADDR) == Option.Some("Desk Pods")
+        assert s.renames()? == "Desk Pods;"
+        s.d.emit(true)
+        assert shown("name")? == "\"Desk Pods\""
+        assert s.error("rename") == "usage: rename <name>"
+        assert s.error("rename xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx") == "the name can be at most 32 bytes"
+        assert s.renames()? == ""
+        // Metadata sent before the rename doesn't bring the old name back.
+        s.report("Old Pods")?
+        assert shown("name")? == "\"Desk Pods\""
+        assert s.renames()? == ""
+
+        // Renamed on an iPhone: the next connection reports it, and BlueZ follows, once.
+        s.reconnect("Desk Pods")?
+        s.report("Travel Pods")?
+        assert s.renames()? == "Travel Pods;"
+        assert s.renames()? == ""
+        // BlueZ already shows their name: nothing to do.
+        s.reconnect("Travel Pods")?
+        s.report("Travel Pods")?
+        assert s.renames()? == ""
+        // BlueZ refuses: the next connection, still showing the old name, tries again.
+        let _ = s.ask("rename Fail Pods")
+        assert s.renames()? == "Fail Pods;"
+        s.reconnect("Travel Pods")?
+        s.report("Fail Pods")?
+        assert s.renames()? == "Fail Pods;"
+        s.end()?
+    }
+}
+
+// ── The loop ─────────────────────────────────────────────────────────────────
+
+test "the loop publishes PipeWire changes and packets" {
+    provide { Bench } {
+        let s = stage(audio.fixture("a2dp", "aac", "true"))?
+        s.d.emit(true)
+        s.d.work()
+        assert shown("audio.codec")? == "\"aac\""
+        // WirePlumber switched because an app records.
+        let g = audio.fixture("headset", "lc3_a127", "true")
+        audio.add_recorder(mut g, "Helium", "running")
+        s.d.pipewire = pw.offline(g)
+        s.d.next_audio = sys.now() + AUDIO_SETTLE
+        s.d.step()
+        s.d.work()
+        assert shown("audio.codec")? == "\"lc3_a127\""
+        assert shown("audio.recording")? == "[{\"app\":\"Helium\",\"mic\":\"MacBook Air J313 Microphone\"}]"
+        s.send("040004000900 0d 02000000")?
+        s.d.step()
+        assert shown("settings.listening_mode")? == "\"anc\""
+        // The same again changes nothing.
+        let before = std.sys.Stdio.Capture.stdout_text()?.len()
+        s.send("040004000900 0d 02000000")?
+        s.d.step()
+        assert std.sys.Stdio.Capture.stdout_text()?.len() == before
+        sys.close(mut s.pods)
+        s.d.step()
+        assert shown("connected")? == "false" && shown("audio")? == "missing"
+        s.end()?
+    }
+}
+
+test "quiet AirPods are asked, and silent ones reconnected" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        s.d.work()
+        assert proto.sent(s.pods).is_empty() // no probe while packets are recent
+        s.d.last_rx = sys.now() - PROBE_IDLE
+        s.d.work()
+        assert proto.sent(s.pods).view_of() == [NOTIFICATIONS]
+        s.send("0400040006000001")?
+        s.d.step()
+        assert s.d.probes == 0
+
+        // A silenced channel: ask, then repeat the handshake, then reconnect.
+        s.d.last_rx = sys.now() - PROBE_IDLE
+        s.d.work()
+        assert proto.sent(s.pods).view_of() == [NOTIFICATIONS]
+        s.d.probe_at = sys.now() - PROBE_WAIT
+        s.d.work()
+        assert proto.sent(s.pods).view_of() == ["00000400010002000000000000000000", "040004004d00d70000000000000000", NOTIFICATIONS]
+        // A handshake ack alone doesn't count as an answer.
+        s.send("010004000000")?
+        s.d.step()
+        assert s.d.session.connected() && s.d.probes == 2
+        s.d.probe_at = sys.now() - PROBE_WAIT
+        s.d.work()
+        assert !s.d.session.connected() && shown("connected")? == "false"
+        s.end()?
+    }
+}
+
+test "an answer waiting past the deadline still counts" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        s.d.probes = 1
+        s.d.probe_at = sys.now() - PROBE_WAIT
+        s.send("0400040006000001")?
+        s.d.work()
+        assert s.d.probes == 0 && s.d.session.connected()
+        assert proto.sent(s.pods).is_empty() // no handshake repeated
+        s.end()?
+    }
+}
+
+test "the case battery comes from the broadcasts while a bud is in the case" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        s.d.session.keys = .Some(ble.KEYS)
+        // Right 90%, left 78%, case unknown to AAP; both buds in ears.
+        s.send("040004000400 03 02015a0201 04014e0201 0801ff0401")?
+        s.send("040004000600 00 00")?
+        s.d.on_aap()
+        s.d.work()
+        assert s.d.scanner.want is .None
+        // The right bud goes into the case.
+        s.send("040004000600 02 00")?
+        s.d.on_aap()
+        s.d.work()
+        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
+        let case = ble.CaseReading { level: 54, charging: true }
+        s.d.scanner.seen = .Some(scan.Seen { case, at: sys.now() })
+        s.d.work()
+        assert shown("battery.case")? == "{\"level\":54,\"charging\":true,\"available\":true,\"last_known\":false}"
+        // No broadcasts for a while: keep the level as the last known one.
+        s.d.scanner.seen = .Some(scan.Seen { case, at: sys.now() - CASE_FRESH })
+        s.d.work()
+        assert shown("battery.case")? == "{\"level\":54,\"charging\":false,\"available\":false,\"last_known\":true}"
+        // Other AirPods connect: they don't get the last pair's reading.
+        s.d.session.dev.address = "11:22:33:44:55:66"
+        s.d.emit(true)
+        assert shown("battery.case")? == "{\"level\":null,\"charging\":false,\"available\":false}"
+        s.d.session.dev.address = audio.ADDR
+        // When AAP reports the case itself, that wins.
+        s.send("040004000400 03 02015a0201 04014e0201 0801400201")?
+        s.d.on_aap()
+        assert shown("battery.case.level")? == "64"
+        // Back in the ear: stop scanning.
+        s.send("040004000600 00 00")?
+        s.d.on_aap()
+        s.d.work()
+        assert s.d.scanner.want is .None
+        s.end()?
+    }
+}
+
+test "the system gets the lowest bud level" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        s.d.work()
+        assert s.d.battery.level() is .None // no battery report yet
+        s.send("040004000400 03 02015a0201 04014e0201 0801400201")?
+        s.d.on_aap()
+        s.d.work()
+        assert s.d.battery.level() == Option.Some(78u8)
+        s.d.drop_session("gone")
+        s.d.work()
+        assert s.d.battery.level() is .None
+        s.end()?
+    }
+}
+
+// ── Finding the AirPods ──────────────────────────────────────────────────────
+
+/// Answers BlueZ's next `GetManagedObjects`.
+fn Stage.list(mut s: Stage, objects: [bluez.Object]) needs { System } fails { std.os.Errno, std.NotFound } {
+    s.d.work()
+    let asked = requests.received(mut s.bluez)?
+    let own: Vec<bluez.Object> = [o.clone() for o in objects]
+    let m = bluez.answer(own)
+    m.reply_to = asked.serial
+    let _ = s.bluez.send(m)?
+    s.d.bluez.read()
+    s.d.on_bluez()
+}
+
+/// A stage without connected AirPods.
+fn empty_stage() -> Stage needs { System, std.sys.Env.TestControl } fails { std.sys.IoError, std.os.Errno } {
+    let s = stage(audio.Graph.new())?
+    s.d.drop_session("")
+    s.d.next_discover = 0
+    s
+}
+
+test "the state says what is missing" {
+    provide { Bench } {
+        let s = empty_stage()?
+        s.list([bluez.adapter(false)])?
+        assert shown("status")? == "\"bluetooth_off\"" && shown("bluetooth")? == "false"
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true)])?
+        assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"connected\":false}"
+        // It doesn't ask again before it is time.
+        s.d.work()
+        assert s.d.finding == false && s.d.next_discover > sys.now()
+        // Connected AirPods whose channel won't open.
+        s.d.next_discover = 0
+        let bad = bluez.device("not an address", true, true, "", "Pods")
+        s.list([bluez.adapter(true), bluez.Object { path: "/org/bluez/hci0/dev_1", powered: false, device: .Some(bad) }])?
+        assert shown("status")? == "\"error\""
+        assert shown("error")? == "\"Could not open the AirPods control channel: bad bluetooth address\""
+        assert s.d.backoff == 2 * DISCOVER
+        s.end()?
+    }
+}
+
+/// The paired AirPods, not connected.
+fn paired() -> bluez.Object {
+    let dev = bluez.device(audio.ADDR, false, true, "", "Pods")
+    dev.paired = true
+    bluez.Object { path: "/org/bluez/hci0/dev_1", powered: false, device: .Some(dev) }
+}
+
+test "reconnect connects the paired AirPods" {
+    provide { Bench } {
+        let s = empty_stage()?
+        // Reconnect asks BlueZ to connect them, once at a time.
+        assert s.ask("reconnect") == "{\"ok\":true,\"changed\":true}"
+        assert s.ask("reconnect") == "{\"ok\":true,\"changed\":true}"
+        assert s.ask("status").contains("\"status\":\"connecting\"")
+        s.list([bluez.adapter(true), paired()])?
+        s.d.work()
+        let call = requests.received(mut s.bluez)?
+        assert call.member == "Connect" && call.path == "/org/bluez/hci0/dev_1"
+        let _ = s.bluez.send(requests.reply(call))?
+        s.d.bluez.read()
+        // Then they are looked for again (here BlueZ still lists none connected).
+        s.list([bluez.adapter(true), paired()])?
+        assert shown("status")? == "\"no_device\"" && shown("error")? == "\"\""
+
+        // A failed connect says why, until the next attempt.
+        let _ = s.ask("reconnect")
+        s.list([bluez.adapter(true), paired()])?
+        let again = requests.received(mut s.bluez)?
+        let _ = s.bluez.send(requests.refusal(again, "org.bluez.Error.Failed", "br-connection-page-timeout"))?
+        s.d.bluez.read()
+        s.list([bluez.adapter(true), paired()])?
+        let why = "\"Could not reach the AirPods. Take them out of the case and keep them close.\""
+        assert shown("status")? == "\"no_device\"" && shown("error")? == why
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true)])?
+        assert shown("error")? == why
+        let _ = s.ask("reconnect")
+        assert s.ask("status").contains("\"error\":\"\"")
+        // Nothing paired, or no Bluetooth.
+        s.list([bluez.adapter(true)])?
+        assert s.d.connect_error == "No paired AirPods. Pair them from the Bluetooth menu first."
+        s.d.work()
+        let _ = s.ask("reconnect")
+        s.list([bluez.adapter(true)])? // the search that was already on its way counts for nothing
+        s.list([bluez.adapter(false), paired()])?
+        assert s.d.connect_error == "Could not connect the AirPods: Bluetooth was off."
+        s.end()?
+    }
+}
+
+test "a client gets one answer to one line" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        for exchange in [
+            ("[1]\n", "{\"ok\":false,\"error\":\"request must be a JSON object\"}\n"),
+            ("{\"cmd\": \"cycle\"}\n", "{\"ok\":true,\"changed\":true,\"mode\":\"transparency\"}\n"),
+        ] {
+            let p = sys.pair(sys.SOCK_STREAM)?
+            sys.send_all(p.0, exchange.0, 1000)?
+            s.d.on_client(p.1)
+            assert sys.read_line(p.0, 1000, 4096)?.into_str()? == exchange.1
+            sys.close_fd(p.0)
+        }
+        assert shown("settings.listening_mode")? == "\"transparency\"" // a change is printed at once
+        s.end()?
+    }
+}
