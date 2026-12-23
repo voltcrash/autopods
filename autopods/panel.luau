@@ -136,12 +136,16 @@ end
 
 -- ── sections ───────────────────────────────────────────────────────────────
 
-local function batteryTile(labelKey, glyph, p, where)
+local RING = 64
+
+local function batteryRing(labelKey, glyph, p, where)
 	local level = p and p.level or nil
+	local charging = p ~= nil and p.charging == true
 	-- The case's level from the AirPods' broadcasts, when they've stopped.
 	local stale = p ~= nil and p.last_known == true
-	local status = ""
-	if p and p.charging then
+	local low = level ~= nil and level <= 20 and not charging
+	local status = nil
+	if charging then
 		status = noctalia.tr("battery.charging")
 	elseif stale then
 		status = noctalia.tr("battery.last_known")
@@ -152,43 +156,46 @@ local function batteryTile(labelKey, glyph, p, where)
 	elseif where == "out" then
 		status = noctalia.tr("battery.out")
 	end
-	local low = level ~= nil and level <= 20 and not (p and p.charging)
-	return ui.column({ flexGrow = 1, gap = 3, paddingV = 8, paddingH = 6, radius = 14, fill = CARD, align = "center" }, {
-		ui.row({ gap = 4, align = "center" }, {
-			ui.glyph({ name = (p and p.charging) and "bolt" or glyph, size = 14, color = (p and p.charging) and "primary" or "on_surface_variant" }),
-			ui.label({ text = noctalia.tr(labelKey), fontSize = 11, color = "on_surface_variant" }),
+	local color = low and "error" or (stale and QUIET or "primary")
+	local known = level ~= nil
+	return ui.column({ flexGrow = 1, gap = 8, align = "center" }, {
+		-- The glyph follows the ring in the column and is drawn up into its middle.
+		ui.column({ width = RING, height = RING, align = "center", gap = 0 }, {
+			ui.ring({ progress = known and level / 100 or 0, fill = color, track = TRACK, thickness = 5, width = RING, height = RING }),
+			ui.glyph({
+				name = charging and "bolt" or glyph,
+				size = 24,
+				color = low and "error" or (charging and "primary" or (known and "on_surface" or QUIET)),
+				translateY = -(RING + 24) / 2,
+			}),
 		}),
-		ui.label({
-			text = level ~= nil and (tostring(level) .. "%") or "--",
-			fontSize = 17,
-			fontWeight = "bold",
-			color = stale and "on_surface_variant" or (low and "error" or "on_surface"),
+		ui.column({ gap = 1, align = "center" }, {
+			ui.label({
+				text = known and (tostring(level) .. "%") or "–",
+				fontSize = 18,
+				fontWeight = "bold",
+				color = low and "error" or ((stale or not known) and QUIET or "on_surface"),
+			}),
+			ui.label({ text = noctalia.tr(labelKey), fontSize = 12, color = "on_surface" }),
+			status ~= nil and ui.label({ text = status, fontSize = 11, color = QUIET }) or nil,
 		}),
-		ui.progress({
-			progress = level ~= nil and level / 100 or 0,
-			height = 4,
-			radius = 2,
-			fill = low and "error" or "primary",
-		}),
-		ui.label({ text = status ~= "" and status or " ", fontSize = 10, color = "on_surface_variant" }),
-	})
-end
-
-local function batteryTiles()
-	local ear = state.ear or {}
-	local single = common.pod(state, "single")
-	if single then
-		return ui.row({ gap = 8 }, { batteryTile("battery.headphones", "headphones", single, nil) })
-	end
-	return ui.row({ gap = 8 }, {
-		batteryTile("battery.left", "device-airpods", common.pod(state, "left"), ear.left),
-		batteryTile("battery.right", "device-airpods", common.pod(state, "right"), ear.right),
-		batteryTile("battery.case", "device-airpods-case", common.pod(state, "case"), nil),
 	})
 end
 
 local function batterySection()
-	return batteryTiles()
+	local ear = state.ear or {}
+	local single = common.pod(state, "single")
+	local rings
+	if single then
+		rings = { batteryRing("battery.headphones", "headphones", single, nil) }
+	else
+		rings = {
+			batteryRing("battery.left", "device-airpods", common.pod(state, "left"), ear.left),
+			batteryRing("battery.right", "device-airpods", common.pod(state, "right"), ear.right),
+			batteryRing("battery.case", "device-airpods-case", common.pod(state, "case"), nil),
+		}
+	end
+	return ui.row({ gap = 8, paddingV = 16, paddingH = 8, radius = 18, fill = CARD }, rings)
 end
 
 local function modeTile(mode, current)
