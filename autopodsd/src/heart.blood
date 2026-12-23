@@ -172,3 +172,168 @@ fn Record.write(r: Record, mut w: std.json.Writer, now: i64) {
     w.end_array()
 }
 
+// ── When to measure ──────────────────────────────────────────────────────────
+
+/// Measuring costs the AirPods battery, so unless someone is watching it is a short check this often.
+const CHECK_EVERY: u64 = 300 * sys.SEC
+/// Readings a check takes.
+const CHECK_READINGS: u64 = 5
+/// How long to go without a sure reading before calling it a miss.
+const PATIENCE: u64 = 20 * sys.SEC
+/// How long one `watch` lasts. The panel repeats it while it is open.
+const WATCH: u64 = 20 * sys.SEC
+
+/// Measures the heart rate of whoever wears the AirPods.
+pub struct Monitor {
+    /// The sensor's number on this connection.
+    sensor: Option<u8>,
+    /// Whether the sensor was told to start.
+    started: bool,
+    seq: u8,
+    /// Whether a measurement is going on, its sure readings, and when it began or had the last one.
+    measuring: bool,
+    readings: u64,
+    since: u64,
+    /// Whether the last measurement got nothing.
+    missed: bool,
+    next_check: u64,
+    watched_until: u64,
+    record: Record,
+    /// Whose record it is.
+    address: str,
+}
+
+pub fn Monitor.new() -> Monitor {
+    Monitor {
+        sensor: .None, started: false, seq: 0, measuring: false, readings: 0, since: 0, missed: false, next_check: 0,
+        watched_until: 0, record: Record.new(), address: "",
+    }
+}
+
+/// A new connection: the sensor may have another number and is off. The record stays if the AirPods
+/// are the same.
+pub fn Monitor.connected(mut m: Monitor, address: str) {
+    if m.address != address { m.record = Record.new() }
+    m.address = address.clone()
+    m.sensor = .None
+    m.started = false
+    m.measuring = false
+    m.missed = false
+    m.next_check = 0
+}
+
+/// Someone is looking: measure without a break for a while.
+pub fn Monitor.watch(mut m: Monitor, now: u64) { m.watched_until = now + WATCH }
+
+fn Monitor.watched(m: Monitor, now: u64) -> bool { now < m.watched_until }
+
+fn Monitor.send(mut m: Monitor, fd: i32, sensor: u8, on: bool) needs { sys.C } {
+    m.seq = m.seq % 127 + 1
+    // A lost command shows up as a miss, a closed channel when it is read.
+    let _ = sys.send_now(fd, command(sensor, m.seq, on)) ?? 0
+}
+
+/// Heart rate sensing was turned off: stops, and forgets what was measured.
+pub fn Monitor.turn_off(mut m: Monitor, fd: i32) needs { sys.C } {
+    m.stop(fd)
+    m.missed = false
+    m.next_check = 0
+    m.record = Record.new()
+}
+
+/// Ends the measurement and turns the sensor off.
+pub fn Monitor.stop(mut m: Monitor, fd: i32) needs { sys.C } {
+    if m.started { if m.sensor is .Some(sensor) { m.send(fd, sensor, false) } }
+    m.started = false
+    m.measuring = false
+}
+
+fn Monitor.begin(mut m: Monitor, fd: i32, now: u64) needs { sys.C } {
+    m.measuring = true
+    m.readings = 0
+    m.since = now
+    if m.sensor is .Some(sensor) {
+        m.started = true
+        m.send(fd, sensor, true)
+    } else {
+        let _ = sys.send_now(fd, PKT_SENSORS) ?? 0
+    }
+}
+
+/// Starts and stops the sensor. `worn` is whether an AirPod is in an ear.
+pub fn Monitor.sync(mut m: Monitor, fd: i32, worn: bool, now: u64) needs { sys.C } {
+    if !worn {
+        m.stop(fd)
+        m.missed = false
+        m.next_check = 0
+        return
+    }
+    if !m.measuring {
+        if m.watched(now) || now >= m.next_check { m.begin(fd, now) }
+        return
+    }
+    if now >= m.since + PATIENCE {
+        m.missed = true
+        m.stop(fd)
+        // Ask for the number again too, in case it changed.
+        m.sensor = .None
+    } else if !m.watched(now) && m.readings >= CHECK_READINGS {
+        m.stop(fd)
+    }
+    if !m.measuring { m.next_check = now + CHECK_EVERY }
+}
+
+/// When `sync` next has work to do.
+pub fn Monitor.next_deadline(m: Monitor, at: u64) -> u64 {
+    if !m.measuring { return std.num.min(at, m.next_check) }
+    let due = m.since + PATIENCE
+    if m.readings >= CHECK_READINGS { due = std.num.min(due, m.watched_until) }
+    std.num.min(at, due)
+}
+
+/// Takes a sensor packet. Returns whether it changed what is shown.
+pub fn Monitor.handle(mut m: Monitor, packet: [u8], fd: i32, now: u64, wall: i64) -> bool needs { sys.C } {
+    match read(packet, m.sensor) {
+        .Sensor { id } => {
+            m.sensor = .Some(id)
+            if m.measuring && !m.started { m.begin(fd, now) }
+            false
+        },
+        .Reading { bpm } => {
+            if !m.measuring { return false }
+            m.since = now
+            m.readings += 1
+            m.missed = false
+            m.record.add(bpm, wall)
+            true
+        },
+        _ => false,
+    }
+}
+
+/// `live`: measuring, with a reading. `measuring`: waiting for the first. `resting`: between two
+/// checks. `not_worn`: no AirPod is in an ear. `no_reading`: the last try got nothing.
+fn Monitor.status(m: Monitor, worn: bool) -> str {
+    if !worn { return "not_worn" }
+    if m.missed { return "no_reading" }
+    if !m.measuring { return "resting" }
+    if m.readings > 0 { "live" } else { "measuring" }
+}
+
+/// Writes the last reading, the minute it was taken, and the record.
+pub fn Monitor.write(m: Monitor, mut w: std.json.Writer, worn: bool, wall: i64) {
+    w.begin_object()
+    w.field_str("status", m.status(worn))
+    if m.record.last is .Some(last) {
+        w.field_u64("bpm", last.0.to_u64())
+        // To the minute, so the state doesn't change with every reading.
+        w.key("at")
+        w.i64(last.1 - last.1 % 60)
+    } else {
+        w.field_null("bpm")
+        w.field_null("at")
+    }
+    w.key("history")
+    m.record.write(mut w, wall)
+    w.end_object()
+}
