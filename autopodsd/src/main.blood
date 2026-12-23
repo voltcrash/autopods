@@ -19,6 +19,8 @@ const HELP: str = """
           set <setting> <value>  e.g. set conversation_awareness on
           rename <name>          rename the AirPods (up to 32 bytes)
           settings               list the settings the connected device reported
+          heart_rate             measure for 20 seconds and print the record;
+                                 readings show up in the state
           reconnect              connect the paired AirPods over Bluetooth if
                                  needed, then re-open the AAP connection
           audio                  print the Bluetooth audio link (profile, codec, mic)

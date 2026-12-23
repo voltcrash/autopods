@@ -18,7 +18,7 @@ pub fn render(reply: std.json.Value) -> Rendered {
         let error: Option<str> = if reply.get_view("error") is .Some(error) { error.as_str() } else { .None }
         return Rendered { ok: false, text: error ?? "failed" }
     }
-    for key in ["state", "audio", "settings"] {
+    for key in ["state", "audio", "settings", "heart_rate"] {
         if reply.get_view(key) is .Some(part) {
             let compact = part.encode()
             return Rendered { ok: true, text: std.json.format_pretty(compact) ?? compact }
