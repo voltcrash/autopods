@@ -171,6 +171,8 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
   Certain settings (such as press-and-hold actions, Allow Off mode, automatic ear detection, microphone choice, and case sounds) are not always reported back by AirPods when connecting. For supported models, the panel still lets you change them and remembers the last value you set (falling back to Apple's default).
 - **How does case battery reporting work?**
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
+- **How often is my heart rate measured, and who sees it?**
+  With **Heart rate sensing** on and an AirPod in your ear, the AirPods measure all the time while the panel is open, and for a few seconds every 5 minutes otherwise, because measuring uses their battery. A new measurement needs about 5 seconds to settle. The readings stay in the helper's memory: they are never written to disk or sent anywhere, and are gone when you turn sensing off or restart the shell.
 - **Where does the plugin store local state?**
   Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/autopods/`. Delete this directory to reset saved state.
 - **Why aren't Hearing Aid or Loud Sound Reduction included?**
