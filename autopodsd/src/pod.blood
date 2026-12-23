@@ -1,0 +1,139 @@
+/// PipeWire's binary values ("SPA PODs"): each is its body's size and type, then the body, padded
+/// to eight bytes. Only the types the helper meets are here.
+namespace pod
+
+const NONE: u32 = 1
+const ID: u32 = 3
+const INT: u32 = 4
+const LONG: u32 = 5
+const STRING: u32 = 8
+const STRUCT: u32 = 14
+const OBJECT: u32 = 15
+
+fn bad() -> std.Malformed { std.Malformed { at: 0 } }
+
+fn u32_at(data: [u8], at: u64) -> u32 {
+    data[at].to_u32() | (data[at + 1].to_u32() << 8) | (data[at + 2].to_u32() << 16) | (data[at + 3].to_u32() << 24)
+}
+
+// ── Reading ──────────────────────────────────────────────────────────────────
+
+/// Walks the values between two points of a message.
+@derive(Copy)
+pub struct Cursor {
+    at: u64,
+    end: u64,
+}
+
+/// The values of a whole message.
+pub fn all(data: [u8]) -> Cursor { Cursor { at: 0, end: data.len() } }
+
+pub fn Cursor.done(c: Cursor) -> bool { c.at >= c.end }
+
+/// Steps over the next value, which has to be of type `kind`, and returns its body.
+fn Cursor.body(mut c: Cursor, data: [u8], kind: u32) -> Cursor fails { std.Malformed } {
+    if c.end - c.at < 8 { fail bad() }
+    let len = u32_at(data, c.at).to_u64()
+    if u32_at(data, c.at + 4) != kind || len > c.end - c.at - 8 { fail bad() }
+    let from = c.at + 8
+    c.at = std.num.min(c.end, from + (len + 7) / 8 * 8)
+    Cursor { at: from, end: from + len }
+}
+
+fn Cursor.kind(c: Cursor, data: [u8]) -> u32 { if c.end - c.at < 8 { 0 } else { u32_at(data, c.at + 4) } }
+
+/// Steps over the next value, whatever it is.
+pub fn Cursor.skip(mut c: Cursor, data: [u8]) fails { std.Malformed } {
+    let _ = c.body(data, c.kind(data))?
+}
+
+pub fn Cursor.int(mut c: Cursor, data: [u8]) -> i32 fails { std.Malformed } {
+    let b = c.body(data, INT)?
+    if b.end - b.at < 4 { fail bad() }
+    u32_at(data, b.at).to_i32()
+}
+
+/// An index into one of PipeWire's enumerations.
+pub fn Cursor.id(mut c: Cursor, data: [u8]) -> u32 fails { std.Malformed } {
+    let b = c.body(data, ID)?
+    if b.end - b.at < 4 { fail bad() }
+    u32_at(data, b.at)
+}
+
+/// The low half of a 64-bit value, which holds every flag the helper looks at.
+pub fn Cursor.long(mut c: Cursor, data: [u8]) -> u32 fails { std.Malformed } {
+    let b = c.body(data, LONG)?
+    if b.end - b.at < 8 { fail bad() }
+    u32_at(data, b.at)
+}
+
+/// A string, or nothing where PipeWire has a null.
+pub fn Cursor.text(mut c: Cursor, data: [u8]) -> Option<str> fails { std.Malformed } {
+    if c.kind(data) == NONE {
+        c.skip(data)?
+        return .None
+    }
+    let b = c.body(data, STRING)?
+    let end = b.at
+    while end < b.end && data[end] != 0 { end += 1 }
+    .Some(std.text.from_utf8_lossy(data[b.at..end]))
+}
+
+/// Steps into a struct, past which `c` moves on.
+pub fn Cursor.open(mut c: Cursor, data: [u8]) -> Cursor fails { std.Malformed } { c.body(data, STRUCT)? }
+
+/// Steps into an object: its properties, for `property`.
+pub fn Cursor.open_object(mut c: Cursor, data: [u8]) -> Cursor fails { std.Malformed } {
+    let b = c.body(data, OBJECT)?
+    if b.end - b.at < 8 { fail bad() }
+    b.at += 8 // its type and id
+    b
+}
+
+/// The key of an object's next property. Its value comes next.
+pub fn Cursor.property(mut c: Cursor, data: [u8]) -> u32 fails { std.Malformed } {
+    if c.end - c.at < 8 { fail bad() }
+    let key = u32_at(data, c.at)
+    c.at += 8 // and its flags
+    key
+}
+
+// ── Writing ──────────────────────────────────────────────────────────────────
+
+pub struct Builder { pub out: std.bytes.Bytes }
+
+pub fn Builder.new() -> Builder { Builder { out: std.bytes.Bytes.new() } }
+
+fn Builder.head(mut b: Builder, len: u64, kind: u32) {
+    b.out.push_u32_le(len.to_u32())
+    b.out.push_u32_le(kind)
+}
+
+pub fn Builder.int(mut b: Builder, n: i32) {
+    b.head(4, INT)
+    b.out.push_u32_le(n.to_u32())
+    b.out.push_u32_le(0)
+}
+
+pub fn Builder.id(mut b: Builder, n: u32) {
+    b.head(4, ID)
+    b.out.push_u32_le(n)
+    b.out.push_u32_le(0)
+}
+
+pub fn Builder.none(mut b: Builder) { b.head(0, NONE) }
+
+pub fn Builder.text(mut b: Builder, s: str) {
+    b.head(s.len() + 1, STRING)
+    b.out.push_str(s)
+    b.out.push_byte(0)
+    while b.out.len() % 8 != 0 { b.out.push_byte(0) }
+}
+
+/// Opens a struct. `close` takes what this returns.
+pub fn Builder.open(mut b: Builder) -> u64 {
+    b.head(0, STRUCT)
+    b.out.len()
+}
+
+pub fn Builder.close(mut b: Builder, from: u64) { b.out.put_u32_le(from - 8, (b.out.len() - from).to_u32()) }
