@@ -1,0 +1,105 @@
+/// Heart rate: reading it from the AirPods' sensor stream, when to measure, and what was measured.
+///
+/// The AirPods number their sensors differently from one firmware to the next, so the helper asks
+/// for the list and looks for the heart rate sensor in it. The messages are Protocol Buffers.
+namespace heart
+
+// ── Packets ──────────────────────────────────────────────────────────────────
+
+/// Every sensor packet starts with this, then the length of its message in two bytes.
+const SENSOR: [u8; 10] = b"\x04\x00\x04\x00\x17\x00\x00\x00\x10\x00"
+/// Asks which sensors there are.
+pub const PKT_SENSORS: [u8; 14] = b"\x04\x00\x04\x00\x17\x00\x00\x00\x10\x00\x02\x00\x22\x00"
+/// The entry of the heart rate sensor in that list contains this.
+const SENSOR_NAME: [u8; 16] = b"HeartRateService"
+/// What a sensor packet says about the heart rate.
+@derive(Copy, std.Eq)
+pub enum Event {
+    None,
+    /// The sensor's number on this connection.
+    Sensor { id: u8 },
+    /// Beats per minute.
+    Reading { bpm: u8 },
+    /// The sensor is on, but not sure enough of what it sees.
+    Unsure,
+}
+
+pub fn is_sensor(packet: [u8]) -> bool { packet.len() > 12 && packet[..10] == SENSOR }
+
+/// A number and where the bytes after it start.
+fn varint(data: [u8], from: u64) -> Option<(u64, u64)> {
+    let value: u64 = 0
+    for i in 0..9 {
+        if from + i >= data.len() { return .None }
+        let b = data[from + i]
+        value = value | ((b & 0x7f).to_u64() << (7 * i))
+        if b < 0x80 { return .Some((value, from + i + 1)) }
+    }
+    .None
+}
+
+/// One field of a message: a number, or the bytes `from..to`.
+@derive(Copy)
+struct Field {
+    id: u64,
+    value: u64,
+    from: u64,
+    to: u64,
+}
+
+/// The fields of a message, up to the first one that is damaged.
+fn fields(data: [u8]) -> Vec<Field> {
+    let out: Vec<Field> = []
+    let at: u64 = 0
+    while at < data.len() {
+        let key = varint(data, at) ?? return out
+        let id = key.0 >> 3
+        match key.0 & 7 {
+            0 => {
+                let v = varint(data, key.1) ?? return out
+                out.push(Field { id, value: v.0, from: v.1, to: v.1 })
+                at = v.1
+            },
+            2 => {
+                let len = varint(data, key.1) ?? return out
+                if len.0 > data.len() - len.1 { return out }
+                out.push(Field { id, value: 0, from: len.1, to: len.1 + len.0 })
+                at = len.1 + len.0
+            },
+            _ => return out,
+        }
+    }
+    out
+}
+
+/// Reads a sensor packet. `sensor` is the heart rate sensor's number, once known.
+pub fn read(packet: [u8], sensor: Option<u8>) -> Event {
+    if !is_sensor(packet) { return .None }
+    let message = packet[12..]
+    for f in fields(message) {
+        let part = message[f.from..f.to]
+        let id: u64 = 0
+        let payload = Option<Field>.None
+        for inner in fields(part) {
+            if inner.id == 1 { id = inner.value }
+            if inner.id == 3 { payload = .Some(inner) }
+        }
+        // 5: a sensor of the list. 7: something a sensor measured.
+        if f.id == 5 && id > 0 && id < 128 && std.bytes.find(part, 0, part.len(), SENSOR_NAME) < part.len() {
+            return .Sensor { id: id.to_u8() }
+        }
+        if f.id == 7 && payload is .Some(p) {
+            if sensor is .Some(known) { if id == known.to_u64() { return reading(part[p.from..p.to]) } }
+        }
+    }
+    .None
+}
+
+/// 18 bytes: 0x01, beats per minute, how sure the sensor is, a counter and a timestamp. While it
+/// settles, for the first seconds, it is 0x14 sure and off by as much as half.
+fn reading(data: [u8]) -> Event {
+    if data.len() != 18 || data[0] != 1 { return .None }
+    if data[2] < 0x80 || data[1] < 30 || data[1] > 220 { return .Unsure }
+    .Reading { bpm: data[1] }
+}
+

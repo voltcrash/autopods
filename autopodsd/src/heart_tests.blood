@@ -1,0 +1,50 @@
+namespace heart
+
+/// Sensor packets as AirPods Pro 3 send them.
+fn sensor_packet(body: str) -> std.bytes.Bytes fails { std.Malformed } {
+    let message = proto.packet(body)?
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(SENSOR)
+    out.push_u16_le(message.len().to_u16())
+    out.push_bytes(message.view_of())
+    out
+}
+
+/// A measurement by sensor 20: beats per minute and how sure it is, in hex.
+pub fn measured(bpm: str, sure: str) -> std.bytes.Bytes fails { std.Malformed } {
+    sensor_packet("08 27 10 01 3a 16 08 14 1a 12 01 $bpm $sure 04 00 02 68 84 94 45 15 06 00 00 00 20 00 00")?
+}
+
+/// The list naming sensor 20, shortened: 19 is another one, "HostLibHID".
+pub fn listed() -> std.bytes.Bytes fails { std.Malformed } {
+    let name = "4865617274526174655365727669636500"
+    sensor_packet("08 23 10 01 2a 0f 08 13 12 0b 486f73744c696248494400 2a 15 08 14 12 11 $name")?
+}
+
+test "the sensor's number comes from the list" {
+    assert read(listed()?.view_of(), .None) == Event.Sensor { id: 20 }
+    // Other sensors' lists say nothing.
+    assert read(sensor_packet("08 23 10 01 2a 0f 08 13 12 0b 486f73744c696248494400")?.view_of(), .None) == Event.None
+}
+
+test "only sure readings count" {
+    let known = Option<u8>.Some(20)
+    assert read(measured("5d", "a5")?.view_of(), known) == Event.Reading { bpm: 93 }
+    // The first ones after a start.
+    assert read(measured("a9", "14")?.view_of(), known) == Event.Unsure
+    assert read(measured("00", "eb")?.view_of(), known) == Event.Unsure
+    // Another sensor, or one not known yet.
+    assert read(measured("5d", "a5")?.view_of(), .Some(19)) == Event.None
+    assert read(measured("5d", "a5")?.view_of(), .None) == Event.None
+}
+
+test "damaged packets say nothing" {
+    let whole = measured("5d", "a5")?
+    for n in 0..whole.len() { assert read(whole.view_of()[..n], .Some(20)) == Event.None }
+    let list = listed()?
+    for n in 0..list.len() { assert read(list.view_of()[..n], .None) == Event.None }
+    // A length that never ends, and a field type that isn't used.
+    assert read(sensor_packet("3a ff ff ff ff ff ff ff ff ff ff")?.view_of(), .Some(20)) == Event.None
+    assert read(sensor_packet("3d 01 02 03 04")?.view_of(), .Some(20)) == Event.None
+}
+
