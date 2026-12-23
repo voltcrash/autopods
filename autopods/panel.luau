@@ -781,12 +781,18 @@ end)
 -- seconds, and ticks stop when the panel closes.
 panel.setWantsSecondTicks(true)
 local watchedAt = 0
+-- And it listens for AirPods that are elsewhere, for 30 seconds at a time.
+local locatedAt = 0
 
 function update()
 	local now = noctalia.nowMs()
 	if common.isConnected(state) and type(state.heart_rate) == "table" and now - watchedAt >= 10000 then
 		watchedAt = now
 		common.send("heart_rate")
+	end
+	if state.connected == false and state.status == "no_device" and now - locatedAt >= 20000 then
+		locatedAt = now
+		common.send("locate")
 	end
 end
 
