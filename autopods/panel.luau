@@ -404,13 +404,18 @@ local function audioSection()
 	if common.supports(state, "in_case_tone") then
 		table.insert(rows, toggleRow("in_case_tone", "settings_ui.in_case_tone", "settings_ui.in_case_tone_caption"))
 	end
-	if common.supports(state, "heart_rate") then
-		table.insert(rows, toggleRow("heart_rate", "settings_ui.heart_rate", "settings_ui.heart_rate_caption"))
-	end
 	if #rows == 0 then
 		return nil
 	end
 	return ui.column({ gap = 8 }, { sectionTitle("panel.audio"), group(rows) })
+end
+
+local function heartSection()
+	if not common.supports(state, "heart_rate") then
+		return nil
+	end
+	local rows = { toggleRow("heart_rate", "settings_ui.heart_rate", "settings_ui.heart_rate_caption") }
+	return ui.column({ gap = 8 }, { sectionTitle("panel.heart_rate"), group(rows) })
 end
 
 -- Bluetooth audio link (from PipeWire): high-quality A2DP or headset mode, and
@@ -643,6 +648,10 @@ function render()
 		table.insert(body, batterySection())
 		if common.supports(state, "listening_mode") then
 			table.insert(body, listeningSection())
+		end
+		local pulse = heartSection()
+		if pulse ~= nil then
+			table.insert(body, pulse)
 		end
 		-- Not ipairs over a literal: a nil section would hide the ones after it.
 		local link, audio, controls = audioLinkSection(), audioSection(), controlsSection()
