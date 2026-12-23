@@ -366,10 +366,14 @@ local function audioSection()
 		local row = toggleRow("conversation_awareness", "settings_ui.conversation_awareness", "settings_ui.conversation_awareness_caption")
 		table.insert(rows, row)
 		if state.speaking == true then
-			table.insert(rows, ui.row({ gap = 6, align = "center" }, {
-				ui.glyph({ name = "messages", size = 14, color = "primary" }),
-				ui.label({ text = noctalia.tr("panel.speaking"), fontSize = 11, color = "primary" }),
-			}))
+			-- Right under its setting, so it reads as part of that row.
+			rows[#rows] = ui.column({ gap = 6 }, {
+				row,
+				ui.row({ gap = 6, align = "center", paddingV = 6, paddingH = 10, radius = 10, fill = TINT }, {
+					ui.glyph({ name = "messages", size = 14, color = "primary" }),
+					ui.label({ text = noctalia.tr("panel.speaking"), fontSize = 12, color = "primary" }),
+				}),
+			})
 		end
 	end
 	if common.supports(state, "personalized_volume") then
@@ -390,7 +394,7 @@ local function audioSection()
 	if #rows == 0 then
 		return nil
 	end
-	return ui.column({ gap = 8 }, { sectionTitle("panel.audio"), card(rows) })
+	return ui.column({ gap = 8 }, { sectionTitle("panel.audio"), group(rows) })
 end
 
 -- Bluetooth audio link (from PipeWire): high-quality A2DP or headset mode, and
