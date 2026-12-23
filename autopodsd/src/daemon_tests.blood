@@ -499,6 +499,59 @@ test "reconnect connects the paired AirPods" {
     }
 }
 
+/// Plays BlueZ for the next call: succeeds, or refuses with `error`.
+fn Stage.answer_call(mut s: Stage, member: str, error: str) needs { System } fails { std.os.Errno, std.NotFound } {
+    let call = requests.received(mut s.bluez)?
+    assert call.member == member && call.path == "/org/bluez/hci0/dev_1"
+    let _ = s.bluez.send(if error.is_empty() { requests.reply(call) } else { requests.refusal(call, "org.bluez.Error.Failed", error) })?
+    s.d.bluez.read()
+}
+
+test "release lets another device have the AirPods" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        let held = bluez.Object { path: "/org/bluez/hci0/dev_1", powered: false, device: .Some(bluez.device(audio.ADDR, true, true, "", "Pods")) }
+        assert s.ask("release") == "{\"ok\":true,\"changed\":true}"
+        s.d.emit(false)
+        assert shown("status")? == "\"no_device\"" && shown("connected")? == "false"
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), held.clone()])?
+        s.d.work()
+        assert !s.d.finding // BlueZ still lists them as connected until this is done
+        s.answer_call("Disconnect", "")?
+        s.list([bluez.adapter(true), paired()])?
+        assert shown("status")? == "\"no_device\"" && shown("error")? == "\"\""
+        // It doesn't connect them again by itself.
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), paired()])?
+        s.d.work()
+        let asked = try { requests.received(mut s.bluez)?.member } catch {
+            std.NotFound { .. } => "nothing",
+            std.os.Errno { .. } => "the bus is gone",
+        }
+        assert asked == "nothing"
+        assert s.error("release") == "No AirPods connected"
+        s.end()?
+    }
+}
+
+test "a refused release looks for the AirPods again" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        let _ = s.ask("release")
+        s.list([bluez.adapter(true)])?
+        assert !s.d.releasing // gone from BlueZ altogether
+        s.d.releasing = true
+        s.d.bluez.ask(bluez.get_objects(), .ReleaseObjects { address: audio.ADDR }, BLUEZ_TIMEOUT_MS)
+        s.list([bluez.adapter(true), paired()])?
+        s.answer_call("Disconnect", "busy")?
+        s.d.on_bluez()
+        assert !s.d.releasing && s.d.next_discover <= sys.now()
+        assert std.sys.Stdio.Capture.stderr_text()?.ends_with("could not disconnect the AirPods: busy\n")
+        s.end()?
+    }
+}
+
 test "locate tells what the AirPods do elsewhere" {
     provide { Bench } {
         let s = empty_stage()?
