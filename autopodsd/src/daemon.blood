@@ -524,6 +524,14 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
             d.start_connect()
             return control.done()
         },
+        "locate" => {
+            // Connected AirPods are here.
+            if !d.session.connected() {
+                d.locate_until = sys.now() + LOCATE
+                d.scanner.restart()
+            }
+            return control.finish(control.ok_writer(false), false)
+        },
         _ => (),
     }
     if !d.session.connected() { return control.failed("No AirPods connected") }
