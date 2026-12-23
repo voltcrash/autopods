@@ -188,6 +188,8 @@ pub struct Audio {
     pub mic: str,
     /// WirePlumber's autoswitch is off: stay on A2DP when an app records.
     pub keep_quality: bool,
+    /// Whether sound goes to the AirPods or comes from their mic right now.
+    pub playing: bool,
     pub recording: Vec<Recording>,
     pub wireplumber: bool,
     /// The kinds of profile on offer, sorted.
@@ -208,6 +210,7 @@ pub fn Audio.write(a: Audio, mut w: std.json.Writer) {
     write_or_null(mut w, a.mic)
     w.key("keep_quality")
     w.bool(a.keep_quality)
+    w.field_bool("playing", a.playing)
     w.key("recording")
     w.begin_array()
     for r in a.recording {
@@ -276,6 +279,16 @@ fn Graph.codec(g: Graph, address: str, class: str) -> str {
     out
 }
 
+/// Whether the AirPods' speakers or mic are in use. PipeWire stops them a few seconds after the last
+/// app does.
+fn Graph.in_use(g: Graph, address: str) -> bool {
+    for node in g.nodes.items {
+        let class = node.props.get("media.class")
+        if node.state == "running" && (class == "Audio/Sink" || class == "Audio/Source") && same_address(node.props, address) { return true }
+    }
+    false
+}
+
 /// The AirPods' PipeWire profile and codec, and the mic apps record from. Nothing when PipeWire has
 /// no device for this address.
 pub fn Graph.audio_link(g: Graph, address: str) -> Option<Audio> {
@@ -308,6 +321,7 @@ pub fn Graph.audio_link(g: Graph, address: str) -> Option<Audio> {
         codec: if codec.is_empty() { g.codec(address, "Audio/Source") } else { codec },
         mic: g.description(source),
         keep_quality: autoswitch == Option.Some(false),
+        playing: g.in_use(address),
         recording: g.recording_apps(),
         wireplumber: autoswitch is .Some(_),
         profiles,

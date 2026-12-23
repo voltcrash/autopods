@@ -61,7 +61,7 @@ pub fn json(a: Option<Audio>) -> str {
 }
 
 test "an A2DP link" {
-    assert json(fixture("a2dp", "aac", "true").audio_link(ADDR.lower())) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"MacBook Air J313 Microphone\",\"keep_quality\":false,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"]}"
+    assert json(fixture("a2dp", "aac", "true").audio_link(ADDR.lower())) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"MacBook Air J313 Microphone\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"]}"
 }
 
 test "a headset link" {
@@ -71,6 +71,18 @@ test "a headset link" {
     assert g.audio_link("AA:BB:CC:DD:EE:FF") is .None
     g.connected = false
     assert g.audio_link(ADDR) is .None
+}
+
+fn playing(g: Graph) -> bool { if g.audio_link(ADDR) is .Some(a) { a.playing } else { false } }
+
+test "the AirPods are in use while one of their nodes runs" {
+    let g = fixture("headset", "msbc", "true")
+    assert playing(g)
+    g.nodes.items[g.nodes.at(DEVICE_ID + 1) ?? 0].state = "suspended"
+    assert playing(g) // their mic still runs
+    g.nodes.items[g.nodes.at(DEVICE_ID + 2) ?? 0].state = "idle"
+    add_recorder(mut g, "Helium", "running")
+    assert !playing(g) // an app on another mic
 }
 
 test "only WirePlumber's own boolean counts" {
@@ -94,7 +106,7 @@ test "nothing known is null" {
     let props = Props.new()
     props.put("api.bluez5.address", ADDR)
     g.devices.put(3, Device { props, profiles: [], current: [] })
-    assert json(g.audio_link(ADDR)) == "{\"profile\":null,\"codec\":null,\"mic\":null,\"keep_quality\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[]}"
+    assert json(g.audio_link(ADDR)) == "{\"profile\":null,\"codec\":null,\"mic\":null,\"keep_quality\":false,\"playing\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[]}"
 }
 
 fn target(g: Graph, kind: str) -> str {
@@ -250,5 +262,5 @@ test "reads what pw-dump prints" {
            "api.bluez5.codec": "aac", "media.class": "Audio/Sink", "node.name": "out"}}}
         ]
         """
-    assert json(from_pw_dump(dump)?.audio_link(ADDR)) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"Mic\",\"keep_quality\":false,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\"]}"
+    assert json(from_pw_dump(dump)?.audio_link(ADDR)) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"Mic\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\"]}"
 }
