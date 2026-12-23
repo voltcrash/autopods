@@ -498,7 +498,7 @@ local function accessibilitySection()
 	if #rows == 0 then
 		return nil
 	end
-	return ui.column({ gap = 8 }, { sectionTitle("panel.accessibility"), card(rows) })
+	return ui.column({ gap = 8 }, { sectionTitle("panel.accessibility"), group(rows) })
 end
 
 local function moreSection()
