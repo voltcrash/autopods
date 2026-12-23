@@ -185,7 +185,8 @@ local function finishMove(s, now)
 		end
 		wasPlaying = true -- our own start is no reason to look for them again
 	end
-	if s.connected and done.from ~= "none" then
+	-- Shared AirPods go back by themselves when the other device plays.
+	if s.connected and not s.shared and done.from ~= "none" then
 		noctalia.notify(noctalia.tr("notify.moved_title"), noctalia.tr(done.from == "music" and "notify.moved_body_playing" or "notify.moved_body"), {
 			actions = { { id = "back", label = noctalia.tr("notify.move_back") } },
 			onAction = "onMoveBack",
@@ -236,7 +237,8 @@ local function watchSilence(now)
 	local seconds = tonumber(noctalia.getConfig("release_after")) or 0
 	local audio = state.audio
 	local quiet = common.isConnected(state) and type(audio) == "table" and audio.playing == false and #common.recording(state) == 0
-	if seconds <= 0 or not quiet or wasPlaying or move ~= nil or countInEar(state) == 0 then
+	-- Shared AirPods don't have to be let go.
+	if seconds <= 0 or state.shared or not quiet or wasPlaying or move ~= nil or countInEar(state) == 0 then
 		silentSince = nil
 		return
 	end
