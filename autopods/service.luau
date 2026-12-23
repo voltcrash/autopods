@@ -131,6 +131,7 @@ local wasPlaying = nil -- nil until the first look
 local takeSince = nil -- when playback started, while looking for the AirPods
 local move = nil -- the move in progress: player, from, deadline, connecting
 local silentSince = nil
+local wasAway = nil -- whether they last played for another device, nil until known
 
 -- Connects the AirPods here. What plays waits for them, so it doesn't start on
 -- the speakers.
@@ -243,6 +244,23 @@ local function watchSilence(now)
 	if now - silentSince >= seconds * 1000 then
 		silentSince = nil
 		run({ "release" })
+-- AirPods shared with another device play for whichever started last. Pause here
+-- when that is the other one, or this computer plays on unheard.
+local function handleSource(s)
+	if not s.connected then
+		wasAway = nil
+		return
+	end
+	local away = type(s.source) == "table" and s.source.here == false
+	if away and wasAway == false and move == nil then
+		local player = noctalia.mediaPlayer()
+		if player ~= nil and player.status == "Playing" then
+			media(player.busName, "Pause")
+		end
+	end
+	wasAway = away
+end
+
 	end
 end
 
@@ -260,6 +278,7 @@ local function onLine(line)
 	handleBattery(event)
 	finishMove(event, lastLineMs)
 	considerTaking(event)
+	handleSource(event)
 	state = event
 	publish()
 end
