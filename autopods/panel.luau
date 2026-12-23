@@ -659,7 +659,13 @@ function render()
 		}),
 		ui.column({ gap = 18 }, body),
 	})
-	panel.render(ui.scroll({ flexGrow = 1 }, { content }))
+	-- ui.scroll can't hide its scroll bar, so it is wider than the panel and the
+	-- bar falls in the part that is clipped off.
+	panel.render(ui.column({ flexGrow = 1, clip = true, align = "start" }, {
+		ui.column({ width = CONTENT_WIDTH + 48, flexGrow = 1 }, {
+			ui.scroll({ flexGrow = 1 }, { content }),
+		}),
+	}))
 end
 
 noctalia.state.watch(common.STATE_KEY, function(value)
