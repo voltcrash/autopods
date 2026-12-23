@@ -10,6 +10,10 @@ local strengthDraft = nil -- adaptive strength while the slider is dragged
 local toneDraft = nil -- tone volume while the slider is dragged
 local showMore = false
 
+-- The panel's width in plugin.toml, less Noctalia's margins inside a panel (14 on
+-- each side) and inside a scroll area (4).
+local CONTENT_WIDTH = 440 - 2 * (14 + 4)
+
 local CARD = "surface_container_high"
 local QUIET = "on_surface_variant"
 -- Fills and tracks that sit on a card. Tints of the text color, so they work in
@@ -50,10 +54,22 @@ local function group(rows)
 	return card(out, { gap = 9, paddingV = 12 })
 end
 
+-- Noctalia's icons have a pair of AirPods but no single one. The two don't touch, so
+-- "airpod-left" and "airpod-right" show one half of the pair.
+local function icon(name, size, color)
+	local side = string.match(name, "^airpod%-(%a+)$")
+	if side == nil then
+		return ui.glyph({ name = name, size = size, color = color })
+	end
+	return ui.column({ width = size / 2, height = size, clip = true, align = "start" }, {
+		ui.glyph({ name = "device-airpods", size = size, color = color, translateX = side == "right" and -size / 2 or 0 }),
+	})
+end
+
 -- A setting's icon, lit while the setting is on.
 local function badge(glyph, on)
 	return ui.column({ width = 28, height = 28, radius = 9, fill = on and TINT or WELL, align = "center", justify = "center" }, {
-		ui.glyph({ name = glyph, size = 16, color = on and "primary" or QUIET }),
+		icon(glyph, string.find(glyph, "^airpod%-") and 20 or 16, on and "primary" or QUIET),
 	})
 end
 
@@ -74,7 +90,7 @@ local GLYPH = {
 	listening_cycle = "repeat",
 	volume_swipe = "arrows-vertical",
 	allow_off = "circle-off",
-	one_bud_anc = "device-airpods",
+	one_bud_anc = "airpod-right",
 	tone_volume = "volume",
 	press_speed = "hand-click",
 	press_hold_duration = "clock",
@@ -158,15 +174,15 @@ local function batteryRing(labelKey, glyph, p, where)
 	end
 	local color = low and "error" or (stale and QUIET or "primary")
 	local known = level ~= nil
+	local shown = charging and "bolt" or glyph
+	-- Half a pair looks small next to a whole icon.
+	local size = string.find(shown, "^airpod%-") and 34 or 26
 	return ui.column({ flexGrow = 1, gap = 8, align = "center" }, {
 		-- The glyph follows the ring in the column and is drawn up into its middle.
 		ui.column({ width = RING, height = RING, align = "center", gap = 0 }, {
 			ui.ring({ progress = known and level / 100 or 0, fill = color, track = TRACK, thickness = 5, width = RING, height = RING }),
-			ui.glyph({
-				name = charging and "bolt" or glyph,
-				size = 24,
-				color = low and "error" or (charging and "primary" or (known and "on_surface" or QUIET)),
-				translateY = -(RING + 24) / 2,
+			ui.column({ translateY = -(RING + size) / 2 }, {
+				icon(shown, size, low and "error" or (charging and "primary" or (known and "on_surface" or QUIET))),
 			}),
 		}),
 		ui.column({ gap = 1, align = "center" }, {
@@ -190,8 +206,8 @@ local function batterySection()
 		rings = { batteryRing("battery.headphones", "headphones", single, nil) }
 	else
 		rings = {
-			batteryRing("battery.left", "device-airpods", common.pod(state, "left"), ear.left),
-			batteryRing("battery.right", "device-airpods", common.pod(state, "right"), ear.right),
+			batteryRing("battery.left", "airpod-left", common.pod(state, "left"), ear.left),
+			batteryRing("battery.right", "airpod-right", common.pod(state, "right"), ear.right),
 			batteryRing("battery.case", "device-airpods-case", common.pod(state, "case"), nil),
 		}
 	end
@@ -645,16 +661,21 @@ function render()
 	end
 
 	local subtitle = connected and (state.product or "AirPods") or common.statusText(state)
-	panel.render(ui.scroll({ flexGrow = 1 }, {
-		ui.column({ gap = 16, padding = 12 }, {
-			ui.row({ align = "center", gap = 12, paddingH = 4 }, {
-				ui.column({ flexGrow = 1, gap = 1 }, {
-					ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
-					ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
-				}),
-				ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
+	local content = ui.column({ width = CONTENT_WIDTH, gap = 16, padding = 12 }, {
+		ui.row({ align = "center", gap = 12, paddingH = 4 }, {
+			ui.column({ flexGrow = 1, gap = 1 }, {
+				ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
+				ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
 			}),
-			ui.column({ gap = 18 }, body),
+			ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
+		}),
+		ui.column({ gap = 18 }, body),
+	})
+	-- ui.scroll can't hide its scroll bar, so it is wider than the panel and the
+	-- bar falls in the part that is clipped off.
+	panel.render(ui.column({ flexGrow = 1, clip = true, align = "start" }, {
+		ui.column({ width = CONTENT_WIDTH + 48, flexGrow = 1 }, {
+			ui.scroll({ flexGrow = 1 }, { content }),
 		}),
 	}))
 end
