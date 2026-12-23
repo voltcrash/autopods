@@ -75,6 +75,7 @@ test "an error without a message reads as its name" {
 test "damaged messages are refused, never fatal" (seed: u64) {
     let raw = bytes(SIGNAL_HEX)?
     let x = seed.wrapping_mul(0x9e3779b97f4a7c15).wrapping_add(99)
+    let refused: u64 = 0
     for _ in 0..400 {
         let damaged = raw.clone()
         for _ in 0..3 {
@@ -82,9 +83,9 @@ test "damaged messages are refused, never fatal" (seed: u64) {
             damaged.set((x >> 33) % damaged.len(), (x >> 20).to_u8())
         }
         // Either outcome is fine; a trap is not.
-        try { if take(mut damaged)? is .Some(m) { let _ = m.args()? } } catch { std.Malformed { .. } => () }
+        refused += try { if take(mut damaged)? is .Some(m) { let _ = m.args()? }; 0 } catch { std.Malformed { .. } => 1 }
     }
-    assert true
+    assert refused > 0
 }
 
 test "signatures that lie are refused" {
