@@ -402,6 +402,7 @@ fn parse(data: [u8]) -> Message fails { std.Malformed } {
                     3 => m.member = field[1].as_text(),
                     4 => m.error = field[1].as_text(),
                     5 => if field[1] is .Num { n } { m.reply_to = n.to_u32() },
+                    6 => m.destination = field[1].as_text(),
                     7 => m.sender = field[1].as_text(),
                     8 => m.signature = field[1].as_text(),
                     _ => (),
