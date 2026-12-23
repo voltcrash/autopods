@@ -1,0 +1,370 @@
+/// The AirPods' Bluetooth audio link, read from a live model of the PipeWire graph (kept up to date
+/// by `pw`).
+///
+/// While an app records from a Bluetooth headset, WirePlumber switches it from A2DP (stereo
+/// playback, no mic) to the HFP headset profile (mic, but mono voice-band audio). That is the
+/// "audio quality dies when the mic is on" drop.
+namespace audio
+
+const AUTOSWITCH_KEY: str = "bluetooth.autoswitch-to-headset-profile"
+const SOURCE_KEY: str = "default.audio.source"
+const WPCTL_TIMEOUT: u64 = 5 * sys.SEC
+
+// ── The graph ────────────────────────────────────────────────────────────────
+
+/// Things keyed by their PipeWire id, in id order.
+pub struct Table<T> {
+    pub ids: Vec<u32>,
+    pub items: Vec<T>,
+}
+
+pub fn Table.new<T>() -> Table<T> { Table { ids: [], items: [] } }
+
+pub fn Table.at<T>(t: Table<T>, id: u32) -> Option<u64> {
+    let i = t.ids.binary_search(id) ?? return .None
+    .Some(i)
+}
+
+/// Adds `item`, or replaces the one with this id.
+pub fn Table.put<T>(mut t: Table<T>, id: u32, move item: T) {
+    if t.at(id) is .Some(i) {
+        t.items[i] = item
+        return
+    }
+    let i = t.ids.len()
+    while i > 0 && t.ids[i - 1] > id { i -= 1 }
+    t.ids.insert(i, id) ?? return
+    t.items.insert(i, item) ?? return
+}
+
+/// Removes the item with this id. Returns whether there was one.
+pub fn Table.remove<T>(mut t: Table<T>, id: u32) -> bool {
+    let .Some(i) = t.at(id) else { return false }
+    let _ = t.ids.remove(i) ?? return false
+    let _ = t.items.remove(i) ?? return false
+    true
+}
+
+/// The properties the helper reads. The graph leaves out all others.
+const KEYS: [str; 12] = [
+    "api.bluez5.address", "api.bluez5.codec", "application.name", "application.process.binary", "device.id",
+    "media.class", "node.description", "node.link-group", "node.name", "node.nick", "stream.capture.sink",
+    "stream.monitor",
+]
+
+pub struct Props { map: std.Map<str, str> }
+
+pub fn Props.new() -> Props { Props { map: std.Map.new() } }
+
+pub fn Props.put(mut p: Props, key: str, value: str) {
+    for known in KEYS {
+        if known == key {
+            let _ = p.map.put(key.clone(), value.clone())
+            return
+        }
+    }
+}
+
+/// The property, or "" when there is none.
+pub fn Props.get(p: Props, key: str) -> str { p.map.lookup_str(key) ?? "" }
+
+pub struct Node {
+    pub props: Props,
+    /// "running", "idle", … once the node reported its state.
+    pub state: str,
+}
+
+/// One entry of a device's EnumProfile or Profile param.
+@derive(std.Eq)
+pub struct Profile {
+    pub index: i32 = 0,
+    pub name: str = "",
+    pub priority: i32 = 0,
+    /// "yes", "no" or "unknown".
+    pub available: str = "unknown",
+}
+
+pub struct Device {
+    pub props: Props,
+    pub profiles: Vec<Profile>,
+    /// The profile in use, once known.
+    pub current: Vec<Profile>,
+}
+
+/// The nodes a link connects.
+@derive(Copy)
+pub struct Link {
+    pub output: u32,
+    pub input: u32,
+}
+
+/// What the helper reads of a metadata object's settings for the whole graph.
+pub struct Metadata {
+    pub name: str,
+    /// The default microphone's node name, or "".
+    source: str,
+    /// WirePlumber's switch to headset mode on recording, when it has that setting.
+    autoswitch: Option<bool>,
+}
+
+pub fn Metadata.new(name: str) -> Metadata { Metadata { name: name.clone(), source: "", autoswitch: .None } }
+
+/// Takes in one setting. Only JSON values mean anything here.
+pub fn Metadata.set(mut m: Metadata, key: str, kind: str, value: str) {
+    if key != SOURCE_KEY && key != AUTOSWITCH_KEY { return }
+    m.unset(key)
+    if kind != "Spa:String:JSON" { return }
+    let json = std.json.Value.parse(value) ?? return
+    if key == AUTOSWITCH_KEY {
+        m.autoswitch = json.as_bool()
+    } else if json.get_view("name") is .Some(name) {
+        m.source = name.as_str() ?? ""
+    }
+}
+
+pub fn Metadata.unset(mut m: Metadata, key: str) {
+    if key == SOURCE_KEY { m.source = "" }
+    if key == AUTOSWITCH_KEY { m.autoswitch = .None }
+}
+
+/// The parts of the PipeWire graph the audio card needs.
+pub struct Graph {
+    /// False until the first full sync with PipeWire, and again after it goes away.
+    pub connected: bool,
+    pub nodes: Table<Node>,
+    pub devices: Table<Device>,
+    pub links: Table<Link>,
+    pub metadata: Table<Metadata>,
+}
+
+pub fn Graph.new() -> Graph {
+    Graph { connected: false, nodes: Table.new(), devices: Table.new(), links: Table.new(), metadata: Table.new() }
+}
+
+// ── Reading it ───────────────────────────────────────────────────────────────
+
+/// Whether a property counts as set, as pw-dump would have typed it: "", "0", "false" and "null"
+/// don't.
+fn truthy(v: str) -> bool {
+    if v == "" || v == "false" || v == "null" { return false }
+    let n = std.num.parse_f64(v) ?? return true
+    n != 0.0
+}
+
+/// The first of these properties that is set, or "".
+fn first(p: Props, keys: [str]) -> str {
+    for key in keys {
+        let v = p.get(key)
+        if truthy(v) { return v }
+    }
+    ""
+}
+
+fn same_address(p: Props, address: str) -> bool {
+    let own = p.get("api.bluez5.address")
+    !own.is_empty() && own.lower() == address.lower()
+}
+
+pub fn profile_kind(name: str) -> str {
+    if name.starts_with("a2dp-sink") { return "a2dp" }
+    if name.starts_with("headset-head-unit") { return "headset" }
+    if name == "off" { "off" } else { "other" }
+}
+
+/// An app that records, and the microphone it records from (or "").
+@derive(std.Eq)
+pub struct Recording {
+    pub app: str,
+    pub mic: str,
+}
+
+/// How the AirPods are connected for audio.
+@derive(std.Eq)
+pub struct Audio {
+    /// "a2dp", "headset", "off" or "other"; "" when unknown.
+    pub profile: str,
+    pub codec: str,
+    /// The default microphone's description.
+    pub mic: str,
+    /// WirePlumber's autoswitch is off: stay on A2DP when an app records.
+    pub keep_quality: bool,
+    pub recording: Vec<Recording>,
+    pub wireplumber: bool,
+    /// The kinds of profile on offer, sorted.
+    pub profiles: Vec<str>,
+}
+
+fn write_or_null(mut w: std.json.Writer, text: str) {
+    if text.is_empty() { w.null() } else { w.str(text) }
+}
+
+pub fn Audio.write(a: Audio, mut w: std.json.Writer) {
+    w.begin_object()
+    w.key("profile")
+    write_or_null(mut w, a.profile)
+    w.key("codec")
+    write_or_null(mut w, a.codec)
+    w.key("mic")
+    write_or_null(mut w, a.mic)
+    w.key("keep_quality")
+    w.bool(a.keep_quality)
+    w.key("recording")
+    w.begin_array()
+    for r in a.recording {
+        w.begin_object()
+        w.key("app")
+        w.str(r.app)
+        w.key("mic")
+        write_or_null(mut w, r.mic)
+        w.end_object()
+    }
+    w.end_array()
+    w.key("wireplumber")
+    w.bool(a.wireplumber)
+    w.key("profiles")
+    settings.write_list(mut w, a.profiles)
+    w.end_object()
+}
+
+/// Apps capturing from a mic right now: running input streams, minus filter/loopback internals
+/// (node.link-group) and sink monitors.
+pub fn Graph.recording_apps(g: Graph) -> Vec<Recording> {
+    let out: Vec<Recording> = []
+    for i in 0..g.nodes.ids.len() {
+        let node = g.nodes.items[i]
+        if node.state != "running" || node.props.get("media.class") != "Stream/Input/Audio" { continue }
+        if truthy(node.props.get("node.link-group")) { continue }
+        if node.props.get("stream.capture.sink") == "true" || node.props.get("stream.monitor") == "true" { continue }
+        let id = g.nodes.ids[i]
+        let app = first(node.props, ["application.name", "application.process.binary", "node.name"])
+        let entry = Recording { app: if app.is_empty() { "?" } else { app }, mic: g.source_of(id) }
+        if !out.contains(entry) { out.push(entry) }
+    }
+    out
+}
+
+/// What feeds a node's input, for people, or "".
+fn Graph.source_of(g: Graph, node: u32) -> str {
+    for link in g.links.items {
+        if link.input != node { continue }
+        let .Some(i) = g.nodes.at(link.output) else { return "" }
+        return first(g.nodes.items[i].props, ["node.description", "node.nick", "node.name"])
+    }
+    ""
+}
+
+/// The description of the node with this name, or "".
+fn Graph.description(g: Graph, name: str) -> str {
+    let out = ""
+    if name.is_empty() { return out }
+    for node in g.nodes.items {
+        if node.props.get("node.name") != name { continue }
+        let shown = first(node.props, ["node.description", "node.nick"])
+        out = if shown.is_empty() { name.clone() } else { shown }
+    }
+    out
+}
+
+/// The codec of the AirPods' nodes of one media class, or "".
+fn Graph.codec(g: Graph, address: str, class: str) -> str {
+    let out = ""
+    for node in g.nodes.items {
+        if node.props.get("media.class") != class || !same_address(node.props, address) { continue }
+        let codec = node.props.get("api.bluez5.codec")
+        if !codec.is_empty() { out = codec }
+    }
+    out
+}
+
+/// The AirPods' PipeWire profile and codec, and the mic apps record from. Nothing when PipeWire has
+/// no device for this address.
+pub fn Graph.audio_link(g: Graph, address: str) -> Option<Audio> {
+    if !g.connected { return .None }
+    let at: Option<u64> = .None
+    for i in 0..g.devices.items.len() { if same_address(g.devices.items[i].props, address) { at = .Some(i) } }
+    let .Some(i) = at else { return .None }
+    let device = g.devices.items[i]
+
+    let source = ""
+    let autoswitch: Option<bool> = .None
+    // A later object of the same name wins.
+    for m in g.metadata.items {
+        if m.name == "default" { source = m.source.clone() }
+        if m.name == "sm-settings" { autoswitch = m.autoswitch }
+    }
+    let profiles: Vec<str> = []
+    for kind in ["a2dp", "headset"] {
+        for p in device.profiles {
+            if p.available != "no" && profile_kind(p.name) == kind {
+                profiles.push(kind.clone())
+                break
+            }
+        }
+    }
+    let current = if device.current.is_empty() { "" } else { device.current[0].name.clone() }
+    let codec = g.codec(address, "Audio/Sink")
+    .Some(Audio {
+        profile: if current.is_empty() { "" } else { profile_kind(current) },
+        codec: if codec.is_empty() { g.codec(address, "Audio/Source") } else { codec },
+        mic: g.description(source),
+        keep_quality: autoswitch == Option.Some(false),
+        recording: g.recording_apps(),
+        wireplumber: autoswitch is .Some(_),
+        profiles,
+    })
+}
+
+/// A profile of a PipeWire device, as `wpctl set-profile` wants it.
+@derive(Copy, std.Eq)
+pub struct Target {
+    pub device: u32,
+    pub index: i32,
+}
+
+/// The best profile of a kind. PipeWire gives the bare name ("a2dp-sink", "headset-head-unit") to
+/// the best codec.
+pub fn Graph.profile_target(g: Graph, address: str, kind: str) -> Option<Target> {
+    let bare = if kind == "a2dp" { "a2dp-sink" } else { "headset-head-unit" }
+    for i in 0..g.devices.items.len() {
+        if !same_address(g.devices.items[i].props, address) { continue }
+        let best: Option<Profile> = .None
+        for p in g.devices.items[i].profiles {
+            if profile_kind(p.name) != kind || p.available == "no" { continue }
+            let better = if best is .Some(b) {
+                if p.name == bare { b.name != bare || p.priority > b.priority } else { b.name != bare && p.priority > b.priority }
+            } else { true }
+            if better { best = .Some(p.clone()) }
+        }
+        let .Some(b) = best else { return .None }
+        return .Some(Target { device: g.devices.ids[i], index: b.index })
+    }
+    .None
+}
+
+// ── WirePlumber commands ─────────────────────────────────────────────────────
+
+/// Runs `wpctl`. Returns why it failed, or "".
+fn wpctl(program: str, args: [str], what: str) -> str needs { std.sys.Process } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd.timeout_ns = WPCTL_TIMEOUT
+    let out = try { std.sys.Process.run_status(cmd)? } catch {
+        std.sys.IoError { kind } => {
+            return "wpctl failed: ${util.error_text(util.errno_of(kind))}"
+        }
+    }
+    if out.status is .Code { code } { if code == 0 { return "" } }
+    let said = util.strip(if out.stderr.is_empty() { out.stdout } else { out.stderr })
+    if said.is_empty() { what.clone() } else { said }
+}
+
+/// Turns WirePlumber's switch to headset mode on recording off (on=true) or back on. Saved, so it
+/// survives a restart; applies to every headset. Returns why it failed, or "".
+pub fn set_keep_quality(program: str, on: bool) -> str needs { std.sys.Process } {
+    wpctl(program, ["settings", "--save", AUTOSWITCH_KEY, if on { "false" } else { "true" }], "wpctl failed")
+}
+
+/// Returns why it failed, or "".
+pub fn set_profile(program: str, target: Target) -> str needs { std.sys.Process } {
+    wpctl(program, ["set-profile", "${target.device}", "${target.index}"], "wpctl set-profile failed")
+}
