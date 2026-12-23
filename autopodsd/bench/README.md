@@ -11,26 +11,27 @@ run two builds of it against fake AirPods, a fake BlueZ and a fake PipeWire
 
 ## Results
 
-The Rust release build as it shipped (Rust 1.100, `opt-level = "s"`, LTO), the
-same at `opt-level = 3`, and Blood 0.0.19 as `build.sh` builds it. On an Apple
-M1's fast cores, Fedora 45:
+The aarch64 binaries the plugin ships: the last Rust one (`opt-level = "s"`,
+LTO) and the first Blood one (0.0.19, as `build.sh` builds it). In between,
+the Rust one rebuilt at `opt-level = 3`. On an Apple M1's fast cores, Fedora
+45. Build times are for the same machine.
 
 | | Rust | Rust, `opt-level = 3` | Blood | Blood ÷ Rust |
 |---|---|---|---|---|
-| Binary size | 963 KB | 1116 KB | 707 KB | 0.73 |
-| Start and exit (`autopodsd help`) | 0.47 ms | 0.48 ms | 0.17 ms | 0.35 |
-| One client command (`autopodsd status`) | 0.56 ms | 0.55 ms | 0.21 ms | 0.37 |
-| Memory while connected (RSS) | 6.8 MB | 6.8 MB | 2.3 MB | 0.34 |
-| Memory of its own while connected (dirty) | 1.5 MB | 1.5 MB | 0.4 MB | 0.25 |
-| Memory after the load below (RSS) | 6.8 MB | 6.9 MB | 2.3 MB | 0.34 |
+| Binary size | 965 KB | 1116 KB | 716 KB | 0.74 |
+| Start and exit (`autopodsd help`) | 0.48 ms | 0.48 ms | 0.17 ms | 0.35 |
+| One client command (`autopodsd status`) | 0.55 ms | 0.56 ms | 0.24 ms | 0.42 |
+| Memory while connected (RSS) | 6.7 MB | 6.8 MB | 2.3 MB | 0.35 |
+| Memory of its own while connected (dirty) | 1.5 MB | 1.5 MB | 0.4 MB | 0.27 |
+| Memory after the load below (RSS) | 6.7 MB | 6.9 MB | 2.3 MB | 0.35 |
 | Threads | 6 | 6 | 1 | 0.17 |
-| CPU per idle minute, no AirPods | 25.6 ms | 22.8 ms | 0.7 ms | 0.03 |
-| CPU per idle minute, connected | 8.6 ms | 6.7 ms | 0.8 ms | 0.09 |
-| Wake-ups per idle minute, connected | 290 | 288 | 20 | 0.07 |
-| AirPods packet to printed state line | 16 µs | 14 µs | 10 µs | 0.66 |
-| CPU per packet that changes the state | 8.7 µs | 7.3 µs | 4.2 µs | 0.49 |
-| CPU per `status` request | 14.4 µs | 12.8 µs | 6.5 µs | 0.45 |
-| `status` request, round trip | 21 µs | 18 µs | 12 µs | 0.59 |
+| CPU per idle minute, no AirPods | 31.9 ms | 29.5 ms | 1.0 ms | 0.03 |
+| CPU per idle minute, connected | 8.4 ms | 8.6 ms | 1.0 ms | 0.12 |
+| Wake-ups per idle minute, connected | 290 | 290 | 20 | 0.07 |
+| AirPods packet to printed state line | 15 µs | 15 µs | 11 µs | 0.75 |
+| CPU per packet that changes the state | 8.8 µs | 8.3 µs | 4.5 µs | 0.52 |
+| CPU per `status` request | 14.1 µs | 12.8 µs | 6.5 µs | 0.46 |
+| `status` request, round trip | 19 µs | 18 µs | 13 µs | 0.65 |
 | Release build, nothing cached | 19.5 s | 25.9 s | 9.1 s | 0.47 |
 
 **This is not a pure language benchmark.** The rewrite also changed the
