@@ -501,28 +501,28 @@ local function accessibilitySection()
 	return ui.column({ gap = 8 }, { sectionTitle("panel.accessibility"), group(rows) })
 end
 
-local function moreSection()
-	local infoRows = {}
+local function aboutSection()
+	local rows = {}
 	local function info(key, value)
 		if value ~= nil and value ~= "" then
-			table.insert(infoRows, ui.row({ gap = 8 }, {
-				ui.label({ text = noctalia.tr(key), fontSize = 12, color = "on_surface_variant", width = 90 }),
-				ui.label({ text = tostring(value), fontSize = 12, color = "on_surface", flexGrow = 1, maxLines = 1 }),
+			table.insert(rows, ui.row({ gap = 12, align = "center" }, {
+				ui.label({ text = noctalia.tr(key), fontSize = 13, color = "on_surface", flexGrow = 1 }),
+				ui.label({ text = tostring(value), fontSize = 13, color = QUIET, maxLines = 1, textAlign = "end" }),
 			}))
 		end
 	end
 	-- The name, editable as in Apple's settings. Keyed by the name, so a
 	-- rename from elsewhere refills the field.
 	local name = state.name or ""
-	table.insert(infoRows, ui.row({ gap = 8, align = "center" }, {
-		ui.label({ text = noctalia.tr("about.name"), fontSize = 12, color = "on_surface_variant", width = 90 }),
+	table.insert(rows, ui.row({ gap = 12, align = "center" }, {
+		ui.label({ text = noctalia.tr("about.name"), fontSize = 13, color = "on_surface", flexGrow = 1 }),
 		ui.input({
 			key = "name-" .. name,
 			value = name,
 			placeholder = noctalia.tr("about.name_placeholder"),
-			fontSize = 12,
+			fontSize = 13,
 			controlSize = "sm",
-			flexGrow = 1,
+			width = 220,
 			submitOnEnter = true,
 			onSubmit = function(v)
 				v = noctalia.string.trim(v or "")
@@ -537,27 +537,35 @@ local function moreSection()
 	info("about.firmware", state.firmware)
 	info("about.serial", state.serial)
 	info("about.address", state.address)
+	return ui.column({ gap = 8 }, { sectionTitle("panel.about"), card(rows, { gap = 10 }) })
+end
 
-	local rows = {}
-	local access = accessibilitySection()
-	if access ~= nil then
-		table.insert(rows, access)
-	end
-	table.insert(rows, ui.column({ gap = 8 }, { sectionTitle("panel.about"), card(infoRows, { gap = 4 }) }))
-
-	return ui.column({ gap = 10 }, {
+local function moreSection()
+	local children = {
 		ui.row({
+			key = "more",
 			align = "center",
+			paddingV = 11,
+			paddingH = 14,
+			radius = 18,
+			fill = CARD,
 			onClick = function()
 				showMore = not showMore
 				render()
 			end,
 		}, {
-			ui.label({ text = noctalia.tr("panel.more"), fontSize = 12, fontWeight = "semibold", color = "on_surface_variant", flexGrow = 1 }),
-			ui.glyph({ name = showMore and "chevron-up" or "chevron-down", size = 14, color = "on_surface_variant" }),
+			ui.label({ text = noctalia.tr("panel.more"), fontSize = 13, fontWeight = "semibold", color = "on_surface", flexGrow = 1 }),
+			ui.glyph({ name = showMore and "chevron-up" or "chevron-down", size = 16, color = QUIET }),
 		}),
-		ui.column({ visible = showMore, gap = 12 }, rows),
-	})
+	}
+	if showMore then
+		local access = accessibilitySection()
+		if access ~= nil then
+			table.insert(children, access)
+		end
+		table.insert(children, aboutSection())
+	end
+	return ui.column({ gap = 16 }, children)
 end
 
 local function disconnectedBody()
