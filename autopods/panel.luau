@@ -660,6 +660,8 @@ end
 
 local function disconnectedBody()
 	local s = state.status
+	local use = common.elsewhere(state)
+	local inCall = common.inCall(state)
 	local hintKey = "hint.no_device"
 	if state.helper == "missing" then
 		hintKey = "hint.no_helper"
@@ -669,6 +671,12 @@ local function disconnectedBody()
 		hintKey = "hint.error"
 	elseif s == "starting" or s == "connecting" then
 		hintKey = "hint.connecting"
+	elseif inCall then
+		hintKey = "hint.elsewhere_call"
+	elseif use == "music" then
+		hintKey = "hint.elsewhere_music"
+	elseif use == "idle" or use == "other" then
+		hintKey = "hint.elsewhere"
 	end
 	local children = {
 		ui.column({ width = 72, height = 72, radius = 36, fill = WELL, align = "center", justify = "center" }, {
@@ -680,10 +688,12 @@ local function disconnectedBody()
 	if type(state.error) == "string" and state.error ~= "" then
 		table.insert(children, ui.label({ text = state.error, fontSize = 11, color = "error", textAlign = "center", maxLines = 3, maxWidth = 320 }))
 	end
-	if s == "error" or s == "no_device" then
+	-- Moving them would cut the call off.
+	if s == "error" or (s == "no_device" and not inCall) then
+		local move = s == "no_device" and use ~= nil and use ~= "none"
 		table.insert(children, ui.button({
-			text = noctalia.tr("panel.retry"),
-			glyph = "refresh",
+			text = noctalia.tr(move and "panel.move_here" or "panel.retry"),
+			glyph = move and "device-laptop" or "refresh",
 			variant = "primary",
 			controlSize = "sm",
 			onClick = function()
