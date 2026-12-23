@@ -82,6 +82,7 @@ test "reads how the AirPods are used" {
     for case in [
         (0x00u8, 0x03u8, "\"use\":\"none\",\"worn\":true"),
         (0x04u8, 0x09u8, "\"use\":\"idle\",\"worn\":true"),
+        (0x08u8, 0x23u8, "\"use\":\"idle\",\"worn\":true"),
         (0x05u8, 0x2bu8, "\"use\":\"music\",\"worn\":true"),
         (0x06u8, 0x01u8, "\"use\":\"call\",\"worn\":false"),
         (0x09u8, 0x55u8, "\"use\":\"music\",\"worn\":false"),
