@@ -209,6 +209,10 @@ local function watchPlayback(now)
 	if not playing or common.isConnected(state) or (takeSince ~= nil and now - takeSince > TAKE_MS) then
 		takeSince = nil
 	end
+	-- The other device's turn can leave a player's sound stuck.
+	if started and common.isConnected(state) and state.shared then
+		run({ "audio", "revive" })
+	end
 	if started and not common.isConnected(state) and noctalia.getConfig("take_on_play") ~= false then
 		-- Whole seconds, like the helper's times.
 		takeSince = now - now % 1000
@@ -267,6 +271,7 @@ local function handleSource(s)
 		local player = noctalia.mediaPlayer()
 		if player ~= nil and player.status == "Playing" then
 			media(player.busName, "Pause")
+			wasPlaying = false
 		end
 	end
 	wasAway = away
