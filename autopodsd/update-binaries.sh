@@ -4,7 +4,8 @@
 set -eu
 cd "$(dirname -- "$0")/.."
 sha=$(git rev-parse HEAD)
-run=$(gh run list --workflow helper.yml --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId')
+# Pushes only: an open PR adds a second run for the commit, which builds nothing.
+run=$(gh run list --workflow helper.yml --event push --commit "$sha" --limit 1 --json databaseId -q '.[0].databaseId')
 if [ -z "$run" ]; then
     echo "no helper workflow run for $sha yet" >&2
     exit 1
