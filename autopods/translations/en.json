@@ -87,6 +87,7 @@
     "assumed": "(Not reported by the AirPods; showing the last value set here, or Apple's default.)",
     "audio": "Audio",
     "audio_link": "Audio quality",
+    "battery": "Battery",
     "controls": "Controls",
     "cycle_add": "Add to the press-and-hold cycle",
     "cycle_remove": "Remove from the press-and-hold cycle",

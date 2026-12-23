@@ -188,14 +188,7 @@ local function batteryTiles()
 end
 
 local function batterySection()
-	local tiles = batteryTiles()
-	if not common.supports(state, "charge_limit") then
-		return tiles
-	end
-	return ui.column({ gap = 8 }, {
-		tiles,
-		card({ toggleRow("charge_limit", "settings_ui.charge_limit", "settings_ui.charge_limit_caption") }),
-	})
+	return batteryTiles()
 end
 
 local function modeTile(mode, current)
@@ -559,6 +552,12 @@ local function moreSection()
 		}),
 	}
 	if showMore then
+		if common.supports(state, "charge_limit") then
+			table.insert(children, ui.column({ gap = 8 }, {
+				sectionTitle("panel.battery"),
+				group({ toggleRow("charge_limit", "settings_ui.charge_limit", "settings_ui.charge_limit_caption") }),
+			}))
+		end
 		local access = accessibilitySection()
 		if access ~= nil then
 			table.insert(children, access)
