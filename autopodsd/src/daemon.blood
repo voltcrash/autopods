@@ -131,6 +131,8 @@ fn Daemon.write_state(d: Daemon, mut w: std.json.Writer) needs { std.sys.Clock }
         d.session.write(mut w, d.case_shown(sys.now()))
         w.key("audio")
         if d.audio is .Some(audio) { audio.write(mut w) } else { w.null() }
+        w.key("heart_rate")
+        if d.session.heart_rate_on() == Option.Some(true) { d.heart.write(mut w, d.session.worn(), wall()) } else { w.null() }
     } else {
         w.field_bool("connected", false)
     }
