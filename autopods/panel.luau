@@ -206,7 +206,7 @@ local function batterySection()
 	else
 		rings = {
 			batteryRing("battery.left", "airpod-left", common.pod(state, "left"), ear.left),
-			batteryRing("battery.right", "device-airpods", common.pod(state, "right"), ear.right),
+			batteryRing("battery.right", "airpod-right", common.pod(state, "right"), ear.right),
 			batteryRing("battery.case", "device-airpods-case", common.pod(state, "case"), nil),
 		}
 	end
