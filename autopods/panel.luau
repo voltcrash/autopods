@@ -452,16 +452,18 @@ end
 
 local function toneVolumeRow()
 	local value = toneDraft or common.setting(state, "tone_volume") or 100
-	return ui.column({ key = "row-tone_volume", gap = 6, tooltip = noctalia.tr("settings_ui.tone_volume_caption") }, {
-		ui.row({ align = "center" }, {
-			ui.label({ text = noctalia.tr("settings_ui.tone_volume"), fontSize = 13, color = "on_surface", flexGrow = 1 }),
-			ui.label({ text = tostring(math.floor(value + 0.5)) .. "%", fontSize = 13, color = "on_surface_variant" }),
+	return ui.column({ key = "row-tone_volume", gap = 4, tooltip = noctalia.tr("settings_ui.tone_volume_caption") }, {
+		ui.row({ align = "center", gap = 12 }, {
+			badge(GLYPH.tone_volume, false),
+			rowTitle("settings_ui.tone_volume"),
+			ui.label({ text = tostring(math.floor(value + 0.5)) .. "%", fontSize = 13, fontWeight = "semibold", color = QUIET }),
 		}),
 		ui.slider({
 			key = "tone-volume",
 			min = 0,
 			max = 100,
 			step = 1,
+			controlSize = "sm",
 			value = value,
 			onChange = function(v)
 				toneDraft = tonumber(v)
