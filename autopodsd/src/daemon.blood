@@ -58,6 +58,8 @@ pub struct Daemon {
     audio: Option<audio.Audio>,
     /// When to read the audio link from the graph again.
     next_audio: u64,
+    /// Whether getting a stuck app heard again takes another step.
+    reviving: bool,
     /// When the last AAP packet arrived.
     last_rx: u64,
     /// Unanswered probes since then: 1 = asked for state, 2 = repeated the handshake.
@@ -115,6 +117,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         running: true,
         audio: .None,
         next_audio: now,
+        reviving: false,
         last_rx: now,
         probes: 0,
         probe_at: now,
@@ -616,6 +619,13 @@ fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails {
     if !error.is_empty() { fail proto.usage(error) }
 }
 
+/// Gets an app's sound to the AirPods going again when it is stuck.
+fn Daemon.revive(mut d: Daemon) needs { sys.C } {
+    let step = d.pipewire.graph.revival(d.session.dev.address)
+    d.pipewire.suspend(step.nodes)
+    d.reviving = step.more
+}
+
 fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
     if args.is_empty() {
         let changed = d.refresh_audio()
@@ -627,7 +637,9 @@ fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { 
         return control.finish(w, changed)
     }
     let what = if args.len() == 2 { args[0].clone() } else { "" }
+    if args.len() == 1 && args[0] == "revive" { what = "revive" }
     match what {
+        "revive" => d.revive(),
         "keep_quality" => {
             let value = args[1].lower()
             if value != "on" && value != "off" { fail proto.usage("keep_quality takes on/off") }
@@ -643,7 +655,7 @@ fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { 
             if args[1] != "a2dp" && args[1] != "headset" { fail proto.usage("profile takes a2dp or headset") }
             d.switch_profile(args[1])?
         },
-        _ => fail proto.usage("usage: audio [keep_quality on|off | profile a2dp|headset]"),
+        _ => fail proto.usage("usage: audio [keep_quality on|off | profile a2dp|headset | revive]"),
     }
     let _ = d.refresh_audio()
     control.done()
@@ -663,6 +675,7 @@ fn Daemon.work(mut d: Daemon) needs { System } {
     let now = sys.now()
     d.pipewire.open(now)
     if !d.session.connected() && !d.connecting && !d.releasing && !d.finding && now >= d.next_discover { d.discover() }
+    if d.reviving && now >= d.next_audio { d.revive() }
     if d.session.connected() && now >= d.next_audio && d.refresh_audio() { d.emit(false) }
     d.check_alive(now)
     if d.sync_scan() { d.emit(false) }

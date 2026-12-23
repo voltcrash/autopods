@@ -47,7 +47,13 @@ fn show(mut c: pod.Cursor, data: [u8]) -> str {
         return " _"
     }
     c = start
-    let n = c.int(data) ?? return " ?"
+    let n = try { c.int(data)? } catch {
+        std.Malformed { .. } => {
+            c = start
+            c.skip(data) ?? ()
+            return " ?"
+        }
+    }
     " $n"
 }
 
@@ -295,6 +301,21 @@ test "a node's state changes without its properties" {
         s.node(3, NODE_PROPS, 2, ["node.name", "still"])?
         let _ = p.read(NOW)
         assert p.graph.nodes.items[0].state == "running" && p.graph.nodes.items[0].props.get("node.name") == "still"
+        p.close()
+        sys.close_fd(s.fd)
+    }
+}
+
+test "suspends a node it knows" {
+    provide { Bench } {
+        let made = connected()?
+        let p = made.0
+        let s = made.1
+        s.global(NODE, "Node", [])?
+        let _ = p.read(NOW)
+        let _ = s.calls()?
+        p.suspend([NODE.to_u32() + 1, NODE.to_u32()])
+        assert s.calls()?.view_of() == ["3.4 ?"]
         p.close()
         sys.close_fd(s.fd)
     }

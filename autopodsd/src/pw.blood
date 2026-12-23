@@ -30,6 +30,7 @@ const CORE_GET_REGISTRY: u32 = 5
 const CLIENT_UPDATE_PROPERTIES: u32 = 2
 const REGISTRY_BIND: u32 = 1
 const DEVICE_ENUM_PARAMS: u32 = 2
+const NODE_SEND_COMMAND: u32 = 4
 
 // Events we read.
 const CORE_DONE: u32 = 1
@@ -51,6 +52,9 @@ const DEVICE_PARAMS: u32 = 1 << 1
 const PARAM_ENUM_PROFILE: u32 = 8
 const PARAM_PROFILE: u32 = 9
 const PARAM_READ: i32 = 1 << 1
+
+const NODE_COMMAND: u32 = 0x30002
+const SUSPEND: u32 = 0
 
 // ── Reading values ───────────────────────────────────────────────────────────
 
@@ -485,6 +489,27 @@ fn Client.on_device(mut p: Client, bound: u64, mut c: pod.Cursor, data: [u8]) fa
         // profile; no flip follows when it completes. So re-read the profile on every device
         // update.
         if flags & PARAM_READ != 0 { p.enumerate(id, param) }
+    }
+}
+
+/// Suspends nodes, one after another. PipeWire starts them again at once when something plays
+/// through them.
+pub fn Client.suspend(mut p: Client, nodes: [u32]) needs { sys.C } {
+    if nodes.is_empty() { return }
+    for node in nodes { p.send_suspend(node) }
+    p.flush() ?? () // the next read notices a lost connection
+}
+
+fn Client.send_suspend(mut p: Client, node: u32) {
+    for i in 0..p.bound.ids.len() {
+        let b = p.bound.items[i]
+        if b.global != node || !(b.kind is .Node) { continue }
+        let q = pod.Builder.new()
+        let all = q.open()
+        q.object(NODE_COMMAND, SUSPEND)
+        q.close(all)
+        p.send(p.bound.ids[i], NODE_SEND_COMMAND, q)
+        return
     }
 }
 

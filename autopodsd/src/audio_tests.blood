@@ -85,6 +85,40 @@ test "the AirPods are in use while one of their nodes runs" {
     assert !playing(g) // an app on another mic
 }
 
+/// Changes the state of the AirPods' output (0) or of an app that plays to it (1, 2).
+pub fn set_state(mut g: Graph, which: u32, state: str) {
+    if g.nodes.at(DEVICE_ID + 1 + which) is .Some(i) { g.nodes.items[i].state = state.clone() }
+}
+
+/// An app that kept playing while another device took the AirPods.
+pub fn stuck() -> Graph {
+    let g = fixture("a2dp", "aac", "true")
+    let sink = DEVICE_ID + 1
+    for i in 1u32..3 {
+        g.nodes.put(sink + i, node(if i == 1 { "running" } else { "idle" }, ["media.class", "Stream/Output/Audio"]))
+        g.links.put(410 + i, Link { output: sink + i, input: sink })
+        g.links.put(420 + i, Link { output: sink + i, input: sink })
+    }
+    set_state(mut g, 0, "error")
+    g
+}
+
+test "a stuck stream is started over after the AirPods' output" {
+    let g = stuck()
+    let sink = DEVICE_ID + 1
+    let first = g.revival(ADDR)
+    assert first.nodes == [sink] && first.more
+    set_state(mut g, 0, "suspended")
+    let second = g.revival(ADDR)
+    assert second.nodes == [sink + 1] && !second.more
+    assert g.revival("AA:BB:CC:DD:EE:FF").nodes.is_empty()
+    set_state(mut g, 1, "idle")
+    assert g.revival(ADDR).nodes.is_empty()
+    set_state(mut g, 1, "running")
+    set_state(mut g, 0, "running")
+    assert g.revival(ADDR).nodes.is_empty()
+}
+
 test "only WirePlumber's own boolean counts" {
     for value in ["", "\"false\"", "0", "nonsense"] {
         let .Some(a) = fixture("a2dp", "sbc", value).audio_link(ADDR) else { fail std.NotFound {} }
