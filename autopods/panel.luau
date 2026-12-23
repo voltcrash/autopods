@@ -116,10 +116,11 @@ local function selectRow(name, titleKey, values)
 	end
 	local tooltip = common.isAssumed(state, name) and noctalia.tr("panel.assumed") or nil
 	return ui.row({ key = "row-" .. name, align = "center", gap = 12, tooltip = tooltip }, {
-		ui.label({ text = noctalia.tr(titleKey), fontSize = 13, color = "on_surface", flexGrow = 1 }),
+		badge(GLYPH[name], false),
+		rowTitle(titleKey),
 		ui.select({
 			key = "select-" .. name,
-			width = 150,
+			width = 134,
 			controlSize = "sm",
 			options = labels,
 			selectedIndex = index,
