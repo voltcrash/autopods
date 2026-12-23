@@ -34,6 +34,22 @@ local function card(children, props)
 	return ui.column(p, children)
 end
 
+-- One card of settings, a hairline between each two. The line starts where the
+-- titles do.
+local function group(rows)
+	local out = {}
+	for i, row in ipairs(rows) do
+		if i > 1 then
+			table.insert(out, ui.row({ key = "line-" .. i }, {
+				ui.box({ width = 40, height = 1, fill = "on_surface/0.0" }),
+				ui.box({ height = 1, flexGrow = 1, fill = "on_surface/0.08" }),
+			}))
+		end
+		table.insert(out, row)
+	end
+	return card(out, { gap = 9, paddingV = 12 })
+end
+
 local function caption(name, captionKey)
 	local text = noctalia.tr(captionKey)
 	if common.isAssumed(state, name) then
