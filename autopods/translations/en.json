@@ -112,6 +112,8 @@
     "listening_mode": "Listening mode",
     "more": "More settings",
     "move_here": "Move here",
+    "release": "Disconnect",
+    "release_caption": "Lets your iPhone or another device take the AirPods. Pauses what plays on them here.",
     "retry": "Reconnect",
     "speaking": "You're talking, media is lowered",
     "title": "autopods"

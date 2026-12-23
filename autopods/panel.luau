@@ -749,6 +749,15 @@ function render()
 				ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
 				ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
 			}),
+			connected and ui.button({
+				text = noctalia.tr("panel.release"),
+				tooltip = noctalia.tr("panel.release_caption"),
+				glyph = "bluetooth-off",
+				controlSize = "sm",
+				onClick = function()
+					common.send("release")
+				end,
+			}) or nil,
 			ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
 		}),
 		ui.column({ gap = 18 }, body),
