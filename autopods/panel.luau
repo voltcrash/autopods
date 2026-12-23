@@ -767,7 +767,21 @@ noctalia.state.watch(common.STATE_KEY, function(value)
 	end
 end)
 
+-- While someone looks, the helper measures without a break. A request lasts 20
+-- seconds, and ticks stop when the panel closes.
+panel.setWantsSecondTicks(true)
+local watchedAt = 0
+
+function update()
+	local now = noctalia.nowMs()
+	if common.isConnected(state) and type(state.heart_rate) == "table" and now - watchedAt >= 10000 then
+		watchedAt = now
+		common.send("heart_rate")
+	end
+end
+
 function onOpen(_context)
+	watchedAt = 0
 	state = noctalia.state.get(common.STATE_KEY) or state
 	strengthDraft = nil
 	toneDraft = nil
