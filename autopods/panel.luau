@@ -175,7 +175,8 @@ local function batteryRing(labelKey, glyph, p, where)
 	local color = low and "error" or (stale and QUIET or "primary")
 	local known = level ~= nil
 	local shown = charging and "bolt" or glyph
-	local size = 24
+	-- Half a pair looks small next to a whole icon.
+	local size = string.find(shown, "^airpod%-") and 34 or 26
 	return ui.column({ flexGrow = 1, gap = 8, align = "center" }, {
 		-- The glyph follows the ring in the column and is drawn up into its middle.
 		ui.column({ width = RING, height = RING, align = "center", gap = 0 }, {
