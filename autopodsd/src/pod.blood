@@ -121,6 +121,13 @@ pub fn Builder.id(mut b: Builder, n: u32) {
     b.out.push_u32_le(0)
 }
 
+/// An object without properties, such as a node command.
+pub fn Builder.object(mut b: Builder, kind: u32, id: u32) {
+    b.head(8, OBJECT)
+    b.out.push_u32_le(kind)
+    b.out.push_u32_le(id)
+}
+
 pub fn Builder.none(mut b: Builder) { b.head(0, NONE) }
 
 pub fn Builder.text(mut b: Builder, s: str) {

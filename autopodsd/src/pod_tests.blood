@@ -46,6 +46,7 @@ test "values come back as they were written" {
     b.text("")
     let inner = b.open()
     b.close(inner)
+    b.object(0x30002, 7)
     b.close(all)
     let data = b.out.view_of()
     assert data.len() % 8 == 0
@@ -57,6 +58,7 @@ test "values come back as they were written" {
     assert c.long(data)? == 12
     assert c.text(data)? == Option.Some("")
     assert c.open(data)?.done()
+    assert c.open_object(data)?.done()
     assert c.done()
 }
 
