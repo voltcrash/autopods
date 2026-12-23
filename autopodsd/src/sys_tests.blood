@@ -1,0 +1,51 @@
+namespace sys
+
+/// Two connected sockets of `kind`.
+pub fn pair(kind: i32) -> (i32, i32) needs { C } fails { std.os.Errno } {
+    let fds: [i32; 2] = [-1; 2]
+    C.socketpair(std.os.AF_UNIX, kind | std.os.SOCK_CLOEXEC, 0, mut fds)?;
+    (fds[0], fds[1])
+}
+
+test "a line is read whole, and the end of the stream ends it" {
+    provide { C } {
+        let p = pair(SOCK_STREAM)?
+        send_all(p.0, b"{\"cmd\"", 100)?
+        send_all(p.0, b": 1}\nrest", 100)?
+        assert read_line(p.1, 100, 65536)?.to_str()? == "{\"cmd\": 1}\n"
+        close_fd(p.0)
+        assert read_line(p.1, 100, 65536)?.len() == 0
+        close_fd(p.1)
+    }
+}
+
+test "a line stops at the cap" {
+    provide { C } {
+        let p = pair(SOCK_STREAM)?
+        send_all(p.0, b"abcdef", 100)?
+        assert read_line(p.1, 100, 4)?.to_str()? == "abcd"
+        close_fd(p.0)
+        close_fd(p.1)
+    }
+}
+
+test "waiting for a silent peer times out" {
+    provide { C } {
+        let p = pair(SOCK_STREAM)?
+        let code = try { wait(p.1, std.os.POLLIN, 10)?; 0 } catch { std.os.Errno { code } => code }
+        assert code == TIMED_OUT
+        close_fd(p.0)
+        close_fd(p.1)
+    }
+}
+
+test "closing twice is harmless" {
+    provide { C } {
+        let p = pair(SOCK_STREAM)?
+        let fd = p.0
+        close(mut fd)
+        assert fd == -1
+        close(mut fd)
+        close_fd(p.1)
+    }
+}

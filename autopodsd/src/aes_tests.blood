@@ -1,0 +1,31 @@
+namespace aes
+
+const KEY: [u8; 16] = b"\x2b\x7e\x15\x16\x28\xae\xd2\xa6\xab\xf7\x15\x88\x09\xcf\x4f\x3c"
+
+test "FIPS-197 appendix B" {
+    let plain: [u8; 16] = b"\x32\x43\xf6\xa8\x88\x5a\x30\x8d\x31\x31\x98\xa2\xe0\x37\x07\x34"
+    let cipher: [u8; 16] = b"\x39\x25\x84\x1d\x02\xdc\x09\xfb\xdc\x11\x85\x97\x19\x6a\x0b\x32"
+    assert encrypt(KEY, plain) == cipher
+    assert decrypt(KEY, cipher) == plain
+}
+
+test "FIPS-197 appendix C.1" {
+    let key: [u8; 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+    let plain: [u8; 16] = [0; 16]
+    for i in 0..16 { plain[i] = i.to_u8() * 0x11 }
+    let cipher: [u8; 16] = b"\x69\xc4\xe0\xd8\x6a\x7b\x04\x30\xd8\xcd\xb7\x80\x70\xb4\xc5\x5a"
+    assert encrypt(key, plain) == cipher
+    assert decrypt(key, cipher) == plain
+}
+
+test "decrypt undoes encrypt" (seed: u64) {
+    let key: [u8; 16] = [0; 16]
+    let plain: [u8; 16] = [0; 16]
+    let x = seed.wrapping_mul(0x9e3779b97f4a7c15).wrapping_add(1)
+    for i in 0..16 {
+        x = x.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407)
+        key[i] = (x >> 40).to_u8()
+        plain[i] = (x >> 52).to_u8()
+    }
+    assert decrypt(key, encrypt(key, plain)) == plain
+}

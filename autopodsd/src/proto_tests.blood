@@ -1,0 +1,464 @@
+namespace proto
+
+/// Files in memory, an environment of the test's own, and real sockets.
+pub bundle Bench = { sys.C, std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Null }
+
+pub fn pods() -> Device { Device { address: "70:11:22:AB:CD:EF", name: "Pods", product: 0x2027 } }
+
+/// Bytes from hex, spaces ignored.
+pub fn packet(hex: str) -> std.bytes.Bytes fails { std.Malformed } {
+    std.bytes.Bytes.from_vec(std.text.from_hex(hex.replace(" ", ""))?)
+}
+
+/// A session on one end of a packet socket, and the other end.
+pub fn connected(move dev: Device) -> (Session, i32) needs { sys.C, std.sys.Env, std.sys.Fs } fails { std.os.Errno } {
+    let p = sys.pair(sys.SOCK_SEQPACKET)?
+    let s = Session.new(dev)
+    s.fd = p.0
+    (s, p.1)
+}
+
+/// The packets waiting at `peer`, as hex.
+pub fn sent(peer: i32) -> Vec<str> needs { sys.C } {
+    let out: Vec<str> = []
+    let buf: [u8; 64] = [0; 64]
+    loop {
+        let n = sys.recv_now(peer, mut buf) ?? 0
+        if n == 0 { return out }
+        let hex = ""
+        for i in 0..n { hex.push_hex_u64(buf[i].to_u64(), 2) }
+        out.push(hex)
+    }
+}
+
+fn snapshot(s: Session) -> std.json.Value fails { std.json.Bad } {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    s.write(mut w, .None)
+    w.end_object()
+    std.json.Value.parse(w.finish())?
+}
+
+/// One field of the snapshot, as JSON.
+fn field(s: Session, name: str) -> str fails { std.json.Bad, std.NotFound } { snapshot(s)?.get(name)?.encode() }
+
+/// One shown setting, as JSON.
+fn shown(s: Session, name: str) -> str fails { std.json.Bad, std.NotFound } {
+    snapshot(s)?.get("settings")?.get(name)?.encode()
+}
+
+/// The message a refused setting gives.
+fn refusal(mut s: Session, name: str, typed: str) -> str needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try { s.set(name, typed)?; "accepted" } catch {
+        Error.Usage { text } => text,
+        Error.Io { code } => "io $code",
+    }
+}
+
+const REPORT_MODE: str = "04000400 0900 0d 02000000"
+
+test "decodes control settings" {
+    provide { Bench } {
+        let s = Session.new(pods())
+        assert s.handle(packet("04000400 0900 0d 02000000")?)
+        assert !s.handle(packet("04000400 0900 0d 02000000")?) // same value is no change
+        assert s.handle(packet("04000400 0900 28 01000000")?)
+        assert s.handle(packet("04000400 0900 2e 46000000")?)
+        assert s.handle(packet("04000400 0900 1a 0e000000")?)
+        assert s.handle(packet("04000400 0900 17 01000000")?)
+        assert !s.handle(packet("04000400 0900 17 07000000")?) // enum out of range is ignored
+        assert !s.handle(packet("04000400 0900 28 03000000")?) // bool 3 is ignored
+        assert !s.handle(packet("04000400 0900 99 01000000")?) // unknown control
+        assert !s.handle(packet("05000400 0900 28 02000000")?) // bad header
+        assert !s.handle(packet("0400040009")?) // short packet
+        assert shown(s, "listening_mode")? == "\"anc\""
+        assert shown(s, "conversation_awareness")? == "true"
+        assert shown(s, "adaptive_strength")? == "70"
+        assert shown(s, "listening_cycle")? == "[\"anc\",\"transparency\",\"adaptive\"]"
+        assert shown(s, "press_speed")? == "\"slower\""
+    }
+}
+
+test "keeps the broadcast keys" {
+    provide { sys.C, std.sys.Env.Test, std.sys.SystemFs, std.sys.Clock.Live, std.sys.Stdio.Null } {
+        let dir = store.temp_state()?
+        let s = Session.new(pods())
+        assert s.keys is .None
+        let irk = "00112233445566778899aabbccddeeff"
+        let enc = "0f1e2d3c4b5a69788796a5b4c3d2e1f0"
+        assert !s.handle(packet("04000400 3100 02 01001000 $irk 04001000 $enc")?) // keys aren't visible state
+        assert s.keys is .Some(_)
+        assert Session.new(pods()).keys == s.keys // loaded on the next connection
+        // Short or incomplete replies are ignored.
+        s.keys = .None
+        s.handle(packet("04000400 3100 02 01001000 $irk")?);
+        s.handle(packet("04000400 3100 01 01001000 $irk")?);
+        s.handle(packet("04000400 3100 02 0100")?);
+        s.handle(packet("04000400 3100")?);
+        assert s.keys is .None
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "decodes battery, ears and speaking" {
+    provide { Bench } {
+        let s = Session.new(pods())
+        // Right 80% discharging, left 75% charging, case disconnected.
+        assert s.handle(packet("04000400 0400 03 0201500201 04014b0101 08014b0401")?)
+        assert !s.handle(packet("04000400 0400 03 0201500201 04014b0101 08014b0401")?)
+        assert !s.handle(packet("04000400 0400 03 04014b0101 0201500201 08014b0401")?) // only the order changed
+        assert s.handle(packet("04000400 0400 03 0201500201 04014b0201 08014b0401")?)
+        assert s.handle(packet("04000400 0400 03 0201500201 04014b0101 08014b0401")?)
+        assert s.handle(packet("04000400 0600 00 01")?)
+        assert s.handle(packet("04000400 4b00 02 00 01 02")?)
+        assert !s.handle(packet("04000400 4b00 02 00 01 01")?)
+        assert s.handle(packet("04000400 4b00 02 00 01 08")?)
+        assert field(s, "battery")? == "{\"right\":{\"level\":80,\"charging\":false,\"available\":true},\"left\":{\"level\":75,\"charging\":true,\"available\":true},\"case\":{\"level\":null,\"charging\":false,\"available\":false}}"
+        assert field(s, "ear")? == "{\"right\":\"in\",\"left\":\"out\"}"
+        assert field(s, "speaking")? == "false"
+    }
+}
+
+test "a truncated battery report keeps its whole entries" {
+    provide { Bench } {
+        let s = Session.new(pods())
+        assert s.handle(packet("04000400 0400 03 0401640201 0201")?)
+        assert field(s, "battery")? == "{\"left\":{\"level\":100,\"charging\":false,\"available\":true}}"
+        assert field(s, "ear")? == "{\"left\":null,\"right\":null}"
+    }
+}
+
+test "the lowest level skips missing buds and the case" {
+    provide { Bench } {
+        let s = Session.new(pods())
+        assert s.lowest_level() == .None
+        s.handle(packet("04000400 0400 03 0201500201 04014b0101 08010a0201")?);
+        assert s.lowest_level() == .Some(75)
+        // The left bud is out of reach.
+        s.handle(packet("04000400 0400 03 0201500201 04014b0401 08010a0201")?);
+        assert s.lowest_level() == .Some(80)
+    }
+}
+
+/// A metadata packet with this header and these NUL-separated fields.
+pub fn metadata_packet(header: str, fields: [u8]) -> std.bytes.Bytes fails { std.Malformed } {
+    let p = packet("04000400 1d00 $header")?
+    p.push_bytes(fields)
+    p
+}
+
+test "decodes metadata" {
+    provide { Bench } {
+        let s = Session.new(pods())
+        assert s.handle(metadata_packet("000000000000", b"Lakshmi's AirPods Pro\0A3063\0Apple Inc.\0 SERIAL1 \08A356\0\0x")?)
+        assert field(s, "name")? == "\"Lakshmi's AirPods Pro\""
+        assert field(s, "model")? == "\"A3063\""
+        assert field(s, "serial")? == "\"SERIAL1\""
+        assert field(s, "firmware")? == "\"8A356\""
+        // No text at the usual offset: skip to the first printable byte.
+        s.handle(metadata_packet("010203040506", b"Pods\0M1")?);
+        assert field(s, "name")? == "\"Pods\"" && field(s, "model")? == "\"M1\"" && field(s, "firmware")? == "\"\""
+        // A name that isn't ASCII, in either layout.
+        for header in ["000000000000", "010203040506"] {
+            s.handle(metadata_packet(header, "音楽\0A3063\0")?);
+            assert field(s, "name")? == "\"音楽\""
+        }
+        // A stray lead byte in the header isn't text.
+        s.handle(metadata_packet("c20000000006", b"Pods\0M1")?);
+        assert field(s, "name")? == "\"Pods\"" && field(s, "model")? == "\"M1\""
+    }
+}
+
+test "renames the AirPods" {
+    provide { Bench } {
+        let c = connected(pods())?
+        let s = c.0.clone()
+        assert s.rename("  Desk Pods ")? == "Desk Pods"
+        assert sent(c.1) == ["040004001a000109004465736b20506f6473"]
+        assert field(s, "name")? == "\"Desk Pods\""
+        // Metadata sent before the rename doesn't undo it.
+        s.handle(metadata_packet("000000000000", b"Old Pods\0A3063\0")?);
+        assert s.reported_name() == .Some("Desk Pods")
+        // Counted in bytes: the curly apostrophe takes three.
+        assert s.rename("Lakshmi’s AirPods Pro")? == "Lakshmi’s AirPods Pro"
+        assert sent(c.1)[0].starts_with("040004001a00011700")
+        assert field(s, "name")? == "\"Lakshmi’s AirPods Pro\""
+        assert s.rename("x".repeat(NAME_MAX))?.len() == NAME_MAX
+        sent(c.1);
+        for bad in ["", "   ", "x".repeat(NAME_MAX + 1), "a\nb", "a\u{85}b"] {
+            assert try { s.rename(bad)?; false } catch { Error.Usage { .. } => true, Error.Io { .. } => false }
+        }
+        assert sent(c.1).is_empty() // nothing sent for a bad name
+        s.close()
+        assert try { s.rename("Pods")?; false } catch { Error.Usage { .. } => true, Error.Io { .. } => false }
+        sys.close_fd(c.1)
+    }
+}
+
+test "encodes settings" {
+    provide { Bench } {
+        let c = connected(pods())?
+        let s = c.0.clone()
+        s.set("conversation_awareness", " ON ")?
+        s.set("adaptive_strength", "70.9")?
+        s.set("adaptive_strength", "250")?
+        s.set("press_speed", "2")?
+        s.set("mic_mode", "left")?
+        s.set("listening_mode", "transparency")?
+        assert sent(c.1) == [
+            "0400040009002801000000",
+            "0400040009002e46000000",
+            "0400040009002e64000000",
+            "0400040009001702000000",
+            "0400040009000102000000",
+            "0400040009000d03000000",
+        ]
+        assert shown(s, "adaptive_strength")? == "100"
+        assert shown(s, "press_speed")? == "\"slowest\""
+        s.close()
+        sys.close_fd(c.1)
+    }
+}
+
+test "the charge limit, heart rate and tone volume read and write" {
+    provide { Bench } {
+        let c = connected(pods())?
+        let s = c.0.clone()
+        // As AirPods Pro 3 report them on connect. A byte after the volume is ignored on writes.
+        assert s.handle(packet("04000400 0900 3b 01000000")?)
+        assert s.handle(packet("04000400 0900 30 01000000")?)
+        assert s.handle(packet("04000400 0900 1f 22500000")?)
+        assert shown(s, "charge_limit")? == "true" && shown(s, "heart_rate")? == "true" && shown(s, "tone_volume")? == "34"
+        assert s.shown().supported.contains("charge_limit") && s.shown().supported.contains("heart_rate")
+        s.set("charge_limit", "off")?
+        s.set("heart_rate", "off")?
+        s.set("tone_volume", "80")?
+        s.set("tone_volume", "120")?
+        assert sent(c.1) == [
+            "0400040009003b02000000", "0400040009003002000000", "0400040009001f50000000", "0400040009001f64000000",
+        ]
+        assert shown(s, "charge_limit")? == "false" && shown(s, "heart_rate")? == "false" && shown(s, "tone_volume")? == "100"
+        s.close()
+        sys.close_fd(c.1)
+    }
+}
+
+test "press and hold keeps an action per bud" {
+    provide { Bench } {
+        let c = connected(pods())?
+        let s = c.0.clone()
+        s.handle(packet(REPORT_MODE)?);
+        // Not reported: offered on AirPods Pro with Apple's default, assumed.
+        assert shown(s, "hold_right")? == "\"noise_control\"" && shown(s, "hold_left")? == "\"noise_control\""
+        assert s.shown().assumed.contains("hold_left")
+        // One control carries both buds, right then left: the other bud keeps its action.
+        s.set("hold_left", "Siri")?
+        s.set("hold_right", "siri")?
+        s.set("hold_left", "noise_control")?
+        assert sent(c.1) == ["0400040009001601050000", "0400040009001605050000", "0400040009001605010000"]
+        assert refusal(mut s, "hold_left", "off") == "hold_left takes one of: noise_control, siri"
+        // A new session remembers both buds.
+        let again = Session.new(pods())
+        again.handle(packet(REPORT_MODE)?);
+        assert shown(again, "hold_right")? == "\"siri\"" && shown(again, "hold_left")? == "\"noise_control\""
+        // A report sets both and confirms them; an unknown action is ignored.
+        assert s.handle(packet("04000400 0900 16 01050000")?)
+        assert shown(s, "hold_right")? == "\"noise_control\"" && shown(s, "hold_left")? == "\"siri\""
+        assert !s.shown().assumed.contains("hold_left")
+        assert !s.handle(packet("04000400 0900 16 01050000")?)
+        assert !s.handle(packet("04000400 0900 16 02020000")?)
+        assert shown(s, "hold_left")? == "\"siri\""
+        // Writing one bud saves the other's reported action too: right was saved as Siri, then
+        // reported as noise control.
+        s.set("hold_left", "noise_control")?
+        let later = Session.new(pods())
+        later.handle(packet(REPORT_MODE)?);
+        assert shown(later, "hold_right")? == "\"noise_control\"" && shown(later, "hold_left")? == "\"noise_control\""
+        // Not offered where press-and-hold has no choice.
+        for product in [0x2013u16, 0x2019, 0x200a] {
+            let other = Session.new(Device { product, ..pods() })
+            other.handle(packet(REPORT_MODE)?);
+            assert !other.shown().supported.contains("hold_left")
+        }
+        s.close()
+        sys.close_fd(c.1)
+    }
+}
+
+test "off turns allow off on first" {
+    provide { Bench } {
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
+        let c = connected(pods())?
+        let s = c.0.clone()
+        s.set("listening_mode", "off")?
+        assert sent(c.1) == ["0400040009003401000000", "0400040009000d01000000"]
+        s.set("listening_mode", "off")?
+        assert sent(c.1) == ["0400040009000d01000000"]
+        assert std.sys.Fs.read_text("/state/autopods/701122abcdef.json")? == "{\"allow_off\":true}"
+        s.close()
+        sys.close_fd(c.1)
+    }
+}
+
+test "the listening cycle is a mask of at least two modes" {
+    provide { Bench } {
+        let c = connected(pods())?
+        let s = c.0.clone()
+        s.set("listening_cycle", "anc, transparency anc")?
+        assert sent(c.1) == ["0400040009001a06000000"]
+        assert shown(s, "listening_cycle")? == "[\"anc\",\"transparency\"]"
+        s.set("listening_cycle", "off,adaptive")?
+        assert sent(c.1) == ["0400040009003401000000", "0400040009001a09000000"]
+        for bad in ["anc", "anc,loud", "anc,adaptive,loud", "", "anc anc"] {
+            assert refusal(mut s, "listening_cycle", bad) == "listening_cycle takes at least two of: off anc transparency adaptive"
+        }
+        assert sent(c.1).is_empty()
+        s.close()
+        sys.close_fd(c.1)
+    }
+}
+
+test "rejects bad values" {
+    provide { Bench } {
+        let c = connected(pods())?
+        let s = c.0.clone()
+        assert refusal(mut s, "bogus", "1") == "unknown setting 'bogus'"
+        assert refusal(mut s, "listening_mode", "loud") == "mode must be off, anc, transparency or adaptive"
+        assert refusal(mut s, "volume_swipe", "maybe") == "volume_swipe takes on/off"
+        assert refusal(mut s, "adaptive_strength", "lots") == "adaptive_strength takes a number 0-100"
+        assert refusal(mut s, "adaptive_strength", "nan") == "adaptive_strength takes a number 0-100"
+        assert refusal(mut s, "adaptive_strength", "1e999") == "adaptive_strength takes a number 0-100"
+        assert refusal(mut s, "press_speed", "9") == "press_speed takes one of: default, slower, slowest"
+        assert sent(c.1).is_empty()
+        s.close()
+        assert refusal(mut s, "volume_swipe", "on") == "AirPods are not connected"
+        sys.close_fd(c.1)
+    }
+}
+
+test "a vanished peer is an I/O failure" {
+    provide { Bench } {
+        let c = connected(pods())?
+        let s = c.0.clone()
+        sys.close_fd(c.1)
+        assert refusal(mut s, "volume_swipe", "on") == "io ${std.os.EPIPE}"
+        s.close()
+    }
+}
+
+test "cycle uses the reported, then the remembered, then the default cycle" {
+    provide { Bench } {
+        let c = connected(pods())?
+        let s = c.0.clone()
+        // Nothing known: transparency -> anc (no adaptive without adaptive_strength).
+        assert s.cycle()? == "transparency"
+        assert s.cycle()? == "anc"
+        assert s.cycle()? == "transparency"
+        s.handle(packet("04000400 0900 2e 32000000")?);
+        assert s.cycle()? == "adaptive"
+        s.set("listening_cycle", "off,anc")?
+        assert s.cycle()? == "off"
+        assert s.cycle()? == "anc"
+        // A new session for the same pair remembers the cycle.
+        let d = connected(pods())?
+        let again = d.0.clone()
+        again.handle(packet(REPORT_MODE)?);
+        assert again.cycle()? == "off"
+        for fd in [c.0.fd, c.1, d.0.fd, d.1] { sys.close_fd(fd) }
+    }
+}
+
+const ALL_ASSUMED: [str; 7] = [
+    "allow_off", "ear_detection", "hold_left", "hold_right", "in_case_tone", "listening_cycle", "mic_mode",
+]
+
+fn same(got: Vec<str>, want: [str]) -> bool {
+    if got.len() != want.len() { return false }
+    for i in 0..got.len() { if got[i] != want[i] { return false } }
+    true
+}
+
+test "unreported settings follow the product and remember our value" {
+    provide { Bench } {
+        // AirPods Max: no microphone choice, no case speaker.
+        let max = Session.new(Device { product: 0x200a, ..pods() })
+        max.handle(packet(REPORT_MODE)?);
+        assert max.shown().supported == ["allow_off", "ear_detection", "listening_cycle", "listening_mode"]
+        let buds = Session.new(Device { product: 0x2019, ..pods() })
+        buds.handle(packet(REPORT_MODE)?);
+        assert buds.shown().supported == ["allow_off", "ear_detection", "listening_cycle", "listening_mode", "mic_mode"]
+        // A value we set survives into the next session, still assumed.
+        let c = connected(pods())?
+        let s = c.0.clone()
+        s.handle(packet(REPORT_MODE)?);
+        s.set("ear_detection", "off")?
+        s.set("mic_mode", "left")?
+        // Set here but not echoed back: still assumed.
+        assert shown(s, "mic_mode")? == "\"left\""
+        assert same(s.shown().assumed, ALL_ASSUMED)
+        // Echoed back: confirmed, which is a change to publish.
+        assert s.handle(packet("04000400 0900 01 02000000")?)
+        assert !s.handle(packet("04000400 0900 01 02000000")?)
+        assert same(s.shown().assumed, ALL_ASSUMED[..6])
+        let again = Session.new(pods())
+        again.handle(packet(REPORT_MODE)?);
+        assert shown(again, "ear_detection")? == "false"
+        assert shown(again, "mic_mode")? == "\"left\""
+        assert shown(again, "in_case_tone")? == "true"
+        assert same(again.shown().assumed, ALL_ASSUMED)
+        s.close()
+        sys.close_fd(c.1)
+    }
+}
+
+test "the snapshot offers unreported settings" {
+    provide { Bench } {
+        let s = Session.new(pods())
+        assert s.shown().supported.is_empty()
+        s.handle(packet("04000400 0900 0d 03000000")?);
+        assert field(s, "supported")? == "[\"allow_off\",\"ear_detection\",\"hold_left\",\"hold_right\",\"in_case_tone\",\"listening_cycle\",\"listening_mode\",\"mic_mode\"]"
+        assert same(s.shown().assumed, ALL_ASSUMED)
+        // The reported ones first, then the offered ones in the table's order.
+        assert field(s, "settings")? == "{\"listening_mode\":\"transparency\",\"listening_cycle\":[\"transparency\",\"anc\"],\"allow_off\":false,\"ear_detection\":true,\"mic_mode\":\"automatic\",\"in_case_tone\":true,\"hold_right\":\"noise_control\",\"hold_left\":\"noise_control\"}"
+        s.handle(packet("04000400 0900 34 02000000")?);
+        assert same(s.shown().assumed, ALL_ASSUMED[1..])
+        // Reported values win over the assumed ones.
+        s.handle(packet("04000400 0900 0a 02000000")?);
+        assert shown(s, "ear_detection")? == "false"
+        assert same(s.shown().assumed, ALL_ASSUMED[2..])
+        let snap = snapshot(s)?
+        if snap is .Object { keys, .. } {
+            assert keys[0] == "connected" && keys[13] == "assumed"
+        }
+        assert snap.len() == 14
+    }
+}
+
+test "an unknown product falls back" {
+    provide { Bench } {
+        let s = Session.new(Device { address: "AA:BB:CC:DD:EE:FF", name: "", product: 0 })
+        let w = std.json.Writer.new()
+        w.begin_object()
+        s.write(mut w, .None)
+        w.end_object()
+        assert w.finish() == "{\"connected\":false,\"address\":\"AA:BB:CC:DD:EE:FF\",\"name\":\"AirPods\",\"product\":\"AirPods\",\"family\":\"buds\",\"model\":\"\",\"firmware\":\"\",\"serial\":\"\",\"battery\":{},\"ear\":{},\"speaking\":false,\"settings\":{},\"supported\":[],\"assumed\":[]}"
+    }
+}
+
+test "a case reading fills in only for a missing one" {
+    provide { Bench } {
+        let s = Session.new(pods())
+        let write = CaseShown { level: 54, charging: true, stale: false }
+        s.handle(packet("04000400 0400 02 0201500201 08014b0401")?);
+        let w = std.json.Writer.new()
+        write_battery(mut w, s.battery, .Some(write))
+        assert w.finish() == "{\"right\":{\"level\":80,\"charging\":false,\"available\":true},\"case\":{\"level\":54,\"charging\":true,\"available\":true,\"last_known\":false}}"
+        s.handle(packet("04000400 0400 01 0801400201")?);
+        let w = std.json.Writer.new()
+        write_battery(mut w, s.battery, .Some(write))
+        assert w.finish() == "{\"case\":{\"level\":64,\"charging\":false,\"available\":true}}"
+        let w = std.json.Writer.new()
+        write_battery(mut w, [], .Some(CaseShown { stale: true, ..write }))
+        assert w.finish() == "{\"case\":{\"level\":54,\"charging\":false,\"available\":false,\"last_known\":true}}"
+    }
+}

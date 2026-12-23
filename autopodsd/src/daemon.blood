@@ -1,0 +1,584 @@
+/// The long-running helper: keeps the AAP channel open, prints one JSON state line per change
+/// (plus a heartbeat), and answers commands on a Unix socket.
+///
+/// Everything happens on one thread. The loop waits for the AirPods, clients, BlueZ, the broadcast
+/// scanner, PipeWire and signals at once, or until the next thing is due.
+namespace daemon
+
+const HEARTBEAT: u64 = 10 * sys.SEC
+const DISCOVER: u64 = 4 * sys.SEC
+const MAX_BACKOFF: u64 = 60 * sys.SEC
+/// How long to let a burst of PipeWire changes settle before reading the audio link.
+const AUDIO_SETTLE: u64 = 50 * sys.MS
+/// After this long without a packet, ask the AirPods for their state. A channel that never answers
+/// is dead or silenced, and would otherwise keep showing stale ear and battery state.
+const PROBE_IDLE: u64 = 10 * sys.SEC
+/// How long to wait for an answer before trying harder.
+const PROBE_WAIT: u64 = 3 * sys.SEC
+/// A case reading older than this is shown as the last known level.
+const CASE_FRESH: u64 = 30 * sys.SEC
+/// The shortest wait of the loop, so nothing can make it spin.
+const MIN_WAIT_MS: u64 = 10
+const BLUEZ_TIMEOUT_MS: u64 = 5000
+const CONNECT_TIMEOUT_MS: u64 = 30000
+const SCHEMA: u64 = 1
+const NEVER: u64 = 0xffff_ffff_ffff_ffff
+
+pub struct Daemon {
+    /// The address of the only AirPods to use, or "" for any.
+    prefer: str,
+    /// The AirPods. Connected while it has a channel.
+    session: proto.Session,
+    status: str,
+    error: str,
+    powered: bool,
+    /// When to look for connected AirPods next, and whether BlueZ is being asked right now.
+    next_discover: u64,
+    finding: bool,
+    backoff: u64,
+    last_line: str,
+    last_emit: u64,
+    running: bool,
+    audio: Option<audio.Audio>,
+    /// When to read the audio link from the graph again.
+    next_audio: u64,
+    /// When the last AAP packet arrived.
+    last_rx: u64,
+    /// Unanswered probes since then: 1 = asked for state, 2 = repeated the handshake.
+    probes: u64,
+    probe_at: u64,
+    socket: control.Socket,
+    signals: i32,
+    pipewire: pw.Client,
+    wpctl: str,
+    bluez: requests.Requests,
+    /// BlueZ is connecting the AirPods, for a reconnect.
+    connecting: bool,
+    /// Why that failed, shown until the next attempt.
+    connect_error: str,
+    aliases: alias.Aliases,
+    battery: provider.Provider,
+    scanner: scan.Scanner,
+    /// The case reading shown last, and which AirPods it is for.
+    case_seen: Option<scan.Seen>,
+    case_for: str,
+}
+
+/// Everything the daemon touches.
+pub bundle System = { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+fn nobody() -> proto.Device { proto.Device { address: "", name: "", product: 0 } }
+
+/// A daemon listening on `socket`. `signals` becomes readable when it has to stop, or is -1.
+pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Daemon needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    let now = sys.now()
+    Daemon {
+        prefer: prefer.clone(),
+        session: proto.Session.new(nobody()),
+        status: "starting",
+        error: "",
+        powered: true,
+        next_discover: now,
+        finding: false,
+        backoff: DISCOVER,
+        last_line: "",
+        last_emit: now,
+        running: true,
+        audio: .None,
+        next_audio: now,
+        last_rx: now,
+        probes: 0,
+        probe_at: now,
+        socket,
+        signals,
+        pipewire: pw.Client.new(),
+        wpctl: "wpctl",
+        bluez: requests.Requests.new(),
+        connecting: false,
+        connect_error: "",
+        aliases: alias.Aliases.new(),
+        battery: provider.Provider.new(),
+        scanner: scan.Scanner.new(),
+        case_seen: .None,
+        case_for: "",
+    }
+}
+
+// ── Output ───────────────────────────────────────────────────────────────────
+
+/// The case reading to show when the AirPods' own report lacks it. One older than CASE_FRESH stays
+/// as the last known level.
+fn Daemon.case_shown(d: Daemon, now: u64) -> Option<proto.CaseShown> {
+    // Until `sync_scan` has run for newly connected AirPods, the reading is the last pair's.
+    if d.session.dev.address != d.case_for { return .None }
+    let .Some(seen) = d.case_seen else { return .None }
+    .Some(proto.CaseShown { level: seen.case.level, charging: seen.case.charging, stale: now - seen.at >= CASE_FRESH })
+}
+
+fn Daemon.write_state(d: Daemon, mut w: std.json.Writer) needs { std.sys.Clock } {
+    w.begin_object()
+    w.field_str("type", "state")
+    w.field_u64("schema", SCHEMA)
+    w.field_str("status", d.status)
+    w.field_str("error", d.error)
+    w.field_bool("bluetooth", d.powered)
+    if d.session.connected() {
+        d.session.write(mut w, d.case_shown(sys.now()))
+        w.key("audio")
+        if d.audio is .Some(audio) { audio.write(mut w) } else { w.null() }
+    } else {
+        w.field_bool("connected", false)
+    }
+    w.end_object()
+}
+
+/// Prints the state when it changed, or in any case.
+fn Daemon.emit(mut d: Daemon, always: bool) needs { std.sys.Clock, std.sys.Stdio } {
+    let w = std.json.Writer.new()
+    d.write_state(mut w)
+    let line = w.finish()
+    if !always && line == d.last_line { return }
+    line.push("\n")
+    try { std.sys.Stdio.write_out(std.bytes.of_str(line))? } catch {
+        // Our reader (the shell) is gone.
+        std.sys.IoError { .. } => d.running = false
+    }
+    d.last_line = line[..line.len() - 1].clone()
+    d.last_emit = sys.now()
+}
+
+// ── Connecting ───────────────────────────────────────────────────────────────
+
+fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
+    d.session.close()
+    d.audio = .None
+    if !reason.is_empty() { util.log("disconnected: $reason") }
+    d.next_discover = sys.now() + sys.SEC
+}
+
+/// Asks BlueZ for connected AirPods.
+fn Daemon.discover(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
+    d.finding = true
+    d.bluez.ask(bluez.get_objects(), .Find, BLUEZ_TIMEOUT_MS)
+}
+
+/// BlueZ listed its devices: open the AAP channel if the AirPods are among them.
+fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
+    d.finding = false
+    if d.connecting || d.session.connected() { return }
+    let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
+    d.powered = bluez.any_powered(objects)
+    let found: Option<proto.Device> = if d.powered { bluez.pick(objects, d.prefer) } else { .None }
+    if found is .Some(dev) {
+        // Connected over Bluetooth: a failed connect no longer applies.
+        d.connect_error = ""
+        d.open_session(dev.clone())
+    } else {
+        d.status = if d.powered { "no_device" } else { "bluetooth_off" }
+        d.error = d.connect_error.clone()
+        d.next_discover = sys.now() + DISCOVER
+    }
+    d.emit(false)
+}
+
+fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
+    d.status = "connecting"
+    d.emit(false)
+    let session = proto.Session.new(dev)
+    let error: Option<str> = try {
+        session.open()?
+        .None
+    } catch { std.os.Errno { code } => .Some(util.strerror(std.os.Errno { code })) }
+    if error is .Some(text) {
+        d.status = "error"
+        d.error = "Could not open the AirPods control channel: $text"
+        util.log(d.error)
+        d.next_discover = sys.now() + d.backoff
+        d.backoff = std.num.min(d.backoff * 2, MAX_BACKOFF)
+        return
+    }
+    util.log("connected to ${session.dev.name} ${session.dev.address}")
+    d.session = session
+    d.status = "connected"
+    d.error = ""
+    d.backoff = DISCOVER
+    d.next_audio = 0
+    d.last_rx = sys.now()
+    d.probes = 0
+}
+
+/// Connects the paired AirPods over Bluetooth. BlueZ can take seconds to give up on AirPods out of
+/// reach.
+fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
+    if d.connecting { return }
+    d.connecting = true
+    d.connect_error = ""
+    d.error = ""
+    d.status = "connecting"
+    d.bluez.ask(bluez.get_objects(), .ConnectObjects, BLUEZ_TIMEOUT_MS)
+}
+
+/// The connect is over. `error` says why it failed, or is "".
+fn Daemon.finish_connect(mut d: Daemon, error: str) needs { std.sys.Clock, std.sys.Stdio } {
+    d.connecting = false
+    if !error.is_empty() { util.log(error) }
+    d.connect_error = error.clone()
+    d.next_discover = sys.now()
+}
+
+fn Daemon.on_paired(mut d: Daemon, answer: requests.Answer) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let .Some(m) = answer.reply else {
+        d.finish_connect("Could not ask BlueZ for the paired devices")
+        return
+    }
+    let objects = bluez.objects(m)
+    let .Some(paired) = bluez.pick_paired(objects, d.prefer) else {
+        d.finish_connect(if bluez.any_powered(objects) { "No paired AirPods. Pair them from the Bluetooth menu first." } else { "Could not connect the AirPods: Bluetooth was off." })
+        return
+    }
+    if paired.connected {
+        d.on_connected(paired.device)
+        return
+    }
+    util.log("asking BlueZ to connect ${paired.device.name} ${paired.device.address}")
+    let call = dbus.Message.call(bluez.NAME, paired.path, bluez.DEVICE, "Connect")
+    d.bluez.ask(call, .Connect { device: paired.device.clone() }, CONNECT_TIMEOUT_MS)
+}
+
+fn Daemon.on_connected(mut d: Daemon, dev: proto.Device) needs { std.sys.Clock, std.sys.Stdio } {
+    util.log("Bluetooth connected ${dev.name} ${dev.address}")
+    d.finish_connect("")
+}
+
+/// Handles every answer and call from the bus.
+fn Daemon.on_bluez(mut d: Daemon) needs { System } {
+    d.bluez.expire(sys.now())
+    while d.bluez.take() is .Some(event) {
+        match event {
+            .Answer { answer } => match answer.purpose {
+                .Find => d.on_found(answer),
+                .ConnectObjects => d.on_paired(answer),
+                .Connect { device } => if answer.reply is .Some(_) { d.on_connected(device) } else { d.finish_connect(bluez.connect_error(answer.text)) },
+                .AliasObjects => d.aliases.on_objects(answer, mut d.bluez),
+                .AliasSet => d.aliases.on_set(answer),
+                .BatteryObjects => d.battery.on_objects(answer, mut d.bluez),
+                .BatteryRegister => d.battery.on_registered(answer, sys.now(), mut d.bluez),
+                _ => (),
+            },
+            .Call { message } => d.battery.on_call(message, mut d.bluez),
+            .Signal { message: _ } => (),
+            .Lost { text: _ } => d.battery.on_lost(sys.now()),
+        }
+    }
+}
+
+// ── While connected ──────────────────────────────────────────────────────────
+
+/// Tells the scanner what to look for, and picks up its latest case reading. Scans only while a bud
+/// is in the case: only then do the broadcasts carry the case battery, as on Apple's devices.
+/// Returns whether the reading changed.
+fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let want: Option<scan.Target> = .None
+    if d.session.connected() {
+        let address = d.session.dev.address.clone()
+        if d.case_for != address {
+            // Other AirPods: forget the last pair's case.
+            d.case_for = address.clone()
+            d.scanner.seen = .None
+        }
+        if d.session.bud_in_case() { if d.session.keys is .Some(keys) { want = .Some(scan.Target { keys, address }) } }
+    }
+    d.scanner.sync(want, sys.now())
+    let changed = d.scanner.seen != d.case_seen
+    d.case_seen = d.scanner.seen
+    changed
+}
+
+/// Once we have given BlueZ an alias for these AirPods, keeps it in step with their own name: a name
+/// given elsewhere (on an iPhone), or ours when BlueZ missed it (a failed write, or the helper quit
+/// first). Asked once per connection and name.
+fn Daemon.sync_alias(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
+    if d.session.connected() && d.session.alias_ours {
+        if d.session.reported_name() is .Some(name) {
+            if d.session.shown_name != name && d.session.alias_asked != Option.Some(name.clone()) {
+                d.aliases.queue(d.session.dev.address, name)
+                d.session.alias_asked = .Some(name)
+            }
+        }
+    }
+    d.aliases.start(mut d.bluez)
+}
+
+/// Shows the connected AirPods' battery to the system.
+fn Daemon.sync_battery(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
+    let want: Option<provider.Wanted> = .None
+    if d.session.connected() {
+        if d.session.lowest_level() is .Some(level) { want = .Some(provider.Wanted { address: d.session.dev.address.clone(), level }) }
+    }
+    d.battery.sync(want, sys.now(), mut d.bluez)
+}
+
+/// When `check_alive` next has work to do.
+fn Daemon.probe_due(d: Daemon) -> u64 { if d.probes == 0 { d.last_rx + PROBE_IDLE } else { d.probe_at + PROBE_WAIT } }
+
+/// Makes sure the AirPods still answer: asks for their state after a quiet spell, repeats the
+/// handshake if they don't answer, and reconnects if that doesn't help either.
+fn Daemon.check_alive(mut d: Daemon, now: u64) needs { System } {
+    if !d.session.connected() || now < d.probe_due() { return }
+    // Read anything already waiting first: a slow client command can hold the loop past the
+    // deadline while the answer sits unread.
+    d.on_aap()
+    if !d.session.connected() || now < d.probe_due() { return }
+    if d.probes >= 2 {
+        d.drop_session("the AirPods stopped answering")
+        d.emit(true)
+        return
+    }
+    try {
+        if d.probes == 0 {
+            d.session.ask_state()?
+        } else {
+            util.log("no answer from the AirPods; repeating the handshake")
+            d.session.handshake_again()?
+        }
+    } catch {
+        std.os.Errno { code } => {
+            d.drop_session(util.error_text(std.os.Errno { code }))
+            d.emit(true)
+            return
+        }
+    }
+    d.probes += 1
+    d.probe_at = now
+}
+
+/// Reads the audio link again. Returns whether it changed.
+fn Daemon.refresh_audio(mut d: Daemon) -> bool {
+    d.next_audio = NEVER
+    if !d.session.connected() { return false }
+    let audio = d.pipewire.graph.audio_link(d.session.dev.address)
+    let changed = audio != d.audio
+    d.audio = audio
+    changed
+}
+
+/// Reads every packet the AirPods have sent.
+fn Daemon.on_aap(mut d: Daemon) needs { System } {
+    let changed = false
+    let buf: [u8; 4096] = [0; 4096]
+    while d.session.connected() {
+        let gone = ""
+        let n = try { sys.recv_now(d.session.fd, mut buf)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN { break }
+                if code == std.os.EINTR { continue }
+                gone = util.error_text(std.os.Errno { code })
+                0
+            }
+        }
+        if n == 0 {
+            d.drop_session(if gone.is_empty() { "channel closed" } else { gone })
+            d.emit(true)
+            return
+        }
+        let packet = buf[..n]
+        // Only data packets show the channel works: a channel the AirPods have stopped serving
+        // still acks a handshake.
+        if proto.has_header(packet) {
+            d.last_rx = sys.now()
+            d.probes = 0
+        }
+        if d.session.handle(packet) { changed = true }
+    }
+    if changed { d.emit(false) }
+}
+
+// ── Commands ─────────────────────────────────────────────────────────────────
+
+/// Runs one command.
+fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply needs { System } {
+    match request.cmd {
+        "quit" => {
+            d.running = false
+            return control.finish(control.ok_writer(false), false)
+        },
+        "status" => {
+            let w = control.ok_writer(false)
+            w.key("state")
+            d.write_state(mut w)
+            return control.finish(w, false)
+        },
+        "reconnect" => {
+            d.drop_session("reconnect requested")
+            d.next_discover = sys.now()
+            // The AirPods may not be connected over Bluetooth at all.
+            d.start_connect()
+            return control.done()
+        },
+        _ => (),
+    }
+    if !d.session.connected() { return control.failed("No AirPods connected") }
+    try {
+        match request.cmd {
+            "audio" => d.audio_command(request.args)?,
+            "mode" => d.mode(request.args)?,
+            "cycle" => control.done_with("mode", d.session.cycle()?),
+            "set" => d.set(request.args)?,
+            "rename" => d.rename(request.args)?,
+            "settings" => {
+                let w = control.ok_writer(false)
+                w.key("settings")
+                d.session.shown().values.write(mut w)
+                control.finish(w, false)
+            },
+            _ => control.failed("unknown command '${request.cmd}'"),
+        }
+    } catch {
+        proto.Error.Usage { text } => control.failed(text),
+        proto.Error.Io { code } => {
+            let text = util.error_text(std.os.Errno { code })
+            d.drop_session(text)
+            control.failed("Lost the AirPods connection: $text")
+        }
+    }
+}
+
+fn Daemon.mode(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
+    if args.is_empty() { fail proto.usage("usage: mode off|anc|transparency|adaptive") }
+    d.session.set("listening_mode", args[0])?
+    control.done_with("mode", args[0])
+}
+
+fn Daemon.set(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
+    if args.len() < 2 { fail proto.usage("usage: set <setting> <value>") }
+    let words: Vec<str> = [word.clone() for word in args[1..]]
+    d.session.set(args[0], std.text.join(words, " "))?
+    control.done()
+}
+
+fn Daemon.rename(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
+    if args.is_empty() { fail proto.usage("usage: rename <name>") }
+    let name = d.session.rename(std.text.join(args, " "))?
+    let address = d.session.dev.address.clone()
+    d.session.dev.name = name.clone()
+    // BlueZ shows the new name too, once the loop gets to it.
+    store.save_alias(address, name)
+    d.session.alias_ours = true
+    d.session.alias_asked = .Some(name.clone())
+    d.aliases.queue(address, name)
+    control.done_with("name", name)
+}
+
+fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails { proto.Error } {
+    if !d.pipewire.graph.connected { fail proto.usage("Could not read PipeWire (is it running?)") }
+    let .Some(target) = d.pipewire.graph.profile_target(d.session.dev.address, kind) else {
+        fail proto.usage("The AirPods have no $kind profile in PipeWire")
+    }
+    let error = audio.set_profile(d.wpctl, target)
+    if !error.is_empty() { fail proto.usage(error) }
+}
+
+fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
+    if args.is_empty() {
+        let changed = d.refresh_audio()
+        let .Some(audio) = d.audio else { fail proto.usage("PipeWire has no audio device for the AirPods") }
+        let w = control.ok_writer(false)
+        w.key("audio")
+        audio.write(mut w)
+        w.field_bool("changed", changed)
+        return control.finish(w, changed)
+    }
+    let what = if args.len() == 2 { args[0].clone() } else { "" }
+    match what {
+        "keep_quality" => {
+            let value = args[1].lower()
+            if value != "on" && value != "off" { fail proto.usage("keep_quality takes on/off") }
+            let error = audio.set_keep_quality(d.wpctl, value == "on")
+            if !error.is_empty() { fail proto.usage(error) }
+            // With the switch off, WirePlumber no longer moves the AirPods back from headset mode by
+            // itself, so do it now.
+            let _ = d.refresh_audio()
+            let headset = if d.audio is .Some(a) { a.profile == "headset" } else { false }
+            if value == "on" && headset { d.switch_profile("a2dp")? }
+        },
+        "profile" => {
+            if args[1] != "a2dp" && args[1] != "headset" { fail proto.usage("profile takes a2dp or headset") }
+            d.switch_profile(args[1])?
+        },
+        _ => fail proto.usage("usage: audio [keep_quality on|off | profile a2dp|headset]"),
+    }
+    let _ = d.refresh_audio()
+    control.done()
+}
+
+fn Daemon.on_client(mut d: Daemon, conn: i32) needs { System } {
+    let reply = try { d.command(control.read_request(conn)?) } catch { control.Bad { text } => control.failed(text) }
+    control.answer(conn, reply)
+    if reply.changed { d.emit(false) }
+}
+
+// ── The loop ─────────────────────────────────────────────────────────────────
+
+/// Does whatever is due.
+fn Daemon.work(mut d: Daemon) needs { System } {
+    d.on_bluez()
+    let now = sys.now()
+    d.pipewire.open(now)
+    if !d.session.connected() && !d.connecting && !d.finding && now >= d.next_discover { d.discover() }
+    if d.session.connected() && now >= d.next_audio && d.refresh_audio() { d.emit(false) }
+    d.check_alive(now)
+    if d.sync_scan() { d.emit(false) }
+    d.sync_alias()
+    d.sync_battery()
+    // The heartbeat lets the shell notice a dead helper.
+    if now >= d.last_emit + HEARTBEAT { d.emit(true) }
+    // The shell died without its signal reaching us.
+    if sys.C.getppid() == 1 { d.running = false }
+}
+
+/// When there is next something to do.
+fn Daemon.deadline(d: Daemon) -> u64 {
+    let at = d.last_emit + HEARTBEAT
+    if d.session.connected() {
+        at = std.num.min(at, std.num.min(d.next_audio, d.probe_due()))
+    } else if !d.connecting && !d.finding {
+        at = std.num.min(at, d.next_discover)
+    }
+    at = d.pipewire.next_deadline(at)
+    at = d.bluez.next_deadline(at)
+    at = d.battery.next_deadline(at)
+    d.scanner.next_deadline(at)
+}
+
+/// One pass of the loop: due work, then a wait for something to happen or the next deadline.
+fn Daemon.step(mut d: Daemon) needs { System } {
+    d.work()
+    if !d.running { return }
+    let deadline = d.deadline()
+    let now = sys.now()
+    let ms = if deadline <= now { 0 } else { (deadline - now) / sys.MS + 1 }
+    let watched = [d.signals, d.pipewire.fd, d.socket.fd, d.session.fd, d.bluez.bus.fd, d.scanner.requests.bus.fd]
+    let fds: [sys.PollFd; 6] = [sys.PollFd { fd: -1, events: std.os.POLLIN, revents: 0 }; 6]
+    for i in 0..6 { fds[i].fd = watched[i] }
+    let _ = sys.C.poll(mut fds, 6, std.num.max(ms, MIN_WAIT_MS).to_i32()) ?? return // interrupted
+    if fds[0].revents != 0 {
+        d.running = false
+        return
+    }
+    if fds[1].revents != 0 { if d.pipewire.read(sys.now()) { d.next_audio = std.num.min(d.next_audio, sys.now() + AUDIO_SETTLE) } }
+    if fds[2].revents != 0 { if d.socket.accept() is .Some(conn) { d.on_client(conn) } }
+    if fds[3].revents != 0 { d.on_aap() }
+    if fds[4].revents != 0 { d.bluez.read() }
+    d.scanner.read(sys.now())
+}
+
+/// Runs until it is told to stop, or its reader goes away.
+pub fn Daemon.run(mut d: Daemon) needs { System } {
+    d.emit(true)
+    while d.running { d.step() }
+    d.session.close()
+    d.scanner.stop()
+    d.bluez.close()
+    d.pipewire.close()
+    d.socket.close()
+}

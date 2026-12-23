@@ -32,7 +32,7 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 - **Audio:** PipeWire, with WirePlumber's `wpctl` for the audio quality toggle and profile switching
 - **Media control:** `busctl` (part of systemd), used to pause and resume media when you remove an AirPod
 
-Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are included in the repository—no Rust toolchain or build step is needed.
+Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are included in the repository—no toolchain or build step is needed.
 
 ## Installation
 
@@ -182,7 +182,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | --- | --- |
 | [`autopods/`](autopods/) | Noctalia plugin (bar widget, panel UI, Control Center tile, service, translations, store thumbnail, and prebuilt helper binaries) |
 | [`autopods/README.md`](autopods/README.md) | The plugin's page in the Noctalia plugin store |
-| [`autopodsd/`](autopodsd/) | Rust source code for the background helper daemon and CLI |
+| [`autopodsd/`](autopodsd/) | [Blood](https://blood-lang.org/) source code for the background helper daemon and CLI |
 | [`catalog.toml`](catalog.toml) | Plugin catalog Noctalia reads when this repository is a plugin source |
 
 ## Development
@@ -194,7 +194,7 @@ noctalia msg plugins source add local path /path/to/autopods
 noctalia msg plugins enable voltcrash/autopods
 ```
 
-For architecture details, local build dependencies, and test instructions for the Rust helper, see [`autopodsd/README.md`](autopodsd/README.md).
+For architecture details, local build dependencies, and test instructions for the helper, see [`autopodsd/README.md`](autopodsd/README.md).
 
 ### Updating Prebuilt Binaries
 

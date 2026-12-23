@@ -1,0 +1,20 @@
+namespace client
+
+fn shown(reply: str) -> str fails { std.json.Bad } {
+    let r = render(std.json.Value.parse(reply)?)
+    if r.ok { "ok ${r.text}" } else { "failed ${r.text}" }
+}
+
+test "shows the telling part of a reply" {
+    assert shown("{\"ok\":true,\"mode\":\"anc\",\"changed\":true}")? == "ok anc"
+    assert shown("{\"ok\":true,\"changed\":true}")? == "ok "
+    assert shown("{\"ok\":false,\"error\":\"No AirPods connected\"}")? == "failed No AirPods connected"
+    assert shown("{\"ok\":false}")? == "failed failed"
+    assert shown("[]")? == "failed failed"
+    assert shown("{\"ok\":true,\"audio\":{\"codec\":\"aac\",\"recording\":[],\"x\":{}},\"changed\":false}")? == "ok {\n  \"codec\": \"aac\",\n  \"recording\": [],\n  \"x\": {}\n}"
+    assert shown("{\"ok\":true,\"state\":{\"name\":\"Zoë’s\"}}")? == "ok {\n  \"name\": \"Zoë’s\"\n}"
+}
+
+test "requests are one line of JSON" {
+    assert request("rename", ["Zoë's", "\"Pods\"\n"]) == "{\"cmd\":\"rename\",\"args\":[\"Zoë's\",\"\\\"Pods\\\"\\n\"]}\n"
+}

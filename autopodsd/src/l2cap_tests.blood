@@ -1,0 +1,29 @@
+namespace l2cap
+
+test "the address matches BlueZ's sockaddr_l2" {
+    let a = socket_address("70:11:22:AB:CD:EF", 0x1001)?
+    assert a == [31, 0, 0x01, 0x10, 0xef, 0xcd, 0xab, 0x22, 0x11, 0x70, 0, 0, 0, 0]
+}
+
+test "bad addresses are refused" {
+    for bad in ["70:11:22:AB:CD", "70:11:22:AB:CD:ZZ", "70:11:22:AB:CD:EF0", ""] {
+        let code = try { socket_address(bad, 1)?; 0 } catch { std.os.Errno { code } => code }
+        assert code == sys.BAD_ADDRESS
+    }
+}
+
+test "packets keep their boundaries" {
+    provide { sys.C } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        send_wait(p.0, b"\x04\x00\x04\x00", 1000)?
+        sys.send_now(p.0, b"\x09\x00")?
+        let buf: [u8; 16] = [0; 16]
+        assert sys.recv_now(p.1, mut buf)? == 4 && buf[0] == 4
+        assert sys.recv_now(p.1, mut buf)? == 2 && buf[0] == 9
+        let blocked = try { sys.recv_now(p.0, mut buf)?; false } catch { std.os.Errno { code } => code == std.os.EAGAIN }
+        assert blocked
+        sys.close_fd(p.1)
+        assert sys.recv_now(p.0, mut buf)? == 0
+        sys.close_fd(p.0)
+    }
+}

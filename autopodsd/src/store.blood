@@ -1,0 +1,93 @@
+/// What the helper remembers about each pair of AirPods, in the state directory: the settings we
+/// set, the broadcast keys, and the name we gave BlueZ.
+namespace store
+
+fn path(address: str, ext: str) -> str needs { std.sys.Env, std.sys.Fs } {
+    "${util.state_dir()}/${std.text.ascii_lower_str(address.replace(":", ""))}.$ext"
+}
+
+fn log_failure(what: str, e: std.os.Errno) needs { std.sys.Stdio } {
+    util.log("could not save $what: ${util.error_text(e)}")
+}
+
+/// Writes `text` beside `path` and moves it into place, so a crash never leaves half a file.
+fn replace(path: str, text: str) needs { std.sys.Fs } fails { std.os.Errno } {
+    let tmp = "$path.tmp"
+    try {
+        std.sys.Fs.write(tmp, std.bytes.of_str(text))?
+        std.sys.Fs.rename(tmp, path)?
+    } catch { std.sys.IoError { kind, .. } => fail util.errno_of(kind) }
+}
+
+// ── Remembered settings ──────────────────────────────────────────────────────
+
+pub fn load_settings(address: str) -> settings.Values needs { std.sys.Env, std.sys.Fs } {
+    let raw = std.sys.Fs.read(path(address, "json")) ?? return settings.Values.new()
+    settings.Values.parse(raw)
+}
+
+pub fn save_settings(address: str, values: settings.Values) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let w = std.json.Writer.new()
+    values.write(mut w)
+    try { replace(path(address, "json"), w.finish())? } catch { std.os.Errno { code } => log_failure("remembered settings", .{ code }) }
+}
+
+// ── Alias ────────────────────────────────────────────────────────────────────
+
+/// The name we last asked BlueZ to show for the AirPods.
+pub fn load_alias(address: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    let name = std.sys.Fs.read_text(path(address, "alias")) ?? return .None
+    if name.is_empty() { .None } else { .Some(name) }
+}
+
+pub fn save_alias(address: str, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try { std.sys.Fs.write(path(address, "alias"), std.bytes.of_str(name))? } catch {
+        std.sys.IoError { kind, .. } => log_failure("the AirPods' alias", util.errno_of(kind))
+    }
+}
+
+// ── Broadcast keys ───────────────────────────────────────────────────────────
+
+fn key_from_hex(v: std.json.Value, name: str) -> Option<[u8; 16]> {
+    let .Some(field) = v.get_view(name) else { return .None }
+    let .Some(hex) = field.as_str() else { return .None }
+    let bytes = std.text.from_hex(hex) ?? return .None
+    if bytes.len() != 16 { return .None }
+    let out: [u8; 16] = [0; 16]
+    for i in 0..16 { out[i] = bytes[i] }
+    .Some(out)
+}
+
+pub fn load_keys(address: str) -> Option<ble.Keys> needs { std.sys.Env, std.sys.Fs } {
+    let raw = std.sys.Fs.read(path(address, "keys")) ?? return .None
+    let v = std.json.Value.parse_bytes(raw) ?? return .None
+    let .Some(irk) = key_from_hex(v, "irk") else { return .None }
+    let .Some(enc) = key_from_hex(v, "enc") else { return .None }
+    .Some(ble.Keys { irk, enc })
+}
+
+fn hex(key: [u8; 16]) -> str {
+    let out = ""
+    for b in key { out.push_hex_u64(b.to_u64(), 2) }
+    out
+}
+
+/// Saves the keys readable only by the user: they identify and decrypt the AirPods' broadcasts.
+pub fn save_keys(address: str, keys: ble.Keys) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try { write_private(path(address, "keys"), "{\"irk\":\"${hex(keys.irk)}\",\"enc\":\"${hex(keys.enc)}\"}")? } catch {
+        std.os.Errno { code } => log_failure("the AirPods' broadcast keys", .{ code })
+    }
+}
+
+fn write_private(path: str, text: str) needs { sys.C } fails { std.os.Errno } {
+    let to = sys.cpath(path)
+    let tmp = sys.cpath("$path.tmp")
+    // A fresh file, so the mode applies: one left over from a crash could be readable by others.
+    let _ = sys.C.unlink(tmp.view_of()) ?? 0
+    let fd = sys.C.open(tmp.view_of(), std.os.O_WRONLY | std.os.O_CREAT | std.os.O_EXCL | std.os.O_CLOEXEC, 0o600)?
+    defer sys.close_fd(fd)
+    let raw: [u8] = text
+    let at: u64 = 0
+    while at < raw.len() { at += sys.C.write(fd, raw[at..])?.to_u64() }
+    let _ = sys.C.rename(tmp.view_of(), to.view_of())?
+}

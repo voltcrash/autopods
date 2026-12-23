@@ -1,0 +1,40 @@
+namespace util
+
+test "strip takes white space and the ASCII separators" {
+    assert strip("  Pods \n") == "Pods"
+    assert strip("\x1cA3063\x1f") == "A3063"
+    assert strip("\u{a0}x\u{2003}") == "x"
+    assert strip("a b") == "a b"
+    assert strip("") == ""
+    assert strip(" \t") == ""
+}
+
+test "error text carries the number and the C library's words" {
+    let e = std.os.Errno { code: std.os.ECONNREFUSED }
+    assert strerror(e) == "Connection refused"
+    assert error_text(e) == "[Errno 111] Connection refused"
+    let t = std.os.Errno { code: sys.TIMED_OUT }
+    assert strerror(t) == "timed out" && error_text(t) == "timed out"
+    assert error_text(errno_of(.NotFound)) == "[Errno 2] No such file or directory"
+    assert error_text(errno_of(.Other { code: 107 })) == "[Errno 107] Transport endpoint is not connected"
+}
+
+test "the state directory follows XDG, then HOME" {
+    provide { std.sys.Env.Test, std.sys.MemFs } {
+        std.sys.Env.Test.set("HOME", "/home/me")
+        assert state_dir() == "/home/me/.local/state/autopods"
+        std.sys.Env.Test.set("XDG_STATE_HOME", "/state")
+        assert state_dir() == "/state/autopods"
+        assert std.sys.Fs.exists("/state/autopods")?
+    }
+}
+
+test "the control socket lives in the runtime directory" {
+    provide { std.sys.Env.Test, std.sys.MemFs, sys.C } {
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "/run/user/7")
+        assert socket_path() == "/run/user/7/autopods/control.sock"
+        assert owner_path() == "/run/user/7/autopods/control.owner"
+        std.sys.Env.Test.set("XDG_RUNTIME_DIR", "")
+        assert runtime_dir() == "/tmp/autopodsd-${sys.C.getuid()}/autopods"
+    }
+}

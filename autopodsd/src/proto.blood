@@ -1,0 +1,655 @@
+/// Apple's accessory protocol (AAP): packet layouts and the per-connection session that decodes
+/// and encodes them.
+///
+/// The protocol is documented by the LibrePods project
+/// (https://github.com/librepods-org/librepods, docs/). Only the packet layouts are used here; no
+/// LibrePods code is included.
+namespace proto
+
+pub const AAP_PSM: u16 = 0x1001
+pub const AAP_UUID: str = "74ec2172-0bad-4d01-8f77-997b2be0722a"
+
+pub const PKT_HANDSHAKE: [u8; 16] = b"\x00\x00\x04\x00\x01\x00\x02\x00\x00\x00\x00\x00\x00\x00\x00\x00"
+pub const PKT_FEATURES: [u8; 15] = b"\x04\x00\x04\x00\x4d\x00\xd7\x00\x00\x00\x00\x00\x00\x00\x00"
+pub const PKT_NOTIFICATIONS: [u8; 10] = b"\x04\x00\x04\x00\x0f\x00\xff\xff\xff\xff"
+/// Asks for the keys of the AirPods' Bluetooth LE broadcasts (see `ble`). They answer with
+/// `OP_KEYS`, but only on the channel they are serving.
+pub const PKT_KEYS_REQUEST: [u8; 8] = b"\x04\x00\x04\x00\x30\x00\x05\x00"
+
+const OP_BATTERY: u8 = 0x04
+const OP_EAR: u8 = 0x06
+const OP_CONTROL: u8 = 0x09
+const OP_RENAME: u8 = 0x1a
+const OP_METADATA: u8 = 0x1d
+const OP_KEYS: u8 = 0x31
+const OP_CONVERSATION: u8 = 0x4b
+
+/// The longest name the AirPods take, in bytes of UTF-8.
+pub const NAME_MAX: u64 = 32
+
+/// How long to wait for the channel, and for room in it during the handshake.
+const OPEN_TIMEOUT_MS: u64 = 6000
+
+/// A connected AirPods as BlueZ reports it.
+@derive(std.Eq)
+pub struct Device {
+    pub address: str,
+    pub name: str,
+    pub product: u16,
+}
+
+/// Why a command failed. `Usage` is reported as is; `Io` means the AAP socket failed and the link
+/// is gone.
+@derive(std.Eq)
+pub enum Error {
+    Usage { text: str },
+    Io { code: i32 },
+}
+
+pub fn usage(text: str) -> Error { .Usage { text: text.clone() } }
+
+/// Whether `data` is a data packet. Handshake acks are not.
+pub fn has_header(data: [u8]) -> bool {
+    data.len() >= 4 && data[0] == 4 && data[1] == 0 && data[2] == 4 && data[3] == 0
+}
+
+// ── Battery and ears ─────────────────────────────────────────────────────────
+
+/// One entry of the battery report.
+@derive(std.Eq)
+pub struct Battery {
+    pub part: str,
+    /// Nothing while the part is out of reach.
+    pub level: Option<u8>,
+    pub charging: bool,
+}
+
+fn part_name(component: u8) -> Option<str> {
+    match component {
+        0x01 => .Some("single"),
+        0x02 => .Some("right"),
+        0x04 => .Some("left"),
+        0x08 => .Some("case"),
+        _ => .None,
+    }
+}
+
+pub fn find_part(battery: Vec<Battery>, part: str) -> Option<u64> {
+    battery.find_index { b => b.part == part }
+}
+
+/// Whether two reports say the same, whatever order they list the parts in.
+fn same_battery(a: Vec<Battery>, b: Vec<Battery>) -> bool {
+    if a.len() != b.len() { return false }
+    for x in a {
+        let .Some(i) = find_part(b, x.part) else { return false }
+        if b[i] != x { return false }
+    }
+    true
+}
+
+/// Where a bud is.
+@derive(Copy, std.Eq)
+pub enum Ear { Unknown, In, Out, Case }
+
+fn ear(b: u8) -> Ear {
+    match b {
+        0 => .In,
+        1 => .Out,
+        2 => .Case,
+        _ => .Unknown,
+    }
+}
+
+fn Ear.write(e: Ear, mut w: std.json.Writer) {
+    match e {
+        .Unknown => w.null(),
+        .In => w.str("in"),
+        .Out => w.str("out"),
+        .Case => w.str("case"),
+    }
+}
+
+// ── Session ──────────────────────────────────────────────────────────────────
+
+/// What the AirPods say about themselves.
+@derive(std.Default)
+pub struct Metadata {
+    pub name: str,
+    pub model: str,
+    pub serial: str,
+    pub firmware: str,
+}
+
+/// One connection to a pair of AirPods.
+pub struct Session {
+    pub dev: Device,
+    /// The AAP channel, or -1.
+    pub fd: i32,
+    pub values: settings.Values,
+    /// The settings the AirPods reported themselves.
+    pub reported: Vec<str>,
+    pub battery: Vec<Battery>,
+    /// The bud the AirPods list first. Ear reports start with it.
+    pub primary: Option<str>,
+    /// The primary bud, then the other one.
+    pub ears: (Ear, Ear),
+    pub meta: Metadata,
+    /// The name given on this connection. It wins over metadata, which may have been sent before
+    /// the rename.
+    pub renamed: Option<str>,
+    /// Whether we ever gave BlueZ an alias for these AirPods.
+    pub alias_ours: bool,
+    /// The name BlueZ showed when this connection started.
+    pub shown_name: str,
+    /// The name last handed to BlueZ on this connection.
+    pub alias_asked: Option<str>,
+    pub speaking: bool,
+    pub remembered: settings.Values,
+    /// The broadcast keys, from `OP_KEYS` or saved from an earlier connection.
+    pub keys: Option<ble.Keys>,
+}
+
+pub fn Session.new(move dev: Device) -> Session needs { std.sys.Env, std.sys.Fs } {
+    Session {
+        fd: -1,
+        values: settings.Values.new(),
+        reported: [],
+        battery: [],
+        primary: .None,
+        ears: (.Unknown, .Unknown),
+        meta: Metadata { name: "", model: "", serial: "", firmware: "" },
+        renamed: .None,
+        alias_ours: store.load_alias(dev.address) is .Some(_),
+        shown_name: dev.name.clone(),
+        alias_asked: .None,
+        speaking: false,
+        remembered: store.load_settings(dev.address),
+        keys: store.load_keys(dev.address),
+        dev,
+    }
+}
+
+pub fn Session.connected(s: Session) -> bool { s.fd >= 0 }
+
+/// Opens the AAP channel and sends the handshake.
+pub fn Session.open(mut s: Session) needs { sys.C, std.sys.Clock } fails { std.os.Errno } {
+    let fd = l2cap.connect(s.dev.address, AAP_PSM, OPEN_TIMEOUT_MS)?
+    errdefer sys.close_fd(fd)
+    l2cap.send_wait(fd, PKT_HANDSHAKE, OPEN_TIMEOUT_MS)?
+    sys.sleep_ms(150)
+    l2cap.send_wait(fd, PKT_FEATURES, OPEN_TIMEOUT_MS)?
+    sys.sleep_ms(150)
+    l2cap.send_wait(fd, PKT_NOTIFICATIONS, OPEN_TIMEOUT_MS)?
+    l2cap.send_wait(fd, PKT_KEYS_REQUEST, OPEN_TIMEOUT_MS)?
+    s.fd = fd
+}
+
+pub fn Session.close(mut s: Session) needs { sys.C } { sys.close(mut s.fd) }
+
+/// Asks for the current state. A live channel answers at once with battery, ear and other packets.
+pub fn Session.ask_state(s: Session) needs { sys.C } fails { std.os.Errno } {
+    if s.connected() { let _ = sys.send_now(s.fd, PKT_NOTIFICATIONS)? }
+}
+
+/// Repeats the whole handshake on the open channel. The AirPods stop answering a channel when
+/// another client connects, even after that client leaves; a new handshake brings the channel back.
+pub fn Session.handshake_again(s: Session) needs { sys.C } fails { std.os.Errno } {
+    if !s.connected() { return }
+    let _ = sys.send_now(s.fd, PKT_HANDSHAKE)?
+    let _ = sys.send_now(s.fd, PKT_FEATURES)?
+    let _ = sys.send_now(s.fd, PKT_NOTIFICATIONS)?
+}
+
+/// Whether either bud is in the case.
+pub fn Session.bud_in_case(s: Session) -> bool { s.ears.0 == .Case || s.ears.1 == .Case }
+
+/// The lowest level the buds (or the headset) report, as the bar shows.
+pub fn Session.lowest_level(s: Session) -> Option<u8> {
+    let lowest: Option<u8> = .None
+    for b in s.battery {
+        if b.part == "case" { continue }
+        if b.level is .Some(level) {
+            let shown = std.num.min(level, 100)
+            lowest = .Some(std.num.min(shown, lowest ?? shown))
+        }
+    }
+    lowest
+}
+
+/// The AirPods' own name: given on this connection, or from their metadata.
+pub fn Session.reported_name(s: Session) -> Option<str> {
+    if s.renamed is .Some(name) { return .Some(name.clone()) }
+    if s.meta.name.is_empty() { .None } else { .Some(s.meta.name.clone()) }
+}
+
+// ── Incoming ─────────────────────────────────────────────────────────────────
+
+/// Parses one packet. Returns true when visible state changed.
+pub fn Session.handle(mut s: Session, data: [u8]) -> bool needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if data.len() < 6 || !has_header(data) { return false }
+    let body = data[6..]
+    match data[4] {
+        OP_CONTROL if body.len() >= 2 => control(mut s, body[0], body[1..]),
+        OP_BATTERY if body.len() >= 1 => battery(mut s, body),
+        OP_EAR if body.len() >= 2 => {
+            s.ears = (ear(body[0]), ear(body[1]))
+            true
+        },
+        OP_METADATA => {
+            s.meta = metadata(data[5..])
+            true
+        },
+        OP_KEYS => {
+            // Not part of the visible state; the daemon hands them to the scanner.
+            if parse_keys(body) is .Some(keys) {
+                if s.keys != .Some(keys) {
+                    store.save_keys(s.dev.address, keys)
+                    s.keys = .Some(keys)
+                }
+            }
+            false
+        },
+        OP_CONVERSATION if body.len() >= 4 => {
+            // 4B 00 02 00 01 <level>: 01/02 = speaking starts, 08/09 = stopped.
+            let speaking = body[3] == 1 || body[3] == 2
+            let changed = speaking != s.speaking
+            s.speaking = speaking
+            changed
+        },
+        _ => false,
+    }
+}
+
+/// A control report: the id's data bytes. Press-and-hold carries both buds, so one report can set
+/// two settings.
+fn control(mut s: Session, id: u8, data: [u8]) -> bool {
+    let changed = false
+    for setting in settings.TABLE {
+        if setting.id != id { continue }
+        let .Some(value) = decode(setting.kind, data) else { continue }
+        // A first report changes the snapshot even when it matches the value set here: the
+        // setting is now supported and no longer assumed.
+        if !s.reported.contains(setting.name) {
+            s.reported.push(setting.name.clone())
+            changed = true
+        }
+        let same = if s.values.get(setting.name) is .Some(old) { old == value } else { false }
+        if !same {
+            s.values.put(setting.name, value)
+            changed = true
+        }
+    }
+    changed
+}
+
+/// The value a control report carries, or nothing for one we don't know.
+fn decode(kind: settings.Kind, data: [u8]) -> Option<settings.Value> {
+    let v = data[0]
+    let name: Option<str> = match kind {
+        .Bool => return match v { 1 => .Some(.Bool { on: true }), 2 => .Some(.Bool { on: false }), _ => .None },
+        .Int { .. } => return .Some(.Num { n: v.to_i64() }),
+        .Mask => return .Some(.List { items: [bit.name.clone() for bit in settings.CYCLE_BITS if (v & bit.value) != 0] }),
+        .Mode => settings.name_of(settings.MODES, v),
+        .Enum { names } => if v < 3 { Option.Some(names[v.to_u64()].clone()) } else { .None },
+        .Hold { side } => if side < data.len() { settings.name_of(settings.HOLD_ACTIONS, data[side]) } else { .None },
+    }
+    let .Some(text) = name else { return .None }
+    .Some(.Text { text })
+}
+
+fn battery(mut s: Session, body: [u8]) -> bool {
+    let out: Vec<Battery> = []
+    let first: Option<str> = .None
+    for i in 0..body[0].to_u64() {
+        let at = 1 + i * 5
+        if at + 5 > body.len() { break }
+        let .Some(part) = part_name(body[at]) else { continue }
+        if first is .None && (part == "left" || part == "right") { first = .Some(part.clone()) }
+        let status = body[at + 3]
+        let entry = Battery {
+            part: part.clone(),
+            level: if status != 0x04 { .Some(body[at + 2]) } else { .None },
+            charging: status == 0x01,
+        }
+        if find_part(out, part) is .Some(old) { out[old] = entry } else { out.push(entry) }
+    }
+    let changed = !same_battery(out, s.battery)
+    s.battery = out
+    if first is .Some(_) { s.primary = first }
+    changed
+}
+
+/// Whether text starts at `i`: printable ASCII, or a whole UTF-8 character.
+fn text_at(data: [u8], i: u64) -> bool {
+    let b = data[i]
+    if b >= 32 && b <= 126 { return true }
+    if b < 0xc2 || b > 0xf4 { return false }
+    let len: u64 = if b >= 0xf0 { 4 } else if b >= 0xe0 { 3 } else { 2 }
+    if i + len > data.len() { return false }
+    try { std.text.from_utf8_slice(data[i..i + len])?; true } catch { std.Malformed { .. } => false }
+}
+
+/// 0x1D: a 6-byte header, then NUL-terminated UTF-8 strings: name, model, manufacturer, serial,
+/// firmware and two more versions.
+fn metadata(payload: [u8]) -> Metadata {
+    let start: u64 = 6
+    if payload.len() <= start || payload[start] < 32 {
+        start = 0
+        while start < payload.len() && !text_at(payload, start) { start += 1 }
+    }
+    let fields: Vec<str> = []
+    let from = start
+    for i in start..payload.len() + 1 {
+        if i < payload.len() && payload[i] != 0 { continue }
+        fields.push(util.strip(std.text.from_utf8_lossy(payload[from..i])))
+        from = i + 1
+    }
+    let field = [fields.get(i) ?? "" for i in 0..5]
+    Metadata { name: field[0].clone(), model: field[1].clone(), serial: field[3].clone(), firmware: field[4].clone() }
+}
+
+/// `OP_KEYS` body: a count, then per key its type (0x01 IRK, 0x04 encryption key), a zero byte,
+/// its length, a zero byte and the key.
+fn parse_keys(body: [u8]) -> Option<ble.Keys> {
+    if body.is_empty() { return .None }
+    let irk: Option<[u8; 16]> = .None
+    let enc: Option<[u8; 16]> = .None
+    let at: u64 = 1
+    for _ in 0..body[0].to_u64() {
+        if at + 20 > body.len() || body[at + 2] != 16 { return .None }
+        let key: [u8; 16] = [0; 16]
+        for i in 0..16 { key[i] = body[at + 4 + i] }
+        if body[at] == 0x01 { irk = .Some(key) }
+        if body[at] == 0x04 { enc = .Some(key) }
+        at += 20
+    }
+    let .Some(irk) = irk else { return .None }
+    let .Some(enc) = enc else { return .None }
+    .Some(ble.Keys { irk, enc })
+}
+
+// ── Outgoing ─────────────────────────────────────────────────────────────────
+
+fn send(s: Session, packet: [u8]) needs { sys.C } fails { Error } {
+    if !s.connected() { fail usage("AirPods are not connected") }
+    try { let _ = sys.send_now(s.fd, packet)? } catch { std.os.Errno { code } => fail Error.Io { code } }
+}
+
+/// Sets control `id` to `a`, and to `b` for the controls that carry two bytes.
+fn send_control(s: Session, id: u8, a: u8, b: u8 = 0) needs { sys.C } fails { Error } {
+    send(s, [4, 0, 4, 0, OP_CONTROL, 0, id, a, b, 0, 0])?
+}
+
+/// Renames the AirPods. They keep the name and report it on later connections; Apple devices show
+/// it too. Returns the name they were given.
+pub fn Session.rename(mut s: Session, raw: str) -> str needs { sys.C } fails { Error } {
+    let name = util.strip(raw)
+    if name.is_empty() { fail usage("the name can't be empty") }
+    if name.len() > NAME_MAX { fail usage("the name can be at most $NAME_MAX bytes") }
+    for c in name.chars() {
+        if c < 0x20 || (c >= 0x7f && c <= 0x9f) { fail usage("the name can't contain control characters") }
+    }
+    let packet = std.bytes.Bytes.with_capacity(9 + name.len())
+    packet.push_bytes([4, 0, 4, 0, OP_RENAME, 0, 1, name.len().to_u8(), 0])
+    packet.push_str(name)
+    send(s, packet.view_of())?
+    s.renamed = .Some(name.clone())
+    name
+}
+
+fn remember(mut s: Session, name: str, move value: settings.Value) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    s.remembered.put(name, value)
+    store.save_settings(s.dev.address, s.remembered)
+}
+
+/// Off is only accepted once the "allow off" option is on.
+fn allow_off_first(mut s: Session) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Error } {
+    if s.values.get("allow_off") is .Some(v) { if v is .Bool { on: true } { return } }
+    let i = settings.find("allow_off") ?? 0
+    send_control(s, settings.TABLE[i].id, 0x01)?
+    s.values.put("allow_off", .Bool { on: true })
+    remember(mut s, "allow_off", .Bool { on: true })
+}
+
+fn on_off(raw: str) -> Option<bool> {
+    match raw {
+        "1" | "on" | "true" | "yes" | "enable" | "enabled" => .Some(true),
+        "0" | "off" | "false" | "no" | "disable" | "disabled" => .Some(false),
+        _ => .None,
+    }
+}
+
+/// Which of `names` a user asked for, by name or by number.
+fn choice(names: [str], raw: str) -> Option<u64> {
+    for i in 0..names.len() { if names[i] == raw { return .Some(i) } }
+    let i = raw.parse_u64() ?? return .None
+    if i < names.len() && !raw.starts_with("+") { .Some(i) } else { .None }
+}
+
+/// Sets a setting from what the user typed.
+pub fn Session.set(mut s: Session, name: str, typed: str) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Error } {
+    let .Some(at) = settings.find(name) else { fail usage("unknown setting '$name'") }
+    let id = settings.TABLE[at].id
+    let raw = util.strip(typed).lower()
+    let value: settings.Value = match settings.TABLE[at].kind {
+        .Mode => {
+            let .Some(mode) = settings.value_of(settings.MODES, raw) else {
+                fail usage("mode must be off, anc, transparency or adaptive")
+            }
+            if raw == "off" { allow_off_first(mut s)? }
+            send_control(s, id, mode)?
+            settings.text(raw)
+        },
+        .Bool => {
+            let .Some(on) = on_off(raw) else { fail usage("$name takes on/off") }
+            send_control(s, id, if on { 0x01 } else { 0x02 })?
+            settings.Value.Bool { on }
+        },
+        .Int { max } => {
+            let typed = std.num.parse_f64(raw) ?? std.f64.NAN
+            if !typed.is_finite() { fail usage("$name takes a number 0-$max") }
+            let n = std.num.clamp(typed.to_i64(), 0, max)
+            send_control(s, id, n.to_u8())?
+            settings.Value.Num { n }
+        },
+        .Enum { names } => {
+            let .Some(i) = choice(names, raw) else {
+                fail usage("$name takes one of: ${names[0]}, ${names[1]}, ${names[2]}")
+            }
+            send_control(s, id, i.to_u8())?
+            settings.text(names[i])
+        },
+        .Mask => {
+            let modes = raw.replace(",", " ").split_whitespace()
+            let mask: u8 = 0
+            for mode in modes {
+                let .Some(bit) = settings.value_of(settings.CYCLE_BITS, mode) else { mask = 0; break }
+                mask = mask | bit
+            }
+            // At least two modes: more than one bit set.
+            if (mask & (mask - std.num.min(mask, 1))) == 0 {
+                fail usage("listening_cycle takes at least two of: off anc transparency adaptive")
+            }
+            if modes.contains("off") { allow_off_first(mut s)? }
+            send_control(s, id, mask)?
+            settings.Value.List { items: [bit.name.clone() for bit in settings.CYCLE_BITS if (mask & bit.value) != 0] }
+        },
+        .Hold { side } => {
+            let .Some(action) = settings.value_of(settings.HOLD_ACTIONS, raw) else {
+                fail usage("$name takes one of: noise_control, siri")
+            }
+            // One control carries both buds: keep the other bud's action.
+            let other = settings.HOLD_SIDES[1 - side].clone()
+            let kept = s.shown_value(other)
+            let kept_action = settings.value_of(settings.HOLD_ACTIONS, settings.as_text(kept)) ?? 0x01
+            if side == 0 { send_control(s, id, action, kept_action)? } else { send_control(s, id, kept_action, action)? }
+            // Both buds were written: save both, in the one file update below.
+            s.values.put(other, kept.clone())
+            s.remembered.put(other, kept)
+            settings.text(raw)
+        },
+    }
+    s.values.put(name, value.clone())
+    if settings.always_offered(name) { remember(mut s, name, value) }
+}
+
+/// The usable listening cycle in `values`: at least two modes.
+fn saved_cycle(values: settings.Values) -> Option<Vec<str>> {
+    if values.get("listening_cycle") is .Some(v) {
+        if v is .List { items } { if items.len() >= 2 { return .Some(items.clone()) } }
+    }
+    .None
+}
+
+/// Moves to the next mode of the press-and-hold cycle. Returns its name.
+pub fn Session.cycle(mut s: Session) -> str needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Error } {
+    let cycle = saved_cycle(s.values) ?? saved_cycle(s.remembered) ?? default_cycle(s)
+    let order: [str; 4] = ["off", "transparency", "adaptive", "anc"]
+    let modes = [mode.clone() for mode in order if cycle.contains(mode)]
+    if modes.is_empty() { fail usage("the listening cycle has no known modes") }
+    let current = if s.values.get("listening_mode") is .Some(v) { settings.as_text(v) } else { "" }
+    let at: u64 = 0
+    for i in 0..modes.len() { if modes[i] == current { at = (i + 1) % modes.len() } }
+    let next = modes[at].clone()
+    s.set("listening_mode", next)?
+    next
+}
+
+// ── Snapshot ─────────────────────────────────────────────────────────────────
+
+/// Apple's cycle: noise control modes only, with adaptive where the AirPods have it.
+fn default_cycle(s: Session) -> Vec<str> {
+    if s.reported.contains("adaptive_strength") { ["transparency", "adaptive", "anc"] } else { ["transparency", "anc"] }
+}
+
+/// Whether these AirPods have an always-offered setting, as Apple's settings show it. Nothing is
+/// offered until they report their settings.
+fn offers(s: Session, name: str) -> bool {
+    if s.reported.is_empty() { return false }
+    let family = settings.product(s.dev.product).family
+    match name {
+        "listening_cycle" | "allow_off" => s.reported.contains("listening_mode"),
+        "ear_detection" => true,
+        "mic_mode" => family != "max",
+        "in_case_tone" => settings.case_has_speaker(s.dev.product),
+        "hold_right" | "hold_left" => family == "pro" || family == "buds-anc",
+        _ => false,
+    }
+}
+
+/// Apple's default for an always-offered setting.
+fn default_value(s: Session, name: str) -> settings.Value {
+    match name {
+        "allow_off" => .Bool { on: false },
+        "ear_detection" | "in_case_tone" => .Bool { on: true },
+        "mic_mode" => settings.text("automatic"),
+        "hold_right" | "hold_left" => settings.text("noise_control"),
+        _ => .List { items: default_cycle(s) },
+    }
+}
+
+/// The value shown for a setting: reported or set here, else remembered, else Apple's default.
+fn Session.shown_value(s: Session, name: str) -> settings.Value {
+    if s.values.get(name) is .Some(v) { return v.to_owned() }
+    if s.remembered.get(name) is .Some(v) { return v.to_owned() }
+    default_value(s, name)
+}
+
+/// The settings to show, and the names of the supported and of the assumed ones.
+pub struct Shown {
+    pub values: settings.Values,
+    pub supported: Vec<str>,
+    pub assumed: Vec<str>,
+}
+
+pub fn Session.shown(s: Session) -> Shown {
+    let out = Shown { values: s.values.clone(), supported: s.reported.clone(), assumed: [] }
+    for name in settings.ALWAYS_OFFERED {
+        if s.reported.contains(name) || !offers(s, name) { continue }
+        out.supported.push(name.clone())
+        // Assumed until the AirPods report it, even after we set it here: they may not have
+        // applied the write.
+        out.values.put(name, s.shown_value(name))
+        out.assumed.push(name.clone())
+    }
+    out.supported.sort()
+    out.assumed.sort()
+    out
+}
+
+/// A case reading from the broadcasts, to show in place of a missing one.
+@derive(Copy, std.Eq)
+pub struct CaseShown {
+    pub level: u8,
+    pub charging: bool,
+    /// Too old to trust: shown as the last known level.
+    pub stale: bool,
+}
+
+fn write_part(mut w: std.json.Writer, part: str, level: Option<u8>, charging: bool, available: bool) {
+    w.key(part)
+    w.begin_object()
+    if level is .Some(n) { w.field_u64("level", n.to_u64()) } else { w.field_null("level") }
+    w.field_bool("charging", charging)
+    w.field_bool("available", available)
+}
+
+fn write_case(mut w: std.json.Writer, case: CaseShown) {
+    write_part(mut w, "case", .Some(case.level), case.charging && !case.stale, !case.stale)
+    w.field_bool("last_known", case.stale)
+    w.end_object()
+}
+
+/// The battery report, with `case` filling in for the case when the report lacks it (it always
+/// does on some AirPods).
+fn write_battery(mut w: std.json.Writer, battery: Vec<Battery>, case: Option<CaseShown>) {
+    w.begin_object()
+    let listed = false
+    for b in battery {
+        if b.part == "case" {
+            listed = true
+            if b.level is .None && case is .Some(shown) {
+                write_case(mut w, shown)
+                continue
+            }
+        }
+        write_part(mut w, b.part, b.level, b.charging, b.level is .Some(_))
+        w.end_object()
+    }
+    if !listed && case is .Some(shown) { write_case(mut w, shown) }
+    w.end_object()
+}
+
+/// Writes the session's fields into the state object that is open in `w`.
+pub fn Session.write(s: Session, mut w: std.json.Writer, case: Option<CaseShown>) {
+    let product = settings.product(s.dev.product)
+    let shown = s.shown()
+    let name = s.reported_name() ?? s.dev.name.clone()
+    w.field_bool("connected", s.connected())
+    w.field_str("address", s.dev.address)
+    w.field_str("name", if name.is_empty() { "AirPods" } else { name })
+    w.field_str("product", product.name)
+    w.field_str("family", product.family)
+    w.field_str("model", s.meta.model)
+    w.field_str("firmware", s.meta.firmware)
+    w.field_str("serial", s.meta.serial)
+    w.key("battery")
+    write_battery(mut w, s.battery, case)
+    w.key("ear")
+    w.begin_object()
+    if s.primary is .Some(primary) {
+        w.key(primary)
+        s.ears.0.write(mut w)
+        w.key(if primary == "right" { "left" } else { "right" })
+        s.ears.1.write(mut w)
+    }
+    w.end_object()
+    w.field_bool("speaking", s.speaking)
+    w.key("settings")
+    shown.values.write(mut w)
+    w.key("supported")
+    settings.write_list(mut w, shown.supported)
+    w.key("assumed")
+    settings.write_list(mut w, shown.assumed)
+}

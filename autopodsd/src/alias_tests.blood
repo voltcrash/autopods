@@ -1,0 +1,83 @@
+namespace alias
+
+pub bundle Bench = { requests.Bench, std.sys.Stdio.Capture }
+
+const PODS: str = "70:11:22:AB:CD:EF"
+
+/// Answers the helper's `GetManagedObjects` with `paths`, each one the AirPods.
+fn list(mut far: bus.Bus, paths: [str]) needs { sys.C } fails { std.os.Errno, std.NotFound } {
+    let call = requests.received(mut far)?
+    let objects: Vec<bluez.Object> = [
+        bluez.Object { path: path.clone(), powered: false, device: .Some(bluez.device(PODS, true, true, "", "Old")) }
+        for path in paths
+    ]
+    let m = bluez.answer(objects)
+    m.reply_to = call.serial
+    let _ = far.send(m)?
+}
+
+/// Feeds every waiting event to `a`.
+fn pump(mut a: Aliases, mut r: requests.Requests) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    r.read()
+    while r.take() is .Some(e) {
+        if e is .Answer { answer } {
+            if answer.purpose is .AliasObjects { a.on_objects(answer, mut r) } else { a.on_set(answer) }
+        }
+    }
+}
+
+test "names the AirPods on every adapter, newest name last" {
+    provide { Bench } {
+        let f = requests.fake()?
+        let r = f.0
+        let far = f.1
+        let a = Aliases.new()
+        a.queue(PODS, "One")
+        a.start(mut r)
+        a.queue(PODS, "Two")
+        a.queue(PODS, "Three")
+        a.start(mut r) // still busy with the first
+        list(mut far, ["/a", "/b"])?
+        pump(mut a, mut r)
+        for path in ["/a", "/b"] {
+            let set = requests.received(mut far)?
+            let args = set.args()?
+            assert set.path == path && set.member == "Set"
+            assert args[0].as_text() == bluez.DEVICE && args[1].as_text() == "Alias" && args[2].as_text() == "One"
+            assert a.current is .Some(_)
+            let _ = far.send(requests.reply(set))?
+            pump(mut a, mut r)
+        }
+        assert a.current is .None
+        a.start(mut r)
+        list(mut far, ["/a"])?
+        pump(mut a, mut r)
+        let set = requests.received(mut far)?
+        assert set.args()?[2].as_text() == "Three" // "Two" never reached BlueZ
+        assert std.sys.Stdio.Capture.stderr_text()? == ""
+        let _ = far.send(requests.refusal(set, "org.bluez.Error.Failed", "no"))?
+        pump(mut a, mut r)
+        assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: renamed the AirPods, but BlueZ still shows the old name until they reconnect\n"
+        a.start(mut r)
+        assert try { requests.received(mut far)?; false } catch { std.NotFound {} => true, std.os.Errno { .. } => false }
+        r.close()
+        far.close()
+    }
+}
+
+test "AirPods BlueZ doesn't know can't be named" {
+    provide { Bench } {
+        let f = requests.fake()?
+        let r = f.0
+        let far = f.1
+        let a = Aliases.new()
+        a.queue("99:99:99:99:99:99", "One")
+        a.start(mut r)
+        list(mut far, ["/a"])?
+        pump(mut a, mut r)
+        assert a.current is .None
+        assert std.sys.Stdio.Capture.stderr_text()?.contains("still shows the old name")
+        r.close()
+        far.close()
+    }
+}

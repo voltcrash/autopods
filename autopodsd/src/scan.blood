@@ -1,0 +1,199 @@
+/// Listens to the AirPods' broadcasts through BlueZ, for the case battery.
+///
+/// The scanner has a bus connection of its own, open only while a scan is wanted. BlueZ ends the
+/// discovery of a client that leaves the bus, so closing it always stops the scan, even one whose
+/// start got no answer.
+namespace scan
+
+const TIMEOUT_MS: u64 = 5000
+const RETRY: u64 = 5 * sys.SEC
+/// Ask BlueZ to scan again this often, in case it restarted and forgot.
+const RESCAN: u64 = 30 * sys.SEC
+
+const CHANGED: str = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'"
+const ADDED: str = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'"
+
+/// The AirPods to listen for: their broadcast keys and public address.
+@derive(std.Eq)
+pub struct Target {
+    pub keys: ble.Keys,
+    pub address: str,
+}
+
+/// A case reading and when it arrived.
+@derive(Copy, std.Eq)
+pub struct Seen {
+    pub case: ble.CaseReading,
+    pub at: u64,
+}
+
+/// What the scanner waits for from BlueZ.
+@derive(std.Eq, Copy)
+enum Step { Idle, Locating, Filtering, Starting }
+
+pub struct Scanner {
+    pub requests: requests.Requests,
+    pub want: Option<Target>,
+    /// The last case reading.
+    pub seen: Option<Seen>,
+    step: Step,
+    /// The adapter asked to scan, or "".
+    adapter: str,
+    announced: bool,
+    next_start: u64,
+}
+
+pub fn Scanner.new() -> Scanner {
+    Scanner {
+        requests: requests.Requests.new(),
+        want: .None,
+        seen: .None,
+        step: .Idle,
+        adapter: "",
+        announced: false,
+        next_start: 0,
+    }
+}
+
+/// Listens for `want` from now on, or not at all.
+pub fn Scanner.sync(mut s: Scanner, want: Option<Target>, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    s.want = want.clone()
+    if want is .None {
+        s.stop()
+        s.announced = false
+        s.next_start = 0
+        return
+    }
+    if !(s.step is .Idle) || now < s.next_start { return }
+    s.next_start = now + RETRY
+    if !s.requests.bus.is_open() {
+        let error: Option<str> = try {
+            s.requests.open()?
+            s.requests.bus.subscribe(CHANGED)?
+            s.requests.bus.subscribe(ADDED)?
+            .None
+        } catch { std.os.Errno { code } => .Some(util.strerror(std.os.Errno { code })) }
+        if error is .Some(text) {
+            s.failed(text)
+            s.stop()
+            return
+        }
+    }
+    s.step = .Locating
+    s.requests.ask(bluez.get_objects(), .ScanObjects, TIMEOUT_MS)
+}
+
+/// When `sync` next has work to do by itself, or `until` if that is sooner.
+pub fn Scanner.next_deadline(s: Scanner, until: u64) -> u64 {
+    let soonest = s.requests.next_deadline(until)
+    if s.want is .Some(_) { if s.step is .Idle { return std.num.min(soonest, s.next_start) } }
+    soonest
+}
+
+pub fn Scanner.stop(mut s: Scanner) needs { sys.C } {
+    s.requests.close()
+    s.step = .Idle
+    s.adapter = ""
+}
+
+fn Scanner.failed(mut s: Scanner, text: str) needs { std.sys.Stdio } {
+    s.step = .Idle
+    util.log("could not scan for the AirPods' broadcasts: $text")
+}
+
+fn call(adapter: str, member: str) -> dbus.Message { dbus.Message.call(bluez.NAME, adapter, bluez.ADAPTER, member) }
+
+fn Scanner.on_objects(mut s: Scanner, reply: dbus.Message) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let .Some(want) = s.want else { return }
+    let .Some(device) = bluez.device_path(bluez.objects(reply), want.address) else {
+        s.failed("the AirPods are not known to BlueZ")
+        return
+    }
+    let .Some(adapter) = bluez.adapter_of(device) else {
+        s.failed("not a BlueZ device")
+        return
+    }
+    if s.adapter != adapter {
+        if !s.adapter.is_empty() { s.requests.tell(call(s.adapter, "StopDiscovery")) }
+        s.adapter = adapter.clone()
+    }
+    let filter = dbus.Encoder.new()
+    let entries = filter.begin_array(8)
+    filter.text_entry("Transport", "s", "le")
+    filter.bool_entry("DuplicateData", true)
+    filter.end_array(entries)
+    s.step = .Filtering
+    s.requests.ask(call(adapter, "SetDiscoveryFilter").with("a{sv}", filter), .ScanFilter, TIMEOUT_MS)
+}
+
+fn Scanner.on_answer(mut s: Scanner, a: requests.Answer, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let already = a.purpose is .ScanStart && a.error == "org.bluez.Error.InProgress"
+    if a.reply is .None { if !already {
+        s.failed(a.text)
+        return
+    } }
+    match a.purpose {
+        .ScanObjects => if a.reply is .Some(m) { s.on_objects(m) },
+        .ScanFilter => {
+            s.step = .Starting
+            s.requests.ask(call(s.adapter, "StartDiscovery"), .ScanStart, TIMEOUT_MS)
+        },
+        _ => {
+            if !s.announced { util.log("scanning for the AirPods' broadcasts") }
+            s.announced = true
+            s.step = .Idle
+            s.next_start = now + RESCAN
+        },
+    }
+}
+
+/// Apple's manufacturer data among a device's properties: a{qv} holding ay.
+fn apple_data(props: dbus.Value) -> Vec<u8> {
+    let .Some(data) = props.get("ManufacturerData") else { return [] }
+    if data is .Map { entries } {
+        for e in entries {
+            if e.key is .Num { n } {
+                if n == ble.APPLE { if e.value is .Bytes { data } { return data.clone() } }
+            }
+        }
+    }
+    []
+}
+
+/// Takes in one device's changed properties.
+fn Scanner.on_device(mut s: Scanner, path: str, props: dbus.Value, now: u64) {
+    let .Some(want) = s.want else { return }
+    let data = apple_data(props)
+    if data.is_empty() { return }
+    let .Some(address) = ble.address_of(path) else { return }
+    let .Some(case) = ble.case_battery(want.keys, address, data.view_of()) else { return }
+    s.seen = .Some(Seen { case, at: now })
+}
+
+fn Scanner.on_signal(mut s: Scanner, m: dbus.Message, now: u64) {
+    let args = m.args() ?? return
+    if m.member == "PropertiesChanged" && args.len() >= 2 {
+        if args[0].as_text() == bluez.DEVICE { s.on_device(m.path, args[1], now) }
+    } else if m.member == "InterfacesAdded" && args.len() >= 2 {
+        if args[1].get(bluez.DEVICE) is .Some(props) { s.on_device(args[0].as_text(), props, now) }
+    }
+}
+
+/// Handles everything the bus has sent and every call whose time is up.
+pub fn Scanner.read(mut s: Scanner, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    s.requests.read()
+    s.requests.expire(now)
+    while s.requests.take() is .Some(e) {
+        match e {
+            .Answer { answer } => s.on_answer(answer, now),
+            .Signal { message } => s.on_signal(message, now),
+            .Call { message: _ } => (),
+            .Lost { text } => {
+                util.log("broadcast scanner: $text")
+                s.stop()
+                s.announced = false
+                s.next_start = now + RETRY
+            },
+        }
+    }
+}

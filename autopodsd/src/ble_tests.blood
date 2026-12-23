@@ -1,0 +1,81 @@
+namespace ble
+
+pub const KEYS: Keys = Keys {
+    irk: b"\x11\x22\x33\x44\x55\x66\x77\x88\x99\xaa\xbb\xcc\xdd\xee\xf0\x0f",
+    enc: b"\xa0\xb1\xc2\xd3\xe4\xf5\x06\x17\x28\x39\x4a\x5b\x6c\x7d\x8e\x9f",
+}
+
+/// A resolvable private address for `irk` with the given random part.
+pub fn private_address(irk: [u8; 16], a: u8, b: u8, c: u8) -> str {
+    let top = (a & 0x3f) | 0x40
+    let hash = ah(irk, [top, b, c])
+    let out = ""
+    for x in [top, b, c, hash[0], hash[1], hash[2]] {
+        if !out.is_empty() { out.push(":") }
+        out.push_hex_u64_upper(x.to_u64(), 2)
+    }
+    out
+}
+
+/// Apple manufacturer data with a proximity message whose encrypted part decrypts to `plain`,
+/// after another record.
+pub fn broadcast(keys: Keys, plain: [u8; 16]) -> std.bytes.Bytes {
+    let d = std.bytes.Bytes.new()
+    d.push_bytes(b"\x10\x02\x0b\x1c") // a "nearby" record first
+    d.push_bytes(b"\x07\x19\x01\x27\x20\x53\x79\xd5\x56\x00\x05")
+    d.push_bytes(aes.encrypt(keys.enc, plain))
+    d
+}
+
+/// A decrypted payload whose case byte is `raw`.
+pub fn payload(raw: u8) -> [u8; 16] {
+    let plain: [u8; 16] = [0; 16]
+    plain[1] = 0xda
+    plain[2] = 0x4e
+    plain[3] = raw
+    plain
+}
+
+test "ah matches the core spec sample" {
+    // Core spec Vol 3, Part H, D.7: IRK ec0234a3 57c8ad05 341010a6 0a397d9b, prand 708194 ->
+    // hash 0dfbaa. AirPods send the key least significant byte first.
+    let spec: [u8; 16] = b"\xec\x02\x34\xa3\x57\xc8\xad\x05\x34\x10\x10\xa6\x0a\x39\x7d\x9b"
+    let irk: [u8; 16] = [0; 16]
+    for i in 0..16 { irk[i] = spec[15 - i] }
+    assert ah(irk, [0x70, 0x81, 0x94]) == [0x0d, 0xfb, 0xaa]
+    assert resolves(irk, "70:81:94:0D:FB:AA")
+    assert resolves(irk, "70:81:94:0d:fb:aa")
+}
+
+test "only these AirPods' addresses resolve" {
+    let a = private_address(KEYS.irk, 0x12, 0x34, 0x56)
+    assert resolves(KEYS.irk, a)
+    let other = KEYS.irk
+    other[0] = other[0] ^ 1
+    assert !resolves(other, a) // another device's IRK
+    assert !resolves(KEYS.irk, "70:11:22:AB:CD:EF") // a public address
+    assert !resolves(KEYS.irk, "not an address")
+    assert !resolves(KEYS.irk, "zz:34:56:00:00:00")
+}
+
+test "reads the case battery" {
+    let a = private_address(KEYS.irk, 1, 2, 3)
+    assert case_battery(KEYS, a, broadcast(KEYS, payload(0xb6))) == .Some(CaseReading { level: 54, charging: true })
+    assert case_battery(KEYS, a, broadcast(KEYS, payload(0x21))) == .Some(CaseReading { level: 33, charging: false })
+}
+
+test "ignores what isn't a case reading" {
+    let a = private_address(KEYS.irk, 1, 2, 3)
+    assert case_battery(KEYS, a, broadcast(KEYS, payload(0xff))) == .None // a bud outside the case doesn't know
+    assert case_battery(KEYS, a, broadcast(KEYS, payload(0xfe))) == .None // "charging, 126%"
+    let data = broadcast(KEYS, payload(0x32))
+    assert case_battery(KEYS, "70:11:22:AB:CD:EF", data) == .None // not from these AirPods
+    assert case_battery(KEYS, a, data.view_of()[..20]) == .None // cut short
+    assert case_battery(KEYS, a, b"\x10\x05\x01") == .None // no proximity record
+    assert case_battery(KEYS, a, b"") == .None
+}
+
+test "addresses come from BlueZ's paths" {
+    assert address_of("/org/bluez/hci0/dev_6C_EF_A2_9B_B4_95") == .Some("6C:EF:A2:9B:B4:95")
+    assert address_of("/org/bluez/hci0") == .None
+}

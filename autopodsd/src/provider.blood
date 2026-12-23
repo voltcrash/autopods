@@ -1,0 +1,321 @@
+/// The AirPods' battery for the rest of the system: a BlueZ battery provider
+/// (org.bluez.BatteryProvider1), so Bluetooth menus and UPower show it, as Apple's devices do.
+///
+/// BlueZ reads our objects with GetManagedObjects and watches their PropertiesChanged signals, then
+/// shows the level as the device's org.bluez.Battery1. It drops them when this process leaves the
+/// bus.
+namespace provider
+
+const ROOT: str = "/org/noctalia/autopods"
+const PROVIDER: str = "org.bluez.BatteryProvider1"
+const MANAGER: str = "org.bluez.BatteryProviderManager1"
+const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+const SOURCE: str = "autopods"
+const TIMEOUT_MS: u64 = 5000
+const RETRY: u64 = 5 * sys.SEC
+/// Register again this often, in case BlueZ restarted and forgot us.
+const REFRESH: u64 = 60 * sys.SEC
+
+/// The AirPods to show and their battery level in percent.
+@derive(std.Eq)
+pub struct Wanted {
+    pub address: str,
+    pub level: u8,
+}
+
+struct Published {
+    adapter: str,
+    device: str,
+    address: str,
+    level: u8,
+}
+
+/// Our object for the device, named after BlueZ's.
+fn Published.object(p: Published) -> str {
+    let at = p.device.rfind("/") ?? return "$ROOT/dev"
+    "$ROOT${p.device[at..]}"
+}
+
+/// Writes the object's properties, an `a{sv}`.
+fn Published.write_props(p: Published, mut e: dbus.Encoder) {
+    let props = e.begin_array(8)
+    e.byte_entry("Percentage", p.level)
+    e.text_entry("Device", "o", p.device)
+    e.text_entry("Source", "s", SOURCE)
+    e.end_array(props)
+}
+
+/// Writes the interfaces our object has, an `a{sa{sv}}`.
+fn Published.write_interfaces(p: Published, mut e: dbus.Encoder) {
+    let interfaces = e.begin_array(8)
+    e.align(8)
+    e.text(PROVIDER)
+    p.write_props(mut e)
+    e.end_array(interfaces)
+}
+
+// ── Our objects, as BlueZ reads them ─────────────────────────────────────────
+
+fn returned(signature: str, move body: dbus.Encoder) -> dbus.Message {
+    (dbus.Message { kind: dbus.RETURN }).with(signature, body)
+}
+
+fn refused(name: str) -> dbus.Message {
+    let body = dbus.Encoder.new()
+    body.text("not here")
+    (dbus.Message { kind: dbus.ERROR, error: "org.freedesktop.DBus.Error.$name" }).with("s", body)
+}
+
+fn introspection(child: str, provider: bool) -> dbus.Message {
+    let xml = "<!DOCTYPE node PUBLIC \"-//freedesktop//DTD D-BUS Object Introspection 1.0//EN\" \"http://www.freedesktop.org/standards/dbus/1.0/introspect.dtd\">\n<node>\n"
+    if provider {
+        xml.push("  <interface name=\"$PROVIDER\">\n    <property name=\"Percentage\" type=\"y\" access=\"read\"/>\n    <property name=\"Device\" type=\"o\" access=\"read\"/>\n    <property name=\"Source\" type=\"s\" access=\"read\"/>\n  </interface>\n")
+    }
+    if !child.is_empty() { xml.push("  <node name=\"$child\"/>\n") }
+    xml.push("</node>\n")
+    let body = dbus.Encoder.new()
+    body.text(xml)
+    returned("s", body)
+}
+
+fn introspect(path: str, current: Option<Published>) -> dbus.Message {
+    let object = if current is .Some(p) { p.object() } else { "" }
+    if path == object { return introspection("", true) }
+    if path == ROOT {
+        return introspection(if object.is_empty() { "" } else { object[ROOT.len() + 1..].clone() }, false)
+    }
+    // A parent of our root: name the next step towards it.
+    let parent = if path == "/" { path.clone() } else { "$path/" }
+    if !ROOT.starts_with(parent) { return refused("UnknownObject") }
+    let rest = ROOT[parent.len()..].clone()
+    let end = rest.find("/") ?? rest.len()
+    introspection(rest[..end].clone(), false)
+}
+
+fn get_property(p: Published, name: str) -> dbus.Message {
+    let body = dbus.Encoder.new()
+    match name {
+        "Percentage" => {
+            body.signature("y")
+            body.byte(p.level)
+        },
+        "Device" => {
+            body.signature("o")
+            body.text(p.device)
+        },
+        "Source" => {
+            body.signature("s")
+            body.text(SOURCE)
+        },
+        _ => return refused("UnknownProperty"),
+    }
+    returned("v", body)
+}
+
+/// The reply to a call on our objects.
+fn answer(call: dbus.Message, current: Option<Published>) -> dbus.Message {
+    if call.interface == "org.freedesktop.DBus.Introspectable" && call.member == "Introspect" {
+        return introspect(call.path, current)
+    }
+    if call.interface == "org.freedesktop.DBus.ObjectManager" && call.member == "GetManagedObjects" && call.path == ROOT {
+        let body = dbus.Encoder.new()
+        let objects = body.begin_array(8)
+        if current is .Some(p) {
+            body.align(8)
+            body.text(p.object())
+            p.write_interfaces(mut body)
+        }
+        body.end_array(objects)
+        return returned("a{oa{sa{sv}}}", body)
+    }
+    if call.interface == PROPERTIES {
+        if current is .Some(p) {
+            let args = call.args() ?? []
+            let interface = if args.is_empty() { "" } else { args[0].as_text() }
+            if call.path == p.object() && call.member == "Get" {
+                if interface != PROVIDER || args.len() < 2 { return refused("UnknownInterface") }
+                return get_property(p, args[1].as_text())
+            }
+            if call.path == p.object() && call.member == "GetAll" {
+                let body = dbus.Encoder.new()
+                if interface == PROVIDER {
+                    p.write_props(mut body)
+                } else {
+                    let none = body.begin_array(8)
+                    body.end_array(none)
+                }
+                return returned("a{sv}", body)
+            }
+        }
+    }
+    refused("UnknownMethod")
+}
+
+// ── Telling BlueZ ────────────────────────────────────────────────────────────
+
+fn manager(adapter: str, method: str) -> dbus.Message {
+    let body = dbus.Encoder.new()
+    body.text(ROOT)
+    dbus.Message.call(bluez.NAME, adapter, MANAGER, method).with("o", body)
+}
+
+fn level_changed(p: Published) -> dbus.Message {
+    let body = dbus.Encoder.new()
+    body.text(PROVIDER)
+    let changed = body.begin_array(8)
+    body.byte_entry("Percentage", p.level)
+    body.end_array(changed)
+    let gone = body.begin_array(4)
+    body.end_array(gone)
+    let m = dbus.Message { kind: dbus.SIGNAL, path: p.object(), interface: PROPERTIES, member: "PropertiesChanged" }
+    m.with("sa{sv}as", body)
+}
+
+/// InterfacesAdded for our object: BlueZ picks it up even if it read our objects before they were
+/// there (a registration that timed out).
+fn object_added(p: Published) -> dbus.Message {
+    let body = dbus.Encoder.new()
+    body.text(p.object())
+    p.write_interfaces(mut body)
+    let m = dbus.Message {
+        kind: dbus.SIGNAL,
+        path: ROOT,
+        interface: "org.freedesktop.DBus.ObjectManager",
+        member: "InterfacesAdded",
+    }
+    m.with("oa{sa{sv}}", body)
+}
+
+// ── Keeping it current ───────────────────────────────────────────────────────
+
+/// What the provider waits for from BlueZ.
+@derive(std.Eq, Copy)
+enum Step { Idle, Locating, Registering }
+
+pub struct Provider {
+    current: Option<Published>,
+    /// Whether the last registration went through (for the log).
+    registered: bool,
+    /// The AirPods last registered for, and when to register again.
+    tried: Option<Wanted>,
+    next_try: u64,
+    step: Step,
+    last_error: str,
+}
+
+pub fn Provider.new() -> Provider {
+    Provider { current: .None, registered: false, tried: .None, next_try: 0, step: .Idle, last_error: "" }
+}
+
+/// Takes our object away. Unregisters even when the registration seemed to fail, since BlueZ may
+/// have taken it after the call timed out. BlueZ just refuses if it doesn't know us.
+fn Provider.leave(mut p: Provider, mut r: requests.Requests) needs { sys.C } {
+    if p.current is .Some(old) { r.tell(manager(old.adapter, "UnregisterBatteryProvider")) }
+    p.current = .None
+    p.registered = false
+}
+
+/// Shows `want` to the system from now on, or nothing.
+pub fn Provider.sync(mut p: Provider, want: Option<Wanted>, now: u64, mut r: requests.Requests) needs { sys.C, std.sys.Clock, std.sys.Env } {
+    let .Some(w) = want else {
+        p.leave(mut r)
+        p.tried = .None
+        p.step = .Idle
+        return
+    }
+    // Other AirPods: drop the old ones' battery first, whether or not the new ones can be found.
+    let other = if p.current is .Some(old) { old.address != w.address } else { false }
+    if other { p.leave(mut r) }
+    // A new level goes out at once.
+    if p.current is .Some(old) {
+        if old.level != w.level {
+            let shown = old.clone()
+            shown.level = w.level
+            r.tell(level_changed(shown))
+            p.current = .Some(shown)
+        }
+    }
+    let new = if p.tried is .Some(tried) { tried.address != w.address } else { true }
+    p.tried = .Some(Wanted { address: w.address.clone(), level: w.level })
+    // New AirPods register at once; the same ones on a refresh, or a retry after a failure.
+    if new || (p.step is .Idle && now >= p.next_try) {
+        p.step = .Locating
+        p.next_try = now + RETRY
+        r.ask(bluez.get_objects(), .BatteryObjects, TIMEOUT_MS)
+    }
+}
+
+/// When `sync` next has work to do by itself, or `until` if that is sooner.
+pub fn Provider.next_deadline(p: Provider, until: u64) -> u64 {
+    if p.tried is .Some(_) { if p.step is .Idle { return std.num.min(until, p.next_try) } }
+    until
+}
+
+fn Provider.failed(mut p: Provider, text: str) needs { std.sys.Stdio } {
+    p.step = .Idle
+    p.registered = false
+    if text != p.last_error {
+        util.log("could not show the AirPods' battery to the system: $text")
+        p.last_error = text.clone()
+    }
+}
+
+/// BlueZ listed its objects: publish ours and register it with the AirPods' adapter.
+pub fn Provider.on_objects(mut p: Provider, a: requests.Answer, mut r: requests.Requests) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    if !(p.step is .Locating) { return }
+    let .Some(reply) = a.reply else {
+        p.failed(a.text)
+        return
+    }
+    let .Some(w) = p.tried else { return }
+    let level = w.level
+    let address = w.address.clone()
+    let .Some(device) = bluez.device_path(bluez.objects(reply), address) else {
+        p.failed("the AirPods are not known to BlueZ")
+        return
+    }
+    let .Some(adapter) = bluez.adapter_of(device) else {
+        p.failed("not a BlueZ device")
+        return
+    }
+    // Moved to another adapter: leave the old one.
+    let moved = if p.current is .Some(old) { old.device != device } else { false }
+    if moved { p.leave(mut r) }
+    // Our object first: BlueZ reads it as soon as we register.
+    p.current = .Some(Published { adapter: adapter.clone(), device, address, level })
+    p.step = .Registering
+    r.ask(manager(adapter, "RegisterBatteryProvider"), .BatteryRegister, TIMEOUT_MS)
+}
+
+/// BlueZ answered the registration.
+pub fn Provider.on_registered(mut p: Provider, a: requests.Answer, now: u64, mut r: requests.Requests) needs { sys.C, std.sys.Stdio } {
+    if !(p.step is .Registering) { return }
+    // Registering again: we're still known.
+    if a.reply is .None { if a.error != "org.bluez.Error.AlreadyExists" {
+        p.failed(a.text)
+        return
+    } }
+    if p.current is .Some(shown) { r.tell(object_added(shown)) }
+    if !p.registered { util.log("showing the AirPods' battery to the system") }
+    p.registered = true
+    p.last_error = ""
+    p.step = .Idle
+    p.next_try = now + REFRESH
+}
+
+/// Answers a call on our objects.
+pub fn Provider.on_call(p: Provider, call: dbus.Message, mut r: requests.Requests) needs { sys.C } {
+    if call.flags & dbus.NO_REPLY != 0 { return }
+    let reply = answer(call, p.current)
+    reply.reply_to = call.serial
+    reply.destination = call.sender.clone()
+    r.tell(reply)
+}
+
+/// The bus went away, and BlueZ has forgotten us with it.
+pub fn Provider.on_lost(mut p: Provider, now: u64) {
+    p.current = .None
+    p.registered = false
+    p.step = .Idle
+    p.next_try = now + RETRY
+}

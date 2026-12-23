@@ -1,0 +1,114 @@
+/// Paths, logging, error text and the small string helpers the rest of the helper leans on.
+namespace util
+
+/// Logs to stderr with the helper's prefix. The service only reads stdout.
+pub fn log(text: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("autopodsd: $text")
+}
+
+// ── Paths ────────────────────────────────────────────────────────────────────
+
+/// Creates `path` and its missing parents with `mode`. A failure shows up when the path is used.
+fn make_dirs(path: str, mode: u32) needs { std.sys.Fs } {
+    if path.is_empty() || (std.sys.Fs.exists(path) ?? false) { return }
+    let slash = path.rfind("/") ?? 0
+    if slash > 0 { make_dirs(path[..slash], mode) }
+    std.sys.Fs.create_dir_mode(path, mode) ?? ()
+}
+
+/// `$XDG_RUNTIME_DIR/autopods`, created 0700.
+pub fn runtime_dir() -> str needs { sys.C, std.sys.Env, std.sys.Fs } {
+    let base = std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp/autopodsd-${sys.C.getuid()}"
+    let path = "$base/autopods"
+    make_dirs(path, 0o700)
+    path
+}
+
+/// `$XDG_STATE_HOME/autopods`, `~/.local/state/autopods` by default.
+pub fn state_dir() -> str needs { std.sys.Env, std.sys.Fs } {
+    let base = match std.sys.Env.var_non_empty("XDG_STATE_HOME") {
+        .Some(dir) => dir,
+        .None => {
+            let home = std.sys.Env.var_non_empty("HOME") ?? ""
+            "$home/.local/state"
+        },
+    }
+    let path = "$base/autopods"
+    make_dirs(path, 0o777)
+    path
+}
+
+pub fn socket_path() -> str needs { sys.C, std.sys.Env, std.sys.Fs } { "${runtime_dir()}/control.sock" }
+pub fn owner_path() -> str needs { sys.C, std.sys.Env, std.sys.Fs } { "${runtime_dir()}/control.owner" }
+
+/// Held while a daemon replaces or removes the control socket, so a takeover and an old daemon's
+/// cleanup never interleave. Closing the returned descriptor releases it.
+pub fn socket_lock() -> i32 needs { sys.C, std.sys.Env, std.sys.Fs } fails { std.os.Errno } {
+    let path = sys.cpath("${runtime_dir()}/control.lock")
+    let fd = sys.C.open(path.view_of(), std.os.O_WRONLY | std.os.O_CREAT | std.os.O_TRUNC | std.os.O_CLOEXEC, 0o666)?
+    errdefer sys.close_fd(fd)
+    sys.C.flock(fd, std.os.LOCK_EX)?;
+    fd
+}
+
+// ── Errors ───────────────────────────────────────────────────────────────────
+
+/// What went wrong, without the number: `Connection refused`.
+pub fn strerror(e: std.os.Errno) -> str {
+    match e.code {
+        sys.TIMED_OUT => "timed out",
+        sys.BAD_ADDRESS => "bad bluetooth address",
+        _ => e.message(),
+    }
+}
+
+/// What went wrong, with the number when there is one: `[Errno 111] Connection refused`.
+pub fn error_text(e: std.os.Errno) -> str {
+    if e.code < 0 { return strerror(e) }
+    "[Errno ${e.code}] ${e.message()}"
+}
+
+/// A `std.sys` file or process failure as an errno, so both kinds read the same.
+pub fn errno_of(kind: std.sys.IoKind) -> std.os.Errno {
+    let code = match kind {
+        .NotFound => std.os.ENOENT,
+        .Denied => std.os.EACCES,
+        .Exists => std.os.EEXIST,
+        .NotDir => std.os.ENOTDIR,
+        .IsDir => std.os.EISDIR,
+        .Invalid => std.os.EINVAL,
+        .NotEmpty => std.os.ENOTEMPTY,
+        .TimedOut => sys.TIMED_OUT,
+        .BrokenPipe => std.os.EPIPE,
+        .UnexpectedEof => std.os.EIO,
+        .WouldBlock => std.os.EAGAIN,
+        .Other { code } => code,
+    }
+    std.os.Errno { code }
+}
+
+// ── Strings ──────────────────────────────────────────────────────────────────
+
+/// Unicode white space, plus the four ASCII information separators AirPods pad metadata with.
+fn is_space(c: u32) -> bool {
+    match c {
+        0x20 | 0x85 | 0xa0 | 0x1680 | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000 => true,
+        _ => (c >= 9 && c <= 13) || (c >= 0x1c && c <= 0x1f) || (c >= 0x2000 && c <= 0x200a),
+    }
+}
+
+/// `s` without leading and trailing white space.
+pub fn strip(s: str) -> str {
+    let from: u64 = s.len()
+    let to: u64 = 0
+    let at: u64 = 0
+    while at < s.len() {
+        let d = s.decode_char(at)
+        if !is_space(d.c) {
+            if from > at { from = at }
+            to = at + d.len
+        }
+        at += d.len
+    }
+    if from >= to { "" } else { s[from..to].clone() }
+}

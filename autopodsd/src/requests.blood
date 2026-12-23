@@ -1,0 +1,159 @@
+/// Calls to BlueZ that the daemon's loop doesn't wait for: each is answered by an event later,
+/// whether BlueZ replied, refused, took too long or left the bus.
+namespace requests
+
+/// What a call was for.
+@derive(std.Eq)
+pub enum Purpose {
+    /// Looking for connected AirPods.
+    Find,
+    /// Looking for paired AirPods to connect.
+    ConnectObjects,
+    Connect { device: proto.Device },
+    AliasObjects,
+    AliasSet,
+    BatteryObjects,
+    BatteryRegister,
+    ScanObjects,
+    ScanFilter,
+    ScanStart,
+}
+
+pub struct Answer {
+    pub purpose: Purpose,
+    /// BlueZ's reply, or nothing when the call failed.
+    pub reply: Option<dbus.Message>,
+    /// The D-Bus error's name, when BlueZ sent one.
+    pub error: str,
+    /// Why it failed, for people.
+    pub text: str,
+}
+
+pub enum Event {
+    Answer { answer: Answer },
+    /// Someone calls one of our objects.
+    Call { message: dbus.Message },
+    Signal { message: dbus.Message },
+    /// The bus connection broke. Every waiting call has been answered.
+    Lost { text: str },
+}
+
+struct Waiting {
+    serial: u32,
+    deadline: u64,
+    purpose: Purpose,
+}
+
+pub struct Requests {
+    pub bus: bus.Bus,
+    waiting: Vec<Waiting>,
+    events: Vec<Event>,
+}
+
+pub fn Requests.new() -> Requests { Requests { bus: bus.Bus.closed(), waiting: [], events: [] } }
+
+fn Requests.fail_answer(mut r: Requests, move purpose: Purpose, text: str) {
+    r.events.push(.Answer { answer: Answer { purpose, reply: .None, error: "", text: text.clone() } })
+}
+
+fn Requests.lose(mut r: Requests, e: std.os.Errno) needs { sys.C } {
+    r.bus.close()
+    let waiting = std.mem.take(mut r.waiting)
+    for w in move waiting { r.fail_answer(w.purpose, util.strerror(e)) }
+    r.events.push(.Lost { text: util.strerror(e) })
+}
+
+/// Connects to the bus if that hasn't happened yet.
+pub fn Requests.open(mut r: Requests) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    if !r.bus.is_open() { r.bus = bus.Bus.open()? }
+}
+
+/// Sends `m` and expects an answer within `timeout_ms`.
+pub fn Requests.ask(mut r: Requests, move m: dbus.Message, move purpose: Purpose, timeout_ms: u64) needs { sys.C, std.sys.Clock, std.sys.Env } {
+    try { r.open()? } catch {
+        std.os.Errno { code } => {
+            r.fail_answer(purpose, util.strerror(std.os.Errno { code }))
+            return
+        }
+    }
+    try {
+        let serial = r.bus.send(m)?
+        r.waiting.push(Waiting { serial, deadline: sys.now() + timeout_ms * sys.MS, purpose })
+    } catch {
+        std.os.Errno { code } => {
+            r.fail_answer(purpose, util.strerror(std.os.Errno { code }))
+            r.lose(std.os.Errno { code })
+        }
+    }
+}
+
+/// Sends `m` without expecting an answer. Does nothing while there is no connection.
+pub fn Requests.tell(mut r: Requests, move m: dbus.Message) needs { sys.C } {
+    if !r.bus.is_open() { return }
+    if m.kind == dbus.CALL { m.flags = dbus.NO_REPLY }
+    try { let _ = r.bus.send(m)? } catch { std.os.Errno { code } => r.lose(std.os.Errno { code }) }
+}
+
+/// Disconnects and forgets everything in flight.
+pub fn Requests.close(mut r: Requests) needs { sys.C } {
+    r.bus.close()
+    r.waiting.clear()
+    r.events.clear()
+}
+
+fn Requests.deliver(mut r: Requests, move m: dbus.Message) {
+    if m.kind == dbus.CALL {
+        r.events.push(.Call { message: m })
+    } else if m.kind == dbus.SIGNAL {
+        r.events.push(.Signal { message: m })
+    } else {
+        let at = r.waiting.find_index { w => w.serial == m.reply_to }
+        let .Some(i) = at else { return } // too late, or one we didn't wait for
+        let w = r.waiting.remove(i) ?? return
+        if m.kind == dbus.RETURN {
+            r.events.push(.Answer { answer: Answer { purpose: w.purpose, reply: .Some(m), error: "", text: "" } })
+        } else {
+            let text = m.error_text()
+            r.events.push(.Answer { answer: Answer { purpose: w.purpose, reply: .None, error: m.error, text } })
+        }
+    }
+}
+
+/// Reads what the bus has sent and turns it into events.
+pub fn Requests.read(mut r: Requests) needs { sys.C } {
+    if !r.bus.is_open() { return }
+    let broken: Option<std.os.Errno> = try { r.bus.fill()?; .None } catch { std.os.Errno { code } => .Some(std.os.Errno { code }) }
+    // Messages that arrived before the connection broke still count.
+    loop {
+        let next = try { r.bus.next()? } catch {
+            std.os.Errno { code } => {
+                broken = .Some(std.os.Errno { code })
+                .None
+            }
+        }
+        let .Some(m) = next else { break }
+        r.deliver(m)
+    }
+    if broken is .Some(e) { r.lose(e) }
+}
+
+/// Fails the calls whose time is up.
+pub fn Requests.expire(mut r: Requests, now: u64) {
+    loop {
+        let late = r.waiting.find_index { w => w.deadline <= now }
+        let .Some(i) = late else { return }
+        let w = r.waiting.remove(i) ?? return
+        r.fail_answer(w.purpose, "Connection timed out")
+    }
+}
+
+/// When `expire` next has work to do, or `until` if that is sooner.
+pub fn Requests.next_deadline(r: Requests, until: u64) -> u64 {
+    if !r.events.is_empty() { return 0 }
+    let soonest = until
+    for w in r.waiting { soonest = std.num.min(soonest, w.deadline) }
+    soonest
+}
+
+/// Takes the oldest event.
+pub fn Requests.take(mut r: Requests) -> Option<Event> { r.events.try_remove(0) }

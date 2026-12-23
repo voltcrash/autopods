@@ -1,0 +1,90 @@
+namespace pod
+
+/// Appends a 64-bit value, which only PipeWire sends.
+pub fn long(mut b: Builder, n: u64) {
+    b.head(8, LONG)
+    b.out.push_u64_le(n)
+}
+
+pub fn no_text(mut b: Builder) { b.none() }
+
+/// Appends one profile of a device, with a property the helper doesn't read.
+pub fn profile(mut b: Builder, index: i32, name: str, priority: i32, available: u32) {
+    b.head(0, OBJECT)
+    let from = b.out.len()
+    b.out.push_u32_le(0x40007) // ParamProfile
+    b.out.push_u32_le(8)
+    for key in 1u32..6 {
+        b.out.push_u32_le(key)
+        b.out.push_u32_le(0)
+        match key {
+            1 => b.int(index),
+            2 => b.text(name),
+            3 => b.text("High Fidelity"),
+            4 => b.int(priority),
+            _ => b.id(available),
+        }
+    }
+    b.close(from)
+}
+
+pub fn dict(mut b: Builder, pairs: [str]) {
+    let all = b.open()
+    b.int((pairs.len() / 2).to_i32())
+    for text in pairs { b.text(text) }
+    b.close(all)
+}
+
+test "values come back as they were written" {
+    let b = Builder.new()
+    let all = b.open()
+    b.int(-5)
+    b.id(9)
+    b.text("Ünïcode")
+    b.none()
+    long(mut b, 0xffff_ffff_0000_000c)
+    b.text("")
+    let inner = b.open()
+    b.close(inner)
+    b.close(all)
+    let data = b.out.view_of()
+    assert data.len() % 8 == 0
+    let c = all_of(data)?
+    assert c.int(data)? == -5
+    assert c.id(data)? == 9
+    assert c.text(data)? == Option.Some("Ünïcode")
+    assert c.text(data)? is .None
+    assert c.long(data)? == 12
+    assert c.text(data)? == Option.Some("")
+    assert c.open(data)?.done()
+    assert c.done()
+}
+
+fn all_of(data: [u8]) -> Cursor fails { std.Malformed } {
+    let message = all(data)
+    message.open(data)?
+}
+
+fn refuses(data: [u8]) -> bool {
+    try {
+        let c = all_of(data)?
+        while !c.done() { c.skip(data)? }
+        false
+    } catch { std.Malformed { .. } => true }
+}
+
+test "damaged values are refused" {
+    assert refuses(b"")
+    assert refuses(b"\x08\x00\x00\x00")
+    assert refuses(b"\x04\x00\x00\x00\x04\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00") // no struct
+    assert refuses(b"\xff\xff\xff\xff\x0e\x00\x00\x00\x01\x00\x00\x00\x00\x00\x00\x00") // longer than the message
+    let b = Builder.new()
+    let from = b.open()
+    b.text("text")
+    b.close(from)
+    let data = b.out.view_of()
+    assert !refuses(data)
+    for cut in 1..data.len() { assert refuses(data[..cut]) || cut >= 21 }
+    let c = all_of(data)?
+    assert try { c.int(data)?; false } catch { std.Malformed { .. } => true } // not what was asked for
+}

@@ -1,0 +1,560 @@
+/// A live model of the PipeWire graph, kept over PipeWire's own socket.
+///
+/// The helper binds the objects the audio card needs (every node, Bluetooth devices, links from
+/// their registry properties, and the `default` and `sm-settings` metadata) and mirrors their state
+/// into a `Graph`, so the daemon re-reads the audio link when something changes instead of polling
+/// pw-dump. When PipeWire goes away the graph is cleared and the helper reconnects.
+///
+/// The protocol is PipeWire's "native" one: each message has a 16-byte header (object id, opcode
+/// and size, sequence number, file descriptor count) and a POD struct.
+namespace pw
+
+const RETRY: u64 = 3 * sys.SEC
+const TIMEOUT_MS: u64 = 1000
+/// Reads per wake-up, so a busy PipeWire can't hold the daemon's loop.
+const MAX_READS: u64 = 64
+
+/// Object ids every client starts with, and the registry's, which we pick.
+const CORE: u32 = 0
+const CLIENT: u32 = 1
+const REGISTRY: u32 = 2
+/// Version of the core and object interfaces we speak.
+const CORE_VERSION: i32 = 4
+const VERSION: i32 = 3
+
+// Methods we call.
+const CORE_HELLO: u32 = 1
+const CORE_SYNC: u32 = 2
+const CORE_PONG: u32 = 3
+const CORE_GET_REGISTRY: u32 = 5
+const CLIENT_UPDATE_PROPERTIES: u32 = 2
+const REGISTRY_BIND: u32 = 1
+const DEVICE_ENUM_PARAMS: u32 = 2
+
+// Events we read.
+const CORE_DONE: u32 = 1
+const CORE_PING: u32 = 2
+const CORE_ERROR: u32 = 3
+const CORE_REMOVE_ID: u32 = 4
+const REGISTRY_GLOBAL: u32 = 0
+const REGISTRY_GLOBAL_REMOVE: u32 = 1
+const OBJECT_INFO: u32 = 0
+const DEVICE_PARAM: u32 = 1
+const METADATA_PROPERTY: u32 = 0
+
+// What changed, in an info event.
+const NODE_STATE: u32 = 1 << 2
+const NODE_PROPS: u32 = 1 << 3
+const DEVICE_PROPS: u32 = 1 << 0
+const DEVICE_PARAMS: u32 = 1 << 1
+
+const PARAM_ENUM_PROFILE: u32 = 8
+const PARAM_PROFILE: u32 = 9
+const PARAM_READ: i32 = 1 << 1
+
+// ── Reading values ───────────────────────────────────────────────────────────
+
+/// Reads one profile, an `EnumProfile` or `Profile` param.
+fn read_profile(mut c: pod.Cursor, data: [u8]) -> audio.Profile fails { std.Malformed } {
+    let p = audio.Profile {}
+    let o = c.open_object(data)?
+    while !o.done() {
+        match o.property(data)? {
+            1 => p.index = o.int(data)?,
+            2 => p.name = o.text(data)? ?? "",
+            4 => p.priority = o.int(data)?,
+            5 => p.available = match o.id(data)? {
+                1 => "no",
+                2 => "yes",
+                _ => "unknown",
+            },
+            _ => o.skip(data)?,
+        }
+    }
+    p
+}
+
+/// Calls `each` with every pair of a dictionary: a struct of their count, then keys and values.
+fn read_dict(mut c: pod.Cursor, data: [u8], each: |str, str| -> ()) fails { std.Malformed } {
+    let d = c.open(data)?
+    let count = d.int(data)?
+    for _ in 0..std.num.max(count, 0) {
+        let key = d.text(data)? ?? ""
+        let value = d.text(data)? ?? ""
+        each(key, value)
+    }
+}
+
+fn read_props(mut c: pod.Cursor, data: [u8]) -> audio.Props fails { std.Malformed } {
+    let props = audio.Props.new()
+    read_dict(mut c, data) { key, value => props.put(key, value) }?
+    props
+}
+
+fn node_state(state: u32) -> str {
+    match state.to_i32() {
+        -1 => "error",
+        0 => "creating",
+        1 => "suspended",
+        2 => "idle",
+        3 => "running",
+        _ => "unknown",
+    }
+}
+
+// ── The connection ───────────────────────────────────────────────────────────
+
+@derive(Copy, std.Eq)
+enum Kind { Node, Device, Metadata }
+
+/// One of PipeWire's objects that we listen to.
+@derive(Copy)
+struct Bound {
+    kind: Kind,
+    /// Its id in the registry, which the graph uses.
+    global: u32,
+    /// A device's last seen EnumProfile flags; a flip of the serial bit means "changed".
+    flags: i32 = -1,
+}
+
+/// A param list in flight: results collect here until PipeWire answers the sync sent after the
+/// request, then replace the device's list at once.
+struct Pending {
+    device: u32,
+    param: u32,
+    sync: i32,
+    items: Vec<audio.Profile>,
+    /// The param changed again while this list was on its way.
+    again: bool,
+}
+
+pub struct Client {
+    pub graph: audio.Graph,
+    pub fd: i32,
+    unread: std.bytes.Bytes,
+    unsent: std.bytes.Bytes,
+    seq: u32,
+    /// The sync that ends the first round of objects, or 0.
+    initial: i32,
+    last_sync: i32,
+    bound: audio.Table<Bound>,
+    next_id: u32,
+    free_ids: Vec<u32>,
+    pending: Vec<Pending>,
+    next_try: u64,
+    /// Whether the log says that connecting fails.
+    reported: bool,
+    changed: bool,
+}
+
+pub fn Client.new() -> Client {
+    Client {
+        graph: audio.Graph.new(),
+        fd: -1,
+        unread: std.bytes.Bytes.new(),
+        unsent: std.bytes.Bytes.new(),
+        seq: 0,
+        initial: 0,
+        last_sync: 0,
+        bound: audio.Table.new(),
+        next_id: REGISTRY + 1,
+        free_ids: [],
+        pending: [],
+        next_try: 0,
+        reported: false,
+        changed: false,
+    }
+}
+
+fn Client.send(mut p: Client, object: u32, method: u32, move body: pod.Builder) {
+    let payload = body.out.view_of()
+    p.unsent.push_u32_le(object)
+    p.unsent.push_u32_le((method << 24) | payload.len().to_u32())
+    p.unsent.push_u32_le(p.seq)
+    p.unsent.push_u32_le(0)
+    p.unsent.push_bytes(payload)
+    p.seq = p.seq.wrapping_add(1)
+}
+
+/// Sends a method whose arguments are all integers.
+fn Client.send_ints(mut p: Client, object: u32, method: u32, args: [i32]) {
+    let b = pod.Builder.new()
+    let all = b.open()
+    for n in args { b.int(n) }
+    b.close(all)
+    p.send(object, method, b)
+}
+
+/// Asks PipeWire to answer once it has handled everything so far. Returns the answer's number.
+fn Client.sync(mut p: Client) -> i32 {
+    p.last_sync = if p.last_sync >= 0x3fff_ffff { 1 } else { p.last_sync + 1 }
+    p.send_ints(CORE, CORE_SYNC, [0, p.last_sync])
+    p.last_sync
+}
+
+/// The socket of the PipeWire this session uses, found as its own clients do.
+fn socket_path() -> str needs { std.sys.Env } {
+    let name = std.sys.Env.var_non_empty("PIPEWIRE_REMOTE") ?? "pipewire-0"
+    if name.starts_with("/") { return name }
+    for dir in ["PIPEWIRE_RUNTIME_DIR", "XDG_RUNTIME_DIR"] {
+        let base = std.sys.Env.var_non_empty(dir) ?? continue
+        return "$base/$name"
+    }
+    "/run/pipewire/$name"
+}
+
+fn Client.connect(mut p: Client) needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    p.fd = sys.connect_unix(socket_path())?
+    errdefer sys.close(mut p.fd)
+    p.send_ints(CORE, CORE_HELLO, [CORE_VERSION])
+    let b = pod.Builder.new()
+    let all = b.open()
+    let props = b.open()
+    b.int(2)
+    for text in ["application.name", "autopodsd", "application.process.binary", "autopodsd"] { b.text(text) }
+    b.close(props)
+    b.close(all)
+    p.send(CLIENT, CLIENT_UPDATE_PROPERTIES, b)
+    p.send_ints(CORE, CORE_GET_REGISTRY, [VERSION, REGISTRY.to_i32()])
+    // The graph counts as connected once the first round of objects has arrived, so the card
+    // doesn't flash "no device".
+    p.initial = p.sync()
+    p.flush()?
+}
+
+fn Client.flush(mut p: Client) needs { sys.C } fails { std.os.Errno } {
+    if p.unsent.is_empty() { return }
+    sys.send_all(p.fd, p.unsent.view_of(), TIMEOUT_MS)?
+    p.unsent.clear()
+}
+
+/// Connects to PipeWire when it is time to try.
+pub fn Client.open(mut p: Client, now: u64) needs { sys.C, std.sys.Env, std.sys.Stdio } {
+    if p.fd >= 0 || now < p.next_try { return }
+    p.next_try = now + RETRY
+    let error: Option<str> = try {
+        p.connect()?
+        .None
+    } catch { std.os.Errno { code } => .Some(util.strerror(std.os.Errno { code })) }
+    if error is .Some(text) {
+        if !p.reported { util.log("could not connect to PipeWire: $text") }
+        p.reported = true
+        p.reset()
+    } else {
+        p.reported = false
+    }
+}
+
+/// When `open` next has work to do, or `until` if that is sooner.
+pub fn Client.next_deadline(p: Client, until: u64) -> u64 {
+    if p.fd >= 0 { until } else { std.num.min(until, p.next_try) }
+}
+
+/// Forgets everything about the last connection.
+fn Client.reset(mut p: Client) needs { sys.C } {
+    sys.close(mut p.fd)
+    let next_try = p.next_try
+    let reported = p.reported
+    p = Client.new()
+    p.next_try = next_try
+    p.reported = reported
+}
+
+pub fn Client.close(mut p: Client) needs { sys.C } { p.reset() }
+
+fn Client.lose(mut p: Client, now: u64, text: str) needs { sys.C, std.sys.Stdio } {
+    util.log("PipeWire connection lost: $text")
+    p.reset()
+    p.next_try = now + RETRY
+    p.changed = true
+}
+
+/// Reads what PipeWire has sent. Returns whether the graph changed.
+pub fn Client.read(mut p: Client, now: u64) -> bool needs { sys.C, std.sys.Stdio } {
+    if p.fd < 0 { return false }
+    p.changed = false
+    let buf: [u8; 16384] = [0; 16384]
+    let lost = ""
+    for _ in 0..MAX_READS {
+        let n = try { sys.recv_now(p.fd, mut buf)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN { break }
+                if code == std.os.EINTR { continue }
+                lost = util.strerror(std.os.Errno { code })
+                break
+            }
+        }
+        if n == 0 {
+            lost = "connection closed"
+            break
+        }
+        p.unread.push_bytes(buf[..n])
+        if n < buf.len() { break }
+    }
+    let error = p.take_all()
+    if !error.is_empty() { lost = error }
+    if lost.is_empty() { try { p.flush()? } catch { std.os.Errno { code } => lost = util.strerror(std.os.Errno { code }) } }
+    if !lost.is_empty() { p.lose(now, lost) }
+    p.changed
+}
+
+/// Handles every whole message read so far. Returns why PipeWire dropped us, or "".
+fn Client.take_all(mut p: Client) -> str {
+    let unread = std.mem.replace(mut p.unread, std.bytes.Bytes.new())
+    let at: u64 = 0
+    let error = ""
+    while error.is_empty() && unread.len() - at >= 16 {
+        let size_and_opcode = std.bytes.load_u32_le(unread.view_of(), at + 4)
+        let len = (size_and_opcode & 0xff_ffff).to_u64()
+        if unread.len() - at - 16 < len { break }
+        let body = unread.view_range(at + 16, at + 16 + len)
+        // A message that makes no sense doesn't stop the rest.
+        error = p.handle(std.bytes.load_u32_le(unread.view_of(), at), size_and_opcode >> 24, body) ?? ""
+        at += 16 + len
+    }
+    unread.consume(at)
+    p.unread = unread
+    error
+}
+
+// ── Events ───────────────────────────────────────────────────────────────────
+
+/// Handles one message. Returns why PipeWire dropped us, or "".
+fn Client.handle(mut p: Client, object: u32, event: u32, data: [u8]) -> str fails { std.Malformed } {
+    let message = pod.all(data)
+    let c = message.open(data)?
+    if object == CORE { return p.on_core(event, mut c, data)? }
+    if object == REGISTRY {
+        if event == REGISTRY_GLOBAL { p.on_global(mut c, data)? }
+        if event == REGISTRY_GLOBAL_REMOVE { p.on_global_remove(c.int(data)?.to_u32()) }
+        return ""
+    }
+    let .Some(i) = p.bound.at(object) else { return "" }
+    let global = p.bound.items[i].global
+    match p.bound.items[i].kind {
+        .Node => if event == OBJECT_INFO { p.on_node(global, mut c, data)? },
+        .Device => {
+            if event == OBJECT_INFO { p.on_device(i, mut c, data)? }
+            if event == DEVICE_PARAM { p.on_param(global, mut c, data)? }
+        },
+        .Metadata => if event == METADATA_PROPERTY { p.on_metadata(global, mut c, data)? },
+    }
+    ""
+}
+
+fn Client.on_core(mut p: Client, event: u32, mut c: pod.Cursor, data: [u8]) -> str fails { std.Malformed } {
+    match event {
+        CORE_DONE => {
+            let id = c.int(data)?
+            if id == 0 { p.on_done(c.int(data)?) }
+        },
+        CORE_PING => p.send_ints(CORE, CORE_PONG, [c.int(data)?, c.int(data)?]),
+        CORE_ERROR => {
+            let id = c.int(data)?
+            let _ = c.int(data)?
+            let code = c.int(data)?
+            // Errors about single objects (one vanished mid-request) are harmless.
+            if id == 0 && code == -std.os.EPIPE { return c.text(data)? ?? "connection error" }
+        },
+        CORE_REMOVE_ID => {
+            let id = c.int(data)?.to_u32()
+            let _ = p.bound.remove(id)
+            if id > REGISTRY { p.free_ids.push(id) }
+        },
+        _ => (),
+    }
+    ""
+}
+
+/// Listens to a global object from now on.
+fn Client.bind(mut p: Client, kind: Kind, global: u32, interface: str) {
+    let id = if p.free_ids.try_pop() is .Some(id) { id } else {
+        p.next_id += 1
+        p.next_id - 1
+    }
+    p.bound.put(id, Bound { kind, global })
+    let b = pod.Builder.new()
+    let all = b.open()
+    b.int(global.to_i32())
+    b.text(interface)
+    b.int(VERSION)
+    b.int(id.to_i32())
+    b.close(all)
+    p.send(REGISTRY, REGISTRY_BIND, b)
+}
+
+fn Client.on_global(mut p: Client, mut c: pod.Cursor, data: [u8]) fails { std.Malformed } {
+    let id = c.int(data)?.to_u32()
+    let _ = c.int(data)? // our permissions
+    let interface = c.text(data)? ?? ""
+    let _ = c.int(data)? // its version
+    match interface {
+        "PipeWire:Interface:Node" => p.bind(.Node, id, interface),
+        "PipeWire:Interface:Device" => {
+            let bluetooth = false
+            read_dict(mut c, data) { key, value => if key == "device.api" && value == "bluez5" { bluetooth = true } }?
+            if bluetooth { p.bind(.Device, id, interface) }
+        },
+        "PipeWire:Interface:Link" => {
+            let output: Option<u32> = .None
+            let input: Option<u32> = .None
+            read_dict(mut c, data) { key, value =>
+                if key == "link.output.node" { output = parse_id(value) }
+                if key == "link.input.node" { input = parse_id(value) }
+            }?
+            if output is .Some(output) { if input is .Some(input) {
+                p.graph.links.put(id, audio.Link { output, input })
+                p.changed = true
+            } }
+        },
+        "PipeWire:Interface:Metadata" => {
+            let name = ""
+            read_dict(mut c, data) { key, value => if key == "metadata.name" { name = value.clone() } }?
+            if name != "default" && name != "sm-settings" { return }
+            p.graph.metadata.put(id, audio.Metadata.new(name))
+            p.bind(.Metadata, id, interface)
+        },
+        _ => (),
+    }
+}
+
+fn parse_id(text: str) -> Option<u32> {
+    let n = std.num.parse_u64(text) ?? return .None
+    if n > 0xffff_ffff { .None } else { .Some(n.to_u32()) }
+}
+
+fn Client.on_global_remove(mut p: Client, id: u32) {
+    for i in 0..p.bound.ids.len() {
+        if p.bound.items[i].global == id {
+            let _ = p.bound.remove(p.bound.ids[i])
+            break
+        }
+    }
+    p.pending.retain { q => q.device != id }
+    if p.graph.nodes.remove(id) { p.changed = true }
+    if p.graph.devices.remove(id) { p.changed = true }
+    if p.graph.links.remove(id) { p.changed = true }
+    if p.graph.metadata.remove(id) { p.changed = true }
+}
+
+fn Client.on_node(mut p: Client, id: u32, mut c: pod.Cursor, data: [u8]) fails { std.Malformed } {
+    for _ in 0..3 { let _ = c.int(data)? } // its id and how many ports it can have
+    let mask = c.long(data)?
+    for _ in 0..2 { let _ = c.int(data)? } // how many ports it has
+    let state = node_state(c.id(data)?)
+    let _ = c.text(data)? // its error
+    if p.graph.nodes.at(id) is .None { p.graph.nodes.put(id, audio.Node { props: audio.Props.new(), state: "" }) }
+    let i = p.graph.nodes.at(id) ?? return
+    if mask & NODE_STATE != 0 || p.graph.nodes.items[i].state.is_empty() { p.graph.nodes.items[i].state = state }
+    p.changed = true
+    if mask & NODE_PROPS == 0 { return }
+    let props = read_props(mut c, data)?
+    let device = parse_id(props.get("device.id"))
+    p.graph.nodes.items[i].props = props
+    // A Bluetooth device's nodes appear once a profile switch completes: read its profile again
+    // then (see `on_device`).
+    if device is .Some(device) { p.enumerate(device, PARAM_PROFILE) }
+}
+
+fn Client.on_device(mut p: Client, bound: u64, mut c: pod.Cursor, data: [u8]) fails { std.Malformed } {
+    let id = p.bound.items[bound].global
+    let _ = c.int(data)?
+    let mask = c.long(data)?
+    let props = read_props(mut c, data)?
+    if mask & DEVICE_PROPS != 0 {
+        if p.graph.devices.at(id) is .Some(i) {
+            p.graph.devices.items[i].props = props
+        } else {
+            p.graph.devices.put(id, audio.Device { props, profiles: [], current: [] })
+        }
+        p.changed = true
+    }
+    if mask & DEVICE_PARAMS == 0 { return }
+    let params = c.open(data)?
+    let count = params.int(data)?
+    for _ in 0..std.num.max(count, 0) {
+        let param = params.id(data)?
+        let flags = params.int(data)?
+        if param == PARAM_ENUM_PROFILE {
+            if p.bound.items[bound].flags == flags { continue }
+            p.bound.items[bound].flags = flags
+        } else if param != PARAM_PROFILE {
+            continue
+        }
+        // The Profile flags flip when a switch starts, and a read then can still return the old
+        // profile; no flip follows when it completes. So re-read the profile on every device
+        // update.
+        if flags & PARAM_READ != 0 { p.enumerate(id, param) }
+    }
+}
+
+/// Asks a device for one param list, unless that list is already coming.
+fn Client.enumerate(mut p: Client, device: u32, param: u32) {
+    for i in 0..p.pending.len() {
+        if p.pending[i].device == device && p.pending[i].param == param {
+            p.pending[i].again = true
+            return
+        }
+    }
+    for i in 0..p.bound.ids.len() {
+        let b = p.bound.items[i]
+        if b.global != device || !(b.kind is .Device) { continue }
+        let q = pod.Builder.new()
+        let all = q.open()
+        q.int(0) // the results carry this number
+        q.id(param)
+        q.int(0) // from the first
+        q.int(-1) // to the last
+        q.none() // without a filter
+        q.close(all)
+        p.send(p.bound.ids[i], DEVICE_ENUM_PARAMS, q)
+        let sync = p.sync()
+        p.pending.push(Pending { device, param, sync, items: [], again: false })
+        return
+    }
+}
+
+fn Client.on_param(mut p: Client, device: u32, mut c: pod.Cursor, data: [u8]) fails { std.Malformed } {
+    let _ = c.int(data)?
+    let param = c.id(data)?
+    for _ in 0..2 { let _ = c.int(data)? } // its index and the next one
+    let profile = read_profile(mut c, data)?
+    for i in 0..p.pending.len() {
+        if p.pending[i].device == device && p.pending[i].param == param {
+            p.pending[i].items.push(profile)
+            return
+        }
+    }
+}
+
+/// PipeWire has handled everything up to our sync number `seq`.
+fn Client.on_done(mut p: Client, seq: i32) {
+    if p.initial == seq {
+        p.initial = 0
+        p.graph.connected = true
+        p.changed = true
+    }
+    let at = p.pending.find_index { q => q.sync == seq }
+    let .Some(i) = at else { return }
+    let q = p.pending.remove(i) ?? return
+    if p.graph.devices.at(q.device) is .Some(d) {
+        if q.param == PARAM_ENUM_PROFILE { p.graph.devices.items[d].profiles = q.items } else { p.graph.devices.items[d].current = q.items }
+        p.changed = true
+    }
+    if q.again { p.enumerate(q.device, q.param) }
+}
+
+/// Takes in one metadata setting. Only those for the whole graph (subject 0) matter.
+fn Client.on_metadata(mut p: Client, id: u32, mut c: pod.Cursor, data: [u8]) fails { std.Malformed } {
+    if c.int(data)? != 0 { return }
+    let i = p.graph.metadata.at(id) ?? return
+    let key = c.text(data)?
+    let kind = c.text(data)? ?? ""
+    let value = c.text(data)?
+    if key is .Some(key) {
+        if value is .Some(value) { p.graph.metadata.items[i].set(key, kind, value) } else { p.graph.metadata.items[i].unset(key) }
+    } else {
+        p.graph.metadata.items[i] = audio.Metadata.new(p.graph.metadata.items[i].name)
+    }
+    p.changed = true
+}

@@ -1,0 +1,67 @@
+/// `autopodsd <command> …`: sends one command to the running daemon.
+namespace client
+
+const TIMEOUT_MS: u64 = 8000
+const MAX_REPLY: u64 = 16 * 1024 * 1024
+
+/// What to print for a reply. `ok` is whether the command worked.
+@derive(std.Eq)
+pub struct Rendered {
+    pub ok: bool,
+    pub text: str,
+}
+
+/// The reply's most telling part.
+pub fn render(reply: std.json.Value) -> Rendered {
+    let worked = if reply.get_view("ok") is .Some(ok) { ok.as_bool() ?? false } else { false }
+    if !worked {
+        let error: Option<str> = if reply.get_view("error") is .Some(error) { error.as_str() } else { .None }
+        return Rendered { ok: false, text: error ?? "failed" }
+    }
+    for key in ["state", "audio", "settings"] {
+        if reply.get_view(key) is .Some(part) {
+            let compact = part.encode()
+            return Rendered { ok: true, text: std.json.format_pretty(compact) ?? compact }
+        }
+    }
+    let mode = if reply.get_view("mode") is .Some(mode) { mode.as_str() ?? mode.encode() } else { "" }
+    Rendered { ok: true, text: mode }
+}
+
+fn request(cmd: str, args: Vec<str>) -> str {
+    let w = std.json.Writer.new()
+    w.begin_object()
+    w.field_str("cmd", cmd)
+    w.key("args")
+    settings.write_list(mut w, args)
+    w.end_object()
+    "${w.finish()}\n"
+}
+
+fn exchange(line: str) -> std.bytes.Bytes needs { sys.C, std.sys.Env, std.sys.Fs } fails { std.os.Errno } {
+    let fd = sys.connect_unix(util.socket_path())?
+    defer sys.close_fd(fd)
+    sys.send_all(fd, line, TIMEOUT_MS)?
+    sys.read_line(fd, TIMEOUT_MS, MAX_REPLY)?
+}
+
+/// Runs the command. Returns the exit code.
+pub fn run(cmd: str, args: Vec<str>) -> u8 needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let raw = try { exchange(request(cmd, args))? } catch {
+        std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("autopodsd is not running (${util.strerror(std.os.Errno { code })})")
+            return 2
+        }
+    }
+    let reply = std.json.Value.parse_bytes(raw.view_of()) ?? {
+        std.sys.Stdio.eprintln("bad reply from autopodsd")
+        return 1
+    }
+    let shown = render(reply)
+    if !shown.ok {
+        std.sys.Stdio.eprintln(shown.text)
+        return 1
+    }
+    if !shown.text.is_empty() { std.sys.Stdio.write_out(std.bytes.of_str("${shown.text}\n")) ?? return 1 }
+    0
+}

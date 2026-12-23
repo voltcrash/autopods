@@ -1,6 +1,6 @@
 # autopods for Noctalia.
 #
-# The service starts bin/autopodsd (a prebuilt Rust helper for x86_64 and
+# The service starts bin/autopodsd (a prebuilt helper for x86_64 and
 # aarch64, built by CI from autopodsd/ in this repository), which opens Apple's
 # accessory protocol channel (L2CAP PSM 0x1001) to the connected AirPods and
 # streams their state as JSON lines. The bar widget, panel and control-center
@@ -17,8 +17,7 @@ icon = "device-airpods"
 description = "AirPods battery, listening modes (ANC, Transparency, Adaptive), Conversation Awareness and more, right in the bar."
 tags = ["audio", "bar", "panel", "service", "hardware", "indicator"]
 # Commands the plugin runs (bin/autopodsd itself ships with the plugin):
-# busctl (systemd) pauses and resumes MPRIS players when an AirPod comes out,
-# and the helper uses it to connect and rename the AirPods through BlueZ;
+# busctl (systemd) pauses and resumes MPRIS players when an AirPod comes out;
 # wpctl (WirePlumber) switches the audio profile and saves the
 # keep-high-quality setting. The bin/autopodsd launcher runs readlink,
 # dirname and uname to pick the helper for this CPU.

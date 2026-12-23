@@ -1,0 +1,372 @@
+namespace pw
+
+pub bundle Bench = { sys.C, std.sys.Env.Test, std.sys.Stdio.Capture }
+
+const NOW: u64 = 1000 * sys.SEC
+const DEVICE: i32 = 90
+const NODE: i32 = 91
+
+/// A PipeWire the test plays itself.
+struct Server {
+    fd: i32,
+    unread: std.bytes.Bytes,
+}
+
+/// One method call: "<object>.<method> <arguments>".
+fn Server.calls(mut s: Server) -> Vec<str> needs { sys.C } fails { std.Malformed } {
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        let n = sys.recv_now(s.fd, mut buf) ?? break
+        s.unread.push_bytes(buf[..n])
+        if n == 0 { break }
+    }
+    let out: Vec<str> = []
+    let data = s.unread.view_of()
+    let at: u64 = 0
+    while at < data.len() {
+        let word = std.bytes.load_u32_le(data, at + 4)
+        let body = data[at + 16..at + 16 + (word & 0xff_ffff).to_u64()]
+        let line = "${std.bytes.load_u32_le(data, at)}.${word >> 24}"
+        let message = pod.all(body)
+        let c = message.open(body)?
+        while !c.done() { line.push(show(mut c, body)) }
+        out.push(line)
+        at += 16 + body.len()
+    }
+    s.unread.clear()
+    out
+}
+
+fn show(mut c: pod.Cursor, data: [u8]) -> str {
+    let start = c
+    if (try { c.id(data)?; true } catch { std.Malformed { .. } => false }) { return " _" }
+    c = start
+    if (try { c.skip(data)?; c = start; c.text(data)? } catch { std.Malformed { .. } => Option.Some("") }) is .Some(text) {
+        if !text.is_empty() { return " $text" }
+    } else {
+        return " _"
+    }
+    c = start
+    let n = c.int(data) ?? return " ?"
+    " $n"
+}
+
+fn Server.send(s: Server, object: u32, event: u32, b: pod.Builder) needs { sys.C } fails { std.os.Errno } {
+    let m = std.bytes.Bytes.new()
+    m.push_u32_le(object)
+    m.push_u32_le((event << 24) | b.out.len().to_u32())
+    m.push_u64_le(0)
+    m.push_bytes(b.out.view_of())
+    sys.send_all(s.fd, m.view_of(), 1000)?
+}
+
+fn Server.ints(s: Server, object: u32, event: u32, args: [i32]) needs { sys.C } fails { std.os.Errno } {
+    let b = pod.Builder.new()
+    let all = b.open()
+    for n in args { b.int(n) }
+    b.close(all)
+    s.send(object, event, b)?
+}
+
+fn Server.global(s: Server, id: i32, kind: str, props: [str]) needs { sys.C } fails { std.os.Errno } {
+    let b = pod.Builder.new()
+    let all = b.open()
+    b.int(id)
+    b.int(0o770)
+    b.text("PipeWire:Interface:$kind")
+    b.int(3)
+    pod.dict(mut b, props)
+    b.close(all)
+    s.send(REGISTRY, REGISTRY_GLOBAL, b)?
+}
+
+fn Server.node(s: Server, object: u32, mask: u32, state: u32, props: [str]) needs { sys.C } fails { std.os.Errno } {
+    let b = pod.Builder.new()
+    let all = b.open()
+    b.int(NODE)
+    b.int(0)
+    b.int(0)
+    pod.long(mut b, mask.to_u64())
+    b.int(0)
+    b.int(0)
+    b.id(state)
+    b.none()
+    pod.dict(mut b, props)
+    b.close(all)
+    s.send(object, OBJECT_INFO, b)?
+}
+
+/// Device info whose EnumProfile and Profile params have `flags`.
+fn Server.device(s: Server, object: u32, mask: u32, flags: i32) needs { sys.C } fails { std.os.Errno } {
+    let b = pod.Builder.new()
+    let all = b.open()
+    b.int(DEVICE)
+    pod.long(mut b, mask.to_u64())
+    pod.dict(mut b, ["device.api", "bluez5", "api.bluez5.address", audio.ADDR])
+    let params = b.open()
+    b.int(3)
+    for id in [1u32, PARAM_ENUM_PROFILE, PARAM_PROFILE] {
+        b.id(id)
+        b.int(flags)
+    }
+    b.close(params)
+    b.close(all)
+    s.send(object, OBJECT_INFO, b)?
+}
+
+fn Server.profile(s: Server, object: u32, param: u32, index: i32, name: str) needs { sys.C } fails { std.os.Errno } {
+    let b = pod.Builder.new()
+    let all = b.open()
+    b.int(0)
+    b.id(param)
+    b.int(0)
+    b.int(1)
+    pod.profile(mut b, index, name, 10 + index, 2)
+    b.close(all)
+    s.send(object, DEVICE_PARAM, b)?
+}
+
+fn Server.metadata(s: Server, object: u32, subject: i32, key: Option<str>, value: Option<str>) needs { sys.C } fails { std.os.Errno } {
+    let b = pod.Builder.new()
+    let all = b.open()
+    b.int(subject)
+    if key is .Some(key) { b.text(key) } else { b.none() }
+    if value is .Some(value) {
+        b.text("Spa:String:JSON")
+        b.text(value)
+    } else {
+        b.none()
+        b.none()
+    }
+    b.close(all)
+    s.send(object, METADATA_PROPERTY, b)?
+}
+
+/// A client connected to a server the test plays, past the first sync.
+fn connected() -> (Client, Server) needs { sys.C } fails { std.os.Errno, std.Malformed } {
+    let fds = sys.pair(sys.SOCK_STREAM)?
+    let p = Client.new()
+    p.fd = fds.0
+    p.initial = p.sync()
+    p.flush()?
+    let s = Server { fd: fds.1, unread: std.bytes.Bytes.new() }
+    let _ = s.calls()?
+    (p, s)
+}
+
+fn shown(p: Client) -> str { audio.json(p.graph.audio_link(audio.ADDR)) }
+
+fn current(p: Client) -> str {
+    if p.graph.audio_link(audio.ADDR) is .Some(a) { a.profile } else { "no device" }
+}
+
+test "says hello and asks for the graph" {
+    provide { Bench } {
+        let fds = sys.pair(sys.SOCK_STREAM)?
+        let s = Server { fd: fds.1, unread: std.bytes.Bytes.new() }
+        let p = Client.new()
+        p.fd = fds.0
+        p.send_ints(CORE, CORE_HELLO, [CORE_VERSION])
+        p.flush()?
+        assert s.calls()?.view_of() == ["0.1 4"]
+        assert !p.read(NOW)
+        s.ints(CORE, CORE_PING, [0, 42])?
+        assert !p.read(NOW)
+        assert s.calls()?.view_of() == ["0.3 0 42"]
+        p.close()
+        sys.close_fd(fds.1)
+    }
+}
+
+test "mirrors the AirPods' device, node and settings" {
+    provide { Bench } {
+        let made = connected()?
+        let p = made.0
+        let s = made.1
+        s.global(DEVICE, "Device", ["device.api", "bluez5"])?
+        s.global(40, "Device", ["device.api", "alsa"])?
+        s.global(NODE, "Node", [])?
+        s.global(70, "Metadata", ["metadata.name", "default"])?
+        s.global(71, "Metadata", ["metadata.name", "route-settings"])?
+        s.global(72, "Metadata", ["metadata.name", "sm-settings"])?
+        s.global(73, "Link", ["link.output.node", "91", "link.input.node", "92"])?
+        s.global(74, "Port", [])?
+        assert p.read(NOW)
+        assert s.calls()?.view_of() == [
+            "2.1 90 PipeWire:Interface:Device 3 3", "2.1 91 PipeWire:Interface:Node 3 4",
+            "2.1 70 PipeWire:Interface:Metadata 3 5", "2.1 72 PipeWire:Interface:Metadata 3 6",
+        ]
+        assert p.graph.links.items[0].output == 91 && p.graph.links.items[0].input == 92
+        assert shown(p) == "null" // not synced yet
+        s.ints(CORE, CORE_DONE, [0, 1])?
+        s.device(3, DEVICE_PROPS | DEVICE_PARAMS, 6)?
+        s.node(4, 0x1f, 3, ["media.class", "Audio/Sink", "api.bluez5.address", audio.ADDR, "api.bluez5.codec", "aac", "node.name", "out"])?
+        s.metadata(5, 0, .Some("default.audio.source"), .Some("{\"name\":\"out\"}"))?
+        s.metadata(5, 7, .Some("default.audio.source"), .Some("{\"name\":\"other\"}"))?
+        s.metadata(6, 0, .Some("bluetooth.autoswitch-to-headset-profile"), .Some("true"))?
+        assert p.read(NOW)
+        assert s.calls()?.view_of() == ["3.2 0 _ 0 -1 _", "0.2 0 2", "3.2 0 _ 0 -1 _", "0.2 0 3"]
+        s.profile(3, PARAM_ENUM_PROFILE, 1, "a2dp-sink")?
+        s.profile(3, PARAM_ENUM_PROFILE, 2, "headset-head-unit")?
+        assert !p.read(NOW) // the list isn't complete yet
+        s.ints(CORE, CORE_DONE, [0, 2])?
+        s.profile(3, PARAM_PROFILE, 1, "a2dp-sink")?
+        s.ints(CORE, CORE_DONE, [0, 3])?
+        assert p.read(NOW)
+        assert shown(p) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"out\",\"keep_quality\":false,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"]}"
+        let .Some(target) = p.graph.profile_target(audio.ADDR, "headset") else { fail std.NotFound {} }
+        assert target == audio.Target { device: 90, index: 2 }
+
+        // Settings go away one by one or all at once.
+        s.metadata(6, 0, .Some("bluetooth.autoswitch-to-headset-profile"), .None)?
+        s.metadata(5, 0, .None, .None)?
+        s.ints(REGISTRY, REGISTRY_GLOBAL_REMOVE, [NODE])?
+        s.ints(CORE, CORE_REMOVE_ID, [4])?
+        assert p.read(NOW)
+        assert shown(p) == "{\"profile\":\"a2dp\",\"codec\":null,\"mic\":null,\"keep_quality\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[\"a2dp\",\"headset\"]}"
+        // The next object takes the free id.
+        s.global(99, "Node", [])?
+        let _ = p.read(NOW)
+        assert s.calls()?.view_of() == ["2.1 99 PipeWire:Interface:Node 3 4"]
+        s.ints(REGISTRY, REGISTRY_GLOBAL_REMOVE, [DEVICE])?
+        assert p.read(NOW)
+        assert shown(p) == "null"
+        p.close()
+        sys.close_fd(s.fd)
+    }
+}
+
+test "follows a profile switch that finishes late" {
+    provide { Bench } {
+        let made = connected()?
+        let p = made.0
+        let s = made.1
+        s.global(DEVICE, "Device", ["device.api", "bluez5"])?
+        s.global(NODE, "Node", [])?
+        s.ints(CORE, CORE_DONE, [0, 1])?
+        s.device(3, DEVICE_PROPS | DEVICE_PARAMS, 6)?
+        let _ = p.read(NOW)
+        s.ints(CORE, CORE_DONE, [0, 2])?
+        s.profile(3, PARAM_PROFILE, 1, "a2dp-sink")?
+        s.ints(CORE, CORE_DONE, [0, 3])?
+        let _ = p.read(NOW)
+        let _ = s.calls()?
+        assert current(p) == "a2dp"
+
+        // The switch starts: only the profile is read again, and PipeWire still gives the old one.
+        s.device(3, DEVICE_PARAMS, 6)?
+        let _ = p.read(NOW)
+        assert s.calls()?.view_of() == ["3.2 0 _ 0 -1 _", "0.2 0 4"]
+        // The new node shows up while that read is on its way: read once more after it.
+        s.node(4, 0x1f, 1, ["device.id", "90"])?
+        s.node(4, 0x1f, 1, ["device.id", "90"])?
+        s.profile(3, PARAM_PROFILE, 1, "a2dp-sink")?
+        let _ = p.read(NOW)
+        assert s.calls()?.is_empty()
+        s.ints(CORE, CORE_DONE, [0, 4])?
+        let _ = p.read(NOW)
+        assert s.calls()?.view_of() == ["3.2 0 _ 0 -1 _", "0.2 0 5"]
+        s.profile(3, PARAM_PROFILE, 4, "headset-head-unit")?
+        s.ints(CORE, CORE_DONE, [0, 5])?
+        assert p.read(NOW)
+        assert current(p) == "headset"
+        // New profiles on offer: both lists are read.
+        s.device(3, DEVICE_PARAMS, 7)?
+        let _ = p.read(NOW)
+        assert s.calls()?.len() == 4
+        p.close()
+        sys.close_fd(s.fd)
+    }
+}
+
+test "a node's state changes without its properties" {
+    provide { Bench } {
+        let made = connected()?
+        let p = made.0
+        let s = made.1
+        s.global(NODE, "Node", [])?
+        let _ = p.read(NOW)
+        s.node(3, NODE_PROPS, 2, ["node.name", "rec", "media.class", "Stream/Input/Audio"])?
+        let _ = p.read(NOW)
+        assert p.graph.nodes.items[0].state == "idle"
+        s.node(3, NODE_STATE, 3, [])?
+        assert p.read(NOW)
+        assert p.graph.recording_apps()[0].app == "rec"
+        s.node(3, NODE_PROPS, 2, ["node.name", "still"])?
+        let _ = p.read(NOW)
+        assert p.graph.nodes.items[0].state == "running" && p.graph.nodes.items[0].props.get("node.name") == "still"
+        p.close()
+        sys.close_fd(s.fd)
+    }
+}
+
+test "messages arrive in pieces, and nonsense is passed over" {
+    provide { Bench } {
+        let made = connected()?
+        let p = made.0
+        let s = made.1
+        s.ints(CORE, CORE_DONE, [])?
+        s.global(NODE, "Node", [])?
+        s.ints(77, 0, [1])?
+        let buf: [u8; 4096] = [0; 4096]
+        let n = sys.recv_now(p.fd, mut buf)?
+        for i in 0..n {
+            sys.send_all(s.fd, buf[i..i + 1], 1000)?
+            let _ = p.read(NOW)
+        }
+        assert s.calls()?.view_of() == ["2.1 91 PipeWire:Interface:Node 3 3"]
+        p.close()
+        sys.close_fd(s.fd)
+    }
+}
+
+test "PipeWire going away clears the graph" {
+    provide { Bench } {
+        std.sys.Env.Test.set("PIPEWIRE_RUNTIME_DIR", "/nonexistent")
+        let made = connected()?
+        let p = made.0
+        let s = made.1
+        s.ints(CORE, CORE_DONE, [0, 1])?
+        assert p.read(NOW) && p.graph.connected
+        sys.close_fd(s.fd)
+        assert p.read(NOW)
+        assert !p.graph.connected && p.fd < 0
+        assert p.next_deadline(NOW + 99 * sys.SEC) == NOW + RETRY
+        p.open(NOW) // too soon
+        p.open(NOW + RETRY)
+        p.open(NOW + 2 * RETRY)
+        assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: PipeWire connection lost: connection closed\nautopodsd: could not connect to PipeWire: No such file or directory\n"
+    }
+}
+
+test "only a broken connection counts as an error" {
+    provide { Bench } {
+        let made = connected()?
+        let p = made.0
+        let s = made.1
+        let errors: Vec<(i32, i32)> = [(5, -std.os.EPIPE), (0, -std.os.ENOENT), (0, -std.os.EPIPE)]
+        for e in errors {
+            assert p.fd >= 0
+            let b = pod.Builder.new()
+            let all = b.open()
+            b.int(e.0)
+            b.int(9)
+            b.int(e.1)
+            b.text("why")
+            b.close(all)
+            s.send(CORE, CORE_ERROR, b)?
+            let _ = p.read(NOW)
+        }
+        assert p.fd < 0
+        assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: PipeWire connection lost: why\n"
+        sys.close_fd(s.fd)
+    }
+}
+
+/// A client that never connects, showing `graph`.
+pub fn offline(move graph: audio.Graph) -> Client {
+    let p = Client.new()
+    p.graph = graph
+    p.next_try = 0xffff_ffff_ffff_ffff
+    p
+}

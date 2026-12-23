@@ -1,0 +1,107 @@
+/// The AirPods' Bluetooth LE broadcasts ("proximity pairing" messages).
+///
+/// AirPods advertise their state a few times a second, from a rotating random address. The case
+/// battery is only in these broadcasts: the AAP battery report leaves it out. The useful part of
+/// each broadcast is encrypted, and the AirPods hand out the keys over AAP (see
+/// `proto.PKT_KEYS_REQUEST`): an identity resolving key (IRK) that tells their rotating addresses
+/// apart from other Apple devices', and an encryption key for the payload.
+namespace ble
+
+/// The keys the AirPods hand out over AAP.
+@derive(Copy, std.Eq)
+pub struct Keys {
+    /// Identity resolving key, as the AirPods send it (least significant byte first).
+    pub irk: [u8; 16],
+    /// Encryption key for the last 16 bytes of each broadcast.
+    pub enc: [u8; 16],
+}
+
+/// The case battery from one broadcast.
+@derive(Copy, std.Eq)
+pub struct CaseReading {
+    pub level: u8,
+    pub charging: bool,
+}
+
+/// Apple's company ID in the manufacturer data.
+pub const APPLE: u64 = 0x004c
+/// Manufacturer-data type of a proximity pairing message, and its length.
+const PROXIMITY: u8 = 0x07
+const PROXIMITY_LEN: u8 = 25
+
+fn hex_digit(c: u8) -> Option<u8> {
+    if c >= '0' && c <= '9' { return .Some(c - '0') }
+    let lower = c | 0x20
+    if lower >= 'a' && lower <= 'f' { return .Some(lower - 'a' + 10) }
+    .None
+}
+
+/// "6C:EF:A2:9B:B4:95" as its six octets, most significant first.
+pub fn octets(address: str) -> Option<[u8; 6]> {
+    if address.len() != 17 { return .None }
+    let out: [u8; 6] = [0; 6]
+    for i in 0..6 {
+        if i > 0 && address.byte(i * 3 - 1) != ':' { return .None }
+        let .Some(high) = hex_digit(address.byte(i * 3)) else { return .None }
+        let .Some(low) = hex_digit(address.byte(i * 3 + 1)) else { return .None }
+        out[i] = (high << 4) | low
+    }
+    .Some(out)
+}
+
+/// The Bluetooth `ah` hash of a resolvable private address's random part (Core spec, Vol 3,
+/// Part H, 2.2.2): AES-128 of the zero-padded random part under the IRK, keeping the lowest 24
+/// bits.
+fn ah(irk: [u8; 16], prand: [u8; 3]) -> [u8; 3] {
+    // The spec takes the key most significant byte first.
+    let key: [u8; 16] = [0; 16]
+    for i in 0..16 { key[i] = irk[15 - i] }
+    let block: [u8; 16] = [0; 16]
+    for i in 0..3 { block[13 + i] = prand[i] }
+    let out = aes.encrypt(key, block)
+    [out[13], out[14], out[15]]
+}
+
+/// Whether `address` is a resolvable private address made from `irk`, that is, whether these
+/// AirPods sent the broadcast.
+pub fn resolves(irk: [u8; 16], address: str) -> bool {
+    let .Some(o) = octets(address) else { return false }
+    // The top two bits of a resolvable private address are 0b01.
+    if o[0] >> 6 != 1 { return false }
+    let hash = ah(irk, [o[0], o[1], o[2]])
+    hash[0] == o[3] && hash[1] == o[4] && hash[2] == o[5]
+}
+
+/// Where the encrypted payload of the proximity pairing message starts in Apple's manufacturer
+/// data, which can hold several type-length-value records.
+fn payload_at(data: [u8]) -> Option<u64> {
+    let i: u64 = 0
+    while i + 2 <= data.len() {
+        let end = i + 2 + data[i + 1].to_u64()
+        if data[i] == PROXIMITY && data[i + 1] == PROXIMITY_LEN {
+            return if end <= data.len() { .Some(i + 11) } else { .None }
+        }
+        i = end
+    }
+    .None
+}
+
+/// The case battery from Apple manufacturer data sent from `address`, if it's a broadcast from
+/// these AirPods that knows the case. Only a bud in the case reports it; the others send 0xFF.
+pub fn case_battery(keys: Keys, address: str, data: [u8]) -> Option<CaseReading> {
+    let .Some(at) = payload_at(data) else { return .None }
+    if !resolves(keys.irk, address) { return .None }
+    let block: [u8; 16] = [0; 16]
+    for i in 0..16 { block[i] = data[at + i] }
+    let raw = aes.decrypt(keys.enc, block)[3]
+    let level = raw & 0x7f
+    // 0xFF: this bud doesn't know. Levels above 100 never come from a real case.
+    if raw == 0xff || level > 100 { return .None }
+    .Some(CaseReading { level, charging: raw & 0x80 != 0 })
+}
+
+/// "/org/bluez/hci0/dev_6C_EF_A2_9B_B4_95" -> "6C:EF:A2:9B:B4:95".
+pub fn address_of(path: str) -> Option<str> {
+    let at = path.rfind("/dev_") ?? return .None
+    .Some(path.replace_ascii_byte('_', ':')[at + 5..].clone())
+}

@@ -1,47 +1,60 @@
 # autopodsd
 
-The helper behind the autopods plugin, in Rust. It keeps Apple's
-accessory protocol (AAP) channel to the AirPods open, prints the state as
-JSON lines for the plugin's service, and takes commands on a Unix socket.
-Run `autopodsd help` for the commands.
+The helper behind the autopods plugin, in [Blood](https://blood-lang.org/).
+It keeps Apple's accessory protocol (AAP) channel to the AirPods open, prints
+the state as JSON lines for the plugin's service, and takes commands on a
+Unix socket. Run `autopodsd help` for the commands.
 
-It uses about 2 MB of its own memory (the Python helper it replaces used
-about 18 MB). PipeWire is read through libpipewire, so the audio card and
-the mic indicator update as soon as PipeWire changes, with no polling.
+Everything runs on one thread, in one `poll` loop: the AirPods, BlueZ and
+PipeWire each have a socket, and the helper sleeps until one of them has
+something to say. It speaks D-Bus and PipeWire's own protocol itself, so the
+binary needs nothing but glibc. It takes about 2 MB of memory, less than half
+a megabyte of it its own.
+
+It used to be written in Rust. [`bench/`](bench/) has the two compared.
 
 ## Building
 
-Needs Rust 1.85+, the PipeWire and D-Bus headers, and libclang (for the
-bindings):
+Needs Clang 16+ and Blood 0.0.19. Blood is young and its releases still break
+things, so use that version:
 
 ```sh
-sudo dnf install pipewire-devel dbus-devel clang-devel           # Fedora
-sudo apt install libpipewire-0.3-dev libdbus-1-dev libclang-dev  # Debian, Ubuntu
-cargo build --release
-cargo test
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.19
+./build.sh autopodsd
+blood check && blood lint && blood test
 ```
 
-The tests need no AirPods and no PipeWire. Two more run against the live
-PipeWire daemon, comparing the mirrored graph with `pw-dump` and timing how
-fast a new recording shows up:
+The tests need no AirPods and no PipeWire. One more compares the mirrored
+graph with `pw-dump` on the PipeWire you are running:
 
 ```sh
-cargo test -- --ignored --nocapture live_
+AUTOPODSD_LIVE=1 blood test src/live_tests.blood
 ```
 
-CI builds release binaries for x86_64 and aarch64 on Ubuntu 22.04, so they
-need glibc 2.34 or newer and PipeWire's `libpipewire-0.3.so.0` at runtime.
+CI builds the release binaries for x86_64 and aarch64 on Ubuntu 22.04. They
+need glibc 2.34 or newer.
 
 ## Layout
 
+Each file has its tests next to it in `<name>_tests.blood`.
+
 | File | |
 | --- | --- |
-| `proto.rs` | AAP packets, the settings table, the session state |
-| `l2cap.rs` | The Bluetooth L2CAP socket |
-| `bluez.rs` | Finding the AirPods through BlueZ (`busctl`) |
-| `ble.rs` | The case battery from the AirPods' Bluetooth LE broadcasts, and the thread that scans for them over D-Bus |
-| `provider.rs` | The BlueZ battery provider that shows the AirPods' battery to the rest of the system |
-| `pw.rs` | The PipeWire thread that mirrors the graph |
-| `audio.rs` | Profile, codec, mic and recording apps from that graph; `wpctl` calls |
-| `daemon.rs` | The poll loop, the control socket and every command |
-| `client.rs` | `autopodsd <command>` |
+| `main.blood` | Starts the daemon or the client |
+| `daemon.blood` | The poll loop, the state lines and every command |
+| `requests.blood` | Calls to BlueZ that the loop doesn't wait for |
+| `control.blood` | The control socket |
+| `client.blood` | `autopodsd <command>` |
+| `proto.blood` | AAP packets and the session state |
+| `settings.blood` | The settings, listening modes and models AAP knows |
+| `store.blood` | What is remembered between runs |
+| `l2cap.blood` | The Bluetooth L2CAP socket |
+| `dbus.blood`, `bus.blood` | D-Bus messages, and the connection to the system bus |
+| `bluez.blood` | Finding, connecting and renaming the AirPods through BlueZ |
+| `alias.blood` | The name you gave the AirPods |
+| `provider.blood` | The BlueZ battery provider that shows the AirPods' battery to the rest of the system |
+| `ble.blood`, `aes.blood` | The case battery from the AirPods' Bluetooth LE broadcasts |
+| `scan.blood` | Scanning for those broadcasts through BlueZ |
+| `pod.blood`, `pw.blood` | PipeWire's data format, and the client that mirrors its graph |
+| `audio.blood` | Profile, codec, mic and recording apps from that graph; `wpctl` calls |
+| `sys.blood`, `util.blood` | libc calls; paths, logging and error text |
