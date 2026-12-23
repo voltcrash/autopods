@@ -10,6 +10,11 @@ on:
 permissions:
   contents: read
 
+env:
+  # Blood is pre-alpha and changes between releases: move this and the two
+  # checksums below together.
+  BLOOD: 0.0.19
+
 jobs:
   build:
     name: build (${{ matrix.arch }})
@@ -22,8 +27,12 @@ jobs:
           # Debian 12, Ubuntu 22.04 and anything newer.
           - arch: x86_64
             runner: ubuntu-22.04
+            blood: linux-x86_64
+            sha256: 1ed9c1a22f26a5de04901a0cd2ac4e5dc86fc74dc1151231d30cc01f88a1b9c8
           - arch: aarch64
             runner: ubuntu-22.04-arm
+            blood: linux-arm64
+            sha256: 248d179c4d42c238a05ab8508b5de2c9ee32782290532274e8056393e46d1e90
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -39,66 +48,49 @@ jobs:
           git checkout -q FETCH_HEAD
           git log -1 --format='%H %s'
 
-      - name: Install PipeWire, libdbus and libclang
+      - name: Install Clang and PipeWire
+        # Blood needs Clang 16 or newer, and 22.04 has 15 at most. PipeWire is
+        # only here to test against.
         working-directory: .
         run: |
+          sudo curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/trusted.gpg.d/apt.llvm.org.asc
+          echo "deb https://apt.llvm.org/jammy/ llvm-toolchain-jammy-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends libpipewire-0.3-dev libdbus-1-dev libclang-dev clang pkg-config pipewire
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 pipewire pipewire-bin
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
 
-      - name: Use PipeWire 1.0 headers over 22.04's library
-        # 22.04's PipeWire 0.3.48 headers are too old for the Rust bindings.
-        # Compile against 24.04's headers but keep linking against 22.04's
-        # libpipewire, so a function missing there fails the link here
-        # instead of on a user's machine.
+      - name: Install Blood
         working-directory: .
         run: |
-          case "$(dpkg --print-architecture)" in
-            amd64) mirror=http://archive.ubuntu.com/ubuntu ;;
-            *) mirror=http://ports.ubuntu.com/ubuntu-ports ;;
-          esac
-          d="$RUNNER_TEMP/noble"
-          mkdir -p "$d/lists/partial" "$d/cache/archives/partial" "$d/debs"
-          echo "deb $mirror noble main universe" > "$d/noble.list"
-          opts="-o Dir::Etc::SourceList=$d/noble.list -o Dir::Etc::SourceParts=/dev/null -o Dir::State::Lists=$d/lists -o Dir::Cache=$d/cache"
-          sudo apt-get $opts update -qq
-          (cd "$d/debs" && apt-get $opts download libpipewire-0.3-dev libspa-0.2-dev)
-          root="$RUNNER_TEMP/pw-headers"
-          for deb in "$d"/debs/*.deb; do dpkg-deb -x "$deb" "$root"; done
-          pc=$(dirname "$(find "$root" -name libpipewire-0.3.pc)")
-          sed -i "s|^includedir=.*|includedir=$root/usr/include|" "$pc"/*.pc
-          echo "PKG_CONFIG_PATH=$pc" >> "$GITHUB_ENV"
-          PKG_CONFIG_PATH=$pc pkg-config --modversion --cflags --libs libpipewire-0.3
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" \
+            "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-${{ matrix.blood }}.tar.gz"
+          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/blood/blood" --version
 
-      - uses: dtolnay/rust-toolchain@stable
-        with:
-          components: clippy, rustfmt
+      - name: Check
+        run: blood check
 
-      - uses: Swatinem/rust-cache@v2
-        with:
-          workspaces: autopodsd
-
-      - name: Format
-        run: cargo fmt --check
-
-      - name: Clippy
-        run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Lint
+        run: blood lint
 
       - name: Test
-        run: cargo test --locked
+        run: blood test
 
       - name: Live PipeWire graph
-        # A bare PipeWire daemon: checks the native bindings against this
-        # distro's libpipewire by comparing the mirrored graph with pw-dump.
+        # A bare PipeWire daemon: checks our PipeWire client against the oldest
+        # PipeWire we support by comparing the mirrored graph with pw-dump.
         run: |
           export XDG_RUNTIME_DIR="$(mktemp -d)"
           pipewire &
           for _ in $(seq 50); do [ -S "$XDG_RUNTIME_DIR/pipewire-0" ] && break; sleep 0.1; done
-          cargo test --locked live_graph_matches_pw_dump -- --ignored --nocapture
+          AUTOPODSD_LIVE=1 blood test src/live_tests.blood
 
       - name: Release build
         run: |
-          cargo build --release --locked
-          cp target/release/autopodsd "autopodsd-${{ matrix.arch }}"
+          ./build.sh "autopodsd-${{ matrix.arch }}"
           ./autopodsd-${{ matrix.arch }} help | head -1
           ls -l "autopodsd-${{ matrix.arch }}"
           echo "glibc symbols needed:"
