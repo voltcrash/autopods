@@ -156,7 +156,7 @@ test "settings commands" {
         sys.close(mut s.pods)
         assert s.error("set volume_swipe on").starts_with("Lost the AirPods connection: [Errno ")
         assert s.error("mode anc") == "No AirPods connected"
-        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"connected\",\"error\":\"\",\"bluetooth\":true,\"connected\":false}}"
+        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"connected\",\"error\":\"\",\"bluetooth\":true,\"connected\":false,\"nearby\":null}}"
         s.end()?
     }
 }
@@ -434,7 +434,7 @@ test "the state says what is missing" {
         assert shown("status")? == "\"bluetooth_off\"" && shown("bluetooth")? == "false"
         s.d.next_discover = 0
         s.list([bluez.adapter(true)])?
-        assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"connected\":false}"
+        assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"connected\":false,\"nearby\":null}"
         // It doesn't ask again before it is time.
         s.d.work()
         assert s.d.finding == false && s.d.next_discover > sys.now()

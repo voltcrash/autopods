@@ -17,6 +17,11 @@ const PROBE_IDLE: u64 = 10 * sys.SEC
 const PROBE_WAIT: u64 = 3 * sys.SEC
 /// A case reading older than this is shown as the last known level.
 const CASE_FRESH: u64 = 30 * sys.SEC
+/// How long to listen for AirPods that aren't connected after someone asks where they are.
+const LOCATE: u64 = 30 * sys.SEC
+/// A broadcast older than this no longer says how they are used. BlueZ often passes on only one
+/// every 10 seconds.
+const HEARD_FRESH: u64 = 25 * sys.SEC
 /// The shortest wait of the loop, so nothing can make it spin.
 const MIN_WAIT_MS: u64 = 10
 const BLUEZ_TIMEOUT_MS: u64 = 5000
@@ -24,6 +29,14 @@ const CONNECT_TIMEOUT_MS: u64 = 30000
 const RELEASE_TIMEOUT_MS: u64 = 10000
 const SCHEMA: u64 = 1
 const NEVER: u64 = 0xffff_ffff_ffff_ffff
+
+/// How AirPods that aren't connected are used, as shown.
+@derive(Copy, std.Eq)
+struct Nearby {
+    heard: scan.Heard,
+    /// When that was heard, in seconds since 1970.
+    wall: i64,
+}
 
 pub struct Daemon {
     /// The address of the only AirPods to use, or "" for any.
@@ -61,6 +74,10 @@ pub struct Daemon {
     releasing: bool,
     /// The address of the paired AirPods while none are connected, or "".
     paired: str,
+    /// Listen for them until then.
+    locate_until: u64,
+    /// How they are used elsewhere, while someone asks.
+    nearby: Option<Nearby>,
     aliases: alias.Aliases,
     battery: provider.Provider,
     scanner: scan.Scanner,
@@ -107,6 +124,8 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         connect_error: "",
         releasing: false,
         paired: "",
+        locate_until: 0,
+        nearby: .None,
         aliases: alias.Aliases.new(),
         battery: provider.Provider.new(),
         scanner: scan.Scanner.new(),
@@ -142,6 +161,8 @@ fn Daemon.write_state(d: Daemon, mut w: std.json.Writer) needs { std.sys.Clock }
         if d.session.heart_rate_on() == Option.Some(true) { d.heart.write(mut w, d.session.worn(), wall()) } else { w.null() }
     } else {
         w.field_bool("connected", false)
+        w.key("nearby")
+        if d.nearby is .Some(nearby) { nearby.heard.presence.write(mut w, nearby.wall) } else { w.null() }
     }
     w.end_object()
 }
@@ -321,23 +342,48 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
 
 // ── While connected ──────────────────────────────────────────────────────────
 
-/// Tells the scanner what to look for, and picks up its latest case reading. Scans only while a bud
-/// is in the case: only then do the broadcasts carry the case battery, as on Apple's devices.
-/// Returns whether the reading changed.
-fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    let want: Option<scan.Target> = .None
-    if d.session.connected() {
-        let address = d.session.dev.address.clone()
-        if d.case_for != address {
-            // Other AirPods: forget the last pair's case.
-            d.case_for = address.clone()
-            d.scanner.seen = .None
-        }
-        if d.session.bud_in_case() { if d.session.keys is .Some(keys) { want = .Some(scan.Target { keys, address }) } }
+/// What to listen for. While the AirPods are connected, that is their case, and only while a bud is
+/// in it: only then do the broadcasts carry the case battery, as on Apple's devices. While they
+/// aren't, it is what they do elsewhere, and only while someone asks.
+fn Daemon.scan_target(mut d: Daemon, now: u64) -> Option<scan.Target> needs { std.sys.Env, std.sys.Fs } {
+    let connected = d.session.connected()
+    if connected || now >= d.locate_until { d.locate_until = 0 }
+    let address = if connected { d.session.dev.address.clone() } else { d.paired.clone() }
+    if !connected && (d.locate_until == 0 || d.connecting || address.is_empty()) { return .None }
+    if d.case_for != address {
+        // Other AirPods: forget what the last pair said.
+        d.case_for = address.clone()
+        d.scanner.seen = .None
+        d.scanner.heard = .None
     }
-    d.scanner.sync(want, sys.now())
-    let changed = d.scanner.seen != d.case_seen
+    if connected {
+        if !d.session.bud_in_case() { return .None }
+        let .Some(keys) = d.session.keys else { return .None }
+        return .Some(scan.Target { keys, address })
+    }
+    if d.scanner.want is .Some(target) { if target.address == address { return .Some(target.clone()) } }
+    // They gave us their keys when they were connected.
+    let .Some(keys) = store.load_keys(address) else { return .None }
+    .Some(scan.Target { keys, address })
+}
+
+/// Tells the scanner what to look for, and picks up what it heard last. Returns whether what is
+/// shown changed.
+fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    let now = sys.now()
+    let want = d.scan_target(now)
+    let listening = want is .Some(_) && !d.session.connected()
+    d.scanner.sync(want, now)
+    if !listening { d.scanner.heard = .None }
+    let nearby: Option<Nearby> = .None
+    if d.scanner.heard is .Some(heard) {
+        if now < heard.at + HEARD_FRESH { nearby = .Some(Nearby { heard, wall: wall() - ((now - heard.at) / sys.SEC).to_i64() }) }
+    }
+    // The same broadcast keeps the time it was first shown with.
+    if nearby is .Some(new) { if d.nearby is .Some(old) { if old.heard == new.heard { nearby = .Some(old) } } }
+    let changed = d.scanner.seen != d.case_seen || nearby != d.nearby
     d.case_seen = d.scanner.seen
+    d.nearby = nearby
     changed
 }
 
@@ -619,8 +665,9 @@ fn Daemon.deadline(d: Daemon) -> u64 {
     if d.session.connected() {
         at = std.num.min(at, std.num.min(d.next_audio, d.probe_due()))
         if d.session.heart_rate_on() == Option.Some(true) && d.session.worn() { at = d.heart.next_deadline(at) }
-    } else if !d.connecting && !d.finding {
-        at = std.num.min(at, d.next_discover)
+    } else {
+        if !d.connecting && !d.releasing && !d.finding { at = std.num.min(at, d.next_discover) }
+        if d.locate_until != 0 { at = std.num.min(at, d.locate_until) }
     }
     at = d.pipewire.next_deadline(at)
     at = d.bluez.next_deadline(at)
