@@ -11,6 +11,12 @@ local toneDraft = nil -- tone volume while the slider is dragged
 local showMore = false
 
 local CARD = "surface_container_high"
+local QUIET = "on_surface_variant"
+-- Fills and tracks that sit on a card. Tints of the text color, so they work in
+-- light and dark palettes.
+local TRACK = "on_surface/0.12"
+local WELL = "on_surface/0.07"
+local TINT = "primary/0.16"
 
 -- ── small builders ─────────────────────────────────────────────────────────
 
