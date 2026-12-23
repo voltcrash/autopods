@@ -101,6 +101,13 @@ pub fn Scanner.next_deadline(s: Scanner, until: u64) -> u64 {
     soonest
 }
 
+/// Scans anew right away. BlueZ passes on what the AirPods send at the start of a scan, and after
+/// that often only every 10 seconds.
+pub fn Scanner.restart(mut s: Scanner) needs { sys.C } {
+    s.stop()
+    s.next_start = 0
+}
+
 pub fn Scanner.stop(mut s: Scanner) needs { sys.C } {
     s.requests.close()
     s.step = .Idle
