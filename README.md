@@ -106,6 +106,9 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
 # Connect the paired AirPods over Bluetooth and re-open the control channel
 noctalia msg plugin voltcrash/autopods:service all reconnect
 
+# Disconnect the AirPods, so your iPhone or another device can take them
+noctalia msg plugin voltcrash/autopods:service all release
+
 # Toggle high-quality audio with mic, or switch audio profile (a2dp | headset)
 noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
 noctalia msg plugin voltcrash/autopods:service all audio profile headset
@@ -125,6 +128,7 @@ autopods/bin/autopodsd mode transparency
 autopods/bin/autopodsd set adaptive_strength 70
 autopods/bin/autopodsd set listening_cycle transparency,adaptive,anc
 autopods/bin/autopodsd heart_rate            # measure for 20 seconds, show the last two hours
+autopods/bin/autopodsd locate                # listen for AirPods that are elsewhere; "nearby" in the status
 autopods/bin/autopodsd audio                 # show profile, codec, and mic
 autopods/bin/autopodsd audio keep_quality on
 autopods/bin/autopodsd audio profile a2dp
