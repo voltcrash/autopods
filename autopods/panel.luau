@@ -54,6 +54,18 @@ local function group(rows)
 	return card(out, { gap = 9, paddingV = 12 })
 end
 
+-- Noctalia's icons have a pair of AirPods but no single one. The two don't touch, so
+-- "airpod-left" and "airpod-right" show one half of the pair.
+local function icon(name, size, color)
+	local side = string.match(name, "^airpod%-(%a+)$")
+	if side == nil then
+		return ui.glyph({ name = name, size = size, color = color })
+	end
+	return ui.column({ width = size / 2, height = size, clip = true, align = "start" }, {
+		ui.glyph({ name = "device-airpods", size = size, color = color, translateX = side == "right" and -size / 2 or 0 }),
+	})
+end
+
 -- A setting's icon, lit while the setting is on.
 local function badge(glyph, on)
 	return ui.column({ width = 28, height = 28, radius = 9, fill = on and TINT or WELL, align = "center", justify = "center" }, {
