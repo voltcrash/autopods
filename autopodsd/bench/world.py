@@ -227,6 +227,15 @@ class FakePipeWire:
         else:
             self.add(i, "Node", {k: props[k] for k in ("node.name", "media.class") if k in props})
 
+    def furnish(self):
+        """Adds what a desktop's graph is full of and the helper doesn't need."""
+        for i in range(200, 215):
+            props = {"node.name": "stream.%d" % i, "node.description": "Stream", "media.class": "Stream/Output/Audio"}
+            props.update({"some.property.%d" % n: "some value %d" % n for n in range(30)})
+            self.node(i, "suspended", props)
+        for i in range(300, 400):
+            self.add(i, "Port", {"port.id": str(i), "port.name": "output_FL", "format.dsp": "32 bit float mono audio", "node.id": "200"})
+
     def link(self, i, output, input_):
         self.add(i, "Link", {"link.output.node": str(output), "link.input.node": str(input_)})
 
@@ -475,8 +484,13 @@ class World:
         done.wait(10)
         return box[0]
 
-    def start(self):
-        self.process = subprocess.Popen([self.binary, "daemon"], env=self.env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    def start(self, scope=False):
+        """Starts the daemon, in a systemd scope of its own if asked."""
+        command, env = [self.binary, "daemon"], self.env
+        if scope:
+            command = ["systemd-run", "--user", "--scope", "--quiet", "env", "-i"] + ["%s=%s" % kv for kv in env.items()] + command
+            env = None
+        self.process = subprocess.Popen(command, env=env, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
         threading.Thread(target=self.read_state, args=(self.process,), daemon=True).start()
         threading.Thread(target=self.read_log, args=(self.process,), daemon=True).start()
 
