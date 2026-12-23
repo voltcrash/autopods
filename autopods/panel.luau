@@ -50,6 +50,17 @@ local function group(rows)
 	return card(out, { gap = 9, paddingV = 12 })
 end
 
+-- A setting's icon, lit while the setting is on.
+local function badge(glyph, on)
+	return ui.column({ width = 28, height = 28, radius = 9, fill = on and TINT or WELL, align = "center", justify = "center" }, {
+		ui.glyph({ name = glyph, size = 16, color = on and "primary" or QUIET }),
+	})
+end
+
+local function rowTitle(titleKey)
+	return ui.label({ text = noctalia.tr(titleKey), fontSize = 13, color = "on_surface", flexGrow = 1, maxLines = 1 })
+end
+
 local function caption(name, captionKey)
 	local text = noctalia.tr(captionKey)
 	if common.isAssumed(state, name) then
