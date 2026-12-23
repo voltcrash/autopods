@@ -203,12 +203,13 @@ local function modeTile(mode, current)
 	return ui.column({
 		key = "mode-" .. mode,
 		flexGrow = 1,
-		gap = 4,
-		paddingV = 8,
+		minWidth = 82,
+		gap = 5,
+		paddingV = 10,
 		paddingH = 2,
 		radius = 14,
 		align = "center",
-		fill = selected and "primary" or CARD,
+		fill = selected and "primary" or "primary/0.0",
 		tooltip = noctalia.tr("mode_hint." .. mode),
 		onClick = function()
 			if not selected then
@@ -216,13 +217,44 @@ local function modeTile(mode, current)
 			end
 		end,
 	}, {
-		ui.glyph({ name = common.modeGlyph(mode), size = 18, color = selected and "on_primary" or "on_surface" }),
+		ui.glyph({ name = common.modeGlyph(mode), size = 20, color = selected and "on_primary" or "on_surface" }),
 		ui.label({
 			text = noctalia.tr("mode_short." .. mode),
 			fontSize = 11,
 			fontWeight = selected and "semibold" or "normal",
-			color = selected and "on_primary" or "on_surface",
+			color = selected and "on_primary" or QUIET,
 			maxLines = 1,
+		}),
+	})
+end
+
+local function strengthSlider()
+	local value = strengthDraft or common.setting(state, "adaptive_strength") or 50
+	return ui.column({ gap = 2, paddingH = 10, paddingV = 6 }, {
+		ui.row({ align = "center" }, {
+			rowTitle("settings_ui.adaptive_strength"),
+			ui.label({ text = tostring(math.floor(value + 0.5)), fontSize = 13, fontWeight = "semibold", color = QUIET }),
+		}),
+		ui.slider({
+			key = "adaptive-strength",
+			min = 0,
+			max = 100,
+			step = 1,
+			controlSize = "sm",
+			value = value,
+			onChange = function(v)
+				strengthDraft = tonumber(v)
+				render()
+			end,
+			onDragEnd = function()
+				if strengthDraft ~= nil then
+					common.send("set", "adaptive_strength", tostring(math.floor(strengthDraft + 0.5)))
+				end
+			end,
+		}),
+		ui.row({}, {
+			ui.label({ text = noctalia.tr("settings_ui.adaptive_less"), fontSize = 11, color = QUIET, flexGrow = 1 }),
+			ui.label({ text = noctalia.tr("settings_ui.adaptive_more"), fontSize = 11, color = QUIET }),
 		}),
 	})
 end
@@ -233,40 +265,15 @@ local function listeningSection()
 	for _, m in ipairs(common.availableModes(state)) do
 		table.insert(tiles, modeTile(m, current))
 	end
-	local out = {
-		sectionTitle("panel.listening_mode"),
-		ui.row({ gap = 6 }, tiles),
-	}
+	-- One card for the whole picker, so the modes read as one choice.
+	local picker = { ui.row({ gap = 4 }, tiles) }
 	if current == "adaptive" and common.supports(state, "adaptive_strength") then
-		local value = strengthDraft or common.setting(state, "adaptive_strength") or 50
-		table.insert(out, card({
-			ui.row({ align = "center" }, {
-				ui.label({ text = noctalia.tr("settings_ui.adaptive_strength"), fontSize = 13, color = "on_surface", flexGrow = 1 }),
-				ui.label({ text = tostring(math.floor(value + 0.5)), fontSize = 13, color = "on_surface_variant" }),
-			}),
-			ui.slider({
-				key = "adaptive-strength",
-				min = 0,
-				max = 100,
-				step = 1,
-				value = value,
-				onChange = function(v)
-					strengthDraft = tonumber(v)
-					render()
-				end,
-				onDragEnd = function()
-					if strengthDraft ~= nil then
-						common.send("set", "adaptive_strength", tostring(math.floor(strengthDraft + 0.5)))
-					end
-				end,
-			}),
-			ui.row({}, {
-				ui.label({ text = noctalia.tr("settings_ui.adaptive_less"), fontSize = 10, color = "on_surface_variant", flexGrow = 1 }),
-				ui.label({ text = noctalia.tr("settings_ui.adaptive_more"), fontSize = 10, color = "on_surface_variant" }),
-			}),
-		}))
+		table.insert(picker, strengthSlider())
 	end
-	return ui.column({ gap = 8 }, out)
+	return ui.column({ gap = 8 }, {
+		sectionTitle("panel.listening_mode"),
+		card(picker, { padding = 5, gap = 8 }),
+	})
 end
 
 local function cycleTile(mode, cycle)
