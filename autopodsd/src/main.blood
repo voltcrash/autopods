@@ -23,6 +23,9 @@ const HELP: str = """
                                  readings show up in the state
           reconnect              connect the paired AirPods over Bluetooth if
                                  needed, then re-open the AAP connection
+          release                disconnect the AirPods, so another device can have them
+          locate                 listen for AirPods that aren't connected for 30
+                                 seconds; what they do elsewhere shows up in the state
           audio                  print the Bluetooth audio link (profile, codec, mic)
           audio keep_quality on|off
                                  on: stay in high-quality A2DP when an app uses the

@@ -85,10 +85,16 @@ test "reads the case from the AirPods' broadcasts only" {
         let _ = far.send(changed("/org/bluez/hci0/dev_11_22_33_44_55_66", data.view_of()))?
         let _ = far.send(changed(path, [0x10, 0x02, 0x0b, 0x1c]))?
         s.read(NOW)
-        assert level(s) == "none"
+        assert level(s) == "none" && s.heard is .None
         let _ = far.send(changed(path, data.view_of()))?
         s.read(NOW)
         assert level(s) == "54% charging"
+        assert s.heard == Option.Some(Heard { presence: ble.Presence { usage: .Music, worn: true }, at: NOW })
+        // Neither bud in the case: the case is unknown, but not how they are used.
+        let _ = far.send(changed(path, ble.broadcast(ble.KEYS, ble.payload(0xff)).view_of()))?
+        s.read(NOW + 1)
+        assert s.heard == Option.Some(Heard { presence: ble.Presence { usage: .Music, worn: true }, at: NOW + 1 })
+        assert s.seen == Option.Some(Seen { case: ble.CaseReading { level: 54, charging: true }, at: NOW })
         let _ = far.send(added(path, ble.broadcast(ble.KEYS, ble.payload(53)).view_of()))?
         s.read(NOW + 1)
         assert level(s) == "53%"

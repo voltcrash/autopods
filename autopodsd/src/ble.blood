@@ -23,11 +23,51 @@ pub struct CaseReading {
     pub charging: bool,
 }
 
+/// What the AirPods do with the device they are connected to.
+@derive(Copy, std.Eq)
+pub enum Use {
+    /// Connected to nothing.
+    Nothing,
+    Idle,
+    Music,
+    Call,
+    Ringing,
+    /// Something we don't know.
+    Other,
+}
+
+/// How the AirPods are used, from one broadcast.
+@derive(Copy, std.Eq)
+pub struct Presence {
+    pub usage: Use,
+    /// Whether an AirPod is in an ear.
+    pub worn: bool,
+}
+
+/// `at` is when they said so, in seconds since 1970.
+pub fn Presence.write(p: Presence, mut w: std.json.Writer, at: i64) {
+    w.begin_object()
+    w.field_str("use", match p.usage {
+        .Nothing => "none",
+        .Idle => "idle",
+        .Music => "music",
+        .Call => "call",
+        .Ringing => "ringing",
+        .Other => "other",
+    })
+    w.field_bool("worn", p.worn)
+    w.key("at")
+    w.i64(at)
+    w.end_object()
+}
+
 /// Apple's company ID in the manufacturer data.
 pub const APPLE: u64 = 0x004c
 /// Manufacturer-data type of a proximity pairing message, and its length.
 const PROXIMITY: u8 = 0x07
 const PROXIMITY_LEN: u8 = 25
+/// Status bits: the AirPod that sends is in an ear, and the other one is.
+const IN_EAR: u8 = 0x02 | 0x08
 
 fn hex_digit(c: u8) -> Option<u8> {
     if c >= '0' && c <= '9' { return .Some(c - '0') }
@@ -98,6 +138,23 @@ pub fn case_battery(keys: Keys, address: str, data: [u8]) -> Option<CaseReading>
     // 0xFF: this bud doesn't know. Levels above 100 never come from a real case.
     if raw == 0xff || level > 100 { return .None }
     .Some(CaseReading { level, charging: raw & 0x80 != 0 })
+}
+
+/// How the AirPods are used, from Apple manufacturer data sent from `address`, if it's a broadcast
+/// from these AirPods. They send it whichever device they are connected to.
+pub fn presence(keys: Keys, address: str, data: [u8]) -> Option<Presence> {
+    let .Some(at) = payload_at(data) else { return .None }
+    if !resolves(keys.irk, address) { return .None }
+    let usage: Use = match data[at - 1].to_i32() {
+        0 => .Nothing,
+        4 => .Idle,
+        // Some call 9 "hanging up", but an iPhone that plays music for a while sends it too.
+        5 | 9 => .Music,
+        6 => .Call,
+        7 => .Ringing,
+        _ => .Other,
+    }
+    .Some(Presence { usage, worn: data[at - 6] & IN_EAR != 0 })
 }
 
 /// "/org/bluez/hci0/dev_6C_EF_A2_9B_B4_95" -> "6C:EF:A2:9B:B4:95".

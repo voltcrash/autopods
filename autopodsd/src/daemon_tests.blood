@@ -156,7 +156,7 @@ test "settings commands" {
         sys.close(mut s.pods)
         assert s.error("set volume_swipe on").starts_with("Lost the AirPods connection: [Errno ")
         assert s.error("mode anc") == "No AirPods connected"
-        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"connected\",\"error\":\"\",\"bluetooth\":true,\"connected\":false}}"
+        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"connected\",\"error\":\"\",\"bluetooth\":true,\"connected\":false,\"nearby\":null}}"
         s.end()?
     }
 }
@@ -434,7 +434,7 @@ test "the state says what is missing" {
         assert shown("status")? == "\"bluetooth_off\"" && shown("bluetooth")? == "false"
         s.d.next_discover = 0
         s.list([bluez.adapter(true)])?
-        assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"connected\":false}"
+        assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"connected\":false,\"nearby\":null}"
         // It doesn't ask again before it is time.
         s.d.work()
         assert s.d.finding == false && s.d.next_discover > sys.now()
@@ -495,6 +495,91 @@ test "reconnect connects the paired AirPods" {
         s.list([bluez.adapter(true)])? // the search that was already on its way counts for nothing
         s.list([bluez.adapter(false), paired()])?
         assert s.d.connect_error == "Could not connect the AirPods: Bluetooth was off."
+        s.end()?
+    }
+}
+
+/// Plays BlueZ for the next call: succeeds, or refuses with `error`.
+fn Stage.answer_call(mut s: Stage, member: str, error: str) needs { System } fails { std.os.Errno, std.NotFound } {
+    let call = requests.received(mut s.bluez)?
+    assert call.member == member && call.path == "/org/bluez/hci0/dev_1"
+    let _ = s.bluez.send(if error.is_empty() { requests.reply(call) } else { requests.refusal(call, "org.bluez.Error.Failed", error) })?
+    s.d.bluez.read()
+}
+
+test "release lets another device have the AirPods" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        let held = bluez.Object { path: "/org/bluez/hci0/dev_1", powered: false, device: .Some(bluez.device(audio.ADDR, true, true, "", "Pods")) }
+        assert s.ask("release") == "{\"ok\":true,\"changed\":true}"
+        s.d.emit(false)
+        assert shown("status")? == "\"no_device\"" && shown("connected")? == "false"
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), held.clone()])?
+        s.d.work()
+        assert !s.d.finding // BlueZ still lists them as connected until this is done
+        s.answer_call("Disconnect", "")?
+        s.list([bluez.adapter(true), paired()])?
+        assert shown("status")? == "\"no_device\"" && shown("error")? == "\"\""
+        // It doesn't connect them again by itself.
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), paired()])?
+        s.d.work()
+        let asked = try { requests.received(mut s.bluez)?.member } catch {
+            std.NotFound { .. } => "nothing",
+            std.os.Errno { .. } => "the bus is gone",
+        }
+        assert asked == "nothing"
+        assert s.error("release") == "No AirPods connected"
+        s.end()?
+    }
+}
+
+test "a refused release looks for the AirPods again" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        let _ = s.ask("release")
+        s.list([bluez.adapter(true)])?
+        assert !s.d.releasing // gone from BlueZ altogether
+        s.d.releasing = true
+        s.d.bluez.ask(bluez.get_objects(), .ReleaseObjects { address: audio.ADDR }, BLUEZ_TIMEOUT_MS)
+        s.list([bluez.adapter(true), paired()])?
+        s.answer_call("Disconnect", "busy")?
+        s.d.on_bluez()
+        assert !s.d.releasing && s.d.next_discover <= sys.now()
+        assert std.sys.Stdio.Capture.stderr_text()?.ends_with("could not disconnect the AirPods: busy\n")
+        s.end()?
+    }
+}
+
+test "locate tells what the AirPods do elsewhere" {
+    provide { Bench } {
+        let s = empty_stage()?
+        store.save_keys(audio.ADDR, ble.KEYS)
+        s.list([bluez.adapter(true), paired()])?
+        s.d.work()
+        assert s.d.scanner.want is .None // nobody asks
+        assert s.ask("locate") == "{\"ok\":true}"
+        s.d.work()
+        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
+        assert s.d.deadline() <= sys.now() + LOCATE
+        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true }, at: sys.now() })
+        s.d.work()
+        assert shown("nearby.use")? == "\"music\"" && shown("nearby.worn")? == "true"
+        assert (std.num.parse_i64(shown("nearby.at")?) ?? 0) >= wall() - 1
+        // They went quiet, for example in the closed case.
+        s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true }, at: sys.now() - HEARD_FRESH })
+        s.d.work()
+        assert shown("nearby")? == "null"
+        // Nobody asks any more: an old answer doesn't come back with the next question.
+        s.d.locate_until = sys.now()
+        s.d.work()
+        assert s.d.scanner.want is .None && s.d.scanner.heard is .None
+        // AirPods that never gave us their keys can't be told from others.
+        s.d.paired = "11:22:33:44:55:66"
+        let _ = s.ask("locate")
+        s.d.work()
+        assert s.d.scanner.want is .None && shown("nearby")? == "null"
         s.end()?
     }
 }

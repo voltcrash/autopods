@@ -3,7 +3,8 @@
 -- republishes every state line it prints, restarts it if it goes quiet, and
 -- runs the client side of every command so the UI entries never shell out.
 -- Also does the host-side niceties: pause media when an AirPod comes out, a
--- low-battery notification, and an OSD when the listening mode is cycled.
+-- low-battery notification, an OSD when the listening mode is cycled, and
+-- moving the AirPods between this computer and another device.
 
 local common = require("./lib/common.luau")
 
@@ -118,6 +119,132 @@ local function handleBattery(s)
 	end
 end
 
+-- ── Moving between devices ─────────────────────────────────────────────────
+
+local run -- defined below
+
+-- How long after playback starts here the AirPods may still be taken.
+local TAKE_MS = 15000
+-- How long moving them may take before playback goes on without them.
+local MOVE_MS = 15000
+local wasPlaying = nil -- nil until the first look
+local takeSince = nil -- when playback started, while looking for the AirPods
+local move = nil -- the move in progress: player, from, deadline, connecting
+local silentSince = nil
+
+-- Connects the AirPods here. What plays waits for them, so it doesn't start on
+-- the speakers.
+local function moveHere(use)
+	move = { from = use, deadline = noctalia.nowMs() + MOVE_MS }
+	local player = noctalia.mediaPlayer()
+	if player ~= nil and player.status == "Playing" then
+		move.player = player.busName
+		media(player.busName, "Pause")
+	end
+	run({ "reconnect" })
+end
+
+-- Playback started here while the AirPods are elsewhere: take them, even if that
+-- stops music there. Never during a call.
+local function considerTaking(s)
+	local near = s.nearby
+	-- Only news from after the start counts: a call may have begun since.
+	if takeSince == nil or s.connected or s.status ~= "no_device" or type(near) ~= "table" or near.at * 1000 < takeSince then
+		return
+	end
+	if near.worn ~= true then
+		return -- still time to put one in
+	end
+	takeSince = nil
+	if near.use == "idle" or near.use == "none" or near.use == "music" then
+		moveHere(near.use)
+	end
+end
+
+-- Goes on playing once the AirPods can play, or won't come, and offers the way
+-- back.
+local function finishMove(s, now)
+	if move == nil then
+		return
+	end
+	if s.status == "connecting" then
+		move.connecting = true
+	end
+	local ready = s.connected and type(s.audio) == "table" and s.audio.codec ~= nil
+	local failed = move.connecting and s.status == "no_device"
+	if not ready and not failed and now < move.deadline then
+		return
+	end
+	local done = move
+	move = nil
+	if done.player ~= nil then
+		local player = noctalia.mediaPlayer()
+		if player == nil or player.busName ~= done.player or player.status ~= "Playing" then
+			media(done.player, "Play")
+		end
+		wasPlaying = true -- our own start is no reason to look for them again
+	end
+	if s.connected and done.from ~= "none" then
+		noctalia.notify(noctalia.tr("notify.moved_title"), noctalia.tr(done.from == "music" and "notify.moved_body_playing" or "notify.moved_body"), {
+			actions = { { id = "back", label = noctalia.tr("notify.move_back") } },
+			onAction = "onMoveBack",
+		})
+	end
+end
+
+local function watchPlayback(now)
+	if move ~= nil then
+		return
+	end
+	local player = noctalia.mediaPlayer()
+	local playing = player ~= nil and player.status == "Playing"
+	local started = playing and wasPlaying == false
+	wasPlaying = playing
+	if not playing or common.isConnected(state) or (takeSince ~= nil and now - takeSince > TAKE_MS) then
+		takeSince = nil
+	end
+	if started and not common.isConnected(state) and noctalia.getConfig("take_on_play") ~= false then
+		-- Whole seconds, like the helper's times.
+		takeSince = now - now % 1000
+		run({ "locate" })
+	end
+end
+
+-- Lets another device have the AirPods. What plays here would go on from the
+-- speakers, so it is paused first.
+local function letGo()
+	local audio = state.audio
+	local player = noctalia.mediaPlayer()
+	if type(audio) == "table" and audio.playing == true and player ~= nil and player.status == "Playing" then
+		media(player.busName, "Pause")
+	end
+	run({ "release" })
+end
+
+function onMoveBack(_id)
+	if common.isConnected(state) then
+		letGo()
+	end
+end
+
+-- An iPhone only gets the AirPods once this computer lets go of them, so do that
+-- when it has nothing to play. Not while they are out of the ears, or playback
+-- waits for one to be put back in.
+local function watchSilence(now)
+	local seconds = tonumber(noctalia.getConfig("release_after")) or 0
+	local audio = state.audio
+	local quiet = common.isConnected(state) and type(audio) == "table" and audio.playing == false and #common.recording(state) == 0
+	if seconds <= 0 or not quiet or wasPlaying or move ~= nil or pausedPlayer ~= nil or countInEar(state) == 0 then
+		silentSince = nil
+		return
+	end
+	silentSince = silentSince or now
+	if now - silentSince >= seconds * 1000 then
+		silentSince = nil
+		run({ "release" })
+	end
+end
+
 local function onLine(line)
 	local event = noctalia.json.decode(line)
 	if type(event) ~= "table" or event.type ~= "state" then
@@ -130,6 +257,8 @@ local function onLine(line)
 	end
 	handleEar(event)
 	handleBattery(event)
+	finishMove(event, lastLineMs)
+	considerTaking(event)
 	state = event
 	publish()
 end
@@ -161,7 +290,7 @@ local function showModeOsd(mode)
 end
 
 -- args: the autopodsd client argv, e.g. { "set", "conversation_awareness", "on" }.
-local function run(args, osd)
+function run(args, osd)
 	local argv = { helper }
 	for _, a in ipairs(args) do
 		table.insert(argv, tostring(a))
@@ -188,6 +317,10 @@ noctalia.state.watch(common.COMMAND_KEY, function(cmd)
 		return
 	end
 	local verb = cmd.args[1]
+	if verb == "release" then
+		letGo()
+		return
+	end
 	run(cmd.args, verb == "cycle" or verb == "mode")
 end)
 
@@ -198,6 +331,8 @@ end)
 --   noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
 --   noctalia msg plugin voltcrash/autopods:service all audio profile headset
 --   noctalia msg plugin voltcrash/autopods:service all rename Desk Pods
+--   noctalia msg plugin voltcrash/autopods:service all reconnect
+--   noctalia msg plugin voltcrash/autopods:service all release
 function onIpc(event, payload)
 	local args = { event }
 	if type(payload) == "string" and payload ~= "" then
@@ -210,6 +345,8 @@ function onIpc(event, payload)
 		run({ "rename", noctalia.string.trim(type(payload) == "string" and payload or "") }, false)
 	elseif event == "cycle" or event == "mode" or event == "set" or event == "reconnect" or event == "audio" then
 		run(args, event == "cycle" or event == "mode")
+	elseif event == "release" then
+		letGo()
 	elseif event == "toggle-panel" then
 		noctalia.togglePanel(common.PANEL_ID)
 	end
@@ -222,7 +359,7 @@ function onConfigChanged()
 	end
 end
 
-noctalia.setUpdateInterval(2000)
+noctalia.setUpdateInterval(1000)
 
 function update()
 	local now = noctalia.nowMs()
@@ -231,6 +368,9 @@ function update()
 		publish()
 		startHelper()
 	end
+	finishMove(state, now)
+	watchPlayback(now)
+	watchSilence(now)
 	if commandError ~= "" and now >= commandErrorUntil then
 		commandError = ""
 		publish()

@@ -17,7 +17,8 @@ icon = "device-airpods"
 description = "AirPods battery, listening modes (ANC, Transparency, Adaptive), Conversation Awareness and more, right in the bar."
 tags = ["audio", "bar", "panel", "service", "hardware", "indicator"]
 # Commands the plugin runs (bin/autopodsd itself ships with the plugin):
-# busctl (systemd) pauses and resumes MPRIS players when an AirPod comes out;
+# busctl (systemd) pauses and resumes MPRIS players when an AirPod comes out or
+# the AirPods change devices;
 # wpctl (WirePlumber) switches the audio profile and saves the
 # keep-high-quality setting. The bin/autopodsd launcher runs readlink,
 # dirname and uname to pick the helper for this CPU.
@@ -51,6 +52,23 @@ type = "bool"
 label_key = "settings.osd_on_mode_change.label"
 description_key = "settings.osd_on_mode_change.description"
 default = true
+
+[[setting]]
+key = "take_on_play"
+type = "bool"
+label_key = "settings.take_on_play.label"
+description_key = "settings.take_on_play.description"
+default = true
+
+[[setting]]
+key = "release_after"
+type = "int"
+label_key = "settings.release_after.label"
+description_key = "settings.release_after.description"
+default = 30
+min = 0
+max = 600
+step = 10
 
 [[service]]
 id = "service"

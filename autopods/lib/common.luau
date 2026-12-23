@@ -160,6 +160,21 @@ function M.heartStatus(h)
 	return noctalia.tr("heart.hours_ago", { n = math.floor(minutes / 60) })
 end
 
+-- What the AirPods do on another device ("none", "idle", "music", "call",
+-- "ringing", "other"), or nil while that isn't known.
+function M.elsewhere(state)
+	if type(state) ~= "table" or state.connected == true or type(state.nearby) ~= "table" then
+		return nil
+	end
+	return state.nearby.use
+end
+
+-- Whether they are in a call there, which moving them would cut off.
+function M.inCall(state)
+	local use = M.elsewhere(state)
+	return use == "call" or use == "ringing"
+end
+
 function M.isConnected(state)
 	return type(state) == "table" and state.connected == true
 end
@@ -179,6 +194,14 @@ function M.statusText(state)
 		return noctalia.tr("status.bluetooth_off")
 	end
 	if s == "no_device" then
+		local use = M.elsewhere(state)
+		if M.inCall(state) then
+			return noctalia.tr("status.elsewhere_call")
+		elseif use == "music" then
+			return noctalia.tr("status.elsewhere_music")
+		elseif use == "idle" or use == "other" then
+			return noctalia.tr("status.elsewhere")
+		end
 		return noctalia.tr("status.no_device")
 	end
 	if s == "connecting" then

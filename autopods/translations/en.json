@@ -57,6 +57,9 @@
   "hint": {
     "bluetooth_off": "Turn Bluetooth on and connect your AirPods.",
     "connecting": "Connecting to your AirPods. Keep them out of the case and nearby.",
+    "elsewhere": "They are connected to another device, such as your iPhone, and nothing plays there.",
+    "elsewhere_call": "They stay there until the call is over.",
+    "elsewhere_music": "Moving them here pauses what plays there.",
     "error": "Connected over Bluetooth, but the control channel could not be opened. Try reconnecting the AirPods.",
     "no_device": "Press Reconnect, or connect your AirPods from the Bluetooth menu. Settings appear here as soon as they connect.",
     "no_helper": "This plugin has no helper for this computer's CPU. Prebuilt helpers cover x86_64 and aarch64."
@@ -93,7 +96,11 @@
   },
   "notify": {
     "low_battery_body": "{name} is at {level}%.",
-    "low_battery_title": "AirPods battery low"
+    "low_battery_title": "AirPods battery low",
+    "move_back": "Move back",
+    "moved_body": "They were connected to another device.",
+    "moved_body_playing": "What played on the other device is paused.",
+    "moved_title": "AirPods moved here"
   },
   "panel": {
     "about": "About",
@@ -108,6 +115,9 @@
     "heart_rate": "Heart rate",
     "listening_mode": "Listening mode",
     "more": "More settings",
+    "move_here": "Move here",
+    "release": "Disconnect",
+    "release_caption": "Lets your iPhone or another device take the AirPods. Pauses what plays on them here.",
     "retry": "Reconnect",
     "speaking": "You're talking, media is lowered",
     "title": "autopods"
@@ -133,6 +143,10 @@
       "description": "Pause media when you take an AirPod out, and resume when you put it back.",
       "label": "Pause when removed"
     },
+    "release_after": {
+      "description": "Disconnect the AirPods once nothing has played on them from this computer for this long, so an iPhone can take them. They come back when you play something here. 0 keeps them connected.",
+      "label": "Let the AirPods go after silence (seconds)"
+    },
     "show_battery": {
       "description": "Show the lowest AirPod battery level next to the icon.",
       "label": "Show battery"
@@ -140,6 +154,10 @@
     "show_mode": {
       "description": "Show the listening-mode icon next to the AirPods icon.",
       "label": "Show listening mode"
+    },
+    "take_on_play": {
+      "description": "When playback starts on this computer while you wear the AirPods on another device, connect them here and pause what plays there. Never during a call.",
+      "label": "Move the AirPods here when you play something"
     }
   },
   "settings_ui": {
@@ -181,6 +199,9 @@
     "bluetooth_off": "Bluetooth is off",
     "connected": "Connected",
     "connecting": "Connecting…",
+    "elsewhere": "On another device",
+    "elsewhere_call": "In a call on another device",
+    "elsewhere_music": "Playing on another device",
     "error": "Could not connect",
     "no_device": "No AirPods connected",
     "no_helper": "Helper missing",

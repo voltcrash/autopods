@@ -213,7 +213,7 @@ test "mirrors the AirPods' device, node and settings" {
         s.profile(3, PARAM_PROFILE, 1, "a2dp-sink")?
         s.ints(CORE, CORE_DONE, [0, 3])?
         assert p.read(NOW)
-        assert shown(p) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"out\",\"keep_quality\":false,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"]}"
+        assert shown(p) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"out\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"]}"
         let .Some(target) = p.graph.profile_target(audio.ADDR, "headset") else { fail std.NotFound {} }
         assert target == audio.Target { device: 90, index: 2 }
 
@@ -223,7 +223,7 @@ test "mirrors the AirPods' device, node and settings" {
         s.ints(REGISTRY, REGISTRY_GLOBAL_REMOVE, [NODE])?
         s.ints(CORE, CORE_REMOVE_ID, [4])?
         assert p.read(NOW)
-        assert shown(p) == "{\"profile\":\"a2dp\",\"codec\":null,\"mic\":null,\"keep_quality\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[\"a2dp\",\"headset\"]}"
+        assert shown(p) == "{\"profile\":\"a2dp\",\"codec\":null,\"mic\":null,\"keep_quality\":false,\"playing\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[\"a2dp\",\"headset\"]}"
         // The next object takes the free id.
         s.global(99, "Node", [])?
         let _ = p.read(NOW)

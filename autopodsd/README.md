@@ -51,10 +51,10 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `store.blood` | What is remembered between runs |
 | `l2cap.blood` | The Bluetooth L2CAP socket |
 | `dbus.blood`, `bus.blood` | D-Bus messages, and the connection to the system bus |
-| `bluez.blood` | Finding, connecting and renaming the AirPods through BlueZ |
+| `bluez.blood` | Finding, connecting, disconnecting and renaming the AirPods through BlueZ |
 | `alias.blood` | The name you gave the AirPods |
 | `provider.blood` | The BlueZ battery provider that shows the AirPods' battery to the rest of the system |
-| `ble.blood`, `aes.blood` | The case battery from the AirPods' Bluetooth LE broadcasts |
+| `ble.blood`, `aes.blood` | The case battery, and what the AirPods do elsewhere, from their Bluetooth LE broadcasts |
 | `scan.blood` | Scanning for those broadcasts through BlueZ |
 | `pod.blood`, `pw.blood` | PipeWire's data format, and the client that mirrors its graph |
 | `audio.blood` | Profile, codec, mic and recording apps from that graph; `wpctl` calls |
