@@ -21,6 +21,7 @@ pub extern service C {
     fn listen(fd: i32, backlog: i32) -> i32 fails { std.os.Errno } = "listen";
     fn accept4(fd: i32, addr: u64, len: u64, flags: i32) -> i32 fails { std.os.Errno } = "accept4";
     fn getsockopt(fd: i32, level: i32, name: i32, @ptr mut value: [i32], @ptr mut len: [u32]) -> i32 fails { std.os.Errno } = "getsockopt";
+    fn setsockopt(fd: i32, level: i32, name: i32, @ptr value: [i32], len: u32) -> i32 fails { std.os.Errno } = "setsockopt";
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send";
     fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv";
     fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read";

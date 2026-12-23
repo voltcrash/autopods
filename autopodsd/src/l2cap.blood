@@ -5,6 +5,11 @@ const AF_BLUETOOTH: i32 = 31
 const BTPROTO_L2CAP: i32 = 0
 const SOL_SOCKET: i32 = 1
 const SO_ERROR: i32 = 4
+const SOL_L2CAP: i32 = 6
+const L2CAP_OPTIONS: i32 = 1
+
+/// The largest packet to accept.
+pub const MAX_PACKET: u16 = 4096
 
 /// BlueZ's `struct sockaddr_l2` for `address` ("70:11:22:AB:CD:EF") and `psm`: family, PSM, the
 /// address least significant byte first, channel 0 and address type BR/EDR.
@@ -18,12 +23,26 @@ fn socket_address(address: str, psm: u16) -> [u8; 14] fails { std.os.Errno } {
     out
 }
 
+/// Accepts packets of up to `size` bytes. Without this the kernel offers 672, and the AirPods drop
+/// what doesn't fit: the longest of their sensor lists.
+fn accept_packets(fd: i32, size: u16) needs { sys.C } fails { std.os.Errno } {
+    // `struct l2cap_options` starts with the outgoing and the incoming size, 16 bits each. Newer
+    // kernels have more fields at the end, so it goes back as long as it came.
+    let options: [i32; 8] = [0; 8]
+    let len: [u32; 1] = [32]
+    sys.C.getsockopt(fd, SOL_L2CAP, L2CAP_OPTIONS, mut options, mut len)?;
+    options[0] = (options[0] & 0xffff) | (size.to_i32() << 16)
+    let _ = sys.C.setsockopt(fd, SOL_L2CAP, L2CAP_OPTIONS, options, len[0])?
+}
+
 /// Connects to `address` on `psm`, giving up after `timeout_ms`. The socket is non-blocking.
 pub fn connect(address: str, psm: u16, timeout_ms: u64) -> i32 needs { sys.C } fails { std.os.Errno } {
     let addr = socket_address(address, psm)?
     let kind = sys.SOCK_SEQPACKET | std.os.SOCK_CLOEXEC | std.os.SOCK_NONBLOCK
     let fd = sys.C.socket(AF_BLUETOOTH, kind, BTPROTO_L2CAP)?
     errdefer sys.close_fd(fd)
+    // Only the heart rate needs it, so the channel still opens without.
+    accept_packets(fd, MAX_PACKET) ?? ()
     let pending = try { sys.C.connect(fd, addr, addr.len().to_u32())?; false } catch {
         std.os.Errno { code } => if code == std.os.EINPROGRESS { true } else { fail std.os.Errno { code } }
     }
