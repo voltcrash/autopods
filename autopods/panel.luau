@@ -587,9 +587,11 @@ local function disconnectedBody()
 		hintKey = "hint.connecting"
 	end
 	local children = {
-		ui.glyph({ name = s == "bluetooth_off" and "bluetooth-off" or "device-airpods", size = 40, color = "on_surface_variant" }),
-		ui.label({ text = common.statusText(state), fontSize = 15, fontWeight = "semibold", color = "on_surface" }),
-		ui.label({ text = noctalia.tr(hintKey), fontSize = 12, color = "on_surface_variant", textAlign = "center", maxLines = 4, maxWidth = 320 }),
+		ui.column({ width = 72, height = 72, radius = 36, fill = WELL, align = "center", justify = "center" }, {
+			ui.glyph({ name = s == "bluetooth_off" and "bluetooth-off" or "device-airpods", size = 34, color = QUIET }),
+		}),
+		ui.label({ text = common.statusText(state), fontSize = 16, fontWeight = "semibold", color = "on_surface" }),
+		ui.label({ text = noctalia.tr(hintKey), fontSize = 13, color = QUIET, textAlign = "center", maxLines = 4, maxWidth = 320 }),
 	}
 	if type(state.error) == "string" and state.error ~= "" then
 		table.insert(children, ui.label({ text = state.error, fontSize = 11, color = "error", textAlign = "center", maxLines = 3, maxWidth = 320 }))
@@ -598,14 +600,14 @@ local function disconnectedBody()
 		table.insert(children, ui.button({
 			text = noctalia.tr("panel.retry"),
 			glyph = "refresh",
-			variant = "outline",
+			variant = "primary",
 			controlSize = "sm",
 			onClick = function()
 				common.send("reconnect")
 			end,
 		}))
 	end
-	return card(children, { align = "center", padding = 24, gap = 10 })
+	return card(children, { align = "center", padding = 28, gap = 12 })
 end
 
 -- ── render ─────────────────────────────────────────────────────────────────
