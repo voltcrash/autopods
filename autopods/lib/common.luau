@@ -145,6 +145,21 @@ function M.heartRange(history)
 	return low, high
 end
 
+-- What the heart rate sensor is doing, or how old its last reading is.
+function M.heartStatus(h)
+	if h.status ~= "resting" or type(h.at) ~= "number" then
+		return noctalia.tr("heart." .. (h.status == "resting" and "measuring" or h.status))
+	end
+	local minutes = math.max(math.floor((os.time() - h.at) / 60), 0)
+	if minutes < 1 then
+		return noctalia.tr("heart.just_now")
+	end
+	if minutes < 60 then
+		return noctalia.tr("heart.minutes_ago", { n = minutes })
+	end
+	return noctalia.tr("heart.hours_ago", { n = math.floor(minutes / 60) })
+end
+
 function M.isConnected(state)
 	return type(state) == "table" and state.connected == true
 end
