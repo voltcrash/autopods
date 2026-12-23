@@ -286,14 +286,13 @@ local function cycleTile(mode, cycle)
 	return ui.column({
 		key = "cycle-" .. mode,
 		flexGrow = 1,
+		minWidth = 74,
 		gap = 4,
-		paddingV = 6,
+		paddingV = 8,
 		paddingH = 2,
-		radius = 10,
+		radius = 12,
 		align = "center",
-		fill = included and "secondary_container" or "surface_container_highest/0.0",
-		border = included and "secondary_container" or "outline_variant",
-		borderWidth = 1,
+		fill = included and TINT or WELL,
 		tooltip = noctalia.tr(included and "panel.cycle_remove" or "panel.cycle_add"),
 		onClick = function()
 			local nextCycle = {}
@@ -316,8 +315,14 @@ local function cycleTile(mode, cycle)
 			end
 		end,
 	}, {
-		ui.glyph({ name = included and "circle-check" or common.modeGlyph(mode), size = 16, color = included and "on_secondary_container" or "on_surface_variant" }),
-		ui.label({ text = noctalia.tr("mode_short." .. mode), fontSize = 10, color = included and "on_secondary_container" or "on_surface_variant", maxLines = 1 }),
+		ui.glyph({ name = common.modeGlyph(mode), size = 16, color = included and "primary" or QUIET }),
+		ui.label({
+			text = noctalia.tr("mode_short." .. mode),
+			fontSize = 11,
+			fontWeight = included and "semibold" or "normal",
+			color = included and "primary" or QUIET,
+			maxLines = 1,
+		}),
 	})
 end
 
