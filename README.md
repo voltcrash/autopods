@@ -6,7 +6,7 @@
 
 Native AirPods management for the Noctalia desktop shell on Linux. View battery levels, switch listening modes, customize stem controls, and keep high-quality stereo audio while apps use your microphone—all from your status bar and Control Center.
 
-**Zero setup friction:** no compiling, no root access, and no BlueZ configuration edits required.
+**Zero setup friction:** no compiling, no root access, and no BlueZ configuration edits required. Only [sharing the AirPods with an iPhone](#share-them-with-an-iphone) needs one, if you want it.
 
 ---
 
@@ -20,7 +20,7 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 - **Listening Modes & Audio** — Switch between Off, Transparency, Adaptive, and Noise Cancellation, adjust Adaptive strength, and toggle Conversation Awareness, Personalized Volume, and One-Bud ANC.
 - **High-Quality Audio with Mic** — Keep AirPods in high-quality stereo while apps use your computer's microphone, with a live red mic indicator in the bar showing which app is recording.
 - **Controls & Accessibility** — Customize press-and-hold actions and cycle modes, stem volume swipe, press speed, hold duration, tone volume, case sounds, microphone selection, sleep detection, and optimized charge limit.
-- **Switching Between Devices** — Play something on your computer and your AirPods move over from your iPhone by themselves; stop, and the iPhone can have them again. Calls are never interrupted.
+- **Switching Between Devices** — Play something on your computer and your AirPods move over from your iPhone by themselves; stop, and the iPhone can have them again. With a one-time setup they stay connected to both and switch instantly.
 - **Heart Rate** — On AirPods with a heart rate sensor, see your live heart rate and the last two hours in the panel.
 - **Desktop Integration** — Auto-pause media when you remove an AirPod, rename your AirPods directly from the panel, Control Center shortcut tile, and full keybind/CLI support.
 
@@ -158,14 +158,36 @@ Whenever an app is actively recording, a **red mic indicator** appears next to t
 
 ## Switching Between Devices
 
-AirPods play from one device at a time here, so autopods moves them for you:
+autopods moves the AirPods between your computer and another device, such as your iPhone. There are two ways:
 
-- **To your computer:** start playback while you wear the AirPods on another device. Playback waits a few seconds for them to connect, and whatever plays on the other device is paused. A notification offers to **Move back**. During a call they stay where they are.
-- **To your iPhone:** just play something there. An iPhone can't take the AirPods while your computer holds them, so autopods lets go once your computer has been silent for 30 seconds. Until then the iPhone plays from its own speaker, and moves the sound to the AirPods when they are free. To not wait, press **Disconnect** in the panel.
+| | Out of the box | [Shared](#share-them-with-an-iphone) (one-time setup) |
+| --- | --- | --- |
+| **Connected to** | One device at a time | Both at once |
+| **Play on the computer** | They move here in about 5 seconds; playback waits for them | Instant |
+| **Play on the iPhone** | They move there once your computer has been silent for 30 seconds, or after **Disconnect** in the panel | Instant, and your computer pauses |
 
-While the AirPods are elsewhere, the panel shows what they are doing there and has a **Move here** button. Their settings and battery show up again when they are back.
+Out of the box, a notification offers to **Move back** after they moved here. In both cases autopods never connects them during a call on the other device. While they are elsewhere, the panel shows what they are doing there and has a **Move here** button.
 
 To recognize your AirPods while they are elsewhere, autopods needs the keys they hand over the first time they connect with the plugin running.
+
+### Share them with an iPhone
+
+AirPods stay connected to a second device only next to a computer that says it is made by Apple. That takes one line in BlueZ's settings, and pairing again, because AirPods remember what your computer said the first time:
+
+1. Tell other devices your computer is an Apple one, and restart Bluetooth:
+
+   ```sh
+   sudo cp /etc/bluetooth/main.conf /etc/bluetooth/main.conf.before-autopods
+   sudo sed -i '/^\[General\]/a DeviceID = bluetooth:004C:0000:0000' /etc/bluetooth/main.conf
+   sudo systemctl restart bluetooth
+   ```
+
+2. Remove the AirPods in your computer's Bluetooth menu. Your iPhone keeps them.
+3. Put them in the case with the lid open, start pairing (on AirPods Pro 3, double-tap the front of the case once; on older ones, hold the button on the back) and pair them with your computer again.
+
+From then on autopods joins them by itself, usually within 10 to 30 seconds of you wearing them with the iPhone. If you pick the AirPods on the iPhone while only your computer has them, they leave your computer for a moment until autopods joins again. **Disconnect** in the panel keeps them away until you play something here or press **Move here**.
+
+This makes your computer look like an Apple device to every Bluetooth device, not just to AirPods. To undo it, put the copy of `main.conf` back, restart Bluetooth and pair the AirPods again.
 
 ## Configuration
 
@@ -178,7 +200,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | **Low battery notification** | `On` | Send a desktop notification when an AirPod drops to 15% |
 | **Show mode changes on screen** | `On` | Display an on-screen popup (OSD) when cycling listening modes |
 | **Move the AirPods here when you play something** | `On` | Connect AirPods you wear on another device when playback starts here, and pause what plays there; never during a call |
-| **Let the AirPods go after silence (seconds)** | `30` | Disconnect the AirPods after this long without sound from your computer, so an iPhone can take them (`0` = never) |
+| **Let the AirPods go after silence (seconds)** | `30` | Disconnect the AirPods after this long without sound from your computer, so an iPhone can take them (`0` = never). Not used while they are [shared](#share-them-with-an-iphone) |
 | **Bar: Show battery** | `On` | Show the lowest AirPod battery percentage next to the bar icon |
 | **Bar: Show listening mode** | `Off` | Show the active listening-mode icon next to the bar icon |
 | **Bar: Hide when disconnected** | `Off` | Hide the widget from the bar when no AirPods are connected |
@@ -191,8 +213,6 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
 - **How often is my heart rate measured, and who sees it?**
   With **Heart rate sensing** on and an AirPod in your ear, the AirPods measure all the time while the panel is open, and for a few seconds every 5 minutes otherwise, because measuring uses their battery. A new measurement needs about 5 seconds to settle. The readings stay in the helper's memory: they are never written to disk or sent anywhere, and are gone when you turn sensing off or restart the shell.
-- **Why not stay connected to both, as with a Mac?**
-  AirPods only do that with computers that present an Apple Bluetooth vendor ID. That needs a root-owned BlueZ setting, and with recent AirPods firmware [the connection then drops again and again](https://github.com/librepods-org/librepods/issues/782). autopods moves the AirPods between your devices instead.
 - **Where does the plugin store local state?**
   Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/autopods/`. Delete this directory to reset saved state.
 - **Why aren't Hearing Aid or Loud Sound Reduction included?**
