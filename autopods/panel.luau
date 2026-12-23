@@ -410,11 +410,34 @@ local function audioSection()
 	return ui.column({ gap = 8 }, { sectionTitle("panel.audio"), group(rows) })
 end
 
+-- The last reading, whether the AirPods are measuring now, and the record.
+local function heartReading(h)
+	local live = h.status == "live"
+	local lost = h.status == "no_reading"
+	local known = type(h.bpm) == "number"
+	local children = {
+		ui.row({ align = "center", gap = 12 }, {
+			ui.row({ align = "end", gap = 5, flexGrow = 1 }, {
+				ui.label({ text = known and tostring(h.bpm) or "–", fontSize = 30, fontWeight = "bold", color = (live or not known) and "on_surface" or QUIET }),
+				ui.column({ paddingV = 5 }, { ui.label({ text = noctalia.tr("heart.unit"), fontSize = 12, color = QUIET }) }),
+			}),
+			ui.row({ align = "center", gap = 6, paddingV = 4, paddingH = 10, radius = 11, fill = live and TINT or (lost and "error/0.15" or WELL) }, {
+				ui.box({ width = 6, height = 6, radius = 3, fill = live and "primary" or (lost and "error" or QUIET) }),
+				ui.label({ text = common.heartStatus(h), fontSize = 12, color = live and "primary" or (lost and "error" or QUIET) }),
+			}),
+		}),
+	}
+	return ui.column({ key = "heart-reading", gap = 8 }, children)
+end
+
 local function heartSection()
 	if not common.supports(state, "heart_rate") then
 		return nil
 	end
 	local rows = { toggleRow("heart_rate", "settings_ui.heart_rate", "settings_ui.heart_rate_caption") }
+	if type(state.heart_rate) == "table" then
+		table.insert(rows, heartReading(state.heart_rate))
+	end
 	return ui.column({ gap = 8 }, { sectionTitle("panel.heart_rate"), group(rows) })
 end
 
