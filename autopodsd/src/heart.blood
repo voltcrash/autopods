@@ -119,3 +119,56 @@ pub fn command(sensor: u8, seq: u8, on: bool) -> [u8; 29] {
     out
 }
 
+// ── The record ───────────────────────────────────────────────────────────────
+
+/// Seconds one entry of the record covers, and how many there are: two hours.
+const SPAN: i64 = 300
+const SPANS: i64 = 24
+
+/// The lowest and the highest reading of one span. Spans count from 1970.
+struct Entry {
+    span: i64,
+    low: u8,
+    high: u8,
+}
+
+/// The readings of the last two hours, oldest first. Only ever kept in memory.
+pub struct Record {
+    entries: Vec<Entry>,
+    /// The last reading, and when it was taken in seconds since 1970.
+    last: Option<(u8, i64)>,
+}
+
+pub fn Record.new() -> Record { Record { entries: [], last: .None } }
+
+fn Record.add(mut r: Record, bpm: u8, at: i64) {
+    r.last = .Some((bpm, at))
+    let span = at / SPAN
+    let n = r.entries.len()
+    if n > 0 && r.entries[n - 1].span == span {
+        r.entries[n - 1].low = std.num.min(r.entries[n - 1].low, bpm)
+        r.entries[n - 1].high = std.num.max(r.entries[n - 1].high, bpm)
+        return
+    }
+    r.entries.push(Entry { span, low: bpm, high: bpm })
+    if r.entries.len() > SPANS.to_u64() { let _ = r.entries.remove(0) ?? return }
+}
+
+/// One item per span up to now: `[low, high]`, or null without a reading.
+fn Record.write(r: Record, mut w: std.json.Writer, now: i64) {
+    let newest = now / SPAN
+    w.begin_array()
+    for span in newest - SPANS + 1..newest + 1 {
+        let found = r.entries.find_index { e => e.span == span }
+        if found is .Some(i) {
+            w.begin_array()
+            w.u64(r.entries[i].low.to_u64())
+            w.u64(r.entries[i].high.to_u64())
+            w.end_array()
+        } else {
+            w.null()
+        }
+    }
+    w.end_array()
+}
+
