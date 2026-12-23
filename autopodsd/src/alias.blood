@@ -1,0 +1,74 @@
+/// Shows the AirPods under their new name on this computer. BlueZ only reads a new name from the
+/// AirPods when it next asks for it, so a rename also sets the device's alias.
+namespace alias
+
+const TIMEOUT_MS: u64 = 5000
+
+struct Job {
+    address: str,
+    name: str,
+}
+
+/// Renames one at a time, in order. For each address the newest name wins over one still waiting.
+pub struct Aliases {
+    waiting: Vec<Job>,
+    current: Option<Job>,
+    /// Answers the current job still expects, and whether all so far were good.
+    left: u64,
+    ok: bool,
+}
+
+pub fn Aliases.new() -> Aliases { Aliases { waiting: [], current: .None, left: 0, ok: true } }
+
+/// Names the AirPods at `address` once BlueZ gets to it.
+pub fn Aliases.queue(mut a: Aliases, address: str, name: str) {
+    a.waiting.retain { job => job.address != address }
+    a.waiting.push(Job { address: address.clone(), name: name.clone() })
+}
+
+/// Starts the next job, unless one is running.
+pub fn Aliases.start(mut a: Aliases, mut r: requests.Requests) needs { sys.C, std.sys.Clock, std.sys.Env } {
+    if a.current is .Some(_) { return }
+    let .Some(job) = a.waiting.try_remove(0) else { return }
+    a.current = .Some(job)
+    r.ask(bluez.get_objects(), .AliasObjects, TIMEOUT_MS)
+}
+
+fn Aliases.finish(mut a: Aliases, ok: bool) needs { std.sys.Stdio } {
+    a.current = .None
+    if !ok { util.log("renamed the AirPods, but BlueZ still shows the old name until they reconnect") }
+}
+
+fn set_alias(path: str, name: str) -> dbus.Message {
+    let body = dbus.Encoder.new()
+    body.text(bluez.DEVICE)
+    body.text("Alias")
+    body.signature("s")
+    body.text(name)
+    dbus.Message.call(bluez.NAME, path, "org.freedesktop.DBus.Properties", "Set").with("ssv", body)
+}
+
+/// BlueZ listed its objects: set the alias on each that is these AirPods, one per adapter.
+pub fn Aliases.on_objects(mut a: Aliases, answer: requests.Answer, mut r: requests.Requests) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let paths: Vec<str> = []
+    let name = ""
+    if a.current is .Some(job) {
+        name = job.name.clone()
+        if answer.reply is .Some(m) { paths = bluez.device_paths(bluez.objects(m), job.address) }
+    }
+    if paths.is_empty() {
+        a.finish(false)
+        return
+    }
+    a.left = paths.len()
+    a.ok = true
+    for path in paths { r.ask(set_alias(path, name), .AliasSet, TIMEOUT_MS) }
+}
+
+/// BlueZ answered one of the renames.
+pub fn Aliases.on_set(mut a: Aliases, answer: requests.Answer) needs { std.sys.Stdio } {
+    if a.left == 0 { return }
+    a.left -= 1
+    if answer.reply is .None { a.ok = false }
+    if a.left == 0 { a.finish(a.ok) }
+}
