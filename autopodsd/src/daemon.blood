@@ -449,6 +449,7 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
             "cycle" => control.done_with("mode", d.session.cycle()?),
             "set" => d.set(request.args)?,
             "rename" => d.rename(request.args)?,
+            "heart_rate" => d.watch_heart()?,
             "settings" => {
                 let w = control.ok_writer(false)
                 w.key("settings")
@@ -491,6 +492,17 @@ fn Daemon.rename(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System 
     d.session.alias_asked = .Some(name.clone())
     d.aliases.queue(address, name)
     control.done_with("name", name)
+}
+
+/// Measures without a break for a while, for a panel that shows it.
+fn Daemon.watch_heart(mut d: Daemon) -> control.Reply needs { System } fails { proto.Error } {
+    if d.session.heart_rate_on() != Option.Some(true) { fail proto.usage("Heart rate sensing is off") }
+    d.heart.watch(sys.now())
+    let _ = d.sync_heart()
+    let w = control.ok_writer(true)
+    w.key("heart_rate")
+    d.heart.write(mut w, d.session.worn(), wall())
+    control.finish(w, true)
 }
 
 fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails { proto.Error } {
