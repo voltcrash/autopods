@@ -410,6 +410,39 @@ local function audioSection()
 	return ui.column({ gap = 8 }, { sectionTitle("panel.audio"), group(rows) })
 end
 
+-- Two hours of heart rate, a bar per five minutes from its lowest to its highest
+-- reading. Dots are times without one.
+local CHART = 48
+
+local function heartChart(history, live)
+	local low, high = common.heartRange(history)
+	if low == nil then
+		return nil
+	end
+	-- At least 30 BPM from bottom to top, so a steady pulse doesn't look wild.
+	local pad = math.max((30 - (high - low)) / 2, 4)
+	local bottom, scale = low - pad, CHART / (high - low + 2 * pad)
+	local bars = {}
+	for i = 1, #history do
+		local range = history[i]
+		local isRange = type(range) == "table"
+		local height = isRange and math.max((range[2] - range[1]) * scale, 7) or 3
+		local below = isRange and ((range[1] + range[2]) / 2 - bottom) * scale - height / 2 or 0
+		local newest = live and i == #history
+		table.insert(bars, ui.column({ key = "beat-" .. i, flexGrow = 1, height = CHART, align = "center", gap = 0 }, {
+			ui.box({ width = 1, height = math.max(CHART - below - height, 0), fill = "on_surface/0.0" }),
+			ui.box({ width = isRange and 7 or 3, height = height, radius = isRange and 3.5 or 1.5, fill = isRange and (newest and "primary" or "primary/0.5") or TRACK }),
+		}))
+	end
+	return ui.column({ gap = 6 }, {
+		ui.row({ gap = 0 }, bars),
+		ui.row({}, {
+			ui.label({ text = noctalia.tr("heart.history"), fontSize = 11, color = QUIET, flexGrow = 1 }),
+			ui.label({ text = low == high and noctalia.tr("heart.bpm", { bpm = low }) or noctalia.tr("heart.range", { low = low, high = high }), fontSize = 11, color = QUIET }),
+		}),
+	})
+end
+
 -- The last reading, whether the AirPods are measuring now, and the record.
 local function heartReading(h)
 	local live = h.status == "live"
@@ -429,6 +462,10 @@ local function heartReading(h)
 	}
 	if lost then
 		table.insert(children, ui.label({ text = noctalia.tr("heart.no_reading_hint"), fontSize = 12, color = QUIET, maxLines = 2 }))
+	end
+	local chart = heartChart(h.history or {}, live)
+	if chart ~= nil then
+		table.insert(children, chart)
 	end
 	return ui.column({ key = "heart-reading", gap = 8 }, children)
 end
