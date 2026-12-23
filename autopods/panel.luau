@@ -21,11 +21,8 @@ local TINT = "primary/0.16"
 -- ── small builders ─────────────────────────────────────────────────────────
 
 local function sectionTitle(key)
-	return ui.label({
-		text = noctalia.tr(key),
-		fontSize = 12,
-		fontWeight = "semibold",
-		color = "on_surface_variant",
+	return ui.row({ paddingH = 4 }, {
+		ui.label({ text = noctalia.tr(key), fontSize = 13, fontWeight = "semibold", color = "on_surface" }),
 	})
 end
 
