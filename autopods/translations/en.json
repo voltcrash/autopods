@@ -96,7 +96,11 @@
   },
   "notify": {
     "low_battery_body": "{name} is at {level}%.",
-    "low_battery_title": "AirPods battery low"
+    "low_battery_title": "AirPods battery low",
+    "move_back": "Move back",
+    "moved_body": "They were connected to another device.",
+    "moved_body_playing": "What played on the other device is paused.",
+    "moved_title": "AirPods moved here"
   },
   "panel": {
     "about": "About",

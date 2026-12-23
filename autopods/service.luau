@@ -182,6 +182,12 @@ local function finishMove(s, now)
 		end
 		wasPlaying = true -- our own start is no reason to look for them again
 	end
+	if s.connected and done.from ~= "none" then
+		noctalia.notify(noctalia.tr("notify.moved_title"), noctalia.tr(done.from == "music" and "notify.moved_body_playing" or "notify.moved_body"), {
+			actions = { { id = "back", label = noctalia.tr("notify.move_back") } },
+			onAction = "onMoveBack",
+		})
+	end
 end
 
 local function watchPlayback(now)
@@ -199,6 +205,23 @@ local function watchPlayback(now)
 		-- Whole seconds, like the helper's times.
 		takeSince = now - now % 1000
 		run({ "locate" })
+	end
+end
+
+-- Lets another device have the AirPods. What plays here would go on from the
+-- speakers, so it is paused first.
+local function letGo()
+	local audio = state.audio
+	local player = noctalia.mediaPlayer()
+	if type(audio) == "table" and audio.playing == true and player ~= nil and player.status == "Playing" then
+		media(player.busName, "Pause")
+	end
+	run({ "release" })
+end
+
+function onMoveBack(_id)
+	if common.isConnected(state) then
+		letGo()
 	end
 end
 
