@@ -228,13 +228,14 @@ function onMoveBack(_id)
 end
 
 -- An iPhone only gets the AirPods once this computer lets go of them, so do that
--- when it has nothing to play. Not while they are out of the ears, or playback
--- waits for one to be put back in.
+-- when it has nothing to play. One in an ear is enough: taking the other out
+-- pauses playback here, and may be how someone listens to the iPhone. Not while
+-- both are out, so playback can go on when they are put back in.
 local function watchSilence(now)
 	local seconds = tonumber(noctalia.getConfig("release_after")) or 0
 	local audio = state.audio
 	local quiet = common.isConnected(state) and type(audio) == "table" and audio.playing == false and #common.recording(state) == 0
-	if seconds <= 0 or not quiet or wasPlaying or move ~= nil or pausedPlayer ~= nil or countInEar(state) == 0 then
+	if seconds <= 0 or not quiet or wasPlaying or move ~= nil or countInEar(state) == 0 then
 		silentSince = nil
 		return
 	end
