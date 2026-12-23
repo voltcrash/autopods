@@ -404,13 +404,81 @@ local function audioSection()
 	if common.supports(state, "in_case_tone") then
 		table.insert(rows, toggleRow("in_case_tone", "settings_ui.in_case_tone", "settings_ui.in_case_tone_caption"))
 	end
-	if common.supports(state, "heart_rate") then
-		table.insert(rows, toggleRow("heart_rate", "settings_ui.heart_rate", "settings_ui.heart_rate_caption"))
-	end
 	if #rows == 0 then
 		return nil
 	end
 	return ui.column({ gap = 8 }, { sectionTitle("panel.audio"), group(rows) })
+end
+
+-- Two hours of heart rate, a bar per five minutes from its lowest to its highest
+-- reading. Dots are times without one.
+local CHART = 48
+
+local function heartChart(history, live)
+	local low, high = common.heartRange(history)
+	if low == nil then
+		return nil
+	end
+	-- At least 30 BPM from bottom to top, so a steady pulse doesn't look wild.
+	local pad = math.max((30 - (high - low)) / 2, 4)
+	local bottom, scale = low - pad, CHART / (high - low + 2 * pad)
+	local bars = {}
+	for i = 1, #history do
+		local range = history[i]
+		local isRange = type(range) == "table"
+		local height = isRange and math.max((range[2] - range[1]) * scale, 7) or 3
+		local below = isRange and ((range[1] + range[2]) / 2 - bottom) * scale - height / 2 or 0
+		local newest = live and i == #history
+		table.insert(bars, ui.column({ key = "beat-" .. i, flexGrow = 1, height = CHART, align = "center", gap = 0 }, {
+			ui.box({ width = 1, height = math.max(CHART - below - height, 0), fill = "on_surface/0.0" }),
+			ui.box({ width = isRange and 7 or 3, height = height, radius = isRange and 3.5 or 1.5, fill = isRange and (newest and "primary" or "primary/0.5") or TRACK }),
+		}))
+	end
+	return ui.column({ gap = 6 }, {
+		ui.row({ gap = 0 }, bars),
+		ui.row({}, {
+			ui.label({ text = noctalia.tr("heart.history"), fontSize = 11, color = QUIET, flexGrow = 1 }),
+			ui.label({ text = low == high and noctalia.tr("heart.bpm", { bpm = low }) or noctalia.tr("heart.range", { low = low, high = high }), fontSize = 11, color = QUIET }),
+		}),
+	})
+end
+
+-- The last reading, whether the AirPods are measuring now, and the record.
+local function heartReading(h)
+	local live = h.status == "live"
+	local lost = h.status == "no_reading"
+	local known = type(h.bpm) == "number"
+	local children = {
+		ui.row({ align = "center", gap = 12 }, {
+			ui.row({ align = "end", gap = 5, flexGrow = 1 }, {
+				ui.label({ text = known and tostring(h.bpm) or "–", fontSize = 30, fontWeight = "bold", color = (live or not known) and "on_surface" or QUIET }),
+				ui.column({ paddingV = 5 }, { ui.label({ text = noctalia.tr("heart.unit"), fontSize = 12, color = QUIET }) }),
+			}),
+			ui.row({ align = "center", gap = 6, paddingV = 4, paddingH = 10, radius = 11, fill = live and TINT or (lost and "error/0.15" or WELL) }, {
+				ui.box({ width = 6, height = 6, radius = 3, fill = live and "primary" or (lost and "error" or QUIET) }),
+				ui.label({ text = common.heartStatus(h), fontSize = 12, color = live and "primary" or (lost and "error" or QUIET) }),
+			}),
+		}),
+	}
+	if lost then
+		table.insert(children, ui.label({ text = noctalia.tr("heart.no_reading_hint"), fontSize = 12, color = QUIET, maxLines = 2 }))
+	end
+	local chart = heartChart(h.history or {}, live)
+	if chart ~= nil then
+		table.insert(children, chart)
+	end
+	return ui.column({ key = "heart-reading", gap = 8 }, children)
+end
+
+local function heartSection()
+	if not common.supports(state, "heart_rate") then
+		return nil
+	end
+	local rows = { toggleRow("heart_rate", "settings_ui.heart_rate", "settings_ui.heart_rate_caption") }
+	if type(state.heart_rate) == "table" then
+		table.insert(rows, heartReading(state.heart_rate))
+	end
+	return ui.column({ gap = 8 }, { sectionTitle("panel.heart_rate"), group(rows) })
 end
 
 -- Bluetooth audio link (from PipeWire): high-quality A2DP or headset mode, and
@@ -644,6 +712,10 @@ function render()
 		if common.supports(state, "listening_mode") then
 			table.insert(body, listeningSection())
 		end
+		local pulse = heartSection()
+		if pulse ~= nil then
+			table.insert(body, pulse)
+		end
 		-- Not ipairs over a literal: a nil section would hide the ones after it.
 		local link, audio, controls = audioLinkSection(), audioSection(), controlsSection()
 		if link ~= nil then
@@ -695,7 +767,21 @@ noctalia.state.watch(common.STATE_KEY, function(value)
 	end
 end)
 
+-- While someone looks, the helper measures without a break. A request lasts 20
+-- seconds, and ticks stop when the panel closes.
+panel.setWantsSecondTicks(true)
+local watchedAt = 0
+
+function update()
+	local now = noctalia.nowMs()
+	if common.isConnected(state) and type(state.heart_rate) == "table" and now - watchedAt >= 10000 then
+		watchedAt = now
+		common.send("heart_rate")
+	end
+end
+
 function onOpen(_context)
+	watchedAt = 0
 	state = noctalia.state.get(common.STATE_KEY) or state
 	strengthDraft = nil
 	toneDraft = nil

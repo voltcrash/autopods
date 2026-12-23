@@ -204,6 +204,15 @@ pub fn Session.handshake_again(s: Session) needs { sys.C } fails { std.os.Errno 
 /// Whether either bud is in the case.
 pub fn Session.bud_in_case(s: Session) -> bool { s.ears.0 == .Case || s.ears.1 == .Case }
 
+/// Whether a bud is in an ear.
+pub fn Session.worn(s: Session) -> bool { s.ears.0 == .In || s.ears.1 == .In }
+
+/// Whether heart rate sensing is on. Nothing on AirPods that don't have it.
+pub fn Session.heart_rate_on(s: Session) -> Option<bool> {
+    if s.values.get("heart_rate") is .Some(v) { if v is .Bool { on } { return .Some(on) } }
+    .None
+}
+
 /// The lowest level the buds (or the headset) report, as the bar shows.
 pub fn Session.lowest_level(s: Session) -> Option<u8> {
     let lowest: Option<u8> = .None

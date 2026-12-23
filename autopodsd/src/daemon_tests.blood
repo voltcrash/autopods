@@ -373,6 +373,38 @@ test "the system gets the lowest bud level" {
     }
 }
 
+test "heart rate readings show while sensing is on" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        s.d.emit(true)
+        assert shown("heart_rate")? == "null"
+        assert s.error("heart_rate") == "Heart rate sensing is off"
+        s.send("040004000900 30 01000000")?
+        s.d.step()
+        s.d.work()
+        assert shown("heart_rate.status")? == "\"not_worn\"" && proto.sent(s.pods).is_empty()
+        s.send("040004000600 00 01")?
+        s.d.step()
+        s.d.work()
+        assert proto.sent(s.pods).len() == 1 && shown("heart_rate.status")? == "\"measuring\""
+        let _ = sys.send_now(s.pods, heart.listed()?.view_of())?
+        let _ = sys.send_now(s.pods, heart.measured("5d", "a5")?.view_of())?
+        s.d.step()
+        assert proto.sent(s.pods).len() == 1
+        assert shown("heart_rate.status")? == "\"live\"" && shown("heart_rate.bpm")? == "93"
+        assert s.ask("heart_rate").starts_with("{\"ok\":true,\"changed\":true,\"heart_rate\":{\"status\":\"live\",\"bpm\":93,")
+        // Off: the sensor stops and the readings are gone.
+        assert s.ask("set heart_rate off") == "{\"ok\":true,\"changed\":true}"
+        s.d.emit(false)
+        s.d.work()
+        assert proto.sent(s.pods).len() == 2 && shown("heart_rate")? == "null"
+        assert s.ask("set heart_rate on") == "{\"ok\":true,\"changed\":true}"
+        s.d.emit(false)
+        assert shown("heart_rate.bpm")? == "null"
+        s.end()?
+    }
+}
+
 // ── Finding the AirPods ──────────────────────────────────────────────────────
 
 /// Answers BlueZ's next `GetManagedObjects`.

@@ -47,6 +47,7 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `client.blood` | `autopodsd <command>` |
 | `proto.blood` | AAP packets and the session state |
 | `settings.blood` | The settings, listening modes and models AAP knows |
+| `heart.blood` | Heart rate: the sensor packets, when to measure, and the last two hours |
 | `store.blood` | What is remembered between runs |
 | `l2cap.blood` | The Bluetooth L2CAP socket |
 | `dbus.blood`, `bus.blood` | D-Bus messages, and the connection to the system bus |

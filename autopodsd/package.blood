@@ -27,6 +27,7 @@ Package {
             "recv",
             "rename",
             "send",
+            "setsockopt",
             "signalfd",
             "sigprocmask",
             "socket",

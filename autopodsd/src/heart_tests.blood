@@ -1,0 +1,203 @@
+namespace heart
+
+/// Sensor packets as AirPods Pro 3 send them.
+fn sensor_packet(body: str) -> std.bytes.Bytes fails { std.Malformed } {
+    let message = proto.packet(body)?
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(SENSOR)
+    out.push_u16_le(message.len().to_u16())
+    out.push_bytes(message.view_of())
+    out
+}
+
+/// A measurement by sensor 20: beats per minute and how sure it is, in hex.
+pub fn measured(bpm: str, sure: str) -> std.bytes.Bytes fails { std.Malformed } {
+    sensor_packet("08 27 10 01 3a 16 08 14 1a 12 01 $bpm $sure 04 00 02 68 84 94 45 15 06 00 00 00 20 00 00")?
+}
+
+/// The list naming sensor 20, shortened: 19 is another one, "HostLibHID".
+pub fn listed() -> std.bytes.Bytes fails { std.Malformed } {
+    let name = "4865617274526174655365727669636500"
+    sensor_packet("08 23 10 01 2a 0f 08 13 12 0b 486f73744c696248494400 2a 15 08 14 12 11 $name")?
+}
+
+test "the sensor's number comes from the list" {
+    assert read(listed()?.view_of(), .None) == Event.Sensor { id: 20 }
+    // Other sensors' lists say nothing.
+    assert read(sensor_packet("08 23 10 01 2a 0f 08 13 12 0b 486f73744c696248494400")?.view_of(), .None) == Event.None
+}
+
+test "only sure readings count" {
+    let known = Option<u8>.Some(20)
+    assert read(measured("5d", "a5")?.view_of(), known) == Event.Reading { bpm: 93 }
+    // The first ones after a start.
+    assert read(measured("a9", "14")?.view_of(), known) == Event.Unsure
+    assert read(measured("00", "eb")?.view_of(), known) == Event.Unsure
+    // Another sensor, or one not known yet.
+    assert read(measured("5d", "a5")?.view_of(), .Some(19)) == Event.None
+    assert read(measured("5d", "a5")?.view_of(), .None) == Event.None
+}
+
+test "damaged packets say nothing" {
+    let whole = measured("5d", "a5")?
+    for n in 0..whole.len() { assert read(whole.view_of()[..n], .Some(20)) == Event.None }
+    let list = listed()?
+    for n in 0..list.len() { assert read(list.view_of()[..n], .None) == Event.None }
+    // A length that never ends, and a field type that isn't used.
+    assert read(sensor_packet("3a ff ff ff ff ff ff ff ff ff ff")?.view_of(), .Some(20)) == Event.None
+    assert read(sensor_packet("3d 01 02 03 04")?.view_of(), .Some(20)) == Event.None
+}
+
+test "start and stop commands" {
+    assert command(20, 7, true) == proto.packet("040004001700 00001000 1100 0807 1002 420b 0814 1002 1a05 01 40420f00")?.view_of()
+    assert command(20, 8, false) == proto.packet("040004001700 00001000 1100 0808 1002 420b 0814 1002 1a05 01 00000000")?.view_of()
+}
+
+// ── The monitor ──────────────────────────────────────────────────────────────
+
+const T: u64 = 1000 * sys.SEC
+const WALL: i64 = 1_700_000_100 // the start of a span
+
+/// A monitor on one end of a channel and the AirPods on the other.
+struct Worn {
+    m: Monitor,
+    fd: i32,
+    pods: i32,
+}
+
+fn worn() -> Worn needs { sys.C } fails { std.os.Errno } {
+    let p = sys.pair(sys.SOCK_SEQPACKET)?
+    let m = Monitor.new()
+    m.connected("a")
+    Worn { m, fd: p.0, pods: p.1 }
+}
+
+/// What the AirPods were told since the last call: "list", "on" or "off".
+fn Worn.told(s: Worn) -> str needs { sys.C } {
+    let out: Vec<str> = []
+    for hex in proto.sent(s.pods) {
+        let word: str = if hex.ends_with("2200") { "list" } else if hex.ends_with("40420f00") { "on" } else if hex.ends_with("0100000000") { "off" } else { hex }
+        out.push(word.clone())
+    }
+    std.text.join(out, " ")
+}
+
+fn Worn.sync(mut s: Worn, now: u64) needs { sys.C } { s.m.sync(s.fd, true, now) }
+
+fn Worn.get(mut s: Worn, packet: std.bytes.Bytes, now: u64) -> bool needs { sys.C } {
+    s.m.handle(packet.view_of(), s.fd, now, WALL)
+}
+
+fn Worn.end(mut s: Worn) needs { sys.C } {
+    sys.close(mut s.fd)
+    sys.close(mut s.pods)
+}
+
+test "a check takes a few readings and rests" {
+    provide { sys.C } {
+        let s = worn()?
+        s.sync(T)
+        assert s.told() == "list" && s.m.status(true) == "measuring"
+        assert !s.get(listed()?, T)
+        assert s.told() == "on"
+        // Unsure readings aren't shown.
+        assert !s.get(measured("a9", "14")?, T) && s.m.status(true) == "measuring"
+        for i in 0..CHECK_READINGS {
+            s.sync(T + i * sys.SEC)
+            assert s.told() == ""
+            assert s.get(measured("5d", "a5")?, T + i * sys.SEC) && s.m.status(true) == "live"
+        }
+        let done = T + CHECK_READINGS * sys.SEC
+        s.sync(done)
+        assert s.told() == "off" && s.m.status(true) == "resting"
+        assert s.m.next_deadline(done + 1000 * sys.SEC) == done + CHECK_EVERY
+        s.sync(done + CHECK_EVERY - 1)
+        assert s.told() == ""
+        // The sensor's number is known by now.
+        s.sync(done + CHECK_EVERY)
+        assert s.told() == "on"
+        s.end()
+    }
+}
+
+test "it measures without a break while watched" {
+    provide { sys.C } {
+        let s = worn()?
+        s.sync(T)
+        let _ = s.get(listed()?, T)
+        s.m.watch(T)
+        for i in 0..19 { let _ = s.get(measured("5d", "a5")?, T + i * sys.SEC) }
+        s.sync(T + 19 * sys.SEC)
+        assert s.told() == "list on" && s.m.next_deadline(T + 100 * sys.SEC) == T + WATCH
+        s.sync(T + WATCH)
+        assert s.told() == "off"
+        // Watched again: it doesn't wait for the next check.
+        s.m.watch(T + WATCH)
+        s.sync(T + WATCH)
+        assert s.told() == "on"
+        s.end()
+    }
+}
+
+test "a miss is shown, and tried again at once only while watched" {
+    provide { sys.C } {
+        let s = worn()?
+        s.sync(T)
+        let _ = s.get(listed()?, T)
+        let _ = s.told()
+        s.sync(T + PATIENCE)
+        assert s.told() == "off" && s.m.status(true) == "no_reading"
+        s.sync(T + PATIENCE + sys.SEC)
+        assert s.told() == ""
+        s.m.watch(T + 30 * sys.SEC)
+        s.sync(T + 30 * sys.SEC)
+        assert s.told() == "list" && s.m.status(true) == "no_reading"
+        let _ = s.get(listed()?, T + 30 * sys.SEC)
+        assert s.get(measured("5d", "a5")?, T + 31 * sys.SEC) && s.m.status(true) == "live"
+        s.end()
+    }
+}
+
+test "it stops when the AirPods come out, and starts when they go back in" {
+    provide { sys.C } {
+        let s = worn()?
+        s.sync(T)
+        let _ = s.get(listed()?, T)
+        let _ = s.told()
+        s.m.sync(s.fd, false, T + sys.SEC)
+        assert s.told() == "off" && s.m.status(false) == "not_worn"
+        // A reading still on its way doesn't count.
+        assert !s.get(measured("5d", "a5")?, T + sys.SEC)
+        s.m.sync(s.fd, false, T + 2 * sys.SEC)
+        assert s.told() == ""
+        s.sync(T + 3 * sys.SEC)
+        assert s.told() == "on"
+        s.end()
+    }
+}
+
+fn Monitor.shown(m: Monitor, wall: i64) -> str {
+    let w = std.json.Writer.new()
+    m.write(mut w, true, wall)
+    w.finish()
+}
+
+test "the record keeps the range of each five minutes for two hours" {
+    let m = Monitor.new()
+    m.connected("a")
+    let none = std.text.join(["null" for _ in 0..23], ",")
+    assert m.shown(WALL) == "{\"status\":\"resting\",\"bpm\":null,\"at\":null,\"history\":[$none,null]}"
+    for bpm in [80u8, 72, 91] { m.record.add(bpm, WALL + 65) }
+    assert m.shown(WALL + 70) == "{\"status\":\"resting\",\"bpm\":91,\"at\":${WALL + 60},\"history\":[$none,[72,91]]}"
+    m.record.add(60, WALL + 2 * SPAN)
+    assert m.shown(WALL + 2 * SPAN).ends_with(",[72,91],null,[60,60]]}")
+    assert m.shown(WALL + 23 * SPAN).contains("\"history\":[[72,91],null,[60,60],null")
+    assert m.shown(WALL + 24 * SPAN).contains("\"history\":[null,[60,60],null")
+    for i in 3i64..60 { m.record.add(70, WALL + i * SPAN) }
+    assert m.record.entries.len() == SPANS.to_u64()
+    // The same AirPods again keep it, others don't get it.
+    m.connected("a")
+    assert m.record.last is .Some(_)
+    m.connected("b")
+    assert m.record.last is .None && m.record.entries.is_empty()
+}

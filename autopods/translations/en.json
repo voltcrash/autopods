@@ -40,6 +40,20 @@
   "errors": {
     "command_failed": "The AirPods did not accept that change"
   },
+  "heart": {
+    "bpm": "{bpm} BPM",
+    "history": "Last 2 hours",
+    "hours_ago": "{n} h ago",
+    "just_now": "Just now",
+    "live": "Live",
+    "measuring": "Measuring…",
+    "minutes_ago": "{n} min ago",
+    "no_reading": "No reading",
+    "no_reading_hint": "The AirPods can't find your pulse. Adjust the fit; it tries again by itself.",
+    "not_worn": "Not in your ear",
+    "range": "{low}–{high} BPM",
+    "unit": "BPM"
+  },
   "hint": {
     "bluetooth_off": "Turn Bluetooth on and connect your AirPods.",
     "connecting": "Connecting to your AirPods. Keep them out of the case and nearby.",
@@ -91,6 +105,7 @@
     "controls": "Controls",
     "cycle_add": "Add to the press-and-hold cycle",
     "cycle_remove": "Remove from the press-and-hold cycle",
+    "heart_rate": "Heart rate",
     "listening_mode": "Listening mode",
     "more": "More settings",
     "retry": "Reconnect",
@@ -140,7 +155,7 @@
     "ear_detection": "Automatic ear detection",
     "ear_detection_caption": "Route audio to the AirPods only while they are in your ears.",
     "heart_rate": "Heart rate sensing",
-    "heart_rate_caption": "Let the AirPods measure your heart rate during workouts.",
+    "heart_rate_caption": "Measures all the time while this panel is open, and for a few seconds every 5 minutes otherwise. Uses some of the AirPods' battery.",
     "hold_left": "Press and hold left",
     "hold_right": "Press and hold right",
     "in_case_tone": "Case sounds",

@@ -19,7 +19,8 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 - **Battery & Status** — Live battery levels for left bud, right bud, and charging case, ear detection, low-battery notifications, and system-wide battery reporting (Bluetooth menus & UPower).
 - **Listening Modes & Audio** — Switch between Off, Transparency, Adaptive, and Noise Cancellation, adjust Adaptive strength, and toggle Conversation Awareness, Personalized Volume, and One-Bud ANC.
 - **High-Quality Audio with Mic** — Keep AirPods in high-quality stereo while apps use your computer's microphone, with a live red mic indicator in the bar showing which app is recording.
-- **Controls & Accessibility** — Customize press-and-hold actions and cycle modes, stem volume swipe, press speed, hold duration, tone volume, case sounds, microphone selection, sleep detection, heart rate sensing, and optimized charge limit.
+- **Controls & Accessibility** — Customize press-and-hold actions and cycle modes, stem volume swipe, press speed, hold duration, tone volume, case sounds, microphone selection, sleep detection, and optimized charge limit.
+- **Heart Rate** — On AirPods with a heart rate sensor, see your live heart rate and the last two hours in the panel.
 - **Desktop Integration** — Auto-pause media when you remove an AirPod, rename your AirPods directly from the panel, Control Center shortcut tile, and full keybind/CLI support.
 
 > The panel automatically adapts to your connected AirPods model and only displays settings your hardware supports.
@@ -122,6 +123,7 @@ autopods/bin/autopodsd status
 autopods/bin/autopodsd mode transparency
 autopods/bin/autopodsd set adaptive_strength 70
 autopods/bin/autopodsd set listening_cycle transparency,adaptive,anc
+autopods/bin/autopodsd heart_rate            # measure for 20 seconds, show the last two hours
 autopods/bin/autopodsd audio                 # show profile, codec, and mic
 autopods/bin/autopodsd audio keep_quality on
 autopods/bin/autopodsd audio profile a2dp
@@ -169,6 +171,8 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
   Certain settings (such as press-and-hold actions, Allow Off mode, automatic ear detection, microphone choice, and case sounds) are not always reported back by AirPods when connecting. For supported models, the panel still lets you change them and remembers the last value you set (falling back to Apple's default).
 - **How does case battery reporting work?**
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
+- **How often is my heart rate measured, and who sees it?**
+  With **Heart rate sensing** on and an AirPod in your ear, the AirPods measure all the time while the panel is open, and for a few seconds every 5 minutes otherwise, because measuring uses their battery. A new measurement needs about 5 seconds to settle. The readings stay in the helper's memory: they are never written to disk or sent anywhere, and are gone when you turn sensing off or restart the shell.
 - **Where does the plugin store local state?**
   Remembered settings and per-device Bluetooth LE broadcast keys (`<address>.keys`, readable only by your user) are stored in `~/.local/state/autopods/`. Delete this directory to reset saved state.
 - **Why aren't Hearing Aid or Loud Sound Reduction included?**
