@@ -139,6 +139,10 @@
       "description": "Pause media when you take an AirPod out, and resume when you put it back.",
       "label": "Pause when removed"
     },
+    "release_after": {
+      "description": "Disconnect the AirPods once nothing has played on them from this computer for this long, so an iPhone can take them. They come back when you play something here. 0 keeps them connected.",
+      "label": "Let the AirPods go after silence (seconds)"
+    },
     "show_battery": {
       "description": "Show the lowest AirPod battery level next to the icon.",
       "label": "Show battery"
@@ -146,6 +150,10 @@
     "show_mode": {
       "description": "Show the listening-mode icon next to the AirPods icon.",
       "label": "Show listening mode"
+    },
+    "take_on_play": {
+      "description": "When playback starts on this computer while you wear the AirPods on another device, connect them here and pause what plays there. Never during a call.",
+      "label": "Move the AirPods here when you play something"
     }
   },
   "settings_ui": {
