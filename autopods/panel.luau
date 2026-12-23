@@ -69,7 +69,7 @@ end
 -- A setting's icon, lit while the setting is on.
 local function badge(glyph, on)
 	return ui.column({ width = 28, height = 28, radius = 9, fill = on and TINT or WELL, align = "center", justify = "center" }, {
-		icon(glyph, 16, on and "primary" or QUIET),
+		icon(glyph, string.find(glyph, "^airpod%-") and 20 or 16, on and "primary" or QUIET),
 	})
 end
 
