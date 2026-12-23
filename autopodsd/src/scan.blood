@@ -1,4 +1,5 @@
-/// Listens to the AirPods' broadcasts through BlueZ, for the case battery.
+/// Listens to the AirPods' broadcasts through BlueZ, for the case battery and for what they do on
+/// another device.
 ///
 /// The scanner has a bus connection of its own, open only while a scan is wanted. BlueZ ends the
 /// discovery of a client that leaves the bus, so closing it always stops the scan, even one whose
@@ -27,6 +28,13 @@ pub struct Seen {
     pub at: u64,
 }
 
+/// How the AirPods are used, and when they said so.
+@derive(Copy, std.Eq)
+pub struct Heard {
+    pub presence: ble.Presence,
+    pub at: u64,
+}
+
 /// What the scanner waits for from BlueZ.
 @derive(std.Eq, Copy)
 enum Step { Idle, Locating, Filtering, Starting }
@@ -36,6 +44,8 @@ pub struct Scanner {
     pub want: Option<Target>,
     /// The last case reading.
     pub seen: Option<Seen>,
+    /// The last broadcast.
+    pub heard: Option<Heard>,
     step: Step,
     /// The adapter asked to scan, or "".
     adapter: str,
@@ -48,6 +58,7 @@ pub fn Scanner.new() -> Scanner {
         requests: requests.Requests.new(),
         want: .None,
         seen: .None,
+        heard: .None,
         step: .Idle,
         adapter: "",
         announced: false,
@@ -166,8 +177,9 @@ fn Scanner.on_device(mut s: Scanner, path: str, props: dbus.Value, now: u64) {
     let data = apple_data(props)
     if data.is_empty() { return }
     let .Some(address) = ble.address_of(path) else { return }
-    let .Some(case) = ble.case_battery(want.keys, address, data.view_of()) else { return }
-    s.seen = .Some(Seen { case, at: now })
+    let .Some(presence) = ble.presence(want.keys, address, data.view_of()) else { return }
+    s.heard = .Some(Heard { presence, at: now })
+    if ble.case_battery(want.keys, address, data.view_of()) is .Some(case) { s.seen = .Some(Seen { case, at: now }) }
 }
 
 fn Scanner.on_signal(mut s: Scanner, m: dbus.Message, now: u64) {
