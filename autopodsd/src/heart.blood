@@ -12,6 +12,9 @@ const SENSOR: [u8; 10] = b"\x04\x00\x04\x00\x17\x00\x00\x00\x10\x00"
 pub const PKT_SENSORS: [u8; 14] = b"\x04\x00\x04\x00\x17\x00\x00\x00\x10\x00\x02\x00\x22\x00"
 /// The entry of the heart rate sensor in that list contains this.
 const SENSOR_NAME: [u8; 16] = b"HeartRateService"
+/// Microseconds between readings. The AirPods send nothing at all for slower ones, such as 5 s.
+const INTERVAL: u32 = 1_000_000
+
 /// What a sensor packet says about the heart rate.
 @derive(Copy, std.Eq)
 pub enum Event {
@@ -101,5 +104,18 @@ fn reading(data: [u8]) -> Event {
     if data.len() != 18 || data[0] != 1 { return .None }
     if data[2] < 0x80 || data[1] < 30 || data[1] > 220 { return .Unsure }
     .Reading { bpm: data[1] }
+}
+
+/// Tells the sensor to start or to stop. `seq` numbers the messages, below 128.
+pub fn command(sensor: u8, seq: u8, on: bool) -> [u8; 29] {
+    let us = if on { INTERVAL } else { 0u32 }
+    let out: [u8; 29] = [0; 29]
+    for i in 0..10 { out[i] = SENSOR[i] }
+    let message: [u8; 13] = [17, 0, 0x08, seq, 0x10, 0x02, 0x42, 0x0b, 0x08, sensor, 0x10, 0x02, 0x1a]
+    for i in 0..13 { out[10 + i] = message[i] }
+    out[23] = 5
+    out[24] = 1
+    for i in 0..4 { out[25 + i] = (us >> (8 * i.to_u32())).to_u8() }
+    out
 }
 

@@ -48,3 +48,8 @@ test "damaged packets say nothing" {
     assert read(sensor_packet("3d 01 02 03 04")?.view_of(), .Some(20)) == Event.None
 }
 
+test "start and stop commands" {
+    assert command(20, 7, true) == proto.packet("040004001700 00001000 1100 0807 1002 420b 0814 1002 1a05 01 40420f00")?.view_of()
+    assert command(20, 8, false) == proto.packet("040004001700 00001000 1100 0808 1002 420b 0814 1002 1a05 01 00000000")?.view_of()
+}
+
