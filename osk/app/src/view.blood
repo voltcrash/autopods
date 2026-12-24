@@ -18,12 +18,12 @@ pub enum Action {
     Suggestion(u64)
     Close
     Dwell
-    Options
     Open(Menu)
     Session(system.Session)
-    Size
-    Position
     Suggestions
+    Size(config.Size)
+    Position(config.Position)
+    Step { number: config.Number, up: bool }
 }
 
 @derive(Copy, Eq, Show)
@@ -103,19 +103,22 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
             s.config.dwell = !s.config.dwell
             s.save()
         }
-        .Options => s.menu = if s.menu == .Options { .Closed } else { .Options }
         .Open(menu) => s.menu = menu
         .Session(which) => {
             s.menu = .Closed
             run(which.command())
         }
-        .Size => {
-            s.config.size = s.config.size.next()
-            s.reopen = true
+        .Size(size) => {
+            s.reopen = s.config.size != size
+            s.config.size = size
         }
-        .Position => {
-            s.config.position = s.config.position.next()
-            s.reopen = true
+        .Position(position) => {
+            s.reopen = s.config.position != position
+            s.config.position = position
+        }
+        .Step { number, up } => {
+            s.config.step(number, up)
+            s.save()
         }
         .Suggestions => {
             s.config.suggestions = !s.config.suggestions
@@ -210,6 +213,7 @@ struct Look { fill: u32 = 0x2a2a2c, hover: u32 = 0x3d3d40, border: u32 = 0x63636
 const PANEL: u32 = 0x111113
 const PRESSED: u32 = 0x7c7c81
 const DIM: u32 = 0xb8b8bd
+const ACCENT: u32 = 0x0a84ff
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
 
@@ -221,6 +225,8 @@ enum Face {
     Icon { path: str, size: f32 }
     /// Caps lock: a light above the icon.
     Light { path: str, on: bool }
+    /// A keyboard on the small screen that picks the position.
+    Spot { w: f32, h: f32, on: bool }
 }
 
 fn text(mut v: ui.View<Msg>, key: str, words: str, size: f32, ink: u32) {
@@ -244,6 +250,10 @@ fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
             v.col("below", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
                 text(mut v, "text", below, unit * 0.31, ink)
             }
+        }
+        .Spot { w, h: tall, on } => {
+            let spot = v.style(ui.Style { radius: tall * 0.25, bg: .Some(rgb(if on { ACCENT } else { 0x434347 })), transition: .Curve(EASE) })
+            v.rect("spot", ui.Box { style: spot, w: .Fixed(w), h: .Fixed(tall) })
         }
         .Light { path, on } => {
             let dot = metrics.round(unit * 0.11)
@@ -401,14 +411,10 @@ fn extra_row(mut v: ui.View<Msg>, s: State) {
                 text(mut v, "question", question, s.unit * 0.3, 0xffffff)
                 pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), danger)
             }
-            .Options => {
-                pill(mut v, s, "size", "Size: ${s.config.size.label()}", .Size, Look {})
-                pill(mut v, s, "position", "Position: ${s.config.position.label()}", .Position, Look {})
-                pill(mut v, s, "suggestions", "Suggestions: ${if s.config.suggestions { "On" } else { "Off" }}", .Suggestions, Look {})
-            }
+            .Options => {}
         }
         v.space()
-        pill(mut v, s, "cancel", if s.menu == .Options { "Done" } else { "Cancel" }, .Open(.Closed), Look {})
+        pill(mut v, s, "cancel", "Cancel", .Open(.Closed), Look {})
     }
 }
 
@@ -431,7 +437,7 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "dwell", icons.CLOCK, .Dwell, s.config.dwell)
-            title_button(mut v, s, "options", icons.DOTS, .Options, s.menu == .Options)
+            title_button(mut v, s, "options", icons.DOTS, .Open(.Options), false)
         }
     }
 }
@@ -451,6 +457,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.col("panel", box) { mut v =>
+        if s.menu == .Options { return settings(mut v, s) }
         if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
         if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
         for row in 0..s.rows.len() { key_row(mut v, s, row) }
