@@ -33,7 +33,7 @@ fn stage(move graph: audio.Graph) -> Stage needs { System, std.sys.Env.TestContr
     let bus = requests.fake()?
     d.session = s.0
     d.bluez = bus.0
-    d.status = "connected"
+    d.status = .Connected
     d.pipewire = pw.offline(graph)
     d.wpctl = fake_wpctl(dir)?
     Stage { dir, d, pods: s.1, bluez: bus.1 }

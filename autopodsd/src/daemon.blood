@@ -51,12 +51,28 @@ struct Nearby {
     wall: i64,
 }
 
+/// Where the connection to the AirPods stands.
+@derive(Copy, std.Eq)
+enum Status { Starting, NoDevice, BluetoothOff, Connecting, Connected, Error }
+
+fn Status.name(s: Status) -> str {
+    match s {
+        .Starting => "starting",
+        .NoDevice => "no_device",
+        .BluetoothOff => "bluetooth_off",
+        .Connecting => "connecting",
+        .Connected => "connected",
+        .Error => "error",
+    }
+}
+
 pub struct Daemon {
     /// The address of the only AirPods to use, or "" for any.
     prefer: str,
     /// The AirPods. Connected while it has a channel.
     session: proto.Session,
-    status: str,
+    status: Status,
+    /// What went wrong last, or "".
     error: str,
     powered: bool,
     /// This computer, as the AirPods see it.
@@ -139,7 +155,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
     Daemon {
         prefer: prefer.clone(),
         session: proto.Session.new(nobody()),
-        status: "starting",
+        status: .Starting,
         error: "",
         powered: true,
         host: bluez.Host {},
@@ -202,7 +218,7 @@ fn Daemon.write_state(d: Daemon, mut w: std.json.Writer) needs { std.sys.Clock }
     w.begin_object()
     w.field_str("type", "state")
     w.field_u64("schema", SCHEMA)
-    w.field_str("status", d.status)
+    w.field_str("status", d.status.name())
     w.field_str("error", d.error)
     w.field_bool("bluetooth", d.powered)
     w.field_bool("shared", d.host.apple)
@@ -264,7 +280,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         d.connect_error = ""
         d.open_session(dev.clone())
     } else {
-        d.status = if d.powered { "no_device" } else { "bluetooth_off" }
+        d.status = if d.powered { .NoDevice } else { .BluetoothOff }
         d.error = d.connect_error.clone()
         d.paired = if bluez.pick_paired(objects, d.prefer) is .Some(p) { p.device.address.clone() } else { "" }
         d.next_discover = sys.now() + DISCOVER
@@ -273,13 +289,13 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
 }
 
 fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
-    d.status = "connecting"
+    d.status = .Connecting
     d.emit(false)
     let session = proto.Session.new(dev)
     session.own = ble.octets(d.host.address)
     try { session.open()? } catch {
         e => {
-            d.status = "error"
+            d.status = .Error
             d.error = "Could not open the AirPods control channel: ${util.strerror(e)}"
             util.log(d.error)
             d.next_discover = sys.now() + d.backoff
@@ -290,7 +306,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     util.log("connected to ${session.dev.name} ${session.dev.address}")
     d.session = session
     d.heart.connected(d.session.dev.address)
-    d.status = "connected"
+    d.status = .Connected
     d.error = ""
     d.backoff = DISCOVER
     d.next_audio = 0
@@ -305,7 +321,7 @@ fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env
     d.connecting = true
     d.connect_error = ""
     d.error = ""
-    d.status = "connecting"
+    d.status = .Connecting
     d.bluez.ask(bluez.get_objects(), .ConnectObjects, BLUEZ_TIMEOUT_MS)
 }
 
@@ -348,7 +364,7 @@ fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
     // The AirPods would go on measuring for the next device.
     d.heart.stop(d.session.fd)
     d.drop_session("released")
-    d.status = "no_device"
+    d.status = .NoDevice
     d.error = ""
     d.releasing = true
     d.released = true
