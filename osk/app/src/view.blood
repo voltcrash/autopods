@@ -337,6 +337,17 @@ fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } 
 /// Takes the window off the screen, and forgets what was going on.
 fn State.gone(mut s: State) needs { ui.WindowHost } {
     let _ = ui.WindowHost.set_visible(s.host, 0)
+    s.forget()
+}
+
+/// The window has gone, together with its screen. The next one is only made ready.
+pub fn State.lose(mut s: State) needs { sys.C } {
+    s.mark.set(false)
+    s.wanted = false
+    s.forget()
+}
+
+fn State.forget(mut s: State) {
     s.phase = .Hidden
     s.model = model.Model.new()
     s.menu = .Closed

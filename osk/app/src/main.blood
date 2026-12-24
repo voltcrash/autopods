@@ -23,24 +23,29 @@ const TICK_MS: i32 = 30
 /// Posted when an order for the keyboard has arrived. The library hands it to `view` as a key.
 const EV_HOTKEY: u32 = 11
 
+/// How often a keyboard that is to be ready looks for a screen, while there is none.
+const SCREEN_MS: i32 = 10_000
+/// How long it waits before that when its screen has gone.
+const LOST_MS: i32 = 1000
+const NO_SCREEN: str = "can't open the keyboard. Is the screen off?"
+
 /// Why there is no panel. Without one, `ui` tries an ordinary window, and doesn't say what went wrong.
 fn no_panel() -> str needs { sys.C, std.sys.Env } {
     let w = wire.Wire.open() ?? return "can't reach a Wayland compositor"
     defer w.close()
     for g in w.globals {
-        if g.interface == "zwlr_layer_shell_v1" { return "can't open the keyboard. Is the screen off?" }
+        if g.interface == "zwlr_layer_shell_v1" { return NO_SCREEN }
     }
     "this compositor can't float a panel over other windows (it has no layer-shell)"
 }
 
 /// Opens the keyboard's window, still hidden, in the size and place the settings ask for.
-fn open(mut s: view.State) -> Option<ui.Window> needs { sys.C, std.sys.Env, std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
+fn open(mut s: view.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
     let w = metrics.width(s.unit)
     let h = s.height()
     let window = ui.Window.open_layer(w, h, "osk", .Dark, .FloatingPanel { start_hidden: true, focus: .NoKey }, place.at(s.config.position))
     if !window.is_open() || !window.uses_layer_shell() {
         window.close()
-        std.sys.Stdio.eprintln("osk: ${no_panel()}")
         return .None
     }
     s.host = window.host_handle()
@@ -176,8 +181,22 @@ pub fn main() -> u8 {
             rows: layout.rows(), model: model.Model.new(), typist: move t, mailbox, orders, mark
             unit: settings.size.unit(), config: move settings, wanted: command != "ready"
         }
+        // Whether someone is waiting for the keyboard.
+        let asked = state.wanted
         loop {
-            let window = open(mut state) ?? return 2
+            let window = match open(mut state) {
+                .Some(w) => move w
+                .None => {
+                    let why = no_panel()
+                    if asked || why != NO_SCREEN || !state.typist.connected() {
+                        std.sys.Stdio.eprintln("osk: $why")
+                        return 2
+                    }
+                    asked = try { sys.wait(orders, std.os.POLLIN, SCREEN_MS)?; true } catch { std.os.Errno { .. } => false }
+                    continue
+                }
+            }
+            asked = false
             let scene = ui.Scene.new<view.Msg>(metrics.width(state.unit), state.height())
             state.wake = window.watch_fd(orders, EV_HOTKEY)
             // When this fails there are too many orders already.
@@ -191,7 +210,11 @@ pub fn main() -> u8 {
                 old.close()
             }
             window.close()
-            if !state.reopen { return 0 }
+            if !state.reopen {
+                if !state.typist.connected() { return 0 }
+                state.lose()
+                sys.wait(orders, std.os.POLLIN, LOST_MS) ?? ()
+            }
             state.renew()
         }
     }
