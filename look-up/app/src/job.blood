@@ -1,0 +1,54 @@
+/// Other programs at work for us, while we go on.
+namespace job
+
+/// The most one may say.
+const LIMIT: u64 = 16_000_000
+
+@derive(Copy)
+pub struct Job { pid: i32, output: i32 }
+
+/// Starts a program with `input` to read, or nothing when it can't be.
+pub fn start(command: Vec<str>, input: [u8]) -> Option<Job> needs { sys.C } {
+    let given = sys.memory_file_of(input) ?? return .None
+    defer sys.close_fd(given)
+    let output = sys.memory_file() ?? return .None
+    let pid = sys.start(command, given, output) ?? {
+        sys.close_fd(output)
+        return .None
+    }
+    .Some(Job { pid, output })
+}
+
+/// How a program went.
+pub enum Outcome {
+    Working
+    Failed
+    Done { output: std.bytes.Bytes }
+}
+
+/// Looks whether it is done. After anything but `Working` the job is over, and not to be asked again.
+pub fn Job.look(j: Job) -> Outcome needs { sys.C } {
+    let status = sys.ended(j.pid) ?? return .Working
+    defer sys.close_fd(j.output)
+    if status != 0 { return .Failed }
+    .Done(sys.contents(j.output, LIMIT) ?? return .Failed)
+}
+
+/// Waits for it, but no longer than `limit_ms`.
+pub fn Job.finish(j: Job, limit_ms: u64) -> Option<std.bytes.Bytes> needs { sys.C, std.sys.Clock } {
+    for _ in 0..limit_ms {
+        match move j.look() {
+            .Working => std.sys.Clock.sleep(std.time.millis(1))
+            .Failed => return .None
+            .Done(output) => return .Some(move output)
+        }
+    }
+    j.stop()
+    .None
+}
+
+/// Ends it, with everything it started.
+pub fn Job.stop(j: Job) needs { sys.C } {
+    sys.stop_group(j.pid)
+    sys.close_fd(j.output)
+}

@@ -1,0 +1,28 @@
+namespace ocr
+
+test "words come out of the table in points" {
+    let table = "level\tpage_num\n5\t1\t2\t1\t3\t1\t70\t35\t140\t28\t96.1\tfresh\n5\t1\t2\t1\t3\t2\t0\t0\t9\t9\t95\t \n4\t1\t2\t1\t3\t0\t0\t0\t9\t9\t-1\t\n"
+    let found = words(table, 100.0, 50.0, 1.75)
+    assert found.len() == 1
+    assert found[0].text == "fresh"
+    assert found[0].x == 140.0 && found[0].y == 70.0 && found[0].w == 80.0 && found[0].h == 16.0
+    assert found[0].line == 2_001_003
+}
+
+fn grey(light: u8) -> screen.Picture {
+    screen.Picture { light: [light, light, light, light], w: 2, h: 2, x: 0.0, y: 0.0, scale: 1.0 }
+}
+
+test "light text on a dark ground is turned around" {
+    assert is_dark(grey(30), 1.0, 1.0)
+    assert !is_dark(grey(220), 1.0, 1.0)
+    assert file(grey(30), true, 1).view_of() == b"P5 2 2 255\n\xe1\xe1\xe1\xe1"
+}
+
+test "a small picture grows smoothly" {
+    let p = grey(0)
+    p.light[1] = 100
+    p.light[3] = 100
+    let big = file(p, false, 2)
+    assert big.view_range(11, 15) == b"\x00\x32\x64\x64"
+}
