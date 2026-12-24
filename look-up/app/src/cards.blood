@@ -446,7 +446,6 @@ pub fn settings(ruler: flow.Ruler, s: config.Config) -> Card needs { ui.WindowHo
     c.setting("Pronunciation", if s.british { "British" } else { "American" }, .Pronunciation)
     c.setting("Wikipedia", if s.wikipedia { "On" } else { "Off" }, .Wikipedia)
     c.setting("Previews of Links and Addresses", if s.previews { "On" } else { "Off" }, .Previews)
-    c.setting("Appearance", s.appearance.label(), .Appearance)
     c.page.rule(LEFT, RIGHT)
     c.page.space(10.0)
     c.page.paragraph([sans("Words are looked up on this computer. Wikipedia and previews send what you look up to Wikipedia, OpenStreetMap or the site a link goes to.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, RIGHT, 15.5)

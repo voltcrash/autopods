@@ -10,7 +10,7 @@ pub const SERIF: u8 = 16
 pub const SERIF_BOLD: u8 = 17
 pub const SERIF_ITALIC: u8 = 18
 
-/// What a colour is for. Which one it is depends on whether the popover is light or dark.
+/// What a colour is for. `paper` has the colours.
 @derive(Copy, Eq, Show)
 pub enum Ink { Text, Title, Dim, Faint, Accent, OnAccent }
 

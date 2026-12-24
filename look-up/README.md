@@ -78,6 +78,8 @@ dictionary to Wikipedia. Press hard on a word in the popover to look that up.
 The dictionary is an English one. Dates, addresses and phone numbers are found in the ways they are
 written in English.
 
+The popover is always dark, maps included, so that a word at night doesn't blind you.
+
 ## What leaves your computer
 
 The picture of the screen stays in memory and goes to nobody but Tesseract, on your computer. The
@@ -111,7 +113,6 @@ They are in *Configure Dictionaries*, except for two languages, and kept in
 | `wikipedia` | `true` | Look words up on Wikipedia too |
 | `wikipedia_language` | `"en"` | Which Wikipedia, as in `en.wikipedia.org` |
 | `previews` | `true` | Previews of links, and maps of addresses |
-| `appearance` | `"auto"` | `auto`, `light` or `dark` |
 | `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
 
 ## Building
