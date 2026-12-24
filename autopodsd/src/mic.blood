@@ -1,14 +1,15 @@
 /// The AirPods' own microphone, while they go on playing in high quality.
 ///
 /// Bluetooth headsets have a microphone only in headset mode, which makes everything they play sound
-/// like a phone call. AirPods with an H2 chip can also send theirs over the AAP channel, and go on
-/// playing in stereo, if a little quieter and duller meanwhile. Here that sound is decoded (see
-/// `eld`) and becomes a PipeWire microphone that any app can record from. The AirPods only send it
-/// while one does.
+/// like a phone call. AirPods with an H2 chip can also send theirs next to the music, in two ways:
+/// for dictation (see `dictation`), which leaves the music as it is, or over the AAP channel, while
+/// the music sounds a little quieter and duller. They don't always accept the first one, so the
+/// second one stands in for it. Here that sound is decoded (see `opus` and `eld`) and becomes a
+/// PipeWire microphone that any app can record from. The AirPods only send it while one does.
 ///
 /// PipeWire gets it through a pipe, from its own `pipe-tunnel` module. That runs in a second
-/// `pipewire` process, as filter chains do, and evens out the pace: the AirPods send 30 ms at a time
-/// by a clock of their own.
+/// `pipewire` process, as filter chains do, and evens out the pace: the AirPods send 20 or 30 ms at a
+/// time by a clock of their own.
 ///
 /// How to ask for the microphone was found by the LibrePods project. The layout of its packets is
 /// from Superwhisper Pods (https://github.com/superultrainc/pods, crates/proto), Copyright (c) 2026
@@ -20,30 +21,42 @@ pub const NODE: str = "autopods.mic"
 
 const START: [u8; 19] = b"\x04\x00\x04\x00\x58\x00\x00\x00\x09\x00\x00\x01\x82\x00\x00\x00\x04\x96\x00"
 const STOP: [u8; 12] = b"\x04\x00\x04\x00\x58\x00\x00\x00\x02\x00\x03\x01"
+/// Before and after dictation. In between, pressing a stem does something else.
+const DICTATE: [u8; 11] = b"\x04\x00\x04\x00\x09\x00\x13\x01\x00\x00\x00"
+const DICTATED: [u8; 11] = b"\x04\x00\x04\x00\x09\x00\x13\x02\x00\x00\x00"
 /// Every sound packet starts with this. Fourteen bytes follow, then units: a time stamp of four
 /// bytes, the length, and the sound (see `eld`).
 const SOUND: [u8; 8] = b"\x04\x00\x04\x00\x58\x00\x01\x00"
 const UNITS_AT: u64 = 22
 const UNIT_HEAD: u64 = 5
-/// How much the time stamp grows per unit.
+/// How much the time stamp grows per unit, and how long one lasts, in half milliseconds.
 const STAMP: u32 = 180
+const UNIT_LASTS: u64 = 15
 /// The most lost units to fill in. After more, the sound starts over.
 const MAX_LOST: u32 = 40
 
 /// How long the AirPods may take to answer. They usually need 0.2 seconds.
 const ANSWER: u64 = 1500 * sys.MS
 const TRIES: u64 = 3
+/// Getting ready for dictation takes them this long, and ending it at most this long.
+const SETTLE_IN: u64 = 150 * sys.MS
+const SETTLE_DOWN: u64 = 500 * sys.MS
 /// How long the sound to the AirPods may take to flow before their microphone goes on anyway, and
 /// how often to look. It usually needs 0.3 seconds.
 const WAKE: u64 = 3 * sys.SEC
 const LOOK: u64 = 100 * sys.MS
-/// Sound comes every 30 ms. After this long without, ask again.
+/// Sound comes every 20 or 30 ms. After this long without, ask again.
 const STALL: u64 = sys.SEC
 /// How long to keep the microphone on for the next recording.
 const LINGER: u64 = 20 * sys.SEC
+/// The same for dictation, which starts again sooner.
+const LINGER_DICTATION: u64 = 2 * sys.SEC
 /// Once their microphone goes off, AirPods play in one ear only until the sound to them starts over.
 /// This is how long they may take to turn it off first. They usually need 0.2 seconds.
 pub const RESTART: u64 = 600 * sys.MS
+/// AirPods end dictation after 90 seconds. From this long on it starts again in the next pause, as half
+/// a second gets lost. When they end it sooner, that is because their sound broke off.
+const ENOUGH: u64 = 60 * sys.SEC
 /// After this long, sound from another device means that it took the AirPods.
 const SETTLE: u64 = sys.SEC
 /// How long PipeWire's microphone may take to appear, and how long to wait after it failed.
@@ -114,6 +127,8 @@ enum Phase {
     /// Silence starts to play. AirPods whose microphone goes on at that moment may refuse the sound,
     /// and then play nothing at all until Bluetooth connects their sound again.
     Waking { until: u64 },
+    /// Getting ready for dictation.
+    Settling { until: u64, tried: u64 },
     /// Asked this many times, without sound so far.
     Starting { tried: u64 },
     On,
@@ -132,10 +147,18 @@ pub struct Microphone {
     /// Whether an app records, and until when to stay ready for the next one.
     used: bool,
     until: u64,
+    /// The better way to get the sound, and whether that is how it comes.
+    pub dictation: dictation.Dictation,
+    dictating: bool,
+    /// How often the AirPods broke it off during this recording.
+    broken_off: u64,
+    /// Until when the end of dictation may take, or 0.
+    ending: u64,
     decoder: eld.Decoder,
     /// The time stamp the next unit should have.
     next: Option<u32>,
-    /// How much of it came since the microphone went on, and how much was lost on the way, in units.
+    /// How much of it came since the microphone went on, and how much was lost on the way, in half
+    /// milliseconds.
     heard: u64,
     lost: u64,
     /// What runs the second PipeWire process.
@@ -165,6 +188,10 @@ pub fn Microphone.new() -> Microphone {
         since: 0,
         used: false,
         until: 0,
+        dictation: dictation.Dictation.new(),
+        dictating: false,
+        broken_off: 0,
+        ending: 0,
         decoder: eld.Decoder.new(),
         next: .None,
         heard: 0,
@@ -185,6 +212,10 @@ pub fn Microphone.new() -> Microphone {
 
 /// Whether it doesn't work, for the panel.
 pub fn Microphone.failed(m: Microphone) -> bool { m.broken || m.phase == .Failed }
+
+/// What recording from it does to the music right now, for the panel: nothing ("full"), or it sounds
+/// duller ("dull"). Otherwise "".
+pub fn Microphone.music(m: Microphone) -> str { if m.phase != .On { "" } else if m.dictating { "full" } else { "dull" } }
 
 // ── PipeWire's side ──────────────────────────────────────────────────────────
 
@@ -248,7 +279,7 @@ fn Microphone.end(mut m: Microphone) needs { daemon.System } {
 
 /// Plays silence to the AirPods, PipeWire's `sink`, while their microphone is on.
 pub fn Microphone.keep_awake(mut m: Microphone, sink: Option<str>) needs { daemon.System } {
-    let on = m.phase is .Waking { .. } | .Starting { .. } | .On
+    let on = m.phase is .Waking { .. } | .Settling { .. } | .Starting { .. } | .On
     let dir = util.runtime_dir()
     if !on && m.silence > 0 {
         sys.stop(m.silence)
@@ -288,8 +319,11 @@ pub fn Microphone.restart_due(mut m: Microphone, now: u64) -> bool {
 fn elsewhere(source: Option<proto.Source>) -> bool { if source is .Some(s) { !s.here } else { false } }
 
 /// Gets the AirPods ready for `ask`.
-fn Microphone.wake(mut m: Microphone, now: u64) {
-    if m.restart > 0 { return }
+fn Microphone.wake(mut m: Microphone, now: u64) needs { sys.C } {
+    if m.restart > 0 || m.ending > 0 || m.dictation.preparing() { return }
+    // What is left of an earlier recording isn't for this one.
+    let old: [u8; 4096] = [0; 4096]
+    if m.pipe >= 0 { while (sys.C.read(m.pipe, mut old) ?? 0) > 0 { } }
     m.look = std.num.max(now, m.rested)
     m.phase = .Waking { until: m.look + WAKE }
 }
@@ -304,51 +338,86 @@ pub fn Microphone.look_due(mut m: Microphone, now: u64) -> bool {
 /// Whether sound flows to the AirPods. Their microphone goes on once it does.
 pub fn Microphone.flows(mut m: Microphone, fd: i32, yes: bool, now: u64) needs { sys.C } {
     if !(m.phase is .Waking { .. }) || m.look != NEVER { return }
-    if yes { m.ask(fd, now, 1) } else { m.look = now + LOOK }
+    if yes { m.begin_sound(fd, now) } else { m.look = now + LOOK }
+}
+
+/// Has the sound sent, for dictation if the AirPods can do that.
+fn Microphone.begin_sound(mut m: Microphone, fd: i32, now: u64) needs { sys.C } {
+    m.dictating = m.dictation.ready()
+    if m.dictating { m.settle(fd, now, 1) } else { m.ask(fd, now, 1) }
+}
+
+/// Gets the AirPods ready for dictation.
+fn Microphone.settle(mut m: Microphone, fd: i32, now: u64, tried: u64) needs { sys.C } {
+    let _ = sys.send_now(fd, DICTATE) ?? 0
+    m.phase = .Settling { until: now + SETTLE_IN, tried }
 }
 
 fn Microphone.ask(mut m: Microphone, fd: i32, now: u64, tried: u64) needs { sys.C } {
-    // What is left of an earlier recording isn't for this one.
-    let old: [u8; 4096] = [0; 4096]
-    if tried == 1 && m.pipe >= 0 { while (sys.C.read(m.pipe, mut old) ?? 0) > 0 { } }
     m.phase = .Starting { tried }
     m.due = now + ANSWER
     m.next = .None
-    let _ = sys.send_now(fd, START) ?? 0 // a lost connection shows on the next read
+    if m.dictating { m.dictation.start() } else { let _ = sys.send_now(fd, START) ?? 0 } // a lost connection shows on the next read
 }
 
 /// Turns the AirPods' microphone off.
 pub fn Microphone.stop(mut m: Microphone, fd: i32, now: u64) needs { sys.C, std.sys.Stdio } {
-    if m.phase is .Starting { .. } | .On {
+    let asked = m.phase is .Starting { .. } | .On
+    if m.dictating && asked {
+        m.dictation.stop()
+        m.ending = now + SETTLE_DOWN
+    } else if asked {
         let _ = sys.send_now(fd, STOP) ?? 0
         m.restart = now + RESTART
-    }
+    } else if m.phase is .Settling { .. } { m.dictated(fd) }
     if m.silence < 0 { m.silence = 0 }
-    if m.lost > 0 { util.log("${m.lost * 15 / 2} ms of ${(m.heard + m.lost) * 15 / 2000} s from the microphone got lost") }
+    if m.lost > 0 { util.log("${m.lost / 2} ms of ${(m.heard + m.lost) / 2000} s from the microphone got lost") }
     m.heard = 0
     m.lost = 0
     m.phase = .Off
 }
 
+/// Dictation is over.
+fn Microphone.dictated(mut m: Microphone, fd: i32) needs { sys.C } {
+    let _ = sys.send_now(fd, DICTATED) ?? 0
+    m.ending = 0
+}
+
+/// Turns everything off before the channel `fd` closes.
+pub fn Microphone.hang_up(mut m: Microphone, fd: i32, now: u64) needs { sys.C, std.sys.Stdio } {
+    m.stop(fd, now)
+    if m.ending > 0 { m.dictated(fd) }
+    m.dictation.close()
+}
+
 /// Has the microphone of the AirPods on channel `fd` on while an app records (`used`).
 pub fn Microphone.sync(mut m: Microphone, fd: i32, used: bool, source: Option<proto.Source>, now: u64) needs { sys.C, std.sys.Stdio } {
     m.used = used
-    if used { m.until = now + LINGER }
+    if used { m.until = now + (if m.dictating { LINGER_DICTATION } else { LINGER }) }
+    m.dictation.check(now)
+    if m.ending > 0 && now >= m.ending { m.dictated(fd) }
     match m.phase {
         .Off => {
             // Recording takes the AirPods from another device's music, but not from its call.
             let call = if source is .Some(s) { !s.here && s.call } else { false }
+            m.broken_off = 0
             if used && !call { m.wake(now) }
         },
         .Waking { until } => {
-            if !used { m.stop(fd, now) } else if now >= until {
+            if !used { m.stop(fd, now) } else if m.broken_off > 0 && elsewhere(source) {
+                m.stop(fd, now)
+                m.phase = .Elsewhere
+            } else if now >= until {
                 util.log("no sound flows to the AirPods; turning their microphone on anyway")
-                m.ask(fd, now, 1)
+                m.begin_sound(fd, now)
             }
         },
+        .Settling { until, tried } => if !used { m.stop(fd, now) } else if now >= until { m.ask(fd, now, tried) },
         .Starting { tried } => {
             if !used {
                 m.stop(fd, now)
+            } else if now >= m.due && m.dictating {
+                m.refused(fd, now, tried)
             } else if now >= m.due {
                 if tried < TRIES { m.ask(fd, now, tried + 1) } else {
                     util.log("the AirPods don't send their microphone")
@@ -365,7 +434,7 @@ pub fn Microphone.sync(mut m: Microphone, fd: i32, used: bool, source: Option<pr
                 if used { m.phase = .Elsewhere }
             } else if now >= m.due {
                 util.log("the AirPods' microphone went quiet; asking again")
-                m.ask(fd, now, 1)
+                m.begin_sound(fd, now)
             }
         },
         .Elsewhere => if !used { m.phase = .Off } else if !elsewhere(source) { m.wake(now) },
@@ -373,11 +442,59 @@ pub fn Microphone.sync(mut m: Microphone, fd: i32, used: bool, source: Option<pr
     }
 }
 
+/// The AirPods didn't start dictation. When they don't the second time either, they won't until they
+/// connect again.
+fn Microphone.refused(mut m: Microphone, fd: i32, now: u64, tried: u64) needs { sys.C, std.sys.Stdio } {
+    if tried < 2 { return m.settle(fd, now, tried + 1) }
+    m.dictation.stop()
+    m.dictation.give_up("they refuse to start")
+    m.dictated(fd)
+    m.begin_sound(fd, now)
+}
+
+/// The AirPods ended dictation while it was on.
+fn Microphone.ended(mut m: Microphone, fd: i32, now: u64) needs { sys.C, std.sys.Stdio } {
+    if !m.used { return m.stop(fd, now) }
+    if now >= m.since + ENOUGH {
+        m.broken_off = 0
+        return m.begin_sound(fd, now)
+    }
+    m.dictated(fd)
+    m.broken_off += 1
+    if m.broken_off > 2 { m.dictation.give_up("they keep breaking it off") } else { util.log("the AirPods broke off dictation; starting again once their sound is back") }
+    // Whether their sound broke off too shows a little later.
+    m.rested = now + RESTART
+    m.wake(now)
+}
+
+/// Reads what the AirPods sent on the channel for dictation.
+pub fn Microphone.on_dictation(mut m: Microphone, fd: i32, now: u64) needs { sys.C, std.sys.Stdio } {
+    let packet = std.bytes.Bytes.new()
+    while m.dictation.take(mut packet) is .Some(news) {
+        match news {
+            .Nothing => (),
+            .Started => if m.dictating && m.phase is .Starting { .. } {
+                m.phase = .On
+                m.since = now
+                m.due = now + STALL
+            },
+            .Refused => if m.dictating && m.phase is .Starting { tried } { m.refused(fd, now, tried) },
+            .Ended => if m.ending > 0 { m.dictated(fd) } else if m.dictating && m.phase == .On { m.ended(fd, now) },
+            .Sound => m.hear_dictation(fd, packet.view_of(), now),
+        }
+    }
+    // The channel broke.
+    if m.dictating && !m.dictation.ready() && m.phase is .Settling { .. } | .Starting { .. } | .On { m.begin_sound(fd, now) }
+}
+
 /// When `keep` or `sync` next has something to do.
 pub fn Microphone.next_deadline(m: Microphone, at: u64) -> u64 {
     let at = if m.next_start > 0 && m.pid == 0 { std.num.min(at, m.next_start) } else { at }
     let at = if m.restart > 0 { std.num.min(at, m.restart) } else { at }
+    let at = if m.ending > 0 { std.num.min(at, m.ending) } else { at }
+    let at = m.dictation.next_deadline(at)
     match m.phase {
+        .Settling { until, tried: _ } => std.num.min(at, until),
         .Waking { until } => std.num.min(at, std.num.min(m.look, until)),
         .Starting { .. } => std.num.min(at, m.due),
         .On => std.num.min(at, if m.used { m.due } else { std.num.min(m.due, m.until) }),
@@ -385,8 +502,9 @@ pub fn Microphone.next_deadline(m: Microphone, at: u64) -> u64 {
     }
 }
 
-/// Takes in a sound packet.
-pub fn Microphone.hear(mut m: Microphone, packet: [u8], now: u64) needs { sys.C } {
+/// Notes that sound came. Returns false for sound that was on its way before the AirPods stopped.
+fn Microphone.sounds(mut m: Microphone, dictated: bool, now: u64) -> bool {
+    if m.dictating != dictated { return false }
     match m.phase {
         .On => (),
         .Starting { .. } => {
@@ -394,10 +512,35 @@ pub fn Microphone.hear(mut m: Microphone, packet: [u8], now: u64) needs { sys.C 
             m.since = now
             m.decoder.reset()
         },
-        _ => return, // on its way before the AirPods stopped
+        _ => return false,
     }
     m.due = now + STALL
-    let pcm = m.decode(packet)
+    true
+}
+
+/// Takes in a sound packet.
+pub fn Microphone.hear(mut m: Microphone, packet: [u8], now: u64) needs { sys.C } {
+    if m.sounds(false, now) { m.write(m.decode(packet)) }
+}
+
+/// The same for dictation.
+fn Microphone.hear_dictation(mut m: Microphone, fd: i32, packet: [u8], now: u64) needs { sys.C } {
+    if !m.sounds(true, now) { return }
+    let samples: Vec<f64> = []
+    let (heard, lost) = m.dictation.decode(packet, mut samples, now)
+    m.heard += heard * 2 * dictation.FRAME_MS
+    m.lost += lost * 2 * dictation.FRAME_MS
+    let pcm = std.bytes.Bytes.new()
+    push(mut pcm, samples.view_of())
+    m.write(pcm)
+    if m.used && now >= m.since + ENOUGH && m.dictation.pause() {
+        m.broken_off = 0
+        m.dictation.stop()
+        m.settle(fd, now, 1)
+    }
+}
+
+fn Microphone.write(m: Microphone, pcm: std.bytes.Bytes) needs { sys.C } {
     // A full pipe means that nothing reads it.
     if m.used && m.pipe >= 0 { let _ = sys.C.write(m.pipe, pcm.view_of()) ?? 0 }
 }
@@ -414,7 +557,7 @@ fn Microphone.decode(mut m: Microphone, packet: [u8]) -> std.bytes.Bytes {
         if at > packet.len() { break }
         if m.next is .Some(next) {
             let lost = stamp.wrapping_sub(next) / STAMP
-            if lost < 1 << 16 { m.lost += lost.to_u64() }
+            if lost < 1 << 16 { m.lost += lost.to_u64() * UNIT_LASTS }
             if lost > MAX_LOST { m.decoder.reset() } else {
                 for _ in 0..lost {
                     m.decoder.lost(mut samples)
@@ -423,7 +566,7 @@ fn Microphone.decode(mut m: Microphone, packet: [u8]) -> std.bytes.Bytes {
             }
         }
         m.next = .Some(stamp.wrapping_add(STAMP))
-        m.heard += 1
+        m.heard += UNIT_LASTS
         m.decoder.unit(packet[from..at], mut samples) ?? m.decoder.lost(mut samples)
         push(mut out, samples)
     }

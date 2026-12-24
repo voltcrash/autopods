@@ -197,7 +197,7 @@ fn Daemon.emit(mut d: Daemon, always: bool) needs { std.sys.Clock, std.sys.Stdio
 // ── Connecting ───────────────────────────────────────────────────────────────
 
 fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
-    d.mic.stop(d.session.fd, sys.now())
+    d.mic.hang_up(d.session.fd, sys.now())
     d.session.close()
     d.audio = .None
     if !reason.is_empty() { util.log("disconnected: $reason") }
@@ -427,6 +427,7 @@ fn Daemon.microphone(d: Daemon, link: audio.Audio) -> audio.Microphone {
         use: if own { "airpods" } else if link.keep_quality { "computer" } else { "headset" },
         offered,
         failed: own && d.mic.failed(),
+        music: if own { d.mic.music() } else { "" },
     }
 }
 
@@ -438,6 +439,7 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
     let node = graph.find(mic.NODE)
     let own = if d.session.connected() { if d.audio is .Some(a) { a.microphone.use == "airpods" } else { false } } else { false }
     let name: Option<str> = if own { .Some(d.session.reported_name() ?? d.session.dev.name.clone()) } else { .None }
+    if own { d.mic.dictation.open(d.session.dev.address, now) }
     d.mic.keep(name, if graph.connected { .Some(node is .Some(_)) } else { .None }, now)
     let used = if node is .Some(id) { own && d.session.worn() && graph.records_from(id) } else { false }
     if d.mic.restart_due(now) { d.restart_sound() }
@@ -451,8 +453,8 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
             if !error.is_empty() { util.log(error) }
         }
     }
-    let shown = if d.audio is .Some(a) { a.microphone.failed } else { false }
-    own && shown != d.mic.failed() && d.refresh_audio()
+    let same = if d.audio is .Some(a) { a.microphone.failed == d.mic.failed() && a.microphone.music == d.mic.music() } else { true }
+    own && !same && d.refresh_audio()
 }
 
 /// Once we have given BlueZ an alias for these AirPods, keeps it in step with their own name: a name
@@ -785,10 +787,11 @@ fn Daemon.step(mut d: Daemon) needs { System } {
     let deadline = d.deadline()
     let now = sys.now()
     let ms = if deadline <= now { 0 } else { (deadline - now) / sys.MS + 1 }
-    let watched = [d.signals, d.pipewire.fd, d.socket.fd, d.session.fd, d.bluez.bus.fd, d.scanner.requests.bus.fd]
-    let fds: [sys.PollFd; 6] = [sys.PollFd { fd: -1, events: std.os.POLLIN, revents: 0 }; 6]
-    for i in 0..6 { fds[i].fd = watched[i] }
-    let _ = sys.C.poll(mut fds, 6, std.num.max(ms, MIN_WAIT_MS).to_i32()) ?? return // interrupted
+    let watched = [d.signals, d.pipewire.fd, d.socket.fd, d.session.fd, d.bluez.bus.fd, d.scanner.requests.bus.fd, d.mic.dictation.fd]
+    let fds: [sys.PollFd; 7] = [sys.PollFd { fd: -1, events: std.os.POLLIN, revents: 0 }; 7]
+    for i in 0..7 { fds[i].fd = watched[i] }
+    fds[6].events = d.mic.dictation.awaited()
+    let _ = sys.C.poll(mut fds, 7, std.num.max(ms, MIN_WAIT_MS).to_i32()) ?? return // interrupted
     if fds[0].revents != 0 {
         d.running = false
         return
@@ -797,6 +800,7 @@ fn Daemon.step(mut d: Daemon) needs { System } {
     if fds[2].revents != 0 { if d.socket.accept() is .Some(conn) { d.on_client(conn) } }
     if fds[3].revents != 0 { d.on_aap() }
     if fds[4].revents != 0 { d.bluez.read() }
+    if fds[6].revents != 0 { d.mic.on_dictation(d.session.fd, sys.now()) }
     d.scanner.read(sys.now())
 }
 
@@ -806,7 +810,7 @@ pub fn Daemon.run(mut d: Daemon) needs { System } {
     while d.running { d.step() }
     // The AirPods would go on measuring.
     if d.session.connected() { d.heart.stop(d.session.fd) }
-    d.mic.stop(d.session.fd, sys.now())
+    d.mic.hang_up(d.session.fd, sys.now())
     d.mic.keep_awake(.None)
     d.mic.keep(.None, .None, sys.now())
     // Nobody else would bring the sound in both ears back.

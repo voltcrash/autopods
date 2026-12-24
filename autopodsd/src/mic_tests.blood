@@ -15,15 +15,20 @@ const HERE: Option<proto.Source> = Option.Some(proto.Source { here: true, call: 
 const PHONE_MUSIC: Option<proto.Source> = Option.Some(proto.Source { here: false, call: false })
 const PHONE_CALL: Option<proto.Source> = Option.Some(proto.Source { here: false, call: true })
 
-/// A microphone whose second PipeWire process, run in `dir`, does nothing.
+/// A microphone whose second PipeWire process, run in `dir`, does nothing. The AirPods have none for
+/// dictation.
 pub fn fake(dir: str) -> Microphone needs { sys.C, std.sys.Fs } fails { std.sys.IoError, std.os.Errno } {
     let path = "$dir/fake"
     std.sys.Fs.write(path, std.bytes.of_str("#!/bin/sh\nexec sleep 60\n"))?
     let _ = sys.C.chmod(sys.cpath(path).view_of(), 0o700)?
     let m = Microphone.new()
     m.program = c"./fake"
+    m.dictation.stage = .Gone
     m
 }
+
+const DICTATE_BEGINS: str = "0400040009001301000000"
+const DICTATE_ENDS: str = "0400040009001302000000"
 
 /// An app records, and sound flows to the AirPods at once: any restart is long over.
 fn Microphone.record(mut m: Microphone, fd: i32, source: Option<proto.Source>, now: u64) needs { sys.C, std.sys.Stdio } {
@@ -81,10 +86,10 @@ test "packets become sound, and what got lost fades" {
     // Five units are missing: the sound fades for three, then there is none.
     let next = peaks(m.decode(sound([(start.wrapping_add(7 * STAMP), SILENCE)])?.view_of()))
     assert next.len() == 6 && next[0] > 0 && next[3] == 0 && next[5] == 0
-    assert m.heard == 3 && m.lost == 5
+    assert m.heard == 3 * UNIT_LASTS && m.lost == 5 * UNIT_LASTS
     // An older time stamp starts over.
     assert m.decode(sound([(5, TONE)])?.view_of()).len() == 2 * eld.UNIT
-    assert m.lost == 5
+    assert m.lost == 5 * UNIT_LASTS
     // A unit cut short ends the packet.
     let cut = sound([(5 + STAMP, TONE), (5 + 2 * STAMP, TONE)])?
     assert m.decode(cut.view_range(0, cut.len() - 1)).len() == 2 * eld.UNIT
@@ -255,5 +260,162 @@ test "PipeWire's side starts, gets the sound and goes away" {
         sys.close_fd(p.0)
         sys.close_fd(p.1)
         std.sys.Fs.remove_tree(dir)?
+    }
+}
+
+test "prefers dictation, which leaves the music as it is" {
+    provide { Bench } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        let q = sys.pair(sys.SOCK_SEQPACKET)?
+        let m = Microphone.new()
+        m.dictation = dictation.prepared(q.0)
+        let t = 100 * sys.SEC
+        m.record(p.0, HERE, t)
+        assert proto.sent(p.1) == [DICTATE_BEGINS] && proto.sent(q.1).is_empty() && m.next_deadline(NEVER) == t + SETTLE_IN
+        m.sync(p.0, true, HERE, t + SETTLE_IN)
+        assert proto.sent(q.1) == [dictation.STARTS] && m.music() == ""
+        dictation.say(q.1, dictation.STARTED)?
+        m.on_dictation(p.0, t + SETTLE_IN)
+        assert m.phase == .On && m.music() == "full"
+        dictation.say(q.1, dictation.SOUND)?
+        m.on_dictation(p.0, t + sys.SEC)
+        assert m.heard == 80 && m.due == t + sys.SEC + STALL
+
+        // They end it after 90 seconds, and it goes on.
+        dictation.say(q.1, dictation.ENDED)?
+        m.on_dictation(p.0, t + 90 * sys.SEC)
+        assert m.phase is .Settling { .. } && proto.sent(p.1) == [DICTATE_BEGINS]
+        let again = t + 91 * sys.SEC
+        m.sync(p.0, true, HERE, again)
+        dictation.say(q.1, dictation.SOUND)?
+        m.on_dictation(p.0, again)
+        assert m.phase == .On && proto.sent(q.1) == [dictation.STARTS]
+
+        // Nothing has to start over afterwards.
+        m.sync(p.0, false, HERE, again + LINGER_DICTATION)
+        assert proto.sent(q.1) == [dictation.STOPS] && m.phase == .Off && !m.restarting() && proto.sent(p.1).is_empty()
+        m.record(p.0, HERE, again + LINGER_DICTATION)
+        assert m.phase == .Off // not before it is over
+        dictation.say(q.1, dictation.ENDED)?
+        m.on_dictation(p.0, again + LINGER_DICTATION)
+        assert proto.sent(p.1) == [DICTATE_ENDS] && m.ending == 0
+
+        // Without an answer to that, it counts as over a little later.
+        let last = again + 10 * sys.SEC
+        m.record(p.0, HERE, last)
+        m.sync(p.0, true, HERE, last + SETTLE_IN)
+        m.sync(p.0, false, HERE, last + SETTLE_IN)
+        assert proto.sent(p.1) == [DICTATE_BEGINS] && m.next_deadline(NEVER) == last + SETTLE_IN + SETTLE_DOWN
+        m.sync(p.0, false, HERE, last + SETTLE_IN + SETTLE_DOWN)
+        assert proto.sent(p.1) == [DICTATE_ENDS]
+        m.hang_up(p.0, last)
+        assert m.dictation.fd == -1 && proto.sent(p.1).is_empty()
+        for fd in [p.0, p.1, q.1] { sys.close_fd(fd) }
+    }
+}
+
+test "AirPods that refuse dictation send their other microphone" {
+    provide { Bench } {
+        for answers in [true, false] {
+            let p = sys.pair(sys.SOCK_SEQPACKET)?
+            let q = sys.pair(sys.SOCK_SEQPACKET)?
+            let m = Microphone.new()
+            m.dictation = dictation.prepared(q.0)
+            let t = 100 * sys.SEC
+            m.record(p.0, HERE, t)
+            for i in 1u64..=2 {
+                let at = t + 2 * i * sys.SEC
+                m.sync(p.0, true, HERE, at)
+                assert m.phase == .Starting { tried: i }
+                if answers {
+                    dictation.say(q.1, dictation.REFUSED)?
+                    m.on_dictation(p.0, at)
+                } else { m.sync(p.0, true, HERE, at + ANSWER) }
+            }
+            assert proto.sent(p.1) == [DICTATE_BEGINS, DICTATE_BEGINS, DICTATE_ENDS, STARTS]
+            m.hear(sound([(0, TONE)])?.view_of(), t + 6 * sys.SEC)
+            assert m.phase == .On && m.music() == "dull"
+            // Not tried again until they reconnect.
+            m.stop(p.0, t + 7 * sys.SEC)
+            assert proto.sent(p.1) == [STOPS] && !m.dictation.ready()
+            m.record(p.0, HERE, t + 9 * sys.SEC)
+            assert proto.sent(p.1) == [STARTS]
+            for fd in [p.0, p.1, q.1] { sys.close_fd(fd) }
+        }
+    }
+}
+
+test "a recording outlives the channel for dictation" {
+    provide { Bench } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        let q = sys.pair(sys.SOCK_SEQPACKET)?
+        let m = Microphone.new()
+        m.dictation = dictation.prepared(q.0)
+        let t = 100 * sys.SEC
+        m.record(p.0, HERE, t)
+        m.sync(p.0, true, HERE, t + SETTLE_IN)
+        dictation.say(q.1, dictation.SOUND)?
+        m.on_dictation(p.0, t + SETTLE_IN)
+        sys.close_fd(q.1)
+        m.on_dictation(p.0, t + sys.SEC)
+        assert m.phase == .Starting { tried: 1 } && proto.sent(p.1) == [DICTATE_BEGINS, STARTS]
+        for fd in [p.0, p.1] { sys.close_fd(fd) }
+    }
+}
+
+/// Has dictation on from `t` on.
+fn Microphone.dictate(mut m: Microphone, fd: i32, them: i32, t: u64) needs { sys.C, std.sys.Stdio } fails { std.Malformed, std.os.Errno } {
+    m.begin_sound(fd, t)
+    m.sync(fd, true, HERE, t + SETTLE_IN)
+    dictation.say(them, dictation.STARTED)?
+    m.on_dictation(fd, t)
+}
+
+test "dictation goes on after a break" {
+    provide { Bench } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        let q = sys.pair(sys.SOCK_SEQPACKET)?
+        let m = Microphone.new()
+        m.dictation = dictation.prepared(q.0)
+        let t = 100 * sys.SEC
+        m.used = true
+        m.dictate(p.0, q.1, t)?
+        assert m.phase == .On && proto.sent(p.1) == [DICTATE_BEGINS]
+        dictation.say(q.1, dictation.ENDED)?
+        m.on_dictation(p.0, t + sys.SEC)
+        assert m.phase is .Waking { .. } && proto.sent(p.1) == [DICTATE_ENDS]
+        assert !m.look_due(t + sys.SEC) && m.look_due(t + sys.SEC + RESTART)
+
+        // When another device took the AirPods, it waits for them.
+        m.sync(p.0, true, PHONE_MUSIC, t + sys.SEC + RESTART)
+        assert m.phase == .Elsewhere
+        m.sync(p.0, true, HERE, t + 10 * sys.SEC)
+        assert m.phase is .Waking { .. }
+
+        // It starts over in a pause, but not too often.
+        let _ = proto.sent(q.1)
+        m.dictate(p.0, q.1, t + 11 * sys.SEC)?
+        let _ = proto.sent(p.1)
+        let packet = proto.packet(dictation.SOUND)?
+        for (at, over) in [(59 * sys.SEC, false), (61 * sys.SEC, true)] {
+            m.dictation.quiet()
+            m.hear_dictation(p.0, packet.view_of(), t + 11 * sys.SEC + at)
+            assert (m.phase is .Settling { .. }) == over
+        }
+        assert proto.sent(q.1) == [dictation.STARTS, dictation.STOPS] && proto.sent(p.1) == [DICTATE_BEGINS] && m.broken_off == 0
+
+        // After three breaks it does without.
+        for i in 1u64..=3 {
+            let at = t + (100 + i) * sys.SEC
+            m.dictate(p.0, q.1, at)?
+            dictation.say(q.1, dictation.ENDED)?
+            m.on_dictation(p.0, at)
+            assert m.dictation.ready() == (i < 3)
+        }
+        assert m.phase is .Waking { .. }
+        let _ = proto.sent(p.1)
+        m.begin_sound(p.0, t + 110 * sys.SEC)
+        assert proto.sent(p.1) == [STARTS]
+        for fd in [p.0, p.1, q.1] { sys.close_fd(fd) }
     }
 }
