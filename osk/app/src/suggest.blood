@@ -20,7 +20,7 @@ pub fn Suggest.turn(mut s: Suggest, on: bool) {
 }
 
 fn is_letter(c: u8) -> bool { (c | 0x20) >= 'a' && (c | 0x20) <= 'z' }
-fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '\'' }
+pub fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '\'' }
 
 pub fn Suggest.typed(mut s: Suggest, c: u8) {
     if !s.on { return }

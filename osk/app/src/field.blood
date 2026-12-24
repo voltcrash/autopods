@@ -1,0 +1,86 @@
+/// The text field that has the focus, as its app describes it through the compositor.
+///
+/// osk takes the place of an input method for this, and only listens. Apps that don't take part
+/// in the protocol look as if they had no text field.
+namespace field
+
+const ACTIVATE: u32 = 0
+const DEACTIVATE: u32 = 1
+const SURROUNDING_TEXT: u32 = 2
+const CONTENT_TYPE: u32 = 4
+const DONE: u32 = 5
+const UNAVAILABLE: u32 = 6
+
+/// The hint that the characters show as dots.
+const HIDDEN_TEXT: u32 = 0x40
+
+/// How much of the text before the cursor matters.
+const REACH: u64 = 200
+
+@derive(Eq, Show)
+pub enum Field {
+    /// None has the focus, or the app doesn't tell.
+    None
+    /// No place for words: a password, a number, a date.
+    Wordless
+    /// The app doesn't tell what is in it.
+    Silent
+    /// `before` is the text before the cursor, and `after` whether a word goes on after it.
+    Text { before: str, after: bool }
+}
+
+/// What the compositor has said so far. It counts from the next `DONE` on.
+pub struct Draft {
+    active: bool = false
+    hint: u32 = 0
+    purpose: u32 = 0
+    text: Field = .Silent
+}
+
+fn is_wordless(hint: u32, purpose: u32) -> bool {
+    if (hint & HIDDEN_TEXT) != 0 { return true }
+    match purpose {
+        // Digits, number, phone number, password, PIN, date, time, date and time.
+        2 | 3 | 4 | 8 | 9 | 10 | 11 | 12 => true
+        _ => false
+    }
+}
+
+/// Whether `text` can be cut at `at`: not inside a character.
+fn is_boundary(text: str, at: u64) -> bool { at == text.len() || at < text.len() && (text.byte(at) & 0xc0) != 0x80 }
+
+/// The text around a selection from `from` to `to`, which is the cursor when they are the same.
+pub fn around(text: str, from: u64, to: u64) -> Field {
+    if from > to || !is_boundary(text, from) || !is_boundary(text, to) { return .Silent }
+    let start = if from > REACH { from - REACH } else { 0 }
+    while !is_boundary(text, start) { start += 1 }
+    .Text { before: text[start..from].clone(), after: to < text.len() && suggest.is_word(text.byte(to)) }
+}
+
+/// Takes in one event. Returns the field when the event settles what it is.
+pub fn Draft.take(mut d: Draft, e: wire.Event) -> Option<Field> {
+    match e.opcode {
+        ACTIVATE => d = Draft { active: true }
+        DEACTIVATE => d.active = false
+        SURROUNDING_TEXT => {
+            d.text = .Silent
+            if wire.text_at(e.body.view_of(), 0) is .Some(text) {
+                // The numbers come after the text, its NUL and its padding.
+                let at = 1 + (e.word(0).to_u64() + 3) / 4
+                let cursor = e.word(at).to_u64()
+                let anchor = e.word(at + 1).to_u64()
+                d.text = around(text, std.num.min(cursor, anchor), std.num.max(cursor, anchor))
+            }
+        }
+        CONTENT_TYPE => {
+            d.hint = e.word(0)
+            d.purpose = e.word(1)
+        }
+        DONE => {
+            if !d.active { return .Some(.None) }
+            return .Some(if is_wordless(d.hint, d.purpose) { .Wordless } else { d.text.clone() })
+        }
+        _ => {}
+    }
+    .None
+}

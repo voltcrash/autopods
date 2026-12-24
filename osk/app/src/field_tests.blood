@@ -1,0 +1,53 @@
+namespace field
+
+fn event(opcode: u32, move body: std.bytes.Bytes) -> wire.Event { wire.Event { sender: 5, opcode, body } }
+fn plain(opcode: u32, body: [u32]) -> wire.Event { event(opcode, move wire.words(body)) }
+fn text(shown: str, cursor: u32, anchor: u32) -> wire.Event {
+    let body = std.bytes.Bytes.new()
+    wire.push_text(mut body, shown)
+    body.push_u32_le(cursor)
+    body.push_u32_le(anchor)
+    event(SURROUNDING_TEXT, move body)
+}
+
+test "a field counts once it is settled, and until it is left" {
+    let d = Draft {}
+    assert d.take(plain(ACTIVATE, [])) is .None
+    assert d.take(plain(DONE, [])) == .Some(.Silent)
+    assert d.take(text("how are y", 9, 9)) is .None
+    assert d.take(plain(DONE, [])) == .Some(.Text { before: "how are y", after: false })
+    d.take(plain(DEACTIVATE, []))
+    assert d.take(plain(DONE, [])) == .Some(.None)
+}
+
+test "passwords and numbers never show their text" {
+    for kind in [(0u32, 8u32), (HIDDEN_TEXT, 0u32), (0u32, 9u32), (0u32, 3u32)] {
+        let d = Draft {}
+        d.take(plain(ACTIVATE, []))
+        d.take(text("secret", 6, 6))
+        d.take(plain(CONTENT_TYPE, [kind.0, kind.1]))
+        assert d.take(plain(DONE, [])) == .Some(.Wordless)
+    }
+}
+
+test "the next field starts afresh" {
+    let d = Draft {}
+    d.take(plain(ACTIVATE, []))
+    d.take(plain(CONTENT_TYPE, [HIDDEN_TEXT, 8]))
+    d.take(plain(DONE, []))
+    d.take(plain(ACTIVATE, []))
+    assert d.take(plain(DONE, [])) == .Some(.Silent)
+}
+
+test "a selection ends the text before the cursor" {
+    assert around("one two", 4, 7) == .Text { before: "one ", after: false }
+    assert around("one two", 1, 1) == .Text { before: "o", after: true }
+}
+
+test "text is never cut inside a character" {
+    assert around("é", 1, 1) == .Silent
+    assert around("abc", 2, 9) == .Silent
+    let long = "é".repeat(150)
+    let f = around("x$long", 301, 301)
+    assert f is .Text { before, .. } && before.len() == 200 && before.starts_with("é")
+}
