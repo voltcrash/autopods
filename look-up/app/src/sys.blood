@@ -1,0 +1,238 @@
+/// The libc calls look-up makes itself: sockets, files in memory, and the programs it runs.
+namespace sys
+
+/// `struct pollfd`.
+@derive(Copy)
+@repr(C)
+pub struct PollFd {
+    pub fd: i32,
+    pub events: i16,
+    pub revents: i16,
+}
+
+pub extern service C {
+    fn socket(domain: i32, kind: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket";
+    fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect";
+    fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send";
+    fn sendmsg(fd: i32, @ptr header: [u64], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg";
+    fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv";
+    fn write(fd: i32, data: [u8]) -> i64 fails { std.os.Errno } = "write";
+    fn memfd_create(@ptr name: [u8], flags: u32) -> i32 fails { std.os.Errno } = "memfd_create";
+    fn poll(@ptr mut fds: [PollFd], count: u64, timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll";
+    fn close(fd: i32) -> i32 = "close";
+    fn open(@ptr path: [u8], flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open";
+    fn fcntl(fd: i32, command: i32, @ptr mut lock: [u64]) -> i32 fails { std.os.Errno } = "fcntl";
+    fn bind(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "bind";
+    fn unlink(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "unlink";
+    fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate";
+    fn lseek(fd: i32, offset: i64, from: i32) -> i64 fails { std.os.Errno } = "lseek";
+    fn pread(fd: i32, mut data: [u8], at: i64) -> i64 fails { std.os.Errno } = "pread";
+    fn pipe2(@ptr mut ends: [i32], flags: i32) -> i32 fails { std.os.Errno } = "pipe2";
+    fn fork() -> i32 fails { std.os.Errno } = "fork";
+    fn setpgid(pid: i32, group: i32) -> i32 = "setpgid";
+    fn getpid() -> i32 = "getpid";
+    fn getppid() -> i32 = "getppid";
+    fn prctl(option: i32, ...arg: u64) -> i32 = "prctl";
+    fn dup2(from: i32, to: i32) -> i32 = "dup2";
+    fn execvp(program: std.ffi.CStr, @ptr args: [u64]) -> i32 = "execvp";
+    fn exit_now(status: i32) = "_exit";
+    fn waitpid(pid: i32, @ptr mut status: [i32], options: i32) -> i32 = "waitpid";
+    fn kill(pid: i32, signal: i32) -> i32 = "kill";
+    fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
+    fn free(block: std.ffi.MutPtr<u8>) = "free";
+}
+
+/// Not an errno: a wait of our own ran out.
+pub const TIMED_OUT: i32 = -1
+
+const SOCK_STREAM: i32 = 1
+const SOCK_DGRAM: i32 = 2
+const PR_SET_PDEATHSIG: i32 = 1
+const WNOHANG: i32 = 1
+const MSG_DONTWAIT: i32 = 0x40
+const MFD_CLOEXEC: u32 = 1
+
+pub fn close_fd(fd: i32) needs { C } {
+    let _ = C.close(fd)
+}
+
+/// Waits up to `timeout_ms` for `events` on `fd`. Fails `TIMED_OUT` when nothing happened.
+pub fn wait(fd: i32, events: i16, timeout_ms: i32) needs { C } fails { std.os.Errno } {
+    let fds: [PollFd; 1] = [PollFd { fd, events, revents: 0 }]
+    loop {
+        let ready = try { C.poll(mut fds, 1, timeout_ms)? } catch {
+            std.os.Errno { code } => if code == std.os.EINTR { -1 } else { fail std.os.Errno { code } }
+        }
+        if ready > 0 { return }
+        if ready == 0 { fail std.os.Errno { code: TIMED_OUT } }
+    }
+}
+
+/// `struct sockaddr_un` for `path`.
+fn unix_address(path: str) -> std.bytes.Bytes fails { std.os.Errno } {
+    if path.len() > 107 { fail std.os.Errno { code: std.os.EINVAL } }
+    let addr = std.bytes.Bytes.with_capacity(110)
+    addr.push_u16_le(std.os.AF_UNIX.to_u16())
+    addr.push_str(path)
+    addr.push_byte(0)
+    addr
+}
+
+/// Receives datagrams at `path`, in place of anything that was there.
+pub fn listen_datagrams(path: str) -> i32 needs { C } fails { std.os.Errno } {
+    let addr = unix_address(path)?
+    let _ = C.unlink(addr.view_of()[2..]) ?? 0
+    let fd = C.socket(std.os.AF_UNIX, SOCK_DGRAM | std.os.SOCK_CLOEXEC, 0)?
+    errdefer close_fd(fd)
+    C.bind(fd, addr.view_of(), addr.len().to_u32())?;
+    fd
+}
+
+/// Sends one datagram to the socket at `path`, or fails `EAGAIN` when too many wait there already.
+pub fn send_datagram(path: str, text: str) needs { C } fails { std.os.Errno } {
+    let addr = unix_address(path)?
+    let fd = C.socket(std.os.AF_UNIX, SOCK_DGRAM | std.os.SOCK_CLOEXEC, 0)?
+    defer close_fd(fd)
+    C.connect(fd, addr.view_of(), addr.len().to_u32())?;
+    let _ = C.send(fd, text, std.os.MSG_NOSIGNAL | MSG_DONTWAIT)?
+}
+
+/// A stream connected to the Unix socket at `path`.
+pub fn connect_unix(path: str) -> i32 needs { C } fails { std.os.Errno } {
+    let addr = unix_address(path)?
+    let fd = C.socket(std.os.AF_UNIX, SOCK_STREAM | std.os.SOCK_CLOEXEC, 0)?
+    errdefer close_fd(fd)
+    C.connect(fd, addr.view_of(), addr.len().to_u32())?;
+    fd
+}
+
+/// Sends all of `data`, waiting up to `timeout_ms` each time the peer's buffer is full.
+pub fn send_all(fd: i32, data: [u8], timeout_ms: i32) needs { C } fails { std.os.Errno } {
+    let at: u64 = 0
+    while at < data.len() {
+        at += try { C.send(fd, data[at..], std.os.MSG_NOSIGNAL | MSG_DONTWAIT)?.to_u64() } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN { wait(fd, std.os.POLLOUT, timeout_ms)? }
+                else if code != std.os.EINTR { fail std.os.Errno { code } }
+                0
+            }
+        }
+    }
+}
+
+/// One `recv` that never blocks. 0 means the peer closed.
+pub fn recv_now(fd: i32, mut buf: [u8]) -> u64 needs { C } fails { std.os.Errno } {
+    C.recv(fd, mut buf, MSG_DONTWAIT)?.to_u64()
+}
+
+/// An unnamed file in memory.
+pub fn memory_file() -> i32 needs { C } fails { std.os.Errno } { C.memfd_create(b"look-up\0", MFD_CLOEXEC)? }
+
+/// An unnamed file in memory that holds `data`, to be read from its start.
+pub fn memory_file_of(data: [u8]) -> i32 needs { C } fails { std.os.Errno } {
+    let fd = memory_file()?
+    errdefer close_fd(fd)
+    let at: u64 = 0
+    while at < data.len() { at += C.write(fd, data[at..])?.to_u64() }
+    // A program that gets this as its input starts where we stopped otherwise.
+    C.lseek(fd, 0, 0)?;
+    fd
+}
+
+/// A file that reads as zeros until something is written to it.
+pub fn blank_file(size: u64) -> i32 needs { C } fails { std.os.Errno } {
+    let fd = memory_file()?
+    errdefer close_fd(fd)
+    C.ftruncate(fd, size.to_i64())?;
+    fd
+}
+
+/// Everything in the file `fd`, up to `limit` bytes.
+pub fn contents(fd: i32, limit: u64) -> std.bytes.Bytes needs { C } fails { std.os.Errno } {
+    let out = std.bytes.Bytes.new()
+    let buf: [u8; 16384] = [0; 16384]
+    while out.len() < limit {
+        let n = C.pread(fd, mut buf, out.len().to_i64())?.to_u64()
+        if n == 0 { break }
+        out.push_bytes(buf[..n])
+    }
+    out
+}
+
+/// Sends the short message `data` together with the open file `carried`.
+///
+/// `sendmsg` takes structs that point at each other, so they are laid out in one block:
+/// a `struct iovec` at 0, a `struct cmsghdr` with the descriptor at 16, and the data at 40.
+pub fn send_with_file(fd: i32, data: [u8], carried: i32) needs { C, std.Unsafe } fails { std.os.Errno } {
+    let block = C.malloc(40 + data.len())
+    if block.is_null() { fail std.os.Errno { code: std.os.ENOMEM } }
+    defer C.free(block)
+    let at = block.raw()
+    let words = std.ffi.MutPtr.from_raw<u64>(at)
+    words.write_at(0, at + 40)
+    words.write_at(1, data.len())
+    // cmsg_len, then SOL_SOCKET and SCM_RIGHTS (both 1), then the descriptor.
+    words.write_at(2, 20)
+    words.write_at(3, 1u64 << 32 | 1)
+    words.write_at(4, carried.to_u32().to_u64())
+    for i in 0..data.len() { block.write_at(40 + i, data[i]) }
+    // struct msghdr: no address, one iovec, and the control message.
+    let header: [u64; 7] = [0, 0, at, 1, at + 16, 24, 0]
+    let _ = C.sendmsg(fd, header, std.os.MSG_NOSIGNAL)?
+}
+
+/// Runs a program in a process group of its own. It reads `input` and writes to `output`, both
+/// open files, and what it complains about goes nowhere. It ends when we do. Returns its id.
+pub fn start(command: Vec<str>, input: i32, output: i32) -> i32 needs { C } fails { std.os.Errno } {
+    if command.is_empty() { fail std.os.Errno { code: std.os.EINVAL } }
+    let null = C.open(b"/dev/null\0", std.os.O_WRONLY | std.os.O_CLOEXEC, 0)?
+    defer close_fd(null)
+    provide { std.mem.Arena } {
+        // Between fork and exec nothing may be allocated, so everything is ready before.
+        let words: Vec<std.ffi.CStr> = []
+        for word in command {
+            words.push(try { std.ffi.CStr.from_str(word)? } catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.EINVAL } })
+        }
+        let argv: Vec<u64> = [word.as_ptr() for word in words]
+        argv.push(0)
+        let parent = C.getpid()
+        let pid = C.fork()?
+        if pid > 0 {
+            // Also done here, so that the group exists before anyone stops it.
+            let _ = C.setpgid(pid, pid)
+            return pid
+        }
+        let _ = C.setpgid(0, 0)
+        let _ = C.prctl(PR_SET_PDEATHSIG, std.os.SIGTERM.to_u64())
+        let _ = C.dup2(input, 0)
+        let _ = C.dup2(output, 1)
+        let _ = C.dup2(null, 2)
+        if C.getppid() == parent { let _ = C.execvp(words[0], argv) }
+        C.exit_now(127)
+        0
+    }
+}
+
+/// Starts a program that goes on without us, such as a browser.
+pub fn launch(command: Vec<str>) needs { C } fails { std.os.Errno } {
+    let null = C.open(b"/dev/null\0", std.os.O_RDWR | std.os.O_CLOEXEC, 0)?
+    defer close_fd(null)
+    let all: Vec<str> = ["setsid", "--fork"]
+    for word in command { all.push(word.clone()) }
+    let pid = start(all, null, null)?
+    let status: [i32; 1] = [0]
+    let _ = C.waitpid(pid, mut status, 0)
+}
+
+/// How a program we started ended, 0 when all went well, or nothing while it runs.
+pub fn ended(pid: i32) -> Option<i32> needs { C } {
+    let status: [i32; 1] = [0]
+    if C.waitpid(pid, mut status, WNOHANG) == 0 { .None } else { .Some(status[0]) }
+}
+
+/// Ends a program we started and everything it started.
+pub fn stop_group(pid: i32) needs { C } {
+    let _ = C.kill(-pid, std.os.SIGTERM)
+    let status: [i32; 1] = [0]
+    let _ = C.waitpid(pid, mut status, 0)
+}

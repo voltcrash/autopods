@@ -1,0 +1,197 @@
+/// A connection to the Wayland compositor, for what look-up does without a window.
+namespace wire
+
+const TIMEOUT_MS: i32 = 2000
+
+const DISPLAY_ID: u32 = 1
+pub const REGISTRY_ID: u32 = 2
+
+@derive(Show)
+pub enum Problem {
+    /// The compositor can't be reached, or went away.
+    Io { code: i32 }
+    /// The compositor lacks something look-up needs.
+    Missing { what: str }
+    /// The compositor refused a request.
+    Refused { why: str }
+}
+
+/// One event from the compositor.
+pub struct Event {
+    pub sender: u32,
+    pub opcode: u32,
+    pub body: std.bytes.Bytes,
+}
+
+/// Something the compositor offers.
+pub struct Global { pub name: u32, pub interface: str }
+
+/// A request to `target`.
+pub fn request(target: u32, opcode: u32, body: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(8 + body.len())
+    out.push_u32_le(target)
+    out.push_u32_le((8 + body.len()).to_u32() << 16 | opcode)
+    out.push_bytes(body)
+    out
+}
+
+pub fn words(values: [u32]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(4 * values.len())
+    for v in values { out.push_u32_le(v) }
+    out
+}
+
+/// A string as Wayland sends it: its length with the NUL, the text, and padding to 4 bytes.
+pub fn push_text(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_le(text.len().to_u32() + 1)
+    out.push_str(text)
+    out.push_byte(0)
+    while out.len() % 4 != 0 { out.push_byte(0) }
+}
+
+/// The string at `at`, or nothing when the event is malformed.
+pub fn text_at(body: [u8], at: u64) -> Option<str> {
+    if at + 4 > body.len() { return .None }
+    let size = std.bytes.load_u32_le(body, at).to_u64()
+    if size == 0 || size > body.len() - at - 4 { return .None }
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(body[at + 4..at + 3 + size])
+    .Some(text.into_str() ?? return .None)
+}
+
+/// The number at place `i` of an event's body, or 0 past its end.
+pub fn Event.word(e: Event, i: u64) -> u32 {
+    if 4 * i + 4 > e.body.len() { 0 } else { std.bytes.load_u32_le(e.body.view_of(), 4 * i) }
+}
+
+/// Takes the first whole event out of `unread`.
+pub fn take(mut unread: std.bytes.Bytes) -> Option<Event> fails { Problem } {
+    if unread.len() < 8 { return .None }
+    let header = std.bytes.load_u32_le(unread.view_of(), 4)
+    let size = (header >> 16).to_u64()
+    if size < 8 { fail Problem.Io { code: std.os.EPROTO } }
+    if unread.len() < size { return .None }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(unread.view_range(8, size))
+    let event = Event { sender: std.bytes.load_u32_le(unread.view_of(), 0), opcode: header & 0xffff, body }
+    unread.consume(size)
+    .Some(event)
+}
+
+pub struct Wire {
+    fd: i32,
+    unread: std.bytes.Bytes,
+    /// The compositor requires ids to be created in order, without gaps.
+    last_id: u32,
+    pub globals: Vec<Global>,
+}
+
+fn socket_path() -> str needs { std.sys.Env } {
+    let display = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0"
+    if display.starts_with("/") { return display }
+    "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? ""}/$display"
+}
+
+/// Connects, and learns what the compositor offers.
+pub fn Wire.open() -> Wire needs { sys.C, std.sys.Env } fails { Problem } {
+    let fd = try { sys.connect_unix(socket_path())? } catch { std.os.Errno { code } => fail Problem.Io { code } }
+    errdefer sys.close_fd(fd)
+    let w = Wire { fd, unread: std.bytes.Bytes.new(), last_id: REGISTRY_ID, globals: [] }
+    w.send(DISPLAY_ID, 1, [REGISTRY_ID])?
+    w.roundtrip()?
+    w
+}
+
+/// What to wait on for more events.
+pub fn Wire.source(w: Wire) -> i32 { w.fd }
+
+pub fn Wire.close(w: Wire) needs { sys.C } { sys.close_fd(w.fd) }
+
+/// The id for a new object.
+pub fn Wire.id(mut w: Wire) -> u32 {
+    w.last_id += 1
+    w.last_id
+}
+
+pub fn Wire.send_bytes(w: Wire, target: u32, opcode: u32, body: [u8]) needs { sys.C } fails { Problem } {
+    try { sys.send_all(w.fd, request(target, opcode, body).view_of(), TIMEOUT_MS)? } catch {
+        std.os.Errno { code } => fail Problem.Io { code }
+    }
+}
+
+/// Sends a request whose arguments are all numbers or ids.
+pub fn Wire.send(w: Wire, target: u32, opcode: u32, body: [u32]) needs { sys.C } fails { Problem } {
+    w.send_bytes(target, opcode, words(body).view_of())?
+}
+
+/// Sends a request that carries an open file.
+pub fn Wire.send_file(w: Wire, target: u32, opcode: u32, body: [u8], file: i32) needs { sys.C, std.Unsafe } fails { Problem } {
+    try { sys.send_with_file(w.fd, request(target, opcode, body).view_of(), file)? } catch {
+        std.os.Errno { code } => fail Problem.Io { code }
+    }
+}
+
+/// Binds the global called `name` and returns its new id.
+pub fn Wire.bind(mut w: Wire, name: u32, interface: str) -> u32 needs { sys.C } fails { Problem } {
+    let id = w.id()
+    let body = words([name])
+    push_text(mut body, interface)
+    body.push_u32_le(1)
+    body.push_u32_le(id)
+    w.send_bytes(REGISTRY_ID, 0, body.view_of())?
+    id
+}
+
+/// Binds the first global with this interface.
+pub fn Wire.bind_first(mut w: Wire, interface: str) -> u32 needs { sys.C } fails { Problem } {
+    for g in w.globals { if g.interface == interface { return w.bind(g.name, interface)? } }
+    fail Problem.Missing { what: interface.clone() }
+}
+
+/// Reads what has arrived, without blocking.
+pub fn Wire.fill(mut w: Wire) needs { sys.C } fails { Problem } {
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        let n = try { sys.recv_now(w.fd, mut buf)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN { return }
+                if code == std.os.EINTR { continue }
+                fail Problem.Io { code }
+            }
+        }
+        if n == 0 {
+            // Its last words may say why.
+            while w.next()? is .Some(_) {}
+            fail Problem.Io { code: std.os.ECONNRESET }
+        }
+        w.unread.push_bytes(buf[..n])
+    }
+}
+
+/// The next event read so far. Remembers new globals on the way.
+pub fn Wire.next(mut w: Wire) -> Option<Event> fails { Problem } {
+    let event = take(mut w.unread)? ?? return .None
+    if event.sender == DISPLAY_ID && event.opcode == 0 {
+        fail Problem.Refused { why: text_at(event.body.view_of(), 8) ?? "no reason given" }
+    }
+    if event.sender == REGISTRY_ID && event.opcode == 0 && text_at(event.body.view_of(), 4) is .Some(interface) {
+        w.globals.push(Global { name: event.word(0), interface })
+    }
+    .Some(event)
+}
+
+/// Waits up to `timeout_ms` for events and reads them. -1 waits forever.
+pub fn Wire.wait(mut w: Wire, timeout_ms: i32) needs { sys.C } fails { Problem } {
+    try { sys.wait(w.fd, std.os.POLLIN, timeout_ms)? } catch { std.os.Errno { code } => fail Problem.Io { code } }
+    w.fill()?
+}
+
+/// Waits until the compositor has handled everything sent so far. Drops the events meanwhile.
+pub fn Wire.roundtrip(mut w: Wire) needs { sys.C } fails { Problem } {
+    let callback = w.id()
+    w.send(DISPLAY_ID, 0, [callback])?
+    loop {
+        while w.next()? is .Some(event) { if event.sender == callback { return } }
+        w.wait(TIMEOUT_MS)?
+    }
+}
