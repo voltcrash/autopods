@@ -85,9 +85,13 @@ fn Watch.pop_up(mut w: Watch) needs { view.System } {
     if !w.config.open_in_fields { return }
     // Even when it was left at once: a compositor moves the focus around while the keyboard before
     // this one closes, and may only give it back when the next one opens.
-    if !w.fields.is_empty() && w.fields[0].entered && !instance.is_running(.Keyboard) {
-        w.popup = .Asked
-        osk("show")
+    if !w.fields.is_empty() && w.fields[0].entered {
+        // The time since the field before this one was left doesn't count.
+        w.left_at = .None
+        if !instance.is_running(.Keyboard) {
+            w.popup = .Asked
+            osk("show")
+        }
     }
     if w.now() != .None || w.popup == .No || w.fields.is_empty() {
         w.left_at = .None
