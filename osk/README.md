@@ -15,8 +15,10 @@ There are no packages yet, so it takes a build; see [Building](#building) for
 what that needs. Then:
 
 ```sh
-./install.sh
+sh install.sh
 ```
+
+The same command works in a build downloaded from this repository's osk workflow.
 
 This puts osk and its graphics library in `~/.local/lib/osk`, the command in
 `~/.local/bin`, and osk in your app launcher. Bind `osk toggle` to a key in your

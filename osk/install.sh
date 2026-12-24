@@ -1,5 +1,5 @@
 #!/bin/sh
-# Install osk for this user: ./install.sh
+# Install osk for this user: sh install.sh
 # Goes to ~/.local, or to $PREFIX. Builds osk first when it isn't built yet.
 set -eu
 cd "$(dirname -- "$0")"
