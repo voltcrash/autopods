@@ -90,7 +90,7 @@ are `wayland-devel libxcb-devel libxkbcommon-devel freetype-devel harfbuzz-devel
 fontconfig-devel`.
 
 ```sh
-./setup.sh   # once, and after changing the Blood version
+./setup.sh   # once, and again after updating osk or Blood
 ./build.sh   # makes ./osk
 blood check app/src && blood lint app/src
 BLOOD_CC=$PWD/cc.sh blood test app/src
