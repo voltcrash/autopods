@@ -47,20 +47,42 @@ fn piece(word: str, at: u64) -> (u64, u64) {
 }
 
 /// What the pointer means on this line.
-pub fn on(l: line.Line, selection: Option<str>, d: dictionary.Dictionary, now: dates.Now) -> Option<Target> needs { std.sys.Fs } {
+pub fn on(l: line.Line, around: line.Around, selection: Option<str>, d: dictionary.Dictionary, now: dates.Now) -> Option<Target> needs { std.sys.Fs } {
     if selection is .Some(s) && selected(l, s) is .Some(span) {
         let text = l.text[span.0..span.1].clone()
         // A selected link or date is still one.
         if detect.find(l.text, l.at, now) is .Some(t) && t.from >= span.0 && t.to <= span.1 { return .Some(found(l, move t)) }
         return .Some(Target { entries: d.look(text), place: .Some(l.place(span.0, span.1)), text })
     }
-    if detect.find(l.text, l.at, now) is .Some(t) { return .Some(found(l, move t)) }
+    let thing = detect.find(l.text, l.at, now)
+    if (thing is .None || thing is .Some(t) && t.kind is .Address) && address(l, around) is .Some(whole) { return .Some(move whole) }
+    if thing is .Some(t) { return .Some(found(l, move t)) }
     let words = line.tokens(l.text)
     for i in 0..words.len() {
         if l.at < words[i].0 || l.at >= words[i].1 { continue }
         return .Some(word(l, words, i, d))
     }
     .None
+}
+
+/// An address that takes more than one line. Only the part under the pointer is highlighted.
+fn address(l: line.Line, around: line.Around) -> Option<Target> {
+    let best: Option<Target> = .None
+    for joint in [" ", ", "] {
+        let before = if around.above.is_empty() { "" } else { "${around.above}$joint" }
+        let after = if around.below.is_empty() { "" } else { "$joint${around.below}" }
+        let text = "$before${l.text}$after"
+        let (from, to) = addresses.find(text, before.len() + l.at) ?? continue
+        let start = before.len()
+        let end = start + l.text.len()
+        if from >= start && to <= end { continue }
+        if best is .Some(b) && b.text.len() >= to - from { continue }
+        let place = l.place(std.num.max(from, start) - start, std.num.min(to, end) - start)
+        let whole = text[from..to].clone()
+        let thing = detect.Thing { from: 0, to: whole.len(), kind: .Address }
+        best = .Some(Target { text: whole.clone(), place: .Some(place), thing: .Some(move thing), around: whole })
+    }
+    best
 }
 
 pub fn found(l: line.Line, move t: detect.Thing) -> Target {

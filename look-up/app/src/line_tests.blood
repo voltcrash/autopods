@@ -37,3 +37,15 @@ test "a part of a word takes its part of the place" {
     let hike = l.place(10, 14)
     assert hike.x == 272.0 && hike.right() < 312.0 && hike.right() > 300.0
 }
+
+fn placed(text: str, x: f32, y: f32, line: u64) -> ocr.Word { ocr.Word { text: text.clone(), x, y, w: text.len().to_f32() * 8.0, h: 12.0, line } }
+
+test "the lines above and below are found" {
+    let words: Vec<ocr.Word> = [placed("far", 0.0, 0.0, 1), placed("1600", 0.0, 50.0, 2), placed("Amphitheatre", 40.0, 50.0, 2), placed("Parkway", 0.0, 70.0, 3), placed("aside", 600.0, 70.0, 3), placed("below", 0.0, 90.0, 4)]
+    let .Some(l) = find(words, 10.0, 75.0) else { assert false; return }
+    let a = around(words, l)
+    assert l.text == "Parkway"
+    assert a.above == "1600 Amphitheatre" && a.below == "below"
+    let .Some(first) = find(words, 5.0, 5.0) else { assert false; return }
+    assert around(words, first).below == ""
+}

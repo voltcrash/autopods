@@ -98,6 +98,31 @@ pub fn find(words: Vec<ocr.Word>, x: f32, y: f32) -> Option<Line> {
     .Some(joined(move mine, place, within))
 }
 
+/// The lines above and below another one, which may go on there.
+pub struct Around { pub above: str = "", pub below: str = "" }
+
+/// The text right above and below the line. Lists and paragraphs start further away.
+pub fn around(words: Vec<ocr.Word>, l: Line) -> Around {
+    let b = l.place(0, l.text.len())
+    let nearest: [Option<(u64, f32)>; 2] = [.None, .None]
+    for i in 0..words.len() {
+        let w = Box.of(words[i])
+        if words[i].line == l.words[0].line || w.right() < b.x || w.x > b.right() { continue }
+        let side: u64 = if w.y < b.y { 0 } else { 1 }
+        let gap = if side == 0 { b.y - w.bottom() } else { w.y - b.bottom() }
+        if gap > 1.2 * b.h { continue }
+        if nearest[side] is .None || nearest[side] is .Some(n) && gap < n.1 { nearest[side] = .Some((i, gap)) }
+    }
+    Around { above: row(words, nearest[0]), below: row(words, nearest[1]) }
+}
+
+/// The text of the line that a word is in.
+fn row(words: Vec<ocr.Word>, at: Option<(u64, f32)>) -> str {
+    let (i, _) = at ?? return ""
+    let (all, _) = together(words, i)
+    std.text.join([w.text.clone() for w in all], " ")
+}
+
 /// Which word the byte at `at` belongs to.
 pub fn Line.word_at(l: Line, at: u64) -> u64 {
     let found: u64 = 0

@@ -39,3 +39,11 @@ test "words with hyphens fall apart when they have to" {
     assert piece("O’Neill", 5) == (4, 9)
     assert piece("word", 1) == (0, 4)
 }
+
+fn whole(t: Option<Target>) -> str { if t is .Some(found) { found.text.clone() } else { "" } }
+
+test "an address may go on in the next line" {
+    assert whole(address(at("1600 Amph^itheatre Parkway"), line.Around { below: "Mountain View, CA 94043" })) == "1600 Amphitheatre Parkway, Mountain View, CA 94043"
+    assert whole(address(at("Mountain ^View, CA 94043"), line.Around { above: "is at 1600 Amphitheatre Parkway," })) == "1600 Amphitheatre Parkway, Mountain View, CA 94043"
+    assert whole(address(at("a ^word"), line.Around { above: "at 1600 Amphitheatre Parkway, Mountain View, CA 94043", below: "more" })) == ""
+}
