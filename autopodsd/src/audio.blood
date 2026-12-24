@@ -430,3 +430,9 @@ pub fn set_keep_quality(program: str, on: bool) -> str needs { std.sys.Process }
 pub fn set_profile(program: str, target: Target) -> str needs { std.sys.Process } {
     wpctl(program, ["set-profile", "${target.device}", "${target.index}"], "wpctl set-profile failed")
 }
+
+/// Makes a node the default microphone, as someone does in the sound settings: WirePlumber goes back
+/// to it whenever it is there. Returns why it failed, or "".
+pub fn set_default(program: str, node: u32) -> str needs { std.sys.Process } {
+    wpctl(program, ["set-default", "$node"], "wpctl set-default failed")
+}
