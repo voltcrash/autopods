@@ -109,7 +109,7 @@ def syllables(folder):
     for line in data.read(name).split(b"\r\n"):
         if b"\xa5" in line and b" " not in line:
             try:
-                parts = line.decode("ascii", "strict") if b"\xa5" not in line else line.replace(b"\xa5", b"|").decode("ascii")
+                parts = line.replace(b"\xa5", b"|").decode("ascii")
             except UnicodeDecodeError:
                 continue
             # Compounds keep their hyphens, which already show where they part.
