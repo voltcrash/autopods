@@ -4,7 +4,7 @@ namespace wire
 const TIMEOUT_MS: i32 = 2000
 
 const DISPLAY_ID: u32 = 1
-const REGISTRY_ID: u32 = 2
+pub const REGISTRY_ID: u32 = 2
 
 @derive(Show)
 pub enum Problem {

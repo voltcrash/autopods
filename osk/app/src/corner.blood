@@ -1,0 +1,114 @@
+/// The hot corner: pushing the pointer into a corner of the screen shows or hides the keyboard.
+///
+/// This is a process of its own, so that the keyboard itself needn't run while it is hidden. It
+/// has a transparent 2 by 2 pixel panel in that corner of every screen, above everything else, and
+/// sleeps until the pointer enters one.
+namespace corner
+
+const SIZE: u32 = 2
+const OVERLAY: u32 = 3
+/// The corner of the screen itself, even where a bar reserves the edge.
+const IGNORE_OTHERS: u32 = 0xffff_ffff
+const TRANSPARENT: u32 = 0 // ARGB8888
+const POINTER: u32 = 1
+
+@derive(Copy)
+struct Panel { output: u32, surface: u32, layer: u32 }
+
+pub struct Corner {
+    wire: wire.Wire
+    anchors: u32
+    compositor: u32
+    shell: u32
+    seat: u32
+    pointer: Option<u32> = .None
+    buffer: u32
+    panels: Vec<Panel> = []
+}
+
+/// The corner as layer-shell anchors.
+fn anchors(c: config.Corner) -> u32 {
+    let top: u32 = 1
+    let bottom: u32 = 2
+    let left: u32 = 4
+    let right: u32 = 8
+    match c { .Off => 0, .TopLeft => top | left, .TopRight => top | right, .BottomLeft => bottom | left, .BottomRight => bottom | right }
+}
+
+pub fn Corner.open(c: config.Corner) -> Corner needs { sys.C, std.sys.Env, std.Unsafe } fails { wire.Problem } {
+    let w = wire.Wire.open()?
+    errdefer w.close()
+    let compositor = w.bind_first("wl_compositor")?
+    let shm = w.bind_first("wl_shm")?
+    let shell = w.bind_first("zwlr_layer_shell_v1")?
+    let seat = w.bind_first("wl_seat")?
+    let stride = SIZE * 4
+    let pixels = std.bytes.Bytes.zeroed((stride * SIZE).to_u64())
+    let pool = w.id()
+    w.send_file(shm, 0, [pool, stride * SIZE], pixels.view_of())?
+    let buffer = w.id()
+    w.send(pool, 0, [buffer, 0, SIZE, SIZE, stride, TRANSPARENT])?
+    Corner { wire: move w, anchors: anchors(c), compositor, shell, seat, buffer }
+}
+
+/// Puts a panel on every screen there is now.
+pub fn Corner.start(mut c: Corner) needs { sys.C } fails { wire.Problem } {
+    for i in 0..c.wire.globals.len() {
+        if c.wire.globals[i].interface == "wl_output" { c.add(c.wire.globals[i].name)? }
+    }
+}
+
+/// Puts a panel on the screen called `output`.
+fn Corner.add(mut c: Corner, output: u32) needs { sys.C } fails { wire.Problem } {
+    let screen = c.wire.bind(output, "wl_output")?
+    let surface = c.wire.id()
+    c.wire.send(c.compositor, 0, [surface])?
+    let layer = c.wire.id()
+    let body = wire.words([layer, surface, screen, OVERLAY])
+    wire.push_text(mut body, "osk-corner")
+    c.wire.send_bytes(c.shell, 0, body.view_of())?
+    c.wire.send(layer, 0, [SIZE, SIZE])?
+    c.wire.send(layer, 1, [c.anchors])?
+    c.wire.send(layer, 2, [IGNORE_OTHERS])?
+    c.wire.send(surface, 6, [])?
+    c.panels.push(Panel { output, surface, layer })
+}
+
+/// Handles one event. Returns whether the pointer came into the corner.
+fn Corner.handle(mut c: Corner, e: wire.Event) -> bool needs { sys.C } fails { wire.Problem } {
+    if e.sender == wire.REGISTRY_ID {
+        if e.opcode == 0 && wire.text_at(e.body.view_of(), 4) == .Some("wl_output") { c.add(e.word(0))? }
+        // A screen that was unplugged takes its panel along.
+        if e.opcode == 1 { c.panels.retain { p => p.output != e.word(0) } }
+        return false
+    }
+    if e.sender == c.seat && e.opcode == 0 {
+        let has = (e.word(0) & POINTER) != 0
+        if has && c.pointer is .None {
+            let pointer = c.wire.id()
+            c.wire.send(c.seat, 0, [pointer])?
+            c.pointer = .Some(pointer)
+        }
+        if !has { c.pointer = .None }
+        return false
+    }
+    if c.pointer is .Some(pointer) && e.sender == pointer { return e.opcode == 0 }
+    for p in c.panels {
+        // The panel may be shown now.
+        if e.sender == p.layer && e.opcode == 0 {
+            c.wire.send(p.layer, 6, [e.word(0)])?
+            c.wire.send(p.surface, 1, [c.buffer, 0, 0])?
+            c.wire.send(p.surface, 6, [])?
+            break
+        }
+    }
+    false
+}
+
+/// Sleeps until the pointer comes into the corner.
+pub fn Corner.wait(mut c: Corner) needs { sys.C } fails { wire.Problem } {
+    loop {
+        while c.wire.next()? is .Some(e) { if c.handle(e)? { return } }
+        c.wire.wait(-1)?
+    }
+}
