@@ -33,3 +33,19 @@ test "events are taken whole, one at a time" {
     assert take(mut unread)? is .None
     assert unread.len() == 8
 }
+
+test "numbers can be negative" {
+    let e = Event { sender: 1, opcode: 0, body: words([0xffffffff, 5]) }
+    assert e.signed(0) == -1.0
+    assert e.signed(1) == 5.0
+    assert e.signed(2) == 0.0
+}
+
+test "the transform comes after the names of the screen" {
+    let body = words([0, 0, 300, 200, 0])
+    push_text(mut body, "Apple")
+    push_text(mut body, "eDP")
+    body.push_u32_le(3)
+    assert Event { sender: 1, opcode: 0, body: move body }.turn() == 3
+    assert Event { sender: 1, opcode: 0, body: words([0, 0, 300, 200, 0, 900]) }.turn() == 0
+}

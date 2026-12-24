@@ -1,0 +1,35 @@
+namespace screen
+
+test "a turned picture comes out upright" {
+    // 1 2 3
+    // 4 5 6
+    let raw: Vec<u8> = [1, 2, 3, 4, 5, 6]
+    let (none, _, _) = turned(raw.clone(), 3, 2, 0)
+    assert none == raw
+    let (quarter, w, h) = turned(raw.clone(), 3, 2, 1)
+    assert w == 2 && h == 3
+    assert quarter == [4, 1, 5, 2, 6, 3]
+    let (half, _, _) = turned(raw.clone(), 3, 2, 2)
+    assert half == [6, 5, 4, 3, 2, 1]
+    let (back, _, _) = turned(move quarter, 2, 3, 3)
+    assert back == raw
+    let (mirrored, _, _) = turned(move raw, 3, 2, 4)
+    assert mirrored == [3, 2, 1, 6, 5, 4]
+}
+
+test "pixels are read whatever the format and the row order" {
+    let bytes: Vec<u8> = [10, 20, 30, 255, 0, 0, 0, 0, 255, 255, 255, 255, 0, 0, 0, 0]
+    let raw = Raw { format: 1, w: 1, h: 2, stride: 8 }
+    assert raw.light(bytes) == .Some([20, 255])
+    raw.upside_down = true
+    assert raw.light(bytes) == .Some([255, 20])
+    raw.format = 7
+    assert raw.light(bytes) is .None
+    let white: Vec<u8> = [255, 255, 255, 63]
+    assert Raw { format: 0x30335258, w: 1, h: 1, stride: 4 }.light(white) == .Some([255])
+}
+
+test "a picture smaller than its rows say is refused" {
+    let bytes: Vec<u8> = [0, 0, 0, 0]
+    assert Raw { format: 0, w: 1, h: 2, stride: 4 }.light(bytes) is .None
+}

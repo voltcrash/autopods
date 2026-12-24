@@ -1,0 +1,297 @@
+/// What is on the screen: where the pointer is, and what the pixels around it look like.
+namespace screen
+
+@derive(Copy)
+struct Output {
+    /// The compositor's name for it, and our object.
+    global: u32
+    id: u32
+    /// In its own pixels, before it is turned.
+    w: f32 = 0.0
+    h: f32 = 0.0
+    /// wl_output's transform: quarter turns, and 4 more when it is mirrored.
+    turn: u32 = 0
+    /// In the points that windows are measured in.
+    wide: f32 = 0.0
+    tall: f32 = 0.0
+}
+
+/// Pixels per point.
+fn Output.scale(o: Output) -> f32 {
+    let across = if o.turn % 2 == 1 { o.h } else { o.w }
+    if o.wide > 0.0 { across / o.wide } else { 1.0 }
+}
+
+/// A place on one of the screens, in points from its top left corner.
+@derive(Copy, Show)
+pub struct Spot {
+    /// The screen's place in the compositor's list.
+    pub output: u64
+    pub x: f32
+    pub y: f32
+    /// The size of the screen.
+    pub wide: f32
+    pub tall: f32
+}
+
+/// How bright each pixel of a piece of the screen is.
+pub struct Picture {
+    pub light: Vec<u8>
+    pub w: u64
+    pub h: u64
+    /// Where its top left corner is on the screen, and how many pixels a point has.
+    pub x: f32
+    pub y: f32
+    pub scale: f32
+}
+
+pub struct Screens {
+    wire: wire.Wire
+    outputs: Vec<Output>
+}
+
+// How the interfaces number their requests.
+const SHM: str = "wl_shm"
+const SEAT_POINTER: u32 = 0
+const SOURCE_OF_OUTPUT: u32 = 0
+const CURSOR_SESSION: u32 = 1
+const CAPTURE_REGION: u32 = 1
+
+const FALLBACK_MS: i32 = 2500
+
+/// Connects, and learns about the screens.
+pub fn Screens.open() -> Screens needs { sys.C, std.sys.Env } fails { wire.Problem } {
+    let w = wire.Wire.open()?
+    errdefer w.close()
+    let outputs: Vec<Output> = []
+    let names: Vec<u32> = [g.name for g in w.globals if g.interface == "wl_output"]
+    for name in names { outputs.push(Output { global: name, id: w.bind(name, "wl_output")? }) }
+    if outputs.is_empty() { fail wire.Problem.Missing { what: "a screen" } }
+    let manager = w.bind_first("zxdg_output_manager_v1")?
+    // Each screen's xdg_output, in the same order.
+    let sizes: Vec<u32> = []
+    for o in outputs {
+        let id = w.id()
+        w.send(manager, 1, [id, o.id])?
+        sizes.push(id)
+    }
+    let done = w.id()
+    w.send(1, 0, [done])?
+    loop {
+        while w.next()? is .Some(e) {
+            if e.sender == done {
+                let s = Screens { wire: move w, outputs: move outputs }
+                return s
+            }
+            for i in 0..outputs.len() {
+                if e.sender == outputs[i].id && e.opcode == 0 { outputs[i].turn = e.turn() }
+                // The mode in use has the first flag set.
+                if e.sender == outputs[i].id && e.opcode == 1 && e.word(0) & 1 == 1 {
+                    outputs[i].w = e.word(1).to_f32()
+                    outputs[i].h = e.word(2).to_f32()
+                }
+                if e.sender == sizes[i] && e.opcode == 1 {
+                    outputs[i].wide = e.word(0).to_f32()
+                    outputs[i].tall = e.word(1).to_f32()
+                }
+            }
+        }
+        w.wait(1000)?
+    }
+}
+
+pub fn Screens.close(s: Screens) needs { sys.C } { s.wire.close() }
+
+fn Screens.spot(s: Screens, output: u64, x: f32, y: f32) -> Spot {
+    let o = s.outputs[output]
+    Spot { output, x, y, wide: o.wide, tall: o.tall }
+}
+
+/// Where the pointer is. Some compositors tell; from the others it is found out with a window that
+/// can't be seen, which the pointer enters. That has to wait for a held button to be let go.
+pub fn Screens.pointer(mut s: Screens) -> Spot needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let seat = s.wire.bind_first("wl_seat")?
+    let pointer = s.wire.id()
+    s.wire.send(seat, SEAT_POINTER, [pointer])?
+    if s.told(pointer)? is .Some(spot) { return spot }
+    s.felt(pointer)?
+}
+
+/// Asks where the pointer is through a capture of the pointer on each screen, which isn't started.
+fn Screens.told(mut s: Screens, pointer: u32) -> Option<Spot> needs { sys.C } fails { wire.Problem } {
+    let sources = s.wire.bind_first("ext_output_image_capture_source_manager_v1") ?? return .None
+    let captures = s.wire.bind_first("ext_image_copy_capture_manager_v1") ?? return .None
+    let sessions: Vec<u32> = []
+    for o in s.outputs {
+        let source = s.wire.id()
+        s.wire.send(sources, SOURCE_OF_OUTPUT, [source, o.id])?
+        let session = s.wire.id()
+        s.wire.send(captures, CURSOR_SESSION, [session, source, pointer])?
+        sessions.push(session)
+    }
+    let done = s.wire.id()
+    s.wire.send(1, 0, [done])?
+    let found: Option<Spot> = .None
+    loop {
+        while s.wire.next()? is .Some(e) {
+            if e.sender == done { return found }
+            for i in 0..sessions.len() {
+                if e.sender == sessions[i] && e.opcode == 2 {
+                    let scale = s.outputs[i].scale()
+                    found = .Some(s.spot(i, e.signed(0) / scale, e.signed(1) / scale))
+                }
+            }
+        }
+        s.wire.wait(1000)?
+    }
+}
+
+/// Covers every screen with a window that can't be seen, until the pointer enters one.
+fn Screens.felt(mut s: Screens, pointer: u32) -> Spot needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let compositor = s.wire.bind_first("wl_compositor")?
+    let shm = s.wire.bind_first(SHM)?
+    let layers = s.wire.bind_first("zwlr_layer_shell_v1")?
+    let surfaces: Vec<u32> = []
+    let covers: Vec<u32> = []
+    for o in s.outputs {
+        let surface = s.wire.id()
+        s.wire.send(compositor, 0, [surface])?
+        let cover = s.wire.id()
+        let body = wire.words([cover, surface, o.id, 3])
+        wire.push_text(mut body, "look-up-pointer")
+        s.wire.send_bytes(layers, 0, body.view_of())?
+        // On all four edges, over everything, and without the keyboard.
+        s.wire.send(cover, 1, [15])?
+        s.wire.send(cover, 2, [0xffffffff])?
+        s.wire.send(surface, 6, [])?
+        surfaces.push(surface)
+        covers.push(cover)
+    }
+    let left = FALLBACK_MS
+    loop {
+        while s.wire.next()? is .Some(e) {
+            for i in 0..covers.len() {
+                if e.sender == covers[i] && e.opcode == 0 {
+                    s.wire.send(covers[i], 6, [e.word(0)])?
+                    s.show_blank(shm, surfaces[i], e.word(1), e.word(2))?
+                }
+                if e.sender == pointer && e.opcode == 0 && e.word(1) == surfaces[i] {
+                    return s.spot(i, e.signed(2) / 256.0, e.signed(3) / 256.0)
+                }
+            }
+        }
+        if left <= 0 { fail wire.Problem.Missing { what: "a pointer on the screen" } }
+        if !s.wire.wait_briefly(50)? { left -= 50 }
+    }
+}
+
+fn Screens.show_blank(mut s: Screens, shm: u32, surface: u32, w: u32, h: u32) needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let size = 4 * w * h
+    if size == 0 { return }
+    let (file, buffer) = s.buffer(shm, w, h, 4 * w, 0)?
+    sys.close_fd(file)
+    s.wire.send(surface, 1, [buffer, 0, 0])?
+    s.wire.send(surface, 2, [0, 0, w, h])?
+    s.wire.send(surface, 6, [])?
+}
+
+/// A buffer of ours that the compositor can use, and the file it lies in.
+fn Screens.buffer(mut s: Screens, shm: u32, w: u32, h: u32, stride: u32, format: u32) -> (i32, u32) needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let size = stride * h
+    let file = try { sys.blank_file(size.to_u64())? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+    errdefer sys.close_fd(file)
+    let pool = s.wire.id()
+    s.wire.send_file(shm, 0, wire.words([pool, size]).view_of(), file)?
+    let buffer = s.wire.id()
+    s.wire.send(pool, 0, [buffer, 0, w, h, stride, format])?
+    (file, buffer)
+}
+
+/// Takes a picture of the screen `around` is on, `wide` by `tall` points with `around` in the
+/// middle, or less at the edges of the screen.
+pub fn Screens.picture(mut s: Screens, around: Spot, wide: f32, tall: f32) -> Picture needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let o = s.outputs[around.output]
+    let x = std.f32.floor(std.num.max(0.0, around.x - wide / 2.0))
+    let y = std.f32.floor(std.num.max(0.0, around.y - tall / 2.0))
+    let w = std.f32.floor(std.num.min(o.wide, around.x + wide / 2.0) - x)
+    let h = std.f32.floor(std.num.min(o.tall, around.y + tall / 2.0) - y)
+    if !(w >= 1.0) || !(h >= 1.0) { fail wire.Problem.Missing { what: "a pointer on the screen" } }
+    let manager = s.wire.bind_first("zwlr_screencopy_manager_v1")?
+    let shm = s.wire.bind_first(SHM)?
+    let frame = s.wire.id()
+    // The first number is whether the pointer is in the picture.
+    s.wire.send(manager, CAPTURE_REGION, [frame, 0, o.id, x.to_u32(), y.to_u32(), w.to_u32(), h.to_u32()])?
+    let raw = Raw {}
+    let file: i32 = -1
+    defer { if file >= 0 { sys.close_fd(file) } }
+    loop {
+        while s.wire.next()? is .Some(e) {
+            if e.sender != frame { continue }
+            match e.opcode {
+                0 => {
+                    raw = Raw { format: e.word(0), w: e.word(1).to_u64(), h: e.word(2).to_u64(), stride: e.word(3).to_u64() }
+                    let (made, buffer) = s.buffer(shm, e.word(1), e.word(2), e.word(3), e.word(0))?
+                    file = made
+                    s.wire.send(frame, 0, [buffer])?
+                }
+                1 => raw.upside_down = e.word(0) & 1 == 1
+                2 => {
+                    let bytes = try { sys.contents(file, raw.stride * raw.h)? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+                    let light = raw.light(bytes.view_of()) ?? fail wire.Problem.Refused { why: "it takes pictures in an unknown format" }
+                    let (light, pw, ph) = turned(move light, raw.w, raw.h, o.turn)
+                    return Picture { light: move light, w: pw, h: ph, x, y, scale: pw.to_f32() / w }
+                }
+                3 => fail wire.Problem.Refused { why: "it can't take a picture of the screen" }
+                _ => {}
+            }
+        }
+        s.wire.wait(2000)?
+    }
+}
+
+/// How a captured picture lies in memory.
+@derive(Copy)
+struct Raw { format: u32 = 0, w: u64 = 0, h: u64 = 0, stride: u64 = 0, upside_down: bool = false }
+
+/// The brightness of a pixel whose colours take 10 bits each.
+fn deep(word: u32) -> u32 { ((word >> 2 & 255) + 2 * (word >> 12 & 255) + (word >> 22 & 255)) / 4 }
+
+/// The brightness of each pixel, or nothing when the format is unknown.
+fn Raw.light(r: Raw, bytes: [u8]) -> Option<Vec<u8>> {
+    // wl_shm calls its first two formats 0 and 1, and the others by four letters.
+    let size: u64 = match r.format {
+        0 | 1 | 0x34324258 | 0x34324241 | 0x34325258 | 0x34325241 => 4
+        0x30335258 | 0x30335241 | 0x30334258 | 0x30334241 => 10
+        0x34324752 | 0x34324742 => 3
+        _ => return .None
+    }
+    let step = if size == 3 { 3u64 } else { 4 }
+    if r.stride < r.w * step || bytes.len() < r.stride * r.h { return .None }
+    let out: Vec<u8> = Vec.with_capacity(r.w * r.h)
+    for row in 0..r.h {
+        let start = (if r.upside_down { r.h - 1 - row } else { row }) * r.stride
+        for col in 0..r.w {
+            let at = start + col * step
+            // Red and blue may be swapped, so they count the same.
+            out.push(if size == 10 { deep(std.bytes.load_u32_le(bytes, at)).to_u8() } else {
+                ((bytes[at].to_u32() + 2 * bytes[at + 1].to_u32() + bytes[at + 2].to_u32()) / 4).to_u8()
+            })
+        }
+    }
+    .Some(move out)
+}
+
+/// The picture upright, for a screen that is turned.
+fn turned(move light: Vec<u8>, w: u64, h: u64, turn: u32) -> (Vec<u8>, u64, u64) {
+    if turn == 0 { return (move light, w, h) }
+    let (pw, ph) = if turn % 2 == 1 { (h, w) } else { (w, h) }
+    let out: Vec<u8> = Vec.with_capacity(w * h)
+    for y in 0..ph {
+        for across in 0..pw {
+            let x = if turn >= 4 { pw - 1 - across } else { across }
+            let (from_x, from_y) = match turn % 4 { 0 => (x, y), 1 => (y, h - 1 - x), 2 => (w - 1 - x, h - 1 - y), _ => (w - 1 - y, x) }
+            out.push(light[from_y * w + from_x])
+        }
+    }
+    (move out, pw, ph)
+}

@@ -64,6 +64,19 @@ pub fn Event.word(e: Event, i: u64) -> u32 {
     if 4 * i + 4 > e.body.len() { 0 } else { std.bytes.load_u32_le(e.body.view_of(), 4 * i) }
 }
 
+/// The signed number at place `i`.
+pub fn Event.signed(e: Event, i: u64) -> f32 { e.word(i).to_i32().to_f32() }
+
+/// The transform at the end of a wl_output's geometry, after two texts.
+pub fn Event.turn(e: Event) -> u32 {
+    let at: u64 = 20
+    for _ in 0..2u64 {
+        if at + 4 > e.body.len() { return 0 }
+        at += 4 + (std.bytes.load_u32_le(e.body.view_of(), at).to_u64() + 3) / 4 * 4
+    }
+    if at + 4 > e.body.len() { 0 } else { std.bytes.load_u32_le(e.body.view_of(), at) }
+}
+
 /// Takes the first whole event out of `unread`.
 pub fn take(mut unread: std.bytes.Bytes) -> Option<Event> fails { Problem } {
     if unread.len() < 8 { return .None }
@@ -180,7 +193,16 @@ pub fn Wire.next(mut w: Wire) -> Option<Event> fails { Problem } {
     .Some(event)
 }
 
-/// Waits up to `timeout_ms` for events and reads them. -1 waits forever.
+/// Waits up to `timeout_ms` for events and reads them. Returns whether there were any in time.
+pub fn Wire.wait_briefly(mut w: Wire, timeout_ms: i32) -> bool needs { sys.C } fails { Problem } {
+    try { sys.wait(w.fd, std.os.POLLIN, timeout_ms)? } catch {
+        std.os.Errno { code } => if code == sys.TIMED_OUT { return false } else { fail Problem.Io { code } }
+    }
+    w.fill()?
+    true
+}
+
+/// Waits up to `timeout_ms` for events and reads them.
 pub fn Wire.wait(mut w: Wire, timeout_ms: i32) needs { sys.C } fails { Problem } {
     try { sys.wait(w.fd, std.os.POLLIN, timeout_ms)? } catch { std.os.Errno { code } => fail Problem.Io { code } }
     w.fill()?
