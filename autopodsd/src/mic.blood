@@ -37,6 +37,9 @@ const TRIES: u64 = 3
 const STALL: u64 = sys.SEC
 /// How long to keep the microphone on for the next recording.
 const LINGER: u64 = 5 * sys.SEC
+/// Once their microphone goes off, AirPods play in one ear only until the sound to them starts over.
+/// This is how long they may take to turn it off first. They usually need 0.2 seconds.
+pub const RESTART: u64 = 600 * sys.MS
 /// After this long, sound from another device means that it took the AirPods.
 const SETTLE: u64 = sys.SEC
 /// How long PipeWire's microphone may take to appear, and how long to wait after it failed.
@@ -126,6 +129,8 @@ pub struct Microphone {
     next_start: u64,
     /// PipeWire's microphone didn't appear.
     broken: bool,
+    /// When to start the sound to the AirPods over, or 0.
+    restart: u64,
 }
 
 pub fn Microphone.new() -> Microphone {
@@ -146,6 +151,7 @@ pub fn Microphone.new() -> Microphone {
         started: 0,
         next_start: 0,
         broken: false,
+        restart: 0,
     }
 }
 
@@ -212,6 +218,16 @@ fn Microphone.end(mut m: Microphone) needs { daemon.System } {
     for name in ["mic.conf", "mic.pipe"] { std.sys.Fs.remove("$dir/$name") ?? () }
 }
 
+/// Whether the sound to the AirPods has yet to start over.
+pub fn Microphone.restarting(m: Microphone) -> bool { m.restart > 0 }
+
+/// Whether to start the sound to the AirPods over now.
+pub fn Microphone.restart_due(mut m: Microphone, now: u64) -> bool {
+    if m.restart == 0 || now < m.restart { return false }
+    m.restart = 0
+    true
+}
+
 // ── The AirPods' side ────────────────────────────────────────────────────────
 
 /// Whether another device plays to the AirPods.
@@ -228,9 +244,10 @@ fn Microphone.ask(mut m: Microphone, fd: i32, now: u64, tried: u64) needs { sys.
 }
 
 /// Turns the AirPods' microphone off.
-pub fn Microphone.stop(mut m: Microphone, fd: i32) needs { sys.C, std.sys.Stdio } {
+pub fn Microphone.stop(mut m: Microphone, fd: i32, now: u64) needs { sys.C, std.sys.Stdio } {
     if m.phase is .Starting { .. } | .On {
         let _ = sys.send_now(fd, STOP) ?? 0
+        m.restart = now + RESTART
     }
     if m.lost > 0 { util.log("${m.lost * 15 / 2} ms of ${(m.heard + m.lost) * 15 / 2000} s from the microphone got lost") }
     m.heard = 0
@@ -250,20 +267,20 @@ pub fn Microphone.sync(mut m: Microphone, fd: i32, used: bool, source: Option<pr
         },
         .Starting { tried } => {
             if !used {
-                m.stop(fd)
+                m.stop(fd, now)
             } else if now >= m.due {
                 if tried < TRIES { m.ask(fd, now, tried + 1) } else {
                     util.log("the AirPods don't send their microphone")
-                    m.stop(fd)
+                    m.stop(fd, now)
                     m.phase = .Failed
                 }
             }
         },
         .On => {
             if now >= m.until {
-                m.stop(fd)
+                m.stop(fd, now)
             } else if elsewhere(source) && now >= m.since + SETTLE {
-                m.stop(fd)
+                m.stop(fd, now)
                 if used { m.phase = .Elsewhere }
             } else if now >= m.due {
                 util.log("the AirPods' microphone went quiet; asking again")
@@ -278,6 +295,7 @@ pub fn Microphone.sync(mut m: Microphone, fd: i32, used: bool, source: Option<pr
 /// When `keep` or `sync` next has something to do.
 pub fn Microphone.next_deadline(m: Microphone, at: u64) -> u64 {
     let at = if m.next_start > 0 && m.pid == 0 { std.num.min(at, m.next_start) } else { at }
+    let at = if m.restart > 0 { std.num.min(at, m.restart) } else { at }
     match m.phase {
         .Starting { .. } => std.num.min(at, m.due),
         .On => std.num.min(at, if m.used { m.due } else { std.num.min(m.due, m.until) }),

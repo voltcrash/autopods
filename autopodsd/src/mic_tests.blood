@@ -101,12 +101,15 @@ test "on for a recording, and a little longer" {
         m.sync(p.0, true, HERE, t + 4 * sys.SEC)
         let last = t + 4 * sys.SEC + LINGER
         m.hear(sound([(2 * STAMP, TONE)])?.view_of(), last)
-        assert proto.sent(p.1).is_empty()
+        assert proto.sent(p.1).is_empty() && !m.restarting()
         m.sync(p.0, false, HERE, last)
         assert proto.sent(p.1) == [STOPS] && m.phase == .Off
         // Sound still on its way is ignored.
         m.hear(sound([(3 * STAMP, TONE)])?.view_of(), last)
         assert m.phase == .Off
+        // The AirPods play in one ear until the sound to them starts over, once.
+        assert m.next_deadline(NEVER) == last + RESTART
+        assert !m.restart_due(last) && m.restart_due(last + RESTART) && !m.restart_due(last + RESTART)
         sys.close_fd(p.0)
         sys.close_fd(p.1)
     }
@@ -178,7 +181,7 @@ test "PipeWire's side starts, gets the sound and goes away" {
         m.sync(p.0, false, HERE, t)
         m.hear(sound([(STAMP, TONE)])?.view_of(), t)
         assert (sys.C.read(m.pipe, mut pcm) ?? 0) == 0
-        m.stop(p.0)
+        m.stop(p.0, t)
 
         // A new name needs a new process, and so does a restarted PipeWire.
         let first = m.pid

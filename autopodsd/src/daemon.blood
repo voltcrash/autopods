@@ -197,7 +197,7 @@ fn Daemon.emit(mut d: Daemon, always: bool) needs { std.sys.Clock, std.sys.Stdio
 // ── Connecting ───────────────────────────────────────────────────────────────
 
 fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
-    d.mic.stop(d.session.fd)
+    d.mic.stop(d.session.fd, sys.now())
     d.session.close()
     d.audio = .None
     if !reason.is_empty() { util.log("disconnected: $reason") }
@@ -437,6 +437,7 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
     d.mic.keep(name, if graph.connected { .Some(node is .Some(_)) } else { .None }, now)
     let used = if node is .Some(id) { own && d.session.worn() && graph.records_from(id) } else { false }
     d.mic.sync(d.session.fd, used, d.session.source, now)
+    if d.mic.restart_due(now) { d.restart_sound() }
     if d.mic_picked && own {
         if node is .Some(id) {
             d.mic_picked = false
@@ -687,6 +688,11 @@ fn Daemon.revive(mut d: Daemon) needs { sys.C } {
     d.reviving = step.more
 }
 
+/// Starts the sound to the AirPods over. What plays goes on by itself.
+fn Daemon.restart_sound(mut d: Daemon) needs { sys.C } {
+    if d.pipewire.graph.open_sink(d.session.dev.address) is .Some(sink) { d.pipewire.suspend([sink]) }
+}
+
 fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
     if args.is_empty() {
         let changed = d.refresh_audio()
@@ -794,7 +800,7 @@ pub fn Daemon.run(mut d: Daemon) needs { System } {
     while d.running { d.step() }
     // The AirPods would go on measuring.
     if d.session.connected() { d.heart.stop(d.session.fd) }
-    d.mic.stop(d.session.fd)
+    d.mic.stop(d.session.fd, sys.now())
     d.mic.keep(.None, .None, sys.now())
     d.session.close()
     d.scanner.stop()
