@@ -24,7 +24,6 @@ fn Daemon.discover(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
 fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     if d.step != .Finding { return } // someone wanted something else meanwhile
     d.step = .Idle
-    if d.session.connected() { return }
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
     d.powered = bluez.any_powered(objects)
     d.host = bluez.host(objects)
@@ -37,9 +36,9 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         d.status = if d.powered { .NoDevice } else { .BluetoothOff }
         d.error = d.connect_error.clone()
         d.paired = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
-        for path in bluez.paired_paths(objects) { d.bluez.follow(bluez.device_changed(path)) }
-        let unknown = answer.reply is .None || (d.powered && d.paired is .None)
-        d.next_discover = sys.now() + (if unknown { DISCOVER } else { CHECK })
+        let paths = bluez.paired_paths(objects, d.prefer)
+        for path in paths { d.bluez.follow(bluez.device_changed(path)) }
+        d.next_discover = sys.now() + (if paths.is_empty() { DISCOVER } else { CHECK })
     }
     d.emit(false)
 }

@@ -175,12 +175,12 @@ pub fn sound_flows(objects: Vec<Object>, address: str) -> bool {
     false
 }
 
-/// The paths of the paired AirPods, on any adapter.
-pub fn paired_paths(objects: Vec<Object>) -> Vec<str> {
+/// The paths of the paired AirPods to use, on any adapter.
+pub fn paired_paths(objects: Vec<Object>, prefer: str) -> Vec<str> {
     let out: Vec<str> = []
     for o in objects {
         let .Some(dev) = o.device else { continue }
-        if dev.paired && airpods(o.path, dev) is .Some(_) { out.push(o.path.clone()) }
+        if dev.paired && wanted(dev.address, prefer) && airpods(o.path, dev) is .Some(_) { out.push(o.path.clone()) }
     }
     out
 }
