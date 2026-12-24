@@ -91,7 +91,8 @@ pub struct Watcher {
     method: u32
     draft: Draft
     pub now: Field
-    /// A field was entered since this was last cleared.
+    entering: bool
+    /// Another field was entered since this was last cleared, or the same one again.
     pub entered: bool
 }
 
@@ -103,7 +104,7 @@ pub fn Watcher.open() -> Watcher needs { sys.C, std.sys.Env } fails { wire.Probl
     let manager = w.bind_first("zwp_input_method_manager_v2")?
     let method = w.id()
     w.send(manager, 0, [seat, method])?
-    Watcher { wire: move w, method, draft: Draft {}, now: .None, entered: false }
+    Watcher { wire: move w, method, draft: Draft {}, now: .None, entering: false, entered: false }
 }
 
 pub fn Watcher.close(w: Watcher) needs { sys.C } { w.wire.close() }
@@ -117,8 +118,12 @@ pub fn Watcher.update(mut w: Watcher) needs { sys.C } fails { wire.Problem } {
     while w.wire.next()? is .Some(e) {
         if e.sender != w.method { continue }
         if e.opcode == UNAVAILABLE { fail wire.Problem.Refused { why: "another input method is running" } }
-        if e.opcode == ACTIVATE { w.entered = true }
-        if w.draft.take(e) is .Some(settled) { w.now = settled }
+        if e.opcode == ACTIVATE { w.entering = true }
+        if w.draft.take(e) is .Some(settled) {
+            w.now = settled
+            if w.entering { w.entered = true }
+            w.entering = false
+        }
     }
 }
 

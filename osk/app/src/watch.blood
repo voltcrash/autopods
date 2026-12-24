@@ -48,16 +48,19 @@ fn Watch.unfollow(mut w: Watch) needs { sys.C } {
 /// The field that has the focus.
 fn Watch.now(w: Watch) -> field.Field { if w.fields.is_empty() { .None } else { w.fields[0].now.clone() } }
 
-/// Follows the fields while there is a use for it. Other input methods can work the rest of the time.
+/// Whether there is a use for the fields. Other input methods can work the rest of the time.
+fn Watch.wants_fields(w: Watch) -> bool { w.config.open_in_fields || w.config.reads() && w.keyboard }
+
 fn Watch.follow(mut w: Watch) needs { view.System } {
-    let wanted = w.config.open_in_fields || w.config.reads() && w.keyboard
-    if !wanted || w.failures > RETRIES {
+    if !w.wants_fields() || w.failures > RETRIES {
         w.unfollow()
         return
     }
     try {
         if w.fields.is_empty() { w.fields.push(field.Watcher.open()?) }
         w.fields[0].update()?
+        // It may look the same as the one before.
+        if w.fields[0].entered { w.told = .None }
     } catch { e => {
         w.unfollow()
         w.failures = if e is .Refused(_) { w.failures + 1 } else { RETRIES + 1 }
@@ -66,9 +69,11 @@ fn Watch.follow(mut w: Watch) needs { view.System } {
 }
 
 /// Tells the keyboard about the field, if there is news. Returns whether it has to try again.
+/// Without a use for the text it still learns that there is a password.
 fn Watch.tell(mut w: Watch) -> bool needs { view.System } {
-    if !w.config.reads() || !w.keyboard { return false }
+    if !w.keyboard { return false }
     let now = w.now()
+    if now is .Text { .. } && !w.config.reads() { now = .Silent }
     if w.told is .Some(known) && known == now { return false }
     try { field.tell(now)? } catch { std.os.Errno { code } => return code == std.os.EAGAIN }
     w.told = .Some(move now)
@@ -77,17 +82,19 @@ fn Watch.tell(mut w: Watch) -> bool needs { view.System } {
 
 /// Opens the keyboard on entering a field, and closes it a moment after leaving.
 fn Watch.pop_up(mut w: Watch) needs { view.System } {
-    if !w.config.open_in_fields || w.fields.is_empty() { return }
+    if !w.config.open_in_fields { return }
     if w.now() != .None {
         w.left_at = .None
         if w.fields[0].entered && !instance.is_running(.Keyboard) {
             w.popup = .Asked
             osk("show")
         }
-        w.fields[0].entered = false
         return
     }
-    if w.popup == .No { return }
+    if w.popup == .No || w.fields.is_empty() {
+        w.left_at = .None
+        return
+    }
     let since = w.left_at ?? now_ms()
     w.left_at = .Some(since)
     if now_ms() >= since + LEAVE_MS {
@@ -99,7 +106,7 @@ fn Watch.pop_up(mut w: Watch) needs { view.System } {
 
 /// How long it may sleep, or -1 for as long as nothing happens.
 fn Watch.patience(w: Watch, untold: bool) -> i32 needs { std.sys.Clock } {
-    if untold || w.failures > 0 && w.failures <= RETRIES { return RETRY_MS.to_i32() }
+    if untold || w.wants_fields() && w.fields.is_empty() && w.failures <= RETRIES { return RETRY_MS.to_i32() }
     if w.left_at is .Some(since) { return (since + LEAVE_MS).saturating_sub(now_ms()).to_i32() }
     if w.keyboard && !w.config.open_in_fields { return LOOK_MS.to_i32() }
     -1
@@ -139,6 +146,7 @@ pub fn run() -> u8 needs { view.System, std.Unsafe } {
             w.follow()
             w.pop_up()
             let untold = w.tell()
+            for f in mut w.fields { f.entered = false }
             if w.corners.is_empty() && !w.keyboard && !w.config.open_in_fields { return 0 }
             let sources: Vec<i32> = [w.mailbox]
             for c in w.corners { sources.push(c.source()) }
