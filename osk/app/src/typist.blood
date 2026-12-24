@@ -168,7 +168,11 @@ fn Typist.fill(mut t: Typist) needs { sys.C } fails { Problem } {
                 fail Problem.Io { code }
             }
         }
-        if n == 0 { fail Problem.Io { code: std.os.ECONNRESET } }
+        if n == 0 {
+            // Its last words may say why.
+            let _ = t.handle(0)?
+            fail Problem.Io { code: std.os.ECONNRESET }
+        }
         t.unread.push_bytes(buf[..n])
     }
 }
