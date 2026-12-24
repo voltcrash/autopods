@@ -233,7 +233,6 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
 }
 
 fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
-    let u = s.unit
     v.col("speech", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
         let sound = card(mut v, s, "sound", pair)
         let voice = line(mut v, s, "Voice", h)
