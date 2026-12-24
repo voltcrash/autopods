@@ -1,0 +1,155 @@
+/// The helper that waits for the hot corner and for text fields.
+///
+/// This is a process of its own, so that the keyboard itself needn't run while it is hidden. It
+/// sleeps until something happens. It ends by itself when the settings leave it nothing to do.
+namespace watch
+
+/// Going from one text field to the next leaves none for a moment. The keyboard stays until then.
+const LEAVE_MS: u64 = 300
+/// How often it looks whether the keyboard is still there, when it only follows the fields for that.
+const LOOK_MS: u64 = 1000
+/// The helper before this one may still be the input method when we start.
+const RETRY_MS: u64 = 100
+const RETRIES: u32 = 20
+
+/// Whether the keyboard on the screen came because of a text field, and so goes with it.
+@derive(Copy, Eq, Show)
+enum Popup { No, Asked, Shown }
+
+struct Watch {
+    config: config.Config
+    /// At most one of each.
+    corners: Vec<corner.Corner>
+    fields: Vec<field.Watcher> = []
+    /// How often following the fields has failed.
+    failures: u32 = 0
+    /// Where the keyboard says that it has opened.
+    mailbox: i32
+    keyboard: bool
+    popup: Popup = .No
+    /// What the keyboard knows.
+    told: Option<field.Field> = .None
+    left_at: Option<u64> = .None
+}
+
+fn log(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("osk: $what") }
+
+fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
+
+fn osk(command: str) needs { std.sys.Process, std.sys.Stdio } {
+    try { system.osk(command)? } catch { e => log("can't run osk $command: $e") }
+}
+
+fn Watch.unfollow(mut w: Watch) needs { sys.C } {
+    for f in w.fields { f.close() }
+    w.fields.clear()
+}
+
+/// The field that has the focus.
+fn Watch.now(w: Watch) -> field.Field { if w.fields.is_empty() { .None } else { w.fields[0].now.clone() } }
+
+/// Follows the fields while there is a use for it. Other input methods can work the rest of the time.
+fn Watch.follow(mut w: Watch) needs { view.System } {
+    let wanted = w.config.open_in_fields || w.config.read_fields && w.keyboard
+    if !wanted || w.failures > RETRIES {
+        w.unfollow()
+        return
+    }
+    try {
+        if w.fields.is_empty() { w.fields.push(field.Watcher.open()?) }
+        w.fields[0].update()?
+    } catch { e => {
+        w.unfollow()
+        w.failures = if e is .Refused(_) { w.failures + 1 } else { RETRIES + 1 }
+        if w.failures > RETRIES { log("can't follow text fields: $e") }
+    } }
+}
+
+/// Tells the keyboard about the field, if there is news. Returns whether it has to try again.
+fn Watch.tell(mut w: Watch) -> bool needs { view.System } {
+    if !w.config.read_fields || !w.keyboard { return false }
+    let now = w.now()
+    if w.told is .Some(known) && known == now { return false }
+    try { field.tell(now)? } catch { std.os.Errno { code } => return code == std.os.EAGAIN }
+    w.told = .Some(move now)
+    false
+}
+
+/// Opens the keyboard on entering a field, and closes it a moment after leaving.
+fn Watch.pop_up(mut w: Watch) needs { view.System } {
+    if !w.config.open_in_fields || w.fields.is_empty() { return }
+    if w.now() != .None {
+        w.left_at = .None
+        if w.fields[0].entered && !instance.is_running(.Keyboard) {
+            w.popup = .Asked
+            osk("show")
+        }
+        w.fields[0].entered = false
+        return
+    }
+    if w.popup == .No { return }
+    let since = w.left_at ?? now_ms()
+    w.left_at = .Some(since)
+    if now_ms() >= since + LEAVE_MS {
+        w.popup = .No
+        w.left_at = .None
+        osk("hide")
+    }
+}
+
+/// How long it may sleep, or -1 for as long as nothing happens.
+fn Watch.patience(w: Watch, untold: bool) -> i32 needs { std.sys.Clock } {
+    if untold || w.failures > 0 && w.failures <= RETRIES { return RETRY_MS.to_i32() }
+    if w.left_at is .Some(since) { return (since + LEAVE_MS).saturating_sub(now_ms()).to_i32() }
+    if w.keyboard && !w.config.open_in_fields { return LOOK_MS.to_i32() }
+    -1
+}
+
+/// Takes the place of the helper that ran before. Returns an exit status.
+pub fn run() -> u8 needs { view.System, std.Unsafe } {
+    let mailbox = try {
+        instance.replace(.Corner)?
+        sys.listen_datagrams(instance.mailbox(.Corner))?
+    } catch { std.os.Errno { code } => {
+        log("can't wait for the hot corner and text fields (error $code)")
+        return 1
+    } }
+    let c = config.load()
+    try {
+        let corners: Vec<corner.Corner> = []
+        if c.hot_corner != .Off {
+            let opened = corner.Corner.open(c.hot_corner)?
+            opened.start()?
+            corners.push(move opened)
+        }
+        let w = Watch { config: c, corners: move corners, mailbox, keyboard: instance.is_running(.Keyboard) }
+        loop {
+            if field.greeted(w.mailbox) {
+                w.popup = if w.popup == .Asked { .Shown } else { .No }
+                w.keyboard = true
+                w.told = .None
+                w.failures = 0
+            } else if w.keyboard && !w.config.open_in_fields {
+                w.keyboard = instance.is_running(.Keyboard)
+            }
+            if !w.corners.is_empty() && w.corners[0].pointed()? {
+                w.popup = .No
+                osk("toggle")
+            }
+            w.follow()
+            w.pop_up()
+            let untold = w.tell()
+            if w.corners.is_empty() && !w.keyboard && !w.config.open_in_fields { return 0 }
+            let sources: Vec<i32> = [w.mailbox]
+            for c in w.corners { sources.push(c.source()) }
+            for f in w.fields { sources.push(f.source()) }
+            sys.wait_any(sources, w.patience(untold))?
+        }
+    } catch {
+        std.os.Errno { code } => log("can't wait for the hot corner and text fields (error $code)")
+        wire.Problem.Io { code } => log("the hot corner lost the compositor (error $code)")
+        wire.Problem.Missing { what } => log("no hot corner here: this compositor has no $what")
+        wire.Problem.Refused { why } => log("the hot corner was refused: $why")
+    }
+    1
+}
