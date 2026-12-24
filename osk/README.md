@@ -86,4 +86,5 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/system.blood` | Volume, brightness, media and power commands |
 | `app/src/icons.blood`, `paint.blood` | The icons on the keys, as strokes, and drawing them |
 | `app/src/typist.blood` | Types keys through a Wayland virtual keyboard |
+| `app/src/wire.blood` | A small Wayland connection, for that |
 | `app/src/sys.blood` | libc calls |
