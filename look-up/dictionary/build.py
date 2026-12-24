@@ -15,7 +15,7 @@ senses. A sense is a list separated by \\x1f: the meaning, the examples and the 
 of all other lists are separated by \\x1c. A line with ">" as its second field says that the word is
 a form of the words in its third.
 """
-import collections, hashlib, io, json, os, re, sys, urllib.request, zipfile
+import collections, hashlib, io, json, os, re, sys, time, urllib.error, urllib.request, zipfile
 
 SOURCES = {
     "wordnet.zip": ("https://github.com/globalwordnet/english-wordnet/releases/download/2026-edition/english-wordnet-2026-plus-json.zip",
@@ -36,8 +36,16 @@ def source(name, folder):
     if not os.path.exists(path):
         print("Downloading", url, file=sys.stderr)
         request = urllib.request.Request(url, headers={"User-Agent": "look-up"})
-        with urllib.request.urlopen(request, timeout=60) as answer:
-            data = answer.read()
+        for wait in (2, 8, None):
+            try:
+                with urllib.request.urlopen(request, timeout=60) as answer:
+                    data = answer.read()
+                break
+            except urllib.error.HTTPError as e:
+                # The server is busy, which passes.
+                if e.code < 500 or wait is None:
+                    raise
+                time.sleep(wait)
         with open(path + ".new", "wb") as f:
             f.write(data)
         os.replace(path + ".new", path)
