@@ -1,0 +1,29 @@
+/// Draws the icons.
+namespace paint
+
+fn point(n: Vec<f32>, i: u64, k: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(n[i] * k, n[i + 1] * k) }
+
+/// Draws `path` in a square `size` points wide.
+pub fn icon(mut c: ui.canvas.Ctx, path: str, size: f32, ink: ui.Color) {
+    let n = icons.parse(path)
+    let k = size / 24.0
+    let pen = ui.canvas.StrokeStyle { width: 2.0 * k, ink }
+    let at = ui.canvas.Pt.new(0.0, 0.0)
+    let i: u64 = 0
+    while i < n.len() {
+        let command = n[i].to_u8()
+        let count = icons.arguments(command)
+        if count == 0 || i + count >= n.len() { return }
+        match command {
+            'M' => at = point(n, i + 1, k)
+            'L' => { let to = point(n, i + 1, k); c.line(at, to, pen); at = to }
+            'Q' => { let to = point(n, i + 3, k); c.quad_bezier(at, point(n, i + 1, k), to, pen); at = to }
+            'R' => {
+                let turn: f32 = 0.017453292
+                c.arc(point(n, i + 1, k), n[i + 3] * k, n[i + 4] * turn, n[i + 5] * turn, pen)
+            }
+            _ => c.tri_solid(point(n, i + 1, k), point(n, i + 3, k), point(n, i + 5, k), ink, 0)
+        }
+        i += count + 1
+    }
+}
