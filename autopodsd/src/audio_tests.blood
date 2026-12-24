@@ -80,12 +80,12 @@ test "only running apps use a microphone, and level meters don't" {
 
 test "the AirPods' speakers, until they are suspended" {
     let g = Graph.new()
-    assert g.open_sink(ADDR) is .None
+    assert g.open_sink(ADDR) is .None && g.sink_name(ADDR) is .None
     g.nodes.put(60, node("running", ["media.class", "Audio/Sink", "node.name", "laptop"]))
     g.nodes.put(61, node("idle", ["media.class", "Audio/Sink", "node.name", "pods", "api.bluez5.address", ADDR]))
-    assert g.open_sink(ADDR.lower()) == Option.Some(61u32)
+    assert g.open_sink(ADDR.lower()) == Option.Some(61u32) && g.sink_name(ADDR) == Option.Some("pods")
     if g.nodes.at(61) is .Some(i) { g.nodes.items[i].state = "suspended" }
-    assert g.open_sink(ADDR) is .None
+    assert g.open_sink(ADDR) is .None && g.sink_name(ADDR) == Option.Some("pods")
 }
 
 pub fn json(a: Option<Audio>) -> str {

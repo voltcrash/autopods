@@ -290,6 +290,14 @@ pub fn Graph.open_sink(g: Graph, address: str) -> Option<u32> {
     .None
 }
 
+/// The name of the AirPods' speakers.
+pub fn Graph.sink_name(g: Graph, address: str) -> Option<str> {
+    for node in g.nodes.items {
+        if node.props.get("media.class") == "Audio/Sink" && same_address(node.props, address) { return .Some(node.props.get("node.name")) }
+    }
+    .None
+}
+
 /// Whether something records from this node. Level meters don't count.
 pub fn Graph.records_from(g: Graph, node: u32) -> bool {
     for link in g.links.items {
