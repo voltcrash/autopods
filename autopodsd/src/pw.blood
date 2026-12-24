@@ -49,6 +49,9 @@ const NODE_PROPS: u32 = 1 << 3
 const DEVICE_PROPS: u32 = 1 << 0
 const DEVICE_PARAMS: u32 = 1 << 1
 
+/// A profile that can't be used right now.
+const UNAVAILABLE: u32 = 1
+
 const PARAM_ENUM_PROFILE: u32 = 8
 const PARAM_PROFILE: u32 = 9
 const PARAM_READ: i32 = 1 << 1
@@ -67,11 +70,7 @@ fn read_profile(mut c: pod.Cursor, data: [u8]) -> audio.Profile fails { std.Malf
             1 => p.index = o.int(data)?,
             2 => p.name = o.text(data)? ?? "",
             4 => p.priority = o.int(data)?,
-            5 => p.available = match o.id(data)? {
-                1 => "no",
-                2 => "yes",
-                _ => "unknown",
-            },
+            5 => p.usable = o.id(data)? != UNAVAILABLE,
             _ => o.skip(data)?,
         }
     }
@@ -95,14 +94,13 @@ fn read_props(mut c: pod.Cursor, data: [u8]) -> audio.Props fails { std.Malforme
     props
 }
 
-fn node_state(state: u32) -> str {
+fn node_state(state: u32) -> audio.State {
     match state.to_i32() {
-        -1 => "error",
-        0 => "creating",
-        1 => "suspended",
-        2 => "idle",
-        3 => "running",
-        _ => "unknown",
+        -1 => .Error,
+        1 => .Suspended,
+        2 => .Idle,
+        3 => .Running,
+        _ => .Unknown,
     }
 }
 
@@ -445,9 +443,9 @@ fn Client.on_node(mut p: Client, id: u32, mut c: pod.Cursor, data: [u8]) fails {
     for _ in 0..2 { let _ = c.int(data)? } // how many ports it has
     let state = node_state(c.id(data)?)
     let _ = c.text(data)? // its error
-    if p.graph.nodes.at(id) is .None { p.graph.nodes.put(id, audio.Node { props: audio.Props.new(), state: "" }) }
+    if p.graph.nodes.at(id) is .None { p.graph.nodes.put(id, audio.Node { props: audio.Props.new(), state: .Unknown }) }
     let i = p.graph.nodes.at(id) ?? return
-    if mask & NODE_STATE != 0 || p.graph.nodes.items[i].state.is_empty() { p.graph.nodes.items[i].state = state }
+    if mask & NODE_STATE != 0 || p.graph.nodes.items[i].state is .Unknown { p.graph.nodes.items[i].state = state }
     p.changed = true
     if mask & NODE_PROPS == 0 { return }
     let props = read_props(mut c, data)?

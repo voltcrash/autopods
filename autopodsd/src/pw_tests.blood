@@ -294,13 +294,13 @@ test "a node's state changes without its properties" {
         let _ = p.read(NOW)
         s.node(3, NODE_PROPS, 2, ["node.name", "rec", "media.class", "Stream/Input/Audio"])?
         let _ = p.read(NOW)
-        assert p.graph.nodes.items[0].state == "idle"
+        assert p.graph.nodes.items[0].state == .Idle
         s.node(3, NODE_STATE, 3, [])?
         assert p.read(NOW)
         assert p.graph.recording_apps()[0].app == "rec"
         s.node(3, NODE_PROPS, 2, ["node.name", "still"])?
         let _ = p.read(NOW)
-        assert p.graph.nodes.items[0].state == "running" && p.graph.nodes.items[0].props.get("node.name") == "still"
+        assert p.graph.nodes.items[0].state == .Running && p.graph.nodes.items[0].props.get("node.name") == "still"
         p.close()
         sys.close_fd(s.fd)
     }

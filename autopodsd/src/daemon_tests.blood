@@ -148,7 +148,7 @@ test "a stuck app is started over once the AirPods' output is suspended" {
         let s = stage(audio.stuck())?
         assert s.ask("audio revive") == "{\"ok\":true,\"changed\":true}"
         assert s.d.reviving
-        audio.set_state(mut s.d.pipewire.graph, 0, "suspended")
+        audio.set_state(mut s.d.pipewire.graph, 0, .Suspended)
         s.d.next_audio = 0
         s.d.work()
         assert !s.d.reviving
@@ -177,7 +177,7 @@ test "the AirPods' microphone is on while an app records from it" {
         assert s.wpctl() == "set-default 700\n"
         assert proto.sent(s.pods).is_empty()
 
-        audio.add_link(mut s.d.pipewire.graph, 700, "running")
+        audio.add_link(mut s.d.pipewire.graph, 700, .Running)
         s.list([])?
         assert proto.sent(s.pods).is_empty() && s.d.mic.silence > 0 // sound first
         sys.sleep_ms(100)
@@ -316,7 +316,7 @@ test "the loop publishes PipeWire changes and packets" {
         assert shown("audio.codec")? == "\"aac\""
         // WirePlumber switched because an app records.
         let g = audio.fixture("headset", "lc3_a127", "true")
-        audio.add_recorder(mut g, "Helium", "running")
+        audio.add_recorder(mut g, "Helium", .Running)
         s.d.pipewire = pw.offline(g)
         s.d.next_audio = sys.now() + AUDIO_SETTLE
         s.d.step()
