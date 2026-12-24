@@ -1,0 +1,60 @@
+namespace dates
+
+/// A Thursday.
+fn now() -> Now { Now { today: date(2026, 12, 24) ?? return Now { today: std.time.civil_from_days(0), month_first: true }, month_first: true } }
+
+/// What is found at the place marked with "^", as "from text: date start end".
+fn at(marked: str) -> str {
+    let place = marked.find("^") ?? return "no mark"
+    let text = "${marked[..place]}${marked[place + 1..]}"
+    let f = find(text, place, now()) ?? return "none"
+    let times = if f.moment.start is .Some(s) { " ${clock(s, false)}${if f.moment.end is .Some(e) { "-${clock(e, false)}" } else { "" }}" } else { "" }
+    "${text[f.from..f.to]}: ${std.time.format_date(f.moment.date)}$times"
+}
+
+test "written dates" {
+    assert at("Lunch on ^March 14, 2027 maybe") == "March 14, 2027: 2027-03-14"
+    assert at("Lunch on March 14, 20^27 at 3:30 PM.") == "March 14, 2027 at 3:30 PM: 2027-03-14 15:30"
+    assert at("the ^14th of March 2027") == "the 14th of March 2027: 2027-03-14"
+    assert at("14 ^Sept. 2027, 09:15") == "14 Sept. 2027, 09:15: 2027-09-14 09:15"
+    assert at("Sunday, ^March 14") == "Sunday, March 14: 2027-03-14"
+}
+
+test "a date without a year is the nearest" {
+    assert at("^Jan 5") == "Jan 5: 2027-01-05"
+    assert at("^Dec 1") == "Dec 1: 2026-12-01"
+    assert at("^Feb 30") == "none"
+}
+
+test "dates in numbers" {
+    assert at("due ^2027-03-14.") == "2027-03-14: 2027-03-14"
+    assert at("due 3/^14/2027") == "3/14/2027: 2027-03-14"
+    assert at("due 14/^3/27") == "14/3/27: 2027-03-14"
+    assert at("am ^4.3.2027") == "4.3.2027: 2027-03-04"
+    assert at("v^1.2.3") == "none"
+    assert at("^192.168.10.12") == "none"
+}
+
+test "days from now" {
+    assert at("Call ^tomorrow at 1pm") == "tomorrow at 1pm: 2026-12-25 13:00"
+    assert at("next ^Friday") == "next Friday: 2027-01-01"
+    assert at("^Friday 9–10:30") == "Friday 9–10:30: 2026-12-25 09:00-10:30"
+    assert at("dinner ^tonight at 8") == "tonight at 8: 2026-12-24 20:00"
+}
+
+test "times" {
+    assert at("from ^3–4 PM") == "from 3–4 PM: 2026-12-24 15:00-16:00"
+    assert at("at ^11 a.m. tomorrow") == "at 11 a.m. tomorrow: 2026-12-25 11:00"
+    assert at("^noon on Friday") == "noon on Friday: 2026-12-25 12:00"
+    assert at("11 AM ^to 1 PM") == "11 AM to 1 PM: 2026-12-24 11:00-13:00"
+}
+
+test "ordinary words and numbers are not dates" {
+    for text in ["you ^may go", "^today", "a ^Friday", "chapter ^12", "ratio 4:^3", "in ^2027", "^march on", "3 ^people", "^second"] { assert at(text) == "none" }
+}
+
+test "times are shown as people write them" {
+    assert clock(0, true) == "12:00 AM" && clock(720, true) == "12:00 PM" && clock(815, true) == "1:35 PM"
+    assert clock(545, false) == "09:05"
+    assert compact(now().today) == "20261224"
+}
