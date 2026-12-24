@@ -47,7 +47,7 @@ no touchscreen support yet.
 
 ## Settings
 
-Everything is in the ⋯ menu. It is kept in `~/.config/osk/config.toml`, which
+Everything is in the ⋯ menu, except Piper voices, which are set in the file. It is kept in `~/.config/osk/config.toml`, which
 you can also edit; osk reads it when it opens.
 
 | Setting | Default | |
