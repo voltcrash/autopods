@@ -28,8 +28,8 @@ test "events are taken whole, one at a time" {
     let unread = request(3, 0, words([5]).view_of())
     unread.push_bytes(request(2, 1, words([8, 9]).view_of()).view_of())
     unread.truncate(20)
-    let first = take(mut unread)? ?? return
-    assert first.sender == 3 && first.body.len() == 4
+    let first = take(mut unread)?
+    assert first is .Some(e) && e.sender == 3 && e.body.len() == 4
     assert take(mut unread)? is .None
     assert unread.len() == 8
 }
