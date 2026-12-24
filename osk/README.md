@@ -9,6 +9,22 @@ all it takes to type. It works on compositors with layer-shell and virtual
 keyboard support: Hyprland, niri, Sway, umbriel, river, labwc and most others
 based on wlroots. GNOME has neither.
 
+## Installing
+
+There are no packages yet, so it takes a build; see [Building](#building) for
+what that needs. Then:
+
+```sh
+sh install.sh
+```
+
+The same command works in a build downloaded from this repository's osk workflow.
+
+This puts osk and its graphics library in `~/.local/lib/osk`, the command in
+`~/.local/bin`, and osk in your app launcher. Bind `osk toggle` to a key in your
+compositor. To uninstall, delete `~/.local/lib/osk`, `~/.local/bin/osk` and
+`~/.local/share/applications/osk.desktop`.
+
 ## Using it
 
 ```sh

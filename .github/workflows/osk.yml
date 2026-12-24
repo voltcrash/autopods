@@ -108,4 +108,5 @@ jobs:
           path: |
             osk/osk
             osk/libwgpu_native.so
+            osk/install.sh
           if-no-files-found: error
