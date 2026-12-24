@@ -36,7 +36,7 @@ const TRIES: u64 = 3
 /// Sound comes every 30 ms. After this long without, ask again.
 const STALL: u64 = sys.SEC
 /// How long to keep the microphone on for the next recording.
-const LINGER: u64 = 5 * sys.SEC
+const LINGER: u64 = 20 * sys.SEC
 /// Once their microphone goes off, AirPods play in one ear only until the sound to them starts over.
 /// This is how long they may take to turn it off first. They usually need 0.2 seconds.
 pub const RESTART: u64 = 600 * sys.MS
