@@ -26,6 +26,8 @@ Exec="$prefix/lib/osk/osk" toggle
 Icon=input-keyboard
 Categories=Utility;Accessibility;
 EOF
+# A hidden keyboard keeps running too, as it was before.
+"$prefix/lib/osk/osk" quit
 # A helper that runs from before can't start the new keyboard. This takes its place, and ends at
 # once when the settings have no use for it.
 "$prefix/lib/osk/osk" watch >/dev/null 2>&1 </dev/null &
