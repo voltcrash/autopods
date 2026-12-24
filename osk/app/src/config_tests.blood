@@ -15,11 +15,16 @@ test "saving replaces one line and keeps the rest" {
     assert put("", "dwell", "true") == "dwell = true\n"
 }
 
-test "every size and position reads back, and the buttons go through all of them" {
-    let s: Size = .Small
-    for _ in 0..4 { assert parse("size = \"${s.name()}\"").size == s; s = s.next() }
-    assert s == .Small
-    let p: Position = .TopLeft
-    for _ in 0..9 { assert parse("position = \"${p.name()}\"").position == p; p = p.next() }
-    assert p == .TopLeft
+test "every size and position reads back" {
+    for s in SIZES { assert parse("size = \"${s.name()}\"").size == s }
+    for p in POSITIONS { assert parse("position = \"${p.name()}\"").position == p }
+}
+
+test "numbers go in even steps and stop at their limits" {
+    let c = Config { dwell_ms: 1050, fade_seconds: 7 }
+    c.step(.DwellTime, true)
+    c.step(.FadeAfter, false)
+    assert c.dwell_ms == 1100 && c.fade_seconds == 5
+    for _ in 0..200 { c.step(.FadeAfter, false); c.step(.DwellTime, true); c.step(.FadedOpacity, true) }
+    assert c.shown(.FadeAfter) == "Never" && c.shown(.DwellTime) == "5.0 s" && c.shown(.FadedOpacity) == "100%"
 }
