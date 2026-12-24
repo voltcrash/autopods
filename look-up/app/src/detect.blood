@@ -92,7 +92,10 @@ fn link(text: str, at: u64) -> Option<Thing> {
 
 fn digits(text: str) -> str {
     let out = ""
-    for i in 0..text.len() { if text.byte(i) >= '0' && text.byte(i) <= '9' { out.push_byte(text.byte(i)) } }
+    for i in 0..text.len() {
+        let b = text.byte(i)
+        if b >= '0' && b <= '9' { out.push_byte(b) }
+    }
     out
 }
 

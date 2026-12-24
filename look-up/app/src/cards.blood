@@ -120,21 +120,21 @@ fn Card.numbered(mut c: Card, n: u64, numbered: bool, spans: Vec<flow.Span>) nee
     c.page.paragraph(spans, x, x, RIGHT, PITCH)
 }
 
-fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, all: bool, british: bool) needs { ui.WindowHost } {
+fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) needs { ui.WindowHost } {
     c.heading("Dictionary")
     let count: u64 = 0
     for e in entries { for b in e.blocks { count += b.senses.len() } }
     let shown: u64 = 0
     let letters: u64 = 0
     for e in entries {
-        c.headword(e, british)
+        c.headword(e, how.british)
         for b in e.blocks {
             c.page.paragraph(part_line(b), ENTRY + 3.0, BODY, RIGHT, PITCH)
             for i in 0..b.senses.len() {
                 let spans = meaning(b.senses[i])
                 shown += 1
                 for s in spans { letters += s.text.len() }
-                let last = !all && letters > SHORT && shown < count
+                let last = !how.all_meanings && letters > SHORT && shown < count
                 if last {
                     spans.push(serif(" "))
                     spans.push(more(.Dictionary))
@@ -209,7 +209,7 @@ pub struct Shown { pub all_meanings: bool = false, pub all_synonyms: bool = fals
 pub fn word(ruler: flow.Ruler, text: str, entries: Vec<dictionary.Entry>, how: Shown) -> Card needs { ui.WindowHost } {
     let c = Card.new(ruler)
     c.page.space(10.0)
-    c.definitions(entries, how.all_meanings, how.british)
+    c.definitions(entries, how)
     if how.thesaurus && has_synonyms(entries) { c.thesaurus(entries, how.all_synonyms) }
     c.page.space(6.0)
     let name = if entries.is_empty() { text.clone() } else { entries[0].word.clone() }
