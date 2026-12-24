@@ -28,10 +28,19 @@ test "pictures are found from where the page is" {
 }
 
 test "a place becomes a spot on the map" {
-    let s = place("[{\"lat\":\"51.5034\",\"lon\":\"-0.1276\"}]", 16) ?? return
+    let s = place("[{\"lat\":\"51.5034\",\"lon\":\"-0.1276\",\"display_name\":\"London\"}]", "London", 16) ?? return
     assert s.x > 32744.7 && s.x < 32744.8 && s.y > 21793.5 && s.y < 21793.6
-    assert place("[]", 16) is .None && place("oops", 16) is .None
-    assert place("[{\"lat\":\"99\",\"lon\":\"0\"}]", 16) is .None
+    assert place("[]", "London", 16) is .None && place("oops", "London", 16) is .None
+    assert place("[{\"lat\":\"99\",\"lon\":\"0\",\"display_name\":\"London\"}]", "London", 16) is .None
+}
+
+test "a place with another postcode is not the address" {
+    let answer = "[{\"lat\":\"40.9\",\"lon\":\"-73.8\",\"display_name\":\"350, 5th Avenue, Pelham, New York, 10803, United States\"},
+        {\"lat\":\"40.7\",\"lon\":\"-74.0\",\"display_name\":\"5th Avenue, Manhattan, New York, 10118, United States\"}]"
+    assert place(answer, "350 Fifth Avenue, New York, NY 10026", 16) is .None
+    let first = place(answer, "350 5th Avenue, Pelham, NY 10803", 16) ?? return
+    let second = place(answer, "350 Fifth Avenue, New York, NY 10118-0110", 16) ?? return
+    assert second.x < first.x
 }
 
 test "a map takes the tiles it touches" {

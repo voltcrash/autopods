@@ -7,7 +7,7 @@ enum Want {
     Portrait
     Site { url: str }
     Cover
-    Address
+    Address { address: str }
     Tiles { map: web.Map }
 }
 
@@ -42,7 +42,7 @@ pub fn Online.ask_site(mut o: Online, url: str) needs { sys.C } {
     if web.is_public(url) { o.send(.Site { url: url.clone() }, wiki.fetch(url, LARGEST_PICTURE)) }
 }
 
-pub fn Online.ask_address(mut o: Online, address: str) needs { sys.C } { o.send(.Address, web.ask_place(address)) }
+pub fn Online.ask_address(mut o: Online, address: str) needs { sys.C } { o.send(.Address { address: address.clone() }, web.ask_place(address)) }
 
 pub fn Online.is_busy(o: Online) -> bool { !o.errands.is_empty() }
 
@@ -90,9 +90,9 @@ fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
             o.site = .Some(move page)
         }
         .Cover => if picture(answer) is .Some(p) { o.cover = cover(p, o.scale) }
-        .Address => {
+        .Address { address } => {
             // At this size its writing is as large as the map means it to be, or a little smaller.
-            let spot = web.place(answer, if o.scale >= 1.5 { 17 } else { 16 }) ?? return
+            let spot = web.place(answer, address, if o.scale >= 1.5 { 17 } else { 16 }) ?? return
             let map = spot.map((cards.WIDTH * o.scale).to_u64(), (MAP_HEIGHT * o.scale).to_u64())
             o.send(.Tiles { map }, map.ask())
         }

@@ -152,15 +152,43 @@ pub struct Spot { pub x: f64, pub y: f64, pub zoom: u32 }
 
 /// The command that asks where an address is.
 pub fn ask_place(address: str) -> Vec<str> {
-    wiki.fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=1&q=${cards.escaped(address)}", 200_000)
+    wiki.fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&q=${cards.escaped(address)}", 200_000)
 }
 
-/// The place in the answer, on the map at `zoom`.
-pub fn place(answer: [u8], zoom: u32) -> Option<Spot> {
+/// The place in the answer, on the map at `zoom`. A place somewhere else in the same city also
+/// answers, so it has to have the address's last number, which is the postcode if there is one.
+pub fn place(answer: [u8], address: str, zoom: u32) -> Option<Spot> {
     let doc = std.json.Doc.parse_bytes(answer) ?? return .None
-    let first = doc.root().at(0) ?? return .None
-    let lat = std.num.parse_f64((first.get("lat") ?? return .None).as_str() ?? return .None) ?? return .None
-    let lon = std.num.parse_f64((first.get("lon") ?? return .None).as_str() ?? return .None) ?? return .None
+    let wanted = numbers(address)
+    let i: u64 = 0
+    while doc.root().at(i) is .Some(found) {
+        i += 1
+        let name = (found.get("display_name") ?? continue).as_str() ?? continue
+        if !wanted.is_empty() {
+            let postcode = wanted[wanted.len() - 1].clone()
+            if !numbers(name).contains(postcode) { continue }
+        }
+        let lat = std.num.parse_f64((found.get("lat") ?? continue).as_str() ?? continue) ?? continue
+        let lon = std.num.parse_f64((found.get("lon") ?? continue).as_str() ?? continue) ?? continue
+        return spot(lat, lon, zoom)
+    }
+    .None
+}
+
+/// The words with a digit in them. Only the first half of "94043-1351", as maps leave out the rest.
+fn numbers(address: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in letters.fold(address).split(" ") {
+        let end = word.len()
+        let digit = false
+        for i in 0..word.len() { if word.byte(i) == ',' || word.byte(i) == ';' || word.byte(i) == '-' { end = i; break } }
+        for i in 0..end { if letters.is_digit(word.byte(i).to_u32()) { digit = true } }
+        if digit { out.push(word[..end].clone()) }
+    }
+    out
+}
+
+fn spot(lat: f64, lon: f64, zoom: u32) -> Option<Spot> {
     if !(lat > -85.0 && lat < 85.0 && lon >= -180.0 && lon <= 180.0) { return .None }
     let turn: f64 = 0.017453292519943295
     let half: f64 = 3.141592653589793
