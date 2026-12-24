@@ -57,7 +57,14 @@ const SOURCE_OF_OUTPUT: u32 = 0
 const CURSOR_SESSION: u32 = 1
 const CAPTURE_REGION: u32 = 1
 
+const POINTER_CURSOR: u32 = 0
+const HAND_BUTTON: u32 = 2
+const HAND_FRAME: u32 = 4
+const LEFT_BUTTON: u32 = 0x110
+
 const FALLBACK_MS: i32 = 2500
+/// When the pointer hasn't come after this time, a button is held.
+const HELD_MS: i32 = 50
 
 /// Connects, and learns about the screens.
 pub fn Screens.open() -> Screens needs { sys.C, std.sys.Env } fails { wire.Problem } {
@@ -107,14 +114,15 @@ fn Screens.spot(s: Screens, output: u64, x: f32, y: f32) -> Spot {
     Spot { output, x, y, wide: o.wide, tall: o.tall }
 }
 
-/// Where the pointer is. Some compositors tell; from the others it is found out with a window that
-/// can't be seen, which the pointer enters. That has to wait for a held button to be let go.
+/// Where the pointer is. Some compositors tell, when the graphics hardware draws the pointer. From
+/// the others it is found out with a window that can't be seen, which the pointer enters. It stays
+/// until `close`, and hides the pointer, which would be in the way in a picture.
 pub fn Screens.pointer(mut s: Screens) -> Spot needs { sys.C, std.Unsafe } fails { wire.Problem } {
     let seat = s.wire.bind_first("wl_seat")?
     let pointer = s.wire.id()
     s.wire.send(seat, SEAT_POINTER, [pointer])?
     if s.told(pointer)? is .Some(spot) { return spot }
-    s.felt(pointer)?
+    s.felt(seat, pointer)?
 }
 
 /// Asks where the pointer is through a capture of the pointer on each screen, which isn't started.
@@ -132,10 +140,13 @@ fn Screens.told(mut s: Screens, pointer: u32) -> Option<Spot> needs { sys.C } fa
     let done = s.wire.id()
     s.wire.send(1, 0, [done])?
     let found: Option<Spot> = .None
+    // Without the hardware it is wherever that last had it.
+    let is_there = false
     loop {
         while s.wire.next()? is .Some(e) {
-            if e.sender == done { return found }
+            if e.sender == done { return if is_there { found } else { .None } }
             for i in 0..sessions.len() {
+                if e.sender == sessions[i] && e.opcode == 0 { is_there = true }
                 if e.sender == sessions[i] && e.opcode == 2 {
                     let scale = s.outputs[i].scale()
                     found = .Some(s.spot(i, e.signed(0) / scale, e.signed(1) / scale))
@@ -147,7 +158,7 @@ fn Screens.told(mut s: Screens, pointer: u32) -> Option<Spot> needs { sys.C } fa
 }
 
 /// Covers every screen with a window that can't be seen, until the pointer enters one.
-fn Screens.felt(mut s: Screens, pointer: u32) -> Spot needs { sys.C, std.Unsafe } fails { wire.Problem } {
+fn Screens.felt(mut s: Screens, seat: u32, pointer: u32) -> Spot needs { sys.C, std.Unsafe } fails { wire.Problem } {
     let compositor = s.wire.bind_first("wl_compositor")?
     let shm = s.wire.bind_first(SHM)?
     let layers = s.wire.bind_first("zwlr_layer_shell_v1")?
@@ -176,13 +187,26 @@ fn Screens.felt(mut s: Screens, pointer: u32) -> Spot needs { sys.C, std.Unsafe 
                     s.show_blank(shm, surfaces[i], e.word(1), e.word(2))?
                 }
                 if e.sender == pointer && e.opcode == 0 && e.word(1) == surfaces[i] {
+                    s.wire.send(pointer, POINTER_CURSOR, [e.word(0), 0, 0, 0])?
                     return s.spot(i, e.signed(2) / 256.0, e.signed(3) / 256.0)
                 }
             }
         }
         if left <= 0 { fail wire.Problem.Missing { what: "a pointer on the screen" } }
-        if !s.wire.wait_briefly(50)? { left -= 50 }
+        if s.wire.wait_briefly(HELD_MS)? { continue }
+        if left == FALLBACK_MS { s.let_go(seat)? }
+        left -= HELD_MS
     }
+}
+
+/// Lets go of the button that is held, as while a trackpad is being pressed. Until then the pointer
+/// belongs to the window it was pressed in, and enters no other.
+fn Screens.let_go(mut s: Screens, seat: u32) needs { sys.C } fails { wire.Problem } {
+    let manager = s.wire.bind_first("zwlr_virtual_pointer_manager_v1") ?? return
+    let hand = s.wire.id()
+    s.wire.send(manager, 0, [seat, hand])?
+    s.wire.send(hand, HAND_BUTTON, [0, LEFT_BUTTON, 0])?
+    s.wire.send(hand, HAND_FRAME, [])?
 }
 
 fn Screens.show_blank(mut s: Screens, shm: u32, surface: u32, w: u32, h: u32) needs { sys.C, std.Unsafe } fails { wire.Problem } {
