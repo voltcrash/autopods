@@ -44,6 +44,8 @@ pub enum Msg {
     Fade(u64)
     /// Looks whether something is being read aloud. Goes on all the time: other commands start it too.
     SpeechCheck
+    /// A modifier went down or up on a real keyboard.
+    RealModifiers
     /// Looks what the helper says about the text field, soon after opening. Later that happens
     /// along with other messages, as each one draws the whole keyboard again.
     FieldCheck
@@ -292,6 +294,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
                 cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
             }
         }
+        .RealModifiers => s.model.real = sys.C.real_mods()
         .FieldCheck => s.check_field()
         .SpeechCheck => {
             // Right after a click it may not have started or stopped yet.
@@ -428,7 +431,7 @@ fn key_face(s: State, key: layout.Key, h: f32) -> Face {
             if model.is_letter(key) || s.model.active(.Shift) { return .Text { text: character(shown), size: u * 0.4 } }
             .Pair { above: character(key.shifted), below: character(key.base) }
         }
-        .Caps => .Light { path: key.icon.clone(), on: s.model.caps }
+        .Caps => .Light { path: key.icon.clone(), on: s.model.capital() }
         .Function | .Power => .Icon { path: key.icon.clone(), size: u * 0.36 }
         .Named | .Modifier => {
             if key.icon.is_empty() { return .Text { text: key.text.clone(), size: small } }
@@ -440,12 +443,11 @@ fn key_face(s: State, key: layout.Key, h: f32) -> Face {
 fn key_look(s: State, key: layout.Key) -> Look {
     if key.kind != .Modifier { return Look {} }
     let held = s.model.held(key.modifier)
-    if held.right != key.right { return Look {} }
-    match held.hold {
-        .Off => Look {}
-        .Latched => Look { fill: 0x58585c, hover: 0x646468, border: 0xf2f2f7 }
-        .Locked => Look { fill: 0x0a84ff, hover: 0x2b95ff, border: 0x64b2ff }
-    }
+    let hold = if held.right == key.right { held.hold } else { model.Hold.Off }
+    if hold == .Locked { return Look { fill: 0x0a84ff, hover: 0x2b95ff, border: 0x64b2ff } }
+    // A real one lights up on both sides: the compositor doesn't say which it is.
+    if hold == .Latched || s.model.pressed(key.modifier) { return Look { fill: 0x58585c, hover: 0x646468, border: 0xf2f2f7 } }
+    Look {}
 }
 
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
@@ -558,6 +560,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         style: panel, w: .Fill, h: .Fill, gap: metrics.gap(u)
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
+    v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
     v.col("panel", box) { mut v =>
         if s.menu is .Options | .TypingOptions | .SpeechOptions { return settings(mut v, s) }
         if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
