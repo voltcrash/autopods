@@ -177,4 +177,5 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
   does not change.
 - **Tested with** AirPods Pro 3 (`A3063`) on Fedora Asahi with Noctalia 5.6.0.
 - Protocol notes come from the [LibrePods](https://github.com/librepods-org/librepods) project. No LibrePods code is
-  used.
+  used. The decoder for the AirPods' mic is based on [Superwhisper Pods](https://github.com/superultrainc/pods) (MIT),
+  see [NOTICE.md](NOTICE.md).
