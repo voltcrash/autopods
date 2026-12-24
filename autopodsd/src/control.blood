@@ -38,9 +38,7 @@ pub fn Socket.open() -> Socket needs { sys.C, std.sys.Clock, std.sys.Env, std.sy
     // Inode numbers can be reused after unlink, so the socket is only ever removed by the helper
     // whose token is recorded.
     let token = "${sys.C.getpid()}-${sys.now()}"
-    try { std.sys.Fs.write(util.owner_path(), std.bytes.of_str(token))? } catch {
-        std.sys.IoError { kind } => fail util.errno_of(kind)
-    }
+    util.write_file(util.owner_path(), token)?
     Socket { fd, token }
 }
 

@@ -87,6 +87,11 @@ pub fn errno_of(kind: std.sys.IoKind) -> std.os.Errno {
     std.os.Errno { code }
 }
 
+/// Writes a whole file, and fails as the calls in `sys` do.
+pub fn write_file(path: str, text: str) needs { std.sys.Fs } fails { std.os.Errno } {
+    try { std.sys.Fs.write(path, std.bytes.of_str(text))? } catch { std.sys.IoError { kind, .. } => fail errno_of(kind) }
+}
+
 // ── Strings ──────────────────────────────────────────────────────────────────
 
 /// Unicode white space, plus the four ASCII information separators AirPods pad metadata with.

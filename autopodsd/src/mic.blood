@@ -253,7 +253,7 @@ pub fn Microphone.keep(mut m: Microphone, name: Option<str>, seen: Option<bool>,
 }
 
 fn write_config(path: str, tunnel: str) needs { std.sys.Fs } fails { std.os.Errno } {
-    try { std.sys.Fs.write(path, std.bytes.of_str("$CONFIG$tunnel$CONFIG_END"))? } catch { std.sys.IoError { kind } => fail util.errno_of(kind) }
+    util.write_file(path, "$CONFIG$tunnel$CONFIG_END")?
 }
 
 fn Microphone.begin(mut m: Microphone) needs { daemon.System } fails { std.os.Errno } {

@@ -13,10 +13,8 @@ fn log_failure(what: str, e: std.os.Errno) needs { std.sys.Stdio } {
 /// Writes `text` beside `path` and moves it into place, so a crash never leaves half a file.
 fn replace(path: str, text: str) needs { std.sys.Fs } fails { std.os.Errno } {
     let tmp = "$path.tmp"
-    try {
-        std.sys.Fs.write(tmp, std.bytes.of_str(text))?
-        std.sys.Fs.rename(tmp, path)?
-    } catch { std.sys.IoError { kind, .. } => fail util.errno_of(kind) }
+    util.write_file(tmp, text)?
+    try { std.sys.Fs.rename(tmp, path)? } catch { std.sys.IoError { kind, .. } => fail util.errno_of(kind) }
 }
 
 // ── Remembered settings ──────────────────────────────────────────────────────
@@ -41,9 +39,7 @@ pub fn load_alias(address: str) -> Option<str> needs { std.sys.Env, std.sys.Fs }
 }
 
 pub fn save_alias(address: str, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    try { std.sys.Fs.write(path(address, "alias"), std.bytes.of_str(name))? } catch {
-        std.sys.IoError { kind, .. } => log_failure("the AirPods' alias", util.errno_of(kind))
-    }
+    try { util.write_file(path(address, "alias"), name)? } catch { e => log_failure("the AirPods' alias", e) }
 }
 
 // ── Broadcast keys ───────────────────────────────────────────────────────────
