@@ -356,6 +356,16 @@ fn State.forget(mut s: State) {
     s.dwell_turn += 1
 }
 
+/// Takes orders while there is no window: only whether to show once there is one.
+pub fn State.hear(mut s: State) needs { sys.C } {
+    let buf: [u8; 16] = [0; 16]
+    loop {
+        let n = sys.recv_now(s.orders, mut buf) ?? break
+        if buf[..n] == b"show" || buf[..n] == b"toggle" { s.wanted = true }
+        if buf[..n] == b"hide" { s.wanted = false }
+    }
+}
+
 fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     let buf: [u8; 16] = [0; 16]
     // The rest is for the next window, when this one has to go.
