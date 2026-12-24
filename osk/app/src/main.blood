@@ -181,7 +181,7 @@ pub fn main() -> u8 {
             let scene = ui.Scene.new<view.Msg>(metrics.width(state.unit), state.height())
             state.wake = window.watch_fd(orders, EV_HOTKEY)
             // When this fails there are too many orders already.
-            if state.wanted { let _ = instance.order("show") ?? true }
+            let _ = instance.order(if state.wanted { "show" } else { "rehearse" }) ?? true
             window.run_with(mut scene, mut state, 16, view.draw) { mut s, move msg, move cmds =>
                 s.update(msg, mut cmds)
                 move cmds

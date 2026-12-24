@@ -143,6 +143,8 @@ pub fn run() -> u8 needs { view.System, std.Unsafe } {
             corners.push(move opened)
         }
         let w = Watch { config: c, corners: move corners, mailbox, keyboard: instance.is_running(.Shown) }
+        // The first time it shows should be as quick as the others.
+        if w.config.hot_corner != .Off || w.config.open_in_fields { osk("ready") }
         loop {
             if field.greeted(w.mailbox) {
                 w.popup = if w.popup == .Asked { .Shown } else { .No }
