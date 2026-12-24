@@ -63,9 +63,15 @@ fn remote(props: dbus.Value) -> Remote {
     }
 }
 
+/// The interfaces and properties that `objects` reads.
+const READ: [str; 14] = [
+    ADAPTER, DEVICE, TRANSPORT,
+    "Powered", "Modalias", "Address", "Alias", "Name", "Adapter", "Connected", "Paired", "Bonded", "UUIDs", "State",
+]
+
 /// BlueZ's objects out of a `GetManagedObjects` answer, in BlueZ's order.
 pub fn objects(answer: dbus.Message) -> Vec<Object> {
-    let args = answer.args() ?? return []
+    let args = answer.args_with(READ) ?? return []
     if args.is_empty() { return [] }
     let out: Vec<Object> = []
     if args[0] is .Map { entries } {

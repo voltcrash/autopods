@@ -200,7 +200,7 @@ fn Scanner.on_device(mut s: Scanner, path: str, props: dbus.Value, now: u64) {
 }
 
 fn Scanner.on_signal(mut s: Scanner, m: dbus.Message, now: u64) {
-    let args = m.args() ?? return
+    let args = m.args_with([bluez.DEVICE, "ManufacturerData"]) ?? return
     if m.member == "PropertiesChanged" && args.len() >= 2 {
         if args[0].as_text() == bluez.DEVICE { s.on_device(m.path, args[1], now) }
     } else if m.member == "InterfacesAdded" && args.len() >= 2 {

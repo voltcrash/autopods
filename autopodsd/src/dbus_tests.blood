@@ -39,6 +39,19 @@ test "reads a signal GLib wrote" {
     assert args[2] == Value.List { items: [.Text { text: "Gone" }] }
 }
 
+test "keeps only the properties asked for" {
+    let unread = bytes(SIGNAL_HEX)?
+    let .Some(m) = take(mut unread)? else { assert false; return }
+    let all = m.args()?
+    // Each one alone, so that everything around it is skipped, whatever its type.
+    for key in ["RSSI", "ManufacturerData", "Connected", "UUIDs", "S"] {
+        let args = m.args_with([key.clone()])?
+        assert args.len() == 3 && args[0] == all[0] && args[2] == all[2]
+        let kept = at(all[1], key)?
+        assert args[1] == Value.Map { entries: [Entry { key: .Text { text: "$key" }, value: kept }] }
+    }
+}
+
 test "writes a body the way GLib does" {
     let e = Encoder.new()
     let filter = e.begin_array(8)
@@ -83,17 +96,23 @@ test "damaged messages are refused, never fatal" (seed: u64) {
             damaged.set((x >> 33) % damaged.len(), (x >> 20).to_u8())
         }
         // Either outcome is fine; a trap is not.
-        refused += try { if take(mut damaged)? is .Some(m) { let _ = m.args()? }; 0 } catch { std.Malformed { .. } => 1 }
+        refused += try {
+            if take(mut damaged)? is .Some(m) {
+                let _ = m.args_with(["Connected"])?
+                let _ = m.args()?
+            }
+            0
+        } catch { std.Malformed { .. } => 1 }
     }
     assert refused > 0
 }
 
 test "signatures that lie are refused" {
     for sig in ["a", "(s", "a{s", "z", "v", "aaaa", "s"] {
-        assert try { decode(b"\x01\x00\x00\x00", sig)?; false } catch { std.Malformed { .. } => true }
+        assert try { decode(b"\x01\x00\x00\x00", sig, [])?; false } catch { std.Malformed { .. } => true }
     }
     // A thousand nested variants.
     let deep = std.bytes.Bytes.new()
     for _ in 0..1000 { deep.push_bytes(b"\x01v\x00") }
-    assert try { decode(deep, "v")?; false } catch { std.Malformed { .. } => true }
+    assert try { decode(deep, "v", [])?; false } catch { std.Malformed { .. } => true }
 }
