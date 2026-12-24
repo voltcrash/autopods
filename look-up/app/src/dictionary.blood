@@ -180,10 +180,11 @@ fn look(data: [u8], text: str) -> Vec<Entry> {
     found
 }
 
-/// What is known about `text`, which may be a form of a word, such as "hikes" or "ran".
+/// What is known about `text`, which may be a form of a word or term, such as "ran" or "kicked the bucket".
 pub fn Dictionary.look(d: Dictionary, text: str) -> Vec<Entry> needs { std.sys.Fs } {
     let map = d.map()
-    let found = look(map.view_of(), text)
+    let words: Vec<str> = [w.clone() for w in text.split(" ")]
+    let found = if words.len() > 1 { look_term(map.view_of(), words) } else { look(map.view_of(), text) }
     map.close() ?? ()
     found
 }
