@@ -1,0 +1,61 @@
+/// Typing suggestions: completions of the word being typed, from a bundled word list.
+///
+/// osk only sees what is typed through it, so it rebuilds the word from its own key presses, and
+/// forgets it whenever the cursor may have moved. It never learns or stores what you type.
+namespace suggest
+
+pub struct Suggest {
+    list: Vec<str>,
+    /// The part of the word before the cursor.
+    current: str,
+    on: bool,
+}
+
+pub fn Suggest.new() -> Suggest { Suggest { list: [w.clone() for w in words.LIST.split(" ")], current: "", on: true } }
+
+/// Turned off, it doesn't follow what is typed at all.
+pub fn Suggest.turn(mut s: Suggest, on: bool) {
+    s.on = on
+    s.reset()
+}
+
+fn is_letter(c: u8) -> bool { (c | 0x20) >= 'a' && (c | 0x20) <= 'z' }
+fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '\'' }
+
+pub fn Suggest.typed(mut s: Suggest, c: u8) {
+    if !s.on { return }
+    // An apostrophe only belongs inside a word ("don't"); before one it is a quote.
+    if c == '\'' && s.current.is_empty() { return }
+    if c < 128 && is_word(c) { s.current.push_byte(c) } else { s.reset() }
+}
+
+pub fn Suggest.backspace(mut s: Suggest) {
+    if s.current.len() > 0 { s.current = s.current[..s.current.len() - 1].clone() }
+}
+
+pub fn Suggest.reset(mut s: Suggest) { s.current = "" }
+
+/// Up to `limit` whole words, best first, in the case they were started in.
+pub fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if s.current.is_empty() { return out }
+    let prefix = s.current.ascii_lower_str()
+    let letters: u64 = 0
+    for i in 0..s.current.len() { if is_letter(s.current.byte(i)) { letters += 1 } }
+    let capitals = letters > 1 && s.current.ascii_upper_str() == s.current
+    for word in s.list {
+        if out.len() >= limit { break }
+        if word.len() <= prefix.len() || !word.starts_with(prefix) { continue }
+        let rest: str = word[prefix.len()..].clone()
+        if capitals { rest = rest.ascii_upper_str() }
+        out.push("${s.current}$rest")
+    }
+    out
+}
+
+/// Takes a suggestion: returns what is left to type, with a space after it.
+pub fn Suggest.accept(mut s: Suggest, word: str) -> str {
+    let rest = "${word[s.current.len()..]} "
+    s.reset()
+    rest
+}

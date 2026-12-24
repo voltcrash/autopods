@@ -1,0 +1,25 @@
+namespace config
+
+test "settings are read, and bad ones keep their defaults" {
+    let c = parse("# mine\nsize = \"large\"  # big\nposition = \"center\"\nsuggestions = false\ndwell_ms = 50\nfade_seconds = soon\nnonsense\n")
+    assert c.size == .Large && c.position == .Center && !c.suggestions
+    assert c.dwell_ms == 200 && c.fade_seconds == 10
+    assert parse("size = \"huge\"") == Config {}
+    assert parse("") == Config {}
+}
+
+test "saving replaces one line and keeps the rest" {
+    let text = "# mine\nsize = \"small\"\nfaded_percent = 50\n"
+    assert put(text, "size", "\"large\"") == "# mine\nsize = \"large\"\nfaded_percent = 50\n"
+    assert put(text, "dwell", "true") == "# mine\nsize = \"small\"\nfaded_percent = 50\ndwell = true\n"
+    assert put("", "dwell", "true") == "dwell = true\n"
+}
+
+test "every size and position reads back, and the buttons go through all of them" {
+    let s: Size = .Small
+    for _ in 0..4 { assert parse("size = \"${s.name()}\"").size == s; s = s.next() }
+    assert s == .Small
+    let p: Position = .TopLeft
+    for _ in 0..9 { assert parse("position = \"${p.name()}\"").position == p; p = p.next() }
+    assert p == .TopLeft
+}

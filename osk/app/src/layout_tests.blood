@@ -1,0 +1,40 @@
+namespace layout
+
+test "every row is as wide as the keyboard" {
+    for row in rows() {
+        let units: f32 = 0.0
+        for key in row.keys { if key.place != .Lower { units += key.width } }
+        assert units == ROW_UNITS
+    }
+}
+
+test "every printable character has a key" {
+    let all = rows()
+    for c in 32..127u8 { assert stroke_for(all, c) is .Some(_) }
+    assert stroke_for(all, 'a') == .Some((30, 0))
+    assert stroke_for(all, 'A') == .Some((30, typist.SHIFT))
+    assert stroke_for(all, '$') == .Some((5, typist.SHIFT))
+    assert stroke_for(all, '%') == .Some((6, typist.SHIFT))
+    assert stroke_for(all, '~') == .Some((41, typist.SHIFT))
+    assert stroke_for(all, '|') == .Some((43, typist.SHIFT))
+    assert stroke_for(all, '?') == .Some((53, typist.SHIFT))
+    assert stroke_for(all, 200) is .None
+}
+
+test "every icon can be drawn" {
+    for path in [icons.CLOSE, icons.CLOCK, icons.DOTS] { assert drawable(path) }
+    for row in rows() {
+        for key in row.keys { if !key.icon.is_empty() { assert drawable(key.icon) } }
+    }
+}
+
+fn drawable(path: str) -> bool {
+    let n = icons.parse(path)
+    let i: u64 = 0
+    while i < n.len() {
+        let count = icons.arguments(n[i].to_u8())
+        if count == 0 { return false }
+        i += count + 1
+    }
+    i == n.len() && i > 0
+}

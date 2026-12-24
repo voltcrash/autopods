@@ -1,0 +1,94 @@
+/// What the keys do: sticky modifiers, caps lock, fn, and the word being typed.
+///
+/// One click latches a modifier for the next key, a second locks it, a third turns it off.
+namespace model
+
+@derive(Copy, Eq, Show)
+pub enum Hold { Off, Latched, Locked }
+
+@derive(Copy)
+pub struct Held { pub hold: Hold = .Off, pub right: bool = false }
+
+pub struct Model {
+    mods: [Held; 5],
+    pub caps: bool,
+    pub suggest: suggest.Suggest,
+}
+
+/// What pressing a key asks for.
+@derive(Copy, Eq, Show)
+pub enum Outcome {
+    Nothing
+    Stroke { code: u32, mask: u32 }
+    Control(system.Control)
+    PowerMenu
+}
+
+pub fn Model.new() -> Model { Model { mods: [Held {}; 5], caps: false, suggest: suggest.Suggest.new() } }
+
+pub fn Model.held(m: Model, which: layout.Modifier) -> Held { m.mods[which.index()] }
+pub fn Model.active(m: Model, which: layout.Modifier) -> bool { m.held(which).hold != .Off }
+
+fn Model.shortcut(m: Model) -> bool { m.active(.Control) || m.active(.Option) || m.active(.Command) }
+
+fn Model.mask(m: Model) -> u32 {
+    let mask: u32 = 0
+    for which in [layout.Modifier.Shift, layout.Modifier.Control, layout.Modifier.Option, layout.Modifier.Command] {
+        if m.active(which) { mask |= which.mask() }
+    }
+    mask
+}
+
+pub fn is_letter(key: layout.Key) -> bool { key.kind == .Char && key.base >= 'a' && key.base <= 'z' }
+
+/// Whether `key` types its shifted character now. Caps lock only reaches letters.
+pub fn Model.shifted(m: Model, key: layout.Key) -> bool {
+    m.active(.Shift) != (m.caps && is_letter(key))
+}
+
+/// The other side's key moves the modifier there without changing it.
+fn Model.cycle(mut m: Model, which: layout.Modifier, right: bool) {
+    let was = m.mods[which.index()]
+    let hold: Hold = if was.hold != .Off && was.right != right { was.hold } else {
+        match was.hold { .Off => .Latched, .Latched => .Locked, .Locked => .Off }
+    }
+    m.mods[which.index()] = Held { hold, right }
+}
+
+fn Model.release_latched(mut m: Model) {
+    for i in 0..5u64 { if m.mods[i].hold == .Latched { m.mods[i].hold = .Off } }
+}
+
+pub fn Model.press(mut m: Model, key: layout.Key) -> Outcome {
+    let outcome: Outcome = match key.kind {
+        .Modifier => { m.cycle(key.modifier, key.right); return .Nothing }
+        .Caps => { m.caps = !m.caps; return .Nothing }
+        .Power => return .PowerMenu
+        .Char => {
+            if m.shortcut() {
+                m.suggest.reset()
+                .Stroke { code: key.code, mask: m.mask() }
+            } else {
+                let up = m.shifted(key)
+                m.suggest.typed(if up { key.shifted } else { key.base })
+                .Stroke { code: key.code, mask: if up { typist.SHIFT } else { 0 } }
+            }
+        }
+        .Named => {
+            let code = if m.active(.Fn) && key.fn_code != 0 { key.fn_code } else { key.code }
+            if code == layout.BACKSPACE && !m.shortcut() { m.suggest.backspace() } else { m.suggest.reset() }
+            .Stroke { code, mask: m.mask() }
+        }
+        .Function => {
+            // F1-F12 can do anything, and these two controls can move the focus.
+            if m.active(.Fn) || m.shortcut() || key.control == .Windows || key.control == .Launcher { m.suggest.reset() }
+            if m.active(.Fn) {
+                .Stroke { code: key.code, mask: m.mask() }
+            } else {
+                .Control(key.control)
+            }
+        }
+    }
+    m.release_latched()
+    outcome
+}

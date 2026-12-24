@@ -1,0 +1,85 @@
+namespace model
+
+/// The key that types `c`, or the named or modifier key with that face.
+fn press_char(mut m: Model, rows: Vec<layout.Row>, c: u8) -> Outcome {
+    for row in rows { for key in row.keys { if key.kind == .Char && key.base == c { return m.press(key) } } }
+    .Nothing
+}
+
+fn press_code(mut m: Model, rows: Vec<layout.Row>, code: u32) -> Outcome {
+    for row in rows { for key in row.keys { if key.kind != .Char && key.code == code { return m.press(key) } } }
+    .Nothing
+}
+
+fn press_mod(mut m: Model, rows: Vec<layout.Row>, which: layout.Modifier, right: bool) {
+    for row in rows {
+        for key in row.keys {
+            if key.kind == .Modifier && key.modifier == which && key.right == right { let _ = m.press(key) }
+        }
+    }
+}
+
+test "a latched modifier applies to one key, a locked one to all" {
+    let rows = layout.rows()
+    let m = Model.new()
+    press_mod(mut m, rows, .Shift, false)
+    assert press_char(mut m, rows, 'a') == .Stroke { code: 30, mask: typist.SHIFT }
+    assert press_char(mut m, rows, 'a') == .Stroke { code: 30, mask: 0 }
+    press_mod(mut m, rows, .Shift, false)
+    press_mod(mut m, rows, .Shift, false)
+    assert m.held(.Shift).hold == .Locked
+    assert press_char(mut m, rows, '1') == .Stroke { code: 2, mask: typist.SHIFT }
+    assert press_char(mut m, rows, '1') == .Stroke { code: 2, mask: typist.SHIFT }
+    press_mod(mut m, rows, .Shift, false)
+    assert press_char(mut m, rows, '1') == .Stroke { code: 2, mask: 0 }
+}
+
+test "the other side's key moves a modifier without changing it" {
+    let rows = layout.rows()
+    let m = Model.new()
+    press_mod(mut m, rows, .Shift, false)
+    press_mod(mut m, rows, .Shift, true)
+    assert m.held(.Shift).hold == .Latched && m.held(.Shift).right
+}
+
+test "caps lock reaches letters only, and shift undoes it" {
+    let rows = layout.rows()
+    let m = Model.new()
+    m.caps = true
+    assert press_char(mut m, rows, 'q') == .Stroke { code: 16, mask: typist.SHIFT }
+    assert press_char(mut m, rows, '2') == .Stroke { code: 3, mask: 0 }
+    press_mod(mut m, rows, .Shift, false)
+    assert press_char(mut m, rows, 'q') == .Stroke { code: 16, mask: 0 }
+}
+
+test "shortcuts hold every modifier, whatever caps lock says" {
+    let rows = layout.rows()
+    let m = Model.new()
+    m.caps = true
+    press_mod(mut m, rows, .Control, false)
+    press_mod(mut m, rows, .Shift, false)
+    assert press_char(mut m, rows, 'c') == .Stroke { code: 46, mask: typist.CONTROL | typist.SHIFT }
+    assert press_char(mut m, rows, 'c') == .Stroke { code: 46, mask: typist.SHIFT }
+}
+
+test "fn turns the function row and the arrows into other keys" {
+    let rows = layout.rows()
+    let m = Model.new()
+    assert press_code(mut m, rows, 59) == .Control(.BrightnessDown)
+    press_mod(mut m, rows, .Fn, false)
+    assert press_code(mut m, rows, 88) == .Stroke { code: 88, mask: 0 }
+    press_mod(mut m, rows, .Fn, false)
+    assert press_code(mut m, rows, 105) == .Stroke { code: 102, mask: 0 }
+    assert press_code(mut m, rows, 105) == .Stroke { code: 105, mask: 0 }
+}
+
+test "the word being typed follows the keys" {
+    let rows = layout.rows()
+    let m = Model.new()
+    for c in b"tha" { let _ = press_char(mut m, rows, c) }
+    assert m.suggest.completions(2)[0] == "that"
+    let _ = press_code(mut m, rows, layout.BACKSPACE)
+    assert m.suggest.completions(1)[0] == "the"
+    let _ = press_code(mut m, rows, 105)
+    assert m.suggest.completions(1).is_empty()
+}

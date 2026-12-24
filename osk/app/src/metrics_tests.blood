@@ -1,0 +1,12 @@
+namespace metrics
+
+test "the keyboard is as wide as the original at every size" {
+    assert width(36.0) == 533.0 && width(46.0) == 681.0 && width(56.0) == 829.0 && width(66.0) == 979.0
+}
+
+test "it shrinks to fit a small screen, and no further than it must" {
+    let rows = layout.rows()
+    assert fit(rows, 46.0, 1920.0, 1080.0) == 46.0
+    let u = fit(rows, 66.0, 800.0, 600.0)
+    assert width(u) <= 776.0 && height(rows, u, true) <= 576.0 && width(u + 1.0) > 776.0
+}
