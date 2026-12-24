@@ -27,9 +27,11 @@ const HELP: str = """
           locate [seconds]       listen for AirPods that aren't connected for 30
                                  seconds or less; what they do elsewhere shows up in the state
           audio                  print the Bluetooth audio link (profile, codec, mic)
-          audio keep_quality on|off
-                                 on: stay in high-quality A2DP when an app uses the
-                                 mic, and record from the default (built-in) mic
+          audio mic airpods|computer|headset
+                                 what apps record from: airpods = the AirPods' mic,
+                                 with playback in high quality; computer = the
+                                 default (built-in) mic; headset = the AirPods' mic
+                                 in headset mode, voice quality
           audio profile a2dp|headset
                                  switch now: a2dp = high-quality playback, no
                                  AirPods mic; headset = AirPods mic, voice quality
