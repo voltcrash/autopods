@@ -54,6 +54,13 @@ description_key = "settings.osd_on_mode_change.description"
 default = true
 
 [[setting]]
+key = "connect_on_open"
+type = "bool"
+label_key = "settings.connect_on_open.label"
+description_key = "settings.connect_on_open.description"
+default = true
+
+[[setting]]
 key = "take_on_play"
 type = "bool"
 label_key = "settings.take_on_play.label"
