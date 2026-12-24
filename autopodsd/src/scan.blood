@@ -18,11 +18,11 @@ const PAUSE: u64 = 2 * sys.SEC
 const CHANGED: str = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'"
 const ADDED: str = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'"
 
-/// The AirPods to listen for: their broadcast keys and public address.
+/// The AirPods to listen for: their broadcast keys, and the BlueZ adapter they are paired with.
 @derive(std.Eq)
 pub struct Target {
     pub keys: ble.Keys,
-    pub address: str,
+    pub adapter: str,
 }
 
 /// A case reading and when it arrived.
@@ -41,7 +41,7 @@ pub struct Heard {
 
 /// What the scanner waits for from BlueZ.
 @derive(std.Eq, Copy)
-enum Step { Idle, Locating, Filtering, Starting }
+enum Step { Idle, Filtering, Starting }
 
 pub struct Scanner {
     pub requests: requests.Requests,
@@ -56,8 +56,6 @@ pub struct Scanner {
     turn_ends: u64,
     pausing: bool,
     step: Step,
-    /// The adapter asked to scan, or "".
-    adapter: str,
     announced: bool,
     next_start: u64,
     /// Why scanning failed last, so that it is logged once.
@@ -74,7 +72,6 @@ pub fn Scanner.new() -> Scanner {
         turn_ends: 0,
         pausing: false,
         step: .Idle,
-        adapter: "",
         announced: false,
         next_start: 0,
         failure: "",
@@ -82,14 +79,17 @@ pub fn Scanner.new() -> Scanner {
 }
 
 /// Listens for `want` from now on, or not at all.
-pub fn Scanner.sync(mut s: Scanner, want: Option<Target>, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    s.want = want.clone()
-    if want is .None {
+pub fn Scanner.sync(mut s: Scanner, move want: Option<Target>, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let adapter = if want is .Some(target) { target.adapter.clone() } else { "" }
+    let before = if s.want is .Some(target) { target.adapter.clone() } else { "" }
+    s.want = want
+    if adapter.is_empty() {
         s.stop()
         s.announced = false
         s.next_start = 0
         return
     }
+    if !before.is_empty() && adapter != before { s.restart() }
     if s.pausing && !s.sparing {
         s.pausing = false
         s.next_start = now
@@ -116,8 +116,13 @@ pub fn Scanner.sync(mut s: Scanner, want: Option<Target>, now: u64) needs { sys.
             }
         }
     }
-    s.step = .Locating
-    s.requests.ask(bluez.get_objects(), .ScanObjects, TIMEOUT_MS)
+    let filter = dbus.Encoder.new()
+    let entries = filter.begin_array(8)
+    filter.text_entry("Transport", "s", "le")
+    filter.bool_entry("DuplicateData", true)
+    filter.end_array(entries)
+    s.step = .Filtering
+    s.requests.ask(call(adapter, "SetDiscoveryFilter").with("a{sv}", filter), .ScanFilter, TIMEOUT_MS)
 }
 
 /// When `sync` next has work to do by itself, or `until` if that is sooner.
@@ -138,7 +143,6 @@ pub fn Scanner.restart(mut s: Scanner) needs { sys.C } {
 pub fn Scanner.stop(mut s: Scanner) needs { sys.C } {
     s.requests.close()
     s.step = .Idle
-    s.adapter = ""
     s.turn_ends = 0
     s.pausing = false
 }
@@ -151,28 +155,6 @@ fn Scanner.failed(mut s: Scanner, text: str) needs { std.sys.Stdio } {
 
 fn call(adapter: str, member: str) -> dbus.Message { dbus.Message.call(bluez.NAME, adapter, bluez.ADAPTER, member) }
 
-fn Scanner.on_objects(mut s: Scanner, reply: dbus.Message) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    let .Some(want) = s.want else { return }
-    let .Some(device) = bluez.device_path(bluez.objects(reply), want.address) else {
-        s.failed("the AirPods are not known to BlueZ")
-        return
-    }
-    let .Some(adapter) = bluez.adapter_of(device) else {
-        s.failed("not a BlueZ device")
-        return
-    }
-    if s.adapter != adapter {
-        if !s.adapter.is_empty() { s.requests.tell(call(s.adapter, "StopDiscovery")) }
-        s.adapter = adapter.clone()
-    }
-    let filter = dbus.Encoder.new()
-    let entries = filter.begin_array(8)
-    filter.text_entry("Transport", "s", "le")
-    filter.bool_entry("DuplicateData", true)
-    filter.end_array(entries)
-    s.step = .Filtering
-    s.requests.ask(call(adapter, "SetDiscoveryFilter").with("a{sv}", filter), .ScanFilter, TIMEOUT_MS)
-}
 
 fn Scanner.on_answer(mut s: Scanner, a: requests.Answer, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let already = a.purpose is .ScanStart && a.error == "org.bluez.Error.InProgress"
@@ -180,21 +162,18 @@ fn Scanner.on_answer(mut s: Scanner, a: requests.Answer, now: u64) needs { sys.C
         s.failed(a.text)
         return
     } }
-    match a.purpose {
-        .ScanObjects => if a.reply is .Some(m) { s.on_objects(m) },
-        .ScanFilter => {
-            s.step = .Starting
-            s.requests.ask(call(s.adapter, "StartDiscovery"), .ScanStart, TIMEOUT_MS)
-        },
-        _ => {
-            if !s.announced { util.log("scanning for the AirPods' broadcasts") }
-            s.announced = true
-            s.failure = ""
-            s.step = .Idle
-            s.turn_ends = now + LISTEN
-            s.next_start = now + RESCAN
-        },
+    if a.purpose is .ScanFilter {
+        let .Some(want) = s.want else { return }
+        s.step = .Starting
+        s.requests.ask(call(want.adapter, "StartDiscovery"), .ScanStart, TIMEOUT_MS)
+        return
     }
+    if !s.announced { util.log("scanning for the AirPods' broadcasts") }
+    s.announced = true
+    s.failure = ""
+    s.step = .Idle
+    s.turn_ends = now + LISTEN
+    s.next_start = now + RESCAN
 }
 
 /// Apple's manufacturer data among a device's properties: a{qv} holding ay.

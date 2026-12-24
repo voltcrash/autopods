@@ -16,7 +16,6 @@ pub enum Purpose {
     AliasSet,
     BatteryRegister,
     MicObjects,
-    ScanObjects,
     ScanFilter,
     ScanStart,
 }

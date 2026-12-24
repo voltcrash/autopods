@@ -144,8 +144,6 @@ test "finds the device paths for an address" {
     ]
     assert device_paths(o, "70:11:22:ab:cd:ef") .view_of() == ["/org/bluez/hci0/dev_a", "/org/bluez/hci1/dev_a"]
     assert device_paths(o, "99:99:99:99:99:99").is_empty()
-    assert device_path(o, PODS) == .Some("/org/bluez/hci1/dev_a") // where they're connected
-    assert device_path(o, "99:99:99:99:99:99") == .None
     assert adapter_of("/org/bluez/hci1/dev_a") == .Some("/org/bluez/hci1")
     assert adapter_of("/org/bluez") == .None
 }

@@ -161,18 +161,6 @@ pub fn device_paths(objects: Vec<Object>, address: str) -> Vec<str> {
     out
 }
 
-/// The AirPods' object. Pairs known to several adapters use the one they're connected on.
-pub fn device_path(objects: Vec<Object>, address: str) -> Option<str> {
-    let known: Option<str> = .None
-    for o in objects {
-        let .Some(dev) = o.device else { continue }
-        if !dev.address.eq_ignore_ascii_case(address) { continue }
-        if dev.connected { return .Some(o.path.clone()) }
-        if known is .None { known = .Some(o.path.clone()) }
-    }
-    known
-}
-
 /// Whether sound flows to the device with this address.
 pub fn sound_flows(objects: Vec<Object>, address: str) -> bool {
     for path in device_paths(objects, address) {

@@ -92,8 +92,8 @@ pub struct Daemon {
     bluez: requests.Requests,
     /// Why the last connect failed, shown until the next one.
     connect_error: str,
-    /// The address of the paired AirPods while none are connected, or "".
-    paired: str,
+    /// The paired AirPods while none are connected.
+    paired: Option<proto.Device>,
     /// Listen for them until then.
     locate_until: u64,
     /// When someone asked for that last, in seconds since 1970.
@@ -151,7 +151,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
 
         connect_error: "",
 
-        paired: "",
+        paired: .None,
         locate_until: 0,
         located: 0,
         arrival: arrival.Arrival.new(now, wall()),
@@ -247,7 +247,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     } else {
         d.status = if d.powered { .NoDevice } else { .BluetoothOff }
         d.error = d.connect_error.clone()
-        d.paired = if bluez.pick_paired(objects, d.prefer) is .Some(p) { p.device.address.clone() } else { "" }
+        d.paired = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
         d.next_discover = sys.now() + DISCOVER
     }
     d.emit(false)
@@ -378,23 +378,25 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
 fn Daemon.scan_target(mut d: Daemon, now: u64) -> Option<scan.Target> needs { std.sys.Env, std.sys.Fs } {
     let connected = d.session.connected()
     if connected || now >= d.locate_until { d.locate_until = 0 }
-    let address = if connected { d.session.dev.address.clone() } else { d.paired.clone() }
-    if !connected && ((d.locate_until == 0 && !d.arrival.watching(now)) || d.step == .Connecting || address.is_empty()) { return .None }
-    if d.case_for != address {
+    if !connected && ((d.locate_until == 0 && !d.arrival.watching(now)) || d.step == .Connecting) { return .None }
+    let .Some(dev) = if connected { Option.Some(d.session.dev.clone()) } else { d.paired.clone() } else { return .None }
+    let other = d.case_for != dev.address
+    if other {
         // Other AirPods: forget what the last pair said.
-        d.case_for = address.clone()
+        d.case_for = dev.address.clone()
         d.scanner.seen = .None
         d.scanner.heard = .None
     }
+    let adapter = bluez.adapter_of(dev.path) ?? return .None
     if connected {
         if !d.session.bud_in_case() { return .None }
         let .Some(keys) = d.session.keys else { return .None }
-        return .Some(scan.Target { keys, address })
+        return .Some(scan.Target { keys, adapter })
     }
-    if d.scanner.want is .Some(target) { if target.address == address { return .Some(target.clone()) } }
+    if !other && d.scanner.want is .Some(target) { return .Some(scan.Target { keys: target.keys, adapter }) }
     // They gave us their keys when they were connected.
-    let .Some(keys) = store.load_keys(address) else { return .None }
-    .Some(scan.Target { keys, address })
+    let .Some(keys) = store.load_keys(dev.address) else { return .None }
+    .Some(scan.Target { keys, adapter })
 }
 
 /// Tells the scanner what to look for, and picks up what it heard last. Returns whether what is

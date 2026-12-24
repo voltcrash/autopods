@@ -395,7 +395,7 @@ test "the case battery comes from the broadcasts while a bud is in the case" {
         s.send("040004000600 02 00")?
         s.d.on_aap()
         s.d.work()
-        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
+        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, adapter: "/org/bluez/hci0" })
         let case = ble.CaseReading { level: 54, charging: true }
         s.d.scanner.seen = .Some(scan.Seen { case, at: sys.now() })
         s.d.work()
@@ -635,7 +635,7 @@ test "locate tells what the AirPods do elsewhere" {
         assert s.ask("locate 5") == "{\"ok\":true}" && s.d.locate_until <= sys.now() + 5 * sys.SEC
         assert s.ask("locate") == "{\"ok\":true}"
         s.d.work()
-        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
+        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, adapter: "/org/bluez/hci0" })
         assert s.d.deadline() <= sys.now() + LOCATE_S * sys.SEC
         s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true, hosts: 1 }, at: sys.now() })
         s.d.work()
@@ -650,7 +650,7 @@ test "locate tells what the AirPods do elsewhere" {
         s.d.work()
         assert s.d.scanner.want is .None && s.d.scanner.heard is .None
         // AirPods that never gave us their keys can't be told from others.
-        s.d.paired = "11:22:33:44:55:66"
+        s.d.paired = .Some(proto.Device { address: "11:22:33:44:55:66", ..proto.pods() })
         let _ = s.ask("locate")
         s.d.work()
         assert s.d.scanner.want is .None && shown("nearby")? == "null"
