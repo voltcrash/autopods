@@ -1,0 +1,346 @@
+/// The AirPods' own microphone, while they go on playing in high quality.
+///
+/// Bluetooth headsets have a microphone only in headset mode, which makes everything they play sound
+/// like a phone call. AirPods with an H2 chip can also send theirs over the AAP channel, and go on
+/// playing in stereo, if a little quieter and duller meanwhile. Here that sound is decoded (see
+/// `eld`) and becomes a PipeWire microphone that any app can record from. The AirPods only send it
+/// while one does.
+///
+/// PipeWire gets it through a pipe, from its own `pipe-tunnel` module. That runs in a second
+/// `pipewire` process, as filter chains do, and evens out the pace: the AirPods send 30 ms at a time
+/// by a clock of their own.
+///
+/// How to ask for the microphone was found by the LibrePods project. The layout of its packets is
+/// from Superwhisper Pods (https://github.com/superultrainc/pods, crates/proto), Copyright (c) 2026
+/// SuperUltra, Inc., MIT License: see autopods/NOTICE.md.
+namespace mic
+
+/// The microphone's name in PipeWire.
+pub const NODE: str = "autopods.mic"
+
+const START: [u8; 19] = b"\x04\x00\x04\x00\x58\x00\x00\x00\x09\x00\x00\x01\x82\x00\x00\x00\x04\x96\x00"
+const STOP: [u8; 12] = b"\x04\x00\x04\x00\x58\x00\x00\x00\x02\x00\x03\x01"
+/// Every sound packet starts with this. Fourteen bytes follow, then units: a time stamp of four
+/// bytes, the length, and the sound (see `eld`).
+const SOUND: [u8; 8] = b"\x04\x00\x04\x00\x58\x00\x01\x00"
+const UNITS_AT: u64 = 22
+const UNIT_HEAD: u64 = 5
+/// How much the time stamp grows per unit.
+const STAMP: u32 = 180
+/// The most lost units to fill in. After more, the sound starts over.
+const MAX_LOST: u32 = 40
+
+/// How long the AirPods may take to answer. They usually need 0.2 seconds.
+const ANSWER: u64 = 1500 * sys.MS
+const TRIES: u64 = 3
+/// Sound comes every 30 ms. After this long without, ask again.
+const STALL: u64 = sys.SEC
+/// How long to keep the microphone on for the next recording.
+const LINGER: u64 = 5 * sys.SEC
+/// After this long, sound from another device means that it took the AirPods.
+const SETTLE: u64 = sys.SEC
+/// How long PipeWire's microphone may take to appear, and how long to wait after it failed.
+const APPEAR: u64 = 5 * sys.SEC
+const RETRY: u64 = 30 * sys.SEC
+
+/// AirPods send speech at about -47 dB, too quiet for most apps. This adds 14 dB.
+const GAIN: f64 = 5.012
+/// Louder samples than this are bent below the ceiling, so the gain never cuts them off.
+const KNEE: f64 = 0.5
+const CEILING: f64 = 0.7
+
+/// What a PipeWire process of ours needs before its tunnel.
+const CONFIG: str = "context.properties = { log.level = 0 }
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.* = support/libspa-support
+}
+context.modules = [
+    { name = libpipewire-module-rt flags = [ ifexists nofail ] }
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    { name = libpipewire-module-pipe-tunnel
+        args = {
+"
+/// The microphone, which reads the pipe beside it.
+const SOURCE: str = "            tunnel.mode = source
+            pipe.filename = mic.pipe
+            audio.format = S16LE
+            audio.rate = 64000
+            audio.channels = 1
+            audio.position = [ MONO ]
+            stream.props = { node.name = autopods.mic priority.session = 100 node.description = "
+const CONFIG_END: str = " }
+        }
+    }
+]
+"
+
+/// The AirPods with an H2 chip.
+pub fn offered(product: u16) -> bool {
+    match product {
+        0x2014 | 0x2024 | 0x2027 | 0x2019 | 0x201b => true,
+        _ => false,
+    }
+}
+
+pub fn is_sound(packet: [u8]) -> bool { packet.len() >= UNITS_AT && packet[..8] == SOUND[..] }
+
+/// What the AirPods' microphone is doing.
+@derive(Copy, std.Eq)
+enum Phase {
+    Off,
+    /// Asked this many times, without sound so far.
+    Starting { tried: u64 },
+    On,
+    /// Another device took the AirPods while an app was recording.
+    Elsewhere,
+    /// The AirPods don't answer. Tried again for the next recording.
+    Failed,
+}
+
+pub struct Microphone {
+    phase: Phase,
+    /// Without sound until then, something is wrong.
+    due: u64,
+    /// When the sound started.
+    since: u64,
+    /// Whether an app records, and until when to stay ready for the next one.
+    used: bool,
+    until: u64,
+    decoder: eld.Decoder,
+    /// The time stamp the next unit should have.
+    next: Option<u32>,
+    /// How much of it came since the microphone went on, and how much was lost on the way, in units.
+    heard: u64,
+    lost: u64,
+    /// What runs the second PipeWire process.
+    program: std.ffi.CStr,
+    /// That process, or 0, and the pipe to it, or -1.
+    pid: i32,
+    pipe: i32,
+    /// The name it shows.
+    name: str,
+    started: u64,
+    next_start: u64,
+    /// PipeWire's microphone didn't appear.
+    broken: bool,
+}
+
+pub fn Microphone.new() -> Microphone {
+    Microphone {
+        phase: .Off,
+        due: 0,
+        since: 0,
+        used: false,
+        until: 0,
+        decoder: eld.Decoder.new(),
+        next: .None,
+        heard: 0,
+        lost: 0,
+        program: c"pipewire",
+        pid: 0,
+        pipe: -1,
+        name: "",
+        started: 0,
+        next_start: 0,
+        broken: false,
+    }
+}
+
+/// Whether it doesn't work, for the panel.
+pub fn Microphone.failed(m: Microphone) -> bool { m.broken || m.phase == .Failed }
+
+// ── PipeWire's side ──────────────────────────────────────────────────────────
+
+/// Keeps a microphone called `name` in PipeWire, or none. `seen` says whether PipeWire lists it, or
+/// nothing while PipeWire is away.
+pub fn Microphone.keep(mut m: Microphone, name: Option<str>, seen: Option<bool>, now: u64) needs { daemon.System } {
+    if seen == Option.Some(true) { m.broken = false }
+    if m.pid > 0 {
+        let renamed = name != Option.Some(m.name.clone()) && (name is .None || m.phase == .Off)
+        // Its process outlives a restart of PipeWire, but the microphone doesn't.
+        let missing = seen == Option.Some(false) && now >= m.started + APPEAR
+        if missing && !renamed {
+            util.log("PipeWire doesn't list the AirPods' microphone")
+            m.broken = true
+            m.next_start = now + RETRY
+        }
+        if renamed || missing { m.end() }
+    }
+    if name is .None {
+        m.broken = false
+        m.next_start = 0
+    }
+    let .Some(name) = name else { return }
+    if m.pid > 0 || seen is .None || now < m.next_start { return }
+    m.started = now
+    m.name = name.clone()
+    try { m.begin()? } catch {
+        std.os.Errno { code } => {
+            util.log("could not start the AirPods' microphone: ${util.error_text(std.os.Errno { code })}")
+            m.broken = true
+            m.next_start = now + RETRY
+            sys.close(mut m.pipe)
+        }
+    }
+}
+
+fn write_config(path: str, tunnel: str) needs { std.sys.Fs } fails { std.os.Errno } {
+    try { std.sys.Fs.write(path, std.bytes.of_str("$CONFIG$tunnel$CONFIG_END"))? } catch { std.sys.IoError { kind } => fail util.errno_of(kind) }
+}
+
+fn Microphone.begin(mut m: Microphone) needs { daemon.System } fails { std.os.Errno } {
+    let dir = util.runtime_dir()
+    let w = std.json.Writer.new()
+    w.str(m.name)
+    write_config("$dir/mic.conf", "$SOURCE${w.finish()}")?
+    let path = sys.cpath("$dir/mic.pipe")
+    let _ = sys.C.unlink(path.view_of()) ?? 0
+    let _ = sys.C.mkfifo(path.view_of(), 0o600)?
+    m.pipe = sys.C.open(path.view_of(), std.os.O_RDWR | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+    // PipeWire looks for other names in its own directories.
+    m.pid = sys.start(dir, m.program, [c"-c", c"/proc/self/cwd/mic.conf"])?
+}
+
+fn Microphone.end(mut m: Microphone) needs { daemon.System } {
+    sys.stop(m.pid)
+    m.pid = 0
+    sys.close(mut m.pipe)
+    let dir = util.runtime_dir()
+    for name in ["mic.conf", "mic.pipe"] { std.sys.Fs.remove("$dir/$name") ?? () }
+}
+
+// ── The AirPods' side ────────────────────────────────────────────────────────
+
+/// Whether another device plays to the AirPods.
+fn elsewhere(source: Option<proto.Source>) -> bool { if source is .Some(s) { !s.here } else { false } }
+
+fn Microphone.ask(mut m: Microphone, fd: i32, now: u64, tried: u64) needs { sys.C } {
+    // What is left of an earlier recording isn't for this one.
+    let old: [u8; 4096] = [0; 4096]
+    if tried == 1 && m.pipe >= 0 { while (sys.C.read(m.pipe, mut old) ?? 0) > 0 { } }
+    m.phase = .Starting { tried }
+    m.due = now + ANSWER
+    m.next = .None
+    let _ = sys.send_now(fd, START) ?? 0 // a lost connection shows on the next read
+}
+
+/// Turns the AirPods' microphone off.
+pub fn Microphone.stop(mut m: Microphone, fd: i32) needs { sys.C, std.sys.Stdio } {
+    if m.phase is .Starting { .. } | .On {
+        let _ = sys.send_now(fd, STOP) ?? 0
+    }
+    if m.lost > 0 { util.log("${m.lost * 15 / 2} ms of ${(m.heard + m.lost) * 15 / 2000} s from the microphone got lost") }
+    m.heard = 0
+    m.lost = 0
+    m.phase = .Off
+}
+
+/// Has the microphone of the AirPods on channel `fd` on while an app records (`used`).
+pub fn Microphone.sync(mut m: Microphone, fd: i32, used: bool, source: Option<proto.Source>, now: u64) needs { sys.C, std.sys.Stdio } {
+    m.used = used
+    if used { m.until = now + LINGER }
+    match m.phase {
+        .Off => {
+            // Recording takes the AirPods from another device's music, but not from its call.
+            let call = if source is .Some(s) { !s.here && s.call } else { false }
+            if used && !call { m.ask(fd, now, 1) }
+        },
+        .Starting { tried } => {
+            if !used {
+                m.stop(fd)
+            } else if now >= m.due {
+                if tried < TRIES { m.ask(fd, now, tried + 1) } else {
+                    util.log("the AirPods don't send their microphone")
+                    m.stop(fd)
+                    m.phase = .Failed
+                }
+            }
+        },
+        .On => {
+            if now >= m.until {
+                m.stop(fd)
+            } else if elsewhere(source) && now >= m.since + SETTLE {
+                m.stop(fd)
+                if used { m.phase = .Elsewhere }
+            } else if now >= m.due {
+                util.log("the AirPods' microphone went quiet; asking again")
+                m.ask(fd, now, 1)
+            }
+        },
+        .Elsewhere => if !used { m.phase = .Off } else if !elsewhere(source) { m.ask(fd, now, 1) },
+        .Failed => if !used { m.phase = .Off },
+    }
+}
+
+/// When `keep` or `sync` next has something to do.
+pub fn Microphone.next_deadline(m: Microphone, at: u64) -> u64 {
+    let at = if m.next_start > 0 && m.pid == 0 { std.num.min(at, m.next_start) } else { at }
+    match m.phase {
+        .Starting { .. } => std.num.min(at, m.due),
+        .On => std.num.min(at, if m.used { m.due } else { std.num.min(m.due, m.until) }),
+        _ => at,
+    }
+}
+
+/// Takes in a sound packet.
+pub fn Microphone.hear(mut m: Microphone, packet: [u8], now: u64) needs { sys.C } {
+    match m.phase {
+        .On => (),
+        .Starting { .. } => {
+            m.phase = .On
+            m.since = now
+            m.decoder.reset()
+        },
+        _ => return, // on its way before the AirPods stopped
+    }
+    m.due = now + STALL
+    let pcm = m.decode(packet)
+    // A full pipe means that nothing reads it.
+    if m.used && m.pipe >= 0 { let _ = sys.C.write(m.pipe, pcm.view_of()) ?? 0 }
+}
+
+/// The samples of a sound packet, 16 bits each.
+fn Microphone.decode(mut m: Microphone, packet: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    let samples: [f64; 480] = [0.0; 480]
+    let at = UNITS_AT
+    while at + UNIT_HEAD <= packet.len() {
+        let stamp = std.bytes.load_u32_le(packet, at)
+        let from = at + UNIT_HEAD
+        at = from + packet[at + 4].to_u64()
+        if at > packet.len() { break }
+        if m.next is .Some(next) {
+            let lost = stamp.wrapping_sub(next) / STAMP
+            if lost < 1 << 16 { m.lost += lost.to_u64() }
+            if lost > MAX_LOST { m.decoder.reset() } else {
+                for _ in 0..lost {
+                    m.decoder.lost(mut samples)
+                    push(mut out, samples)
+                }
+            }
+        }
+        m.next = .Some(stamp.wrapping_add(STAMP))
+        m.heard += 1
+        m.decoder.unit(packet[from..at], mut samples) ?? m.decoder.lost(mut samples)
+        push(mut out, samples)
+    }
+    out
+}
+
+fn push(mut out: std.bytes.Bytes, samples: [f64]) {
+    for x in samples { out.push_u16_le(sample(x).to_u16()) }
+}
+
+/// A sample as PipeWire gets it: louder, and never cut off.
+fn sample(x: f64) -> i16 {
+    let size = std.num.min(if x < 0.0 { -x } else { x }, 1.0) * GAIN
+    if size > KNEE {
+        let room = CEILING - KNEE
+        size = CEILING - room / (1.0 + (size - KNEE) / room)
+    }
+    let n = (size * 32768.0 + 0.5).to_i16()
+    if x < 0.0 { -n } else { n }
+}

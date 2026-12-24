@@ -1,0 +1,201 @@
+namespace mic
+
+pub bundle Bench = {
+    sys.C, std.sys.Clock.Live, std.sys.Env.Test, std.sys.SystemFs, std.sys.SystemProcess, std.sys.Stdio.Capture
+}
+
+pub const STARTS: str = "04000400580000000900000182000000049600"
+pub const STOPS: str = "040004005800000002000301"
+
+const NEVER: u64 = 0xffff_ffff_ffff_ffff
+
+/// A tone (see `eld`).
+const TONE: str = "b4044250"
+const SILENCE: str = "0000"
+
+const HERE: Option<proto.Source> = Option.Some(proto.Source { here: true, call: false })
+const PHONE_MUSIC: Option<proto.Source> = Option.Some(proto.Source { here: false, call: false })
+const PHONE_CALL: Option<proto.Source> = Option.Some(proto.Source { here: false, call: true })
+
+/// A microphone whose second PipeWire process, run in `dir`, does nothing.
+pub fn fake(dir: str) -> Microphone needs { sys.C, std.sys.Fs } fails { std.sys.IoError, std.os.Errno } {
+    let path = "$dir/fake"
+    std.sys.Fs.write(path, std.bytes.of_str("#!/bin/sh\nexec sleep 60\n"))?
+    let _ = sys.C.chmod(sys.cpath(path).view_of(), 0o700)?
+    let m = Microphone.new()
+    m.program = c"./fake"
+    m
+}
+
+/// A sound packet: units with their time stamps.
+fn sound(units: [(u32, str)]) -> std.bytes.Bytes fails { std.Malformed } {
+    let out = std.bytes.Bytes.new()
+    out.push_bytes(SOUND)
+    for _ in 0..14 { out.push_byte(9) }
+    for (stamp, hex) in units {
+        let unit = std.text.from_hex(hex)?
+        out.push_u32_le(stamp)
+        out.push_byte(unit.len().to_u8())
+        out.push_bytes(unit)
+    }
+    out
+}
+
+/// The loudest sample of each unit's worth of sound.
+fn peaks(pcm: std.bytes.Bytes) -> Vec<i32> {
+    let out: Vec<i32> = []
+    let raw = pcm.view_of()
+    for i in 0..pcm.len() / 2 {
+        if i % eld.UNIT == 0 { out.push(0) }
+        let x = std.bytes.load_u16_le(raw, 2 * i).to_i16().to_i32()
+        let last = out.len() - 1
+        out[last] = std.num.max(out[last], if x < 0 { -x } else { x })
+    }
+    out
+}
+
+test "quiet sound gets louder, and loud sound isn't cut off" {
+    assert sample(0.0) == 0
+    assert sample(0.01) == 1642 && sample(-0.01) == -1642
+    let last: i16 = 0
+    for i in 1..=100 {
+        let x = sample(i.to_f64() / 100.0)
+        assert x > last && x < 22938 // -3 dB
+        last = x
+    }
+    assert sample(100.0) == last
+}
+
+test "packets become sound, and what got lost fades" {
+    let m = Microphone.new()
+    let start: u32 = 0xffff_ff00 // the time stamp wraps
+    let two = sound([(start, TONE), (start.wrapping_add(STAMP), TONE)])?
+    let first = peaks(m.decode(two.view_of()))
+    assert first.len() == 2 && first[0] > 5000 && first[1] > first[0]
+    // Five units are missing: the sound fades for three, then there is none.
+    let next = peaks(m.decode(sound([(start.wrapping_add(7 * STAMP), SILENCE)])?.view_of()))
+    assert next.len() == 6 && next[0] > 0 && next[3] == 0 && next[5] == 0
+    assert m.heard == 3 && m.lost == 5
+    // An older time stamp starts over.
+    assert m.decode(sound([(5, TONE)])?.view_of()).len() == 2 * eld.UNIT
+    assert m.lost == 5
+    // A unit cut short ends the packet.
+    let cut = sound([(5 + STAMP, TONE), (5 + 2 * STAMP, TONE)])?
+    assert m.decode(cut.view_range(0, cut.len() - 1)).len() == 2 * eld.UNIT
+}
+
+test "on for a recording, and a little longer" {
+    provide { Bench } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        let m = Microphone.new()
+        let t = 100 * sys.SEC
+        m.sync(p.0, false, HERE, t)
+        assert proto.sent(p.1).is_empty()
+        m.sync(p.0, true, HERE, t)
+        assert proto.sent(p.1) == [STARTS] && m.next_deadline(NEVER) == t + ANSWER
+        m.hear(sound([(0, TONE)])?.view_of(), t + 200 * sys.MS)
+        assert m.phase == .On
+        // The app stops, and another starts soon after.
+        m.sync(p.0, false, HERE, t + 300 * sys.MS)
+        m.hear(sound([(STAMP, TONE)])?.view_of(), t + 4 * sys.SEC)
+        m.sync(p.0, true, HERE, t + 4 * sys.SEC)
+        let last = t + 4 * sys.SEC + LINGER
+        m.hear(sound([(2 * STAMP, TONE)])?.view_of(), last)
+        assert proto.sent(p.1).is_empty()
+        m.sync(p.0, false, HERE, last)
+        assert proto.sent(p.1) == [STOPS] && m.phase == .Off
+        // Sound still on its way is ignored.
+        m.hear(sound([(3 * STAMP, TONE)])?.view_of(), last)
+        assert m.phase == .Off
+        sys.close_fd(p.0)
+        sys.close_fd(p.1)
+    }
+}
+
+test "AirPods that don't answer are asked three times per recording" {
+    provide { Bench } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        let m = Microphone.new()
+        let t = 100 * sys.SEC
+        for i in 0u64..4 { m.sync(p.0, true, HERE, t + i * ANSWER) }
+        assert proto.sent(p.1) == [STARTS, STARTS, STARTS, STOPS] && m.failed()
+        m.sync(p.0, true, HERE, t + sys.SEC * 60)
+        assert proto.sent(p.1).is_empty()
+        m.sync(p.0, false, HERE, t + sys.SEC * 60)
+        m.sync(p.0, true, HERE, t + sys.SEC * 61)
+        assert proto.sent(p.1) == [STARTS] && !m.failed()
+        // Sound that stops coming is asked for again.
+        m.hear(sound([(0, TONE)])?.view_of(), t + sys.SEC * 61)
+        m.sync(p.0, true, HERE, t + sys.SEC * 61 + STALL)
+        assert proto.sent(p.1) == [STARTS]
+        sys.close_fd(p.0)
+        sys.close_fd(p.1)
+    }
+}
+
+test "gives way to another device" {
+    provide { Bench } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        let m = Microphone.new()
+        let t = 100 * sys.SEC
+        m.sync(p.0, true, PHONE_CALL, t)
+        assert proto.sent(p.1).is_empty() // never takes them from a call
+        m.sync(p.0, true, PHONE_MUSIC, t)
+        assert proto.sent(p.1) == [STARTS]
+        // They still name the phone for a moment.
+        m.hear(sound([(0, TONE)])?.view_of(), t)
+        m.sync(p.0, true, PHONE_MUSIC, t + 100 * sys.MS)
+        assert proto.sent(p.1).is_empty()
+        m.hear(sound([(STAMP, TONE)])?.view_of(), t + SETTLE)
+        m.sync(p.0, true, PHONE_MUSIC, t + SETTLE)
+        assert proto.sent(p.1) == [STOPS]
+        m.sync(p.0, true, PHONE_MUSIC, t + 60 * sys.SEC)
+        assert proto.sent(p.1).is_empty()
+        m.sync(p.0, true, .None, t + 61 * sys.SEC) // the phone is done
+        assert proto.sent(p.1) == [STARTS]
+        sys.close_fd(p.0)
+        sys.close_fd(p.1)
+    }
+}
+
+test "PipeWire's side starts, gets the sound and goes away" {
+    provide { Bench } {
+        let dir = store.temp_state()?
+        let m = fake("$dir/autopods")?
+        let t = 100 * sys.SEC
+        m.keep(.Some("\"Desk\" Pods"), .None, t)
+        assert m.pid == 0 // PipeWire is away
+        m.keep(.Some("\"Desk\" Pods"), .Some(false), t)
+        assert m.pid > 0 && !sys.ended(m.pid)
+        assert std.sys.Fs.read_text("$dir/autopods/mic.conf")?.contains("node.description = \"\\\"Desk\\\" Pods\" }")
+
+        // Only a recording gets sound.
+        let pcm: [u8; 4096] = [0; 4096]
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        m.sync(p.0, true, HERE, t)
+        m.hear(sound([(0, TONE)])?.view_of(), t)
+        assert sys.C.read(m.pipe, mut pcm)? == 960
+        m.sync(p.0, false, HERE, t)
+        m.hear(sound([(STAMP, TONE)])?.view_of(), t)
+        assert (sys.C.read(m.pipe, mut pcm) ?? 0) == 0
+        m.stop(p.0)
+
+        // A new name needs a new process, and so does a restarted PipeWire.
+        let first = m.pid
+        m.keep(.Some("Pods"), .Some(true), t)
+        let second = m.pid
+        assert second > 0 && second != first
+        m.keep(.Some("Pods"), .Some(false), t + sys.SEC)
+        assert m.pid == second && !m.failed()
+        m.keep(.Some("Pods"), .Some(false), t + APPEAR)
+        assert m.pid == 0 && m.failed()
+        m.keep(.Some("Pods"), .Some(false), t + APPEAR + RETRY)
+        m.keep(.Some("Pods"), .Some(true), t + APPEAR + RETRY)
+        assert m.pid > 0 && !m.failed()
+        m.keep(.None, .Some(true), t + APPEAR + RETRY)
+        assert m.pid == 0 && !(std.sys.Fs.exists("$dir/autopods/mic.pipe")?)
+        sys.close_fd(p.0)
+        sys.close_fd(p.1)
+        std.sys.Fs.remove_tree(dir)?
+    }
+}
