@@ -84,3 +84,104 @@ pub fn Draft.take(mut d: Draft, e: wire.Event) -> Option<Field> {
     }
     .None
 }
+
+/// Follows the text fields of the session.
+pub struct Watcher {
+    wire: wire.Wire
+    method: u32
+    draft: Draft
+    pub now: Field
+    /// A field was entered since this was last cleared.
+    pub entered: bool
+}
+
+/// Becomes the input method of the session. Only one can be.
+pub fn Watcher.open() -> Watcher needs { sys.C, std.sys.Env } fails { wire.Problem } {
+    let w = wire.Wire.open()?
+    errdefer w.close()
+    let seat = w.bind_first("wl_seat")?
+    let manager = w.bind_first("zwp_input_method_manager_v2")?
+    let method = w.id()
+    w.send(manager, 0, [seat, method])?
+    Watcher { wire: move w, method, draft: Draft {}, now: .None, entered: false }
+}
+
+pub fn Watcher.close(w: Watcher) needs { sys.C } { w.wire.close() }
+
+/// What to wait on for more events.
+pub fn Watcher.source(w: Watcher) -> i32 { w.wire.source() }
+
+/// Brings `now` up to date. Fails `Refused` when another input method runs.
+pub fn Watcher.update(mut w: Watcher) needs { sys.C } fails { wire.Problem } {
+    w.wire.fill()?
+    while w.wire.next()? is .Some(e) {
+        if e.sender != w.method { continue }
+        if e.opcode == UNAVAILABLE { fail wire.Problem.Refused { why: "another input method is running" } }
+        if e.opcode == ACTIVATE { w.entered = true }
+        if w.draft.take(e) is .Some(settled) { w.now = settled }
+    }
+}
+
+// ── From the helper that follows the fields to the keyboard ─────────────────
+
+/// The field as one message.
+pub fn Field.message(f: Field) -> str {
+    match f {
+        .None => "none"
+        .Wordless => "wordless"
+        .Silent => "silent"
+        .Text { before, after } => "${if after { "inside" } else { "text" }} $before"
+    }
+}
+
+pub fn read(message: str) -> Option<Field> {
+    match message {
+        "none" => return .Some(.None)
+        "wordless" => return .Some(.Wordless)
+        "silent" => return .Some(.Silent)
+        _ => {}
+    }
+    let at = message.find(" ") ?? return .None
+    let before = message[at + 1..].clone()
+    match message[..at] {
+        "text" => .Some(.Text { before, after: false })
+        "inside" => .Some(.Text { before, after: true })
+        _ => .None
+    }
+}
+
+/// Tells the keyboard. Only through the session's own folder, which nobody else can read.
+pub fn tell(f: Field) needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .None { return }
+    sys.send_datagram(instance.mailbox(.Keyboard), f.message())?
+}
+
+/// The newest message that has arrived for the keyboard.
+pub fn told(mailbox: i32) -> Option<Field> needs { sys.C } {
+    let newest: Option<Field> = .None
+    let buf: [u8; 256] = [0; 256]
+    loop {
+        let n = sys.recv_now(mailbox, mut buf) ?? break
+        let message = std.bytes.Bytes.new()
+        message.push_bytes(buf[..n])
+        let text = message.into_str() ?? continue
+        if read(text) is .Some(f) { newest = .Some(f) }
+    }
+    newest
+}
+
+/// Tells the helper that the keyboard has opened.
+pub fn greet() needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    sys.send_datagram(instance.mailbox(.Corner), "open")?
+}
+
+/// Whether the keyboard has opened since the last time.
+pub fn greeted(mailbox: i32) -> bool needs { sys.C } {
+    let buf: [u8; 16] = [0; 16]
+    let any = false
+    loop {
+        let _ = sys.recv_now(mailbox, mut buf) ?? break
+        any = true
+    }
+    any
+}
