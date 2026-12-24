@@ -1,0 +1,62 @@
+/// The word that was looked up, in black on yellow, drawn over where it is.
+namespace highlight
+
+pub struct Highlight {
+    /// Four bytes per pixel.
+    pub pixels: Vec<u8>
+    pub w: u64
+    pub h: u64
+    /// Where it goes on the screen, in points.
+    pub place: line.Box
+}
+
+const YELLOW: [u32; 3] = [255, 238, 0]
+/// Room around the letters, in points.
+const BESIDE: f32 = 3.5
+const ABOVE: f32 = 3.0
+
+/// The brightness that most pixels have.
+fn usual(light: Vec<u8>) -> u8 {
+    let counts: [u64; 32] = [0; 32]
+    let sums: [u64; 32] = [0; 32]
+    for l in light {
+        counts[(l / 8).to_u64()] += 1
+        sums[(l / 8).to_u64()] += l.to_u64()
+    }
+    let best: u64 = 0
+    for i in 1..32u64 { if counts[i] > counts[best] { best = i } }
+    if counts[best] == 0 { 0 } else { (sums[best] / counts[best]).to_u8() }
+}
+
+fn apart(a: u8, b: u8) -> u64 { if a > b { (a - b).to_u64() } else { (b - a).to_u64() } }
+
+/// Draws the part of the picture at `b` anew. The letters keep their shape: how far a pixel is from
+/// the ground says how much of it a letter covers.
+pub fn draw(p: screen.Picture, b: line.Box) -> Option<Highlight> {
+    let x0 = std.f32.floor(std.num.max(0.0, (b.x - BESIDE - p.x) * p.scale)).to_u64()
+    let y0 = std.f32.floor(std.num.max(0.0, (b.y - ABOVE - p.y) * p.scale)).to_u64()
+    let x1 = std.num.min(p.w, std.num.max(0.0, (b.right() + BESIDE - p.x) * p.scale).to_u64())
+    let y1 = std.num.min(p.h, std.num.max(0.0, (b.bottom() + ABOVE - p.y) * p.scale).to_u64())
+    if x1 <= x0 || y1 <= y0 { return .None }
+    let (w, h) = (x1 - x0, y1 - y0)
+    let light: Vec<u8> = Vec.with_capacity(w * h)
+    for y in y0..y1 { for x in x0..x1 { light.push(p.light[y * p.w + x]) } }
+    let ground = usual(light)
+    let far: u64 = 1
+    for l in light { far = std.num.max(far, apart(l, ground)) }
+    let pixels: Vec<u8> = Vec.with_capacity(4 * w * h)
+    // Letters next to the word are cut through at its edges, and don't belong to it.
+    let left = ((b.x - p.x) * p.scale - x0.to_f32() - 1.0).to_i64()
+    let right = ((b.right() - p.x) * p.scale - x0.to_f32() + 1.0).to_i64()
+    for i in 0..light.len() {
+        let x = (i % w).to_i64()
+        // Faint differences are the ground's own.
+        let covered = if x < left || x > right || far < 24 { 0 } else { apart(light[i], ground) * 255 / far }
+        for c in YELLOW { pixels.push((c * (255 - covered.to_u32()) / 255).to_u8()) }
+        pixels.push(255)
+    }
+    .Some(Highlight {
+        pixels: move pixels, w, h
+        place: line.Box { x: p.x + x0.to_f32() / p.scale, y: p.y + y0.to_f32() / p.scale, w: w.to_f32() / p.scale, h: h.to_f32() / p.scale }
+    })
+}

@@ -1,0 +1,22 @@
+namespace highlight
+
+/// A light letter one pixel wide on a dark ground, ten by ten points.
+fn picture() -> screen.Picture {
+    let light: Vec<u8> = []
+    for i in 0..400u64 { light.push(if i % 20 == 10 { 230 } else if i % 20 == 11 { 130 } else { 30 }) }
+    screen.Picture { light: move light, w: 20, h: 20, x: 100.0, y: 50.0, scale: 2.0 }
+}
+
+test "letters turn black and the ground yellow" {
+    let h = draw(picture(), line.Box { x: 104.0, y: 54.0, w: 3.0, h: 2.0 }) ?? return
+    assert h.w == 19 && h.h == 16
+    assert h.place == line.Box { x: 100.5, y: 51.0, w: 9.5, h: 8.0 }
+    let at = (10u64 - (h.place.x * 2.0 - 200.0).to_u64()) * 4
+    assert h.pixels[at] == 0 && h.pixels[at + 3] == 255
+    assert h.pixels[at + 4] == 128
+    assert h.pixels[at + 8] == 255 && h.pixels[at + 10] == 0
+}
+
+test "a word that isn't in the picture isn't drawn" {
+    assert draw(picture(), line.Box { x: 300.0, y: 54.0, w: 3.0, h: 2.0 }) is .None
+}
