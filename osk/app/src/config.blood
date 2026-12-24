@@ -13,10 +13,24 @@ pub const POSITIONS: [Position; 9] = [
     .TopLeft, .TopCenter, .TopRight, .MiddleLeft, .Center, .MiddleRight, .BottomLeft, .BottomCenter, .BottomRight,
 ]
 
+/// The corner of the screen that shows and hides the keyboard.
+@derive(Copy, Eq, Show)
+pub enum Corner { Off, TopLeft, TopRight, BottomLeft, BottomRight }
+
+pub const CORNERS: [Corner; 5] = [.Off, .TopLeft, .TopRight, .BottomLeft, .BottomRight]
+
+pub fn Corner.name(c: Corner) -> str {
+    match c {
+        .Off => "off", .TopLeft => "top_left", .TopRight => "top_right"
+        .BottomLeft => "bottom_left", .BottomRight => "bottom_right"
+    }
+}
+
 @derive(Copy, Eq, Show)
 pub struct Config {
     pub size: Size = .Medium
     pub position: Position = .TopRight
+    pub hot_corner: Corner = .Off
     pub suggestions: bool = true
     pub dwell: bool = false
     pub dwell_ms: i64 = 1000
@@ -105,6 +119,7 @@ pub fn parse(text: str) -> Config {
         match key {
             "size" => for s in SIZES { if s.name() == value { c.size = s } }
             "position" => for p in POSITIONS { if p.name() == value { c.position = p } }
+            "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
             "suggestions" => c.suggestions = value != "false"
             "dwell" => c.dwell = value == "true"
             "dwell_ms" => c.dwell_ms = number(value, 200, 5000, c.dwell_ms)
@@ -149,6 +164,7 @@ pub fn load() -> Config needs { std.sys.Env, std.sys.Fs } { parse(text() ?? "") 
 pub fn save(c: Config) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
     let t = put(text()?, "size", "\"${c.size.name()}\"")
     t = put(t, "position", "\"${c.position.name()}\"")
+    t = put(t, "hot_corner", "\"${c.hot_corner.name()}\"")
     t = put(t, "suggestions", "${c.suggestions}")
     t = put(t, "dwell", "${c.dwell}")
     t = put(t, "dwell_ms", "${c.dwell_ms}")
