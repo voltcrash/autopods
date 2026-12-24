@@ -49,3 +49,6 @@ pub fn one_of(text: str, list: str) -> bool {
     for w in list.split(" ") { if w == text { return true } }
     false
 }
+
+/// Where `needle` starts in `text`.
+pub fn index(text: str, needle: str) -> Option<u64> { .Some(text.find(needle) ?? return .None) }

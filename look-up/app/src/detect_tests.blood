@@ -1,0 +1,66 @@
+namespace detect
+
+fn now() -> dates.Now { dates.Now { today: std.time.civil_from_days(20000), month_first: true } }
+
+/// What is found at the place marked with "^", as "kind text".
+fn at(marked: str) -> str {
+    let place = marked.find("^") ?? return "no mark"
+    let text = "${marked[..place]}${marked[place + 1..]}"
+    let t = find(text, place, now()) ?? return "none"
+    let what = match t.kind {
+        .Link { url } => "link $url", .Mail => "mail", .Phone { number } => "phone $number", .When(_) => "when", .Address => "address"
+        .Flight { airline, code } => "$airline $code", .Parcel { carrier, number } => "${carrier.name()} $number"
+    }
+    "$what: ${text[t.from..t.to]}"
+}
+
+test "links" {
+    assert at("See https://^example.com/a_(b)?c=d#e.") == "link https://example.com/a_(b)?c=d#e: https://example.com/a_(b)?c=d#e"
+    assert at("(docs.^python.org/3/),") == "link https://docs.python.org/3/: docs.python.org/3/"
+    assert at("http://^localhost:8080/x") == "link http://localhost:8080/x: http://localhost:8080/x"
+    assert at("www.^example.museum") == "link https://www.example.museum: www.example.museum"
+    for text in ["end.^Start", "main.^rs", "1.^5", "e.^g.", "http://^", "…^…"] { assert at(text) == "none" }
+}
+
+test "mail" {
+    assert at("Write <jane.^doe@example.com>.") == "mail: jane.doe@example.com"
+    assert at("@^someone") == "none"
+}
+
+test "phone numbers" {
+    assert at("Call (415) ^555-0134 now") == "phone 4155550134: (415) 555-0134"
+    assert at("+1 ^415-555-0134") == "phone +14155550134: +1 415-555-0134"
+    assert at("^+44 20 7946 0958") == "phone +442079460958: +44 20 7946 0958"
+    assert at("415.^555.0134") == "phone 4155550134: 415.555.0134"
+    assert at("555-^0134") == "phone 5550134: 555-0134"
+    assert at("020 ^7946 0958") == "phone 02079460958: 020 7946 0958"
+    assert at("^98765 43210") == "phone 9876543210: 98765 43210"
+}
+
+test "other numbers are not phone numbers" {
+    for text in ["3.^14159265", "1^735084800", "10 ^20 30 40", "192.168.^10.12", "$1^000000000", "2^3", "1^0", "^1234-5678"] { assert at(text) == "none" }
+}
+
+test "parcels" {
+    assert at("Track 1Z999AA1^0123456784") == "UPS 1Z999AA10123456784: 1Z999AA10123456784"
+    assert at("Track IZ999AA1^0123456784") == "UPS 1Z999AA10123456784: IZ999AA10123456784"
+    assert at("Track 1Z999AA1^0123456785") == "none"
+    assert at("9400 1000 ^0000 0000 0000 06") == "USPS 9400100000000000000006: 9400 1000 0000 0000 0000 06"
+    assert at("FedEx tracking 9999 ^9999 9999") == "none"
+}
+
+test "flights" {
+    assert at("^UA1234") == "United Airlines UA1234: UA1234"
+    assert at("flight BA ^286 to London") == "British Airways BA286: BA 286"
+    assert at("^AA 12 batteries") == "none"
+    assert at("^XX123") == "none"
+}
+
+test "dates and addresses go before other numbers" {
+    assert at("2025-^03-14") == "when: 2025-03-14"
+    assert at("1600 ^Pennsylvania Avenue") == "address: 1600 Pennsylvania Avenue"
+}
+
+test "words are none of these" {
+    for text in ["^hike", "We ^enjoyed it", "well-^known"] { assert at(text) == "none" }
+}

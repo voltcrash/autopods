@@ -1,0 +1,256 @@
+/// Finds what isn't a word to look up: links, mail addresses, phone numbers, dates, addresses,
+/// flights and parcels. macOS calls these data detectors.
+namespace detect
+
+@derive(Copy, Eq, Show)
+pub enum Carrier { Ups, Usps, FedEx, Dhl }
+
+pub fn Carrier.name(c: Carrier) -> str {
+    match c { .Ups => "UPS", .Usps => "USPS", .FedEx => "FedEx", .Dhl => "DHL" }
+}
+
+@derive(Eq, Show)
+pub enum Kind {
+    Link { url: str }
+    Mail
+    Phone { number: str }
+    When(dates.Moment)
+    Address
+    Flight { airline: str, code: str }
+    Parcel { carrier: Carrier, number: str }
+}
+
+/// Something in a text, from byte `from` to byte `to`.
+@derive(Eq, Show)
+pub struct Thing { pub from: u64, pub to: u64, pub kind: Kind }
+
+// ── Links and mail ──────────────────────────────────────────────────────────
+
+/// Endings of names on the internet that hardly mean anything else. A name with another ending
+/// counts with http:// or www. before it.
+const ENDINGS: str = "com org net edu gov io dev app ai co uk de fr es it nl eu ch at be se no dk fi pl cz pt ie us ca au nz in jp kr cn br mx ru ua tr za info biz tv fm gg xyz me blog shop site online tech cloud wiki news"
+
+fn is_name_part(c: u32) -> bool { letters.is_letter(c) || letters.is_digit(c) || c == '-' }
+
+/// Whether this is a name such as "docs.example.com", with a port or not.
+fn is_host(host: str, any_ending: bool) -> bool {
+    let name = host.clone()
+    if scan.index(host, ":") is .Some(at) {
+        if (std.num.parse_u64(host[at + 1..]) ?? return false) > 65535 { return false }
+        name = host[..at].clone()
+    }
+    let labels: Vec<str> = [l.clone() for l in name.split(".")]
+    for l in labels {
+        if l.is_empty() { return false }
+        for c in letters.points(l) { if !is_name_part(c.0) { return false } }
+    }
+    let last = letters.fold(labels[labels.len() - 1])
+    if any_ending { return labels.len() > 1 || last == "localhost" }
+    labels.len() > 1 && scan.one_of(last, ENDINGS)
+}
+
+/// The text around `at` up to the next spaces, without the punctuation it stands in.
+fn chunk(text: str, at: u64) -> (u64, u64) {
+    let from = at
+    while from > 0 && text.byte(from - 1) != ' ' { from -= 1 }
+    let to = at
+    while to < text.len() && text.byte(to) != ' ' { to += 1 }
+    let p = letters.points(text[from..to])
+    let a: u64 = 0
+    let b = p.len()
+    while a < b && !letters.is_letter(p[a].0) && !letters.is_digit(p[a].0) && p[a].0 != '+' { a += 1 }
+    while b > a {
+        let c = p[b - 1].0
+        if letters.is_letter(c) || letters.is_digit(c) || c == '/' || c == '#' || c == '=' || c == '&' || c == '_' || c == '-' { break }
+        // Closes a bracket that is part of the address, as on Wikipedia.
+        if c == ')' && text[from + p[a].1..from + p[b - 1].1].contains("(") { break }
+        b -= 1
+    }
+    if a == b { return (at, at) }
+    (from + p[a].1, if b < p.len() { from + p[b].1 } else { to })
+}
+
+fn link(text: str, at: u64) -> Option<Thing> {
+    let (from, to) = chunk(text, at)
+    if at < from || at >= to { return .None }
+    let found = text[from..to].clone()
+    let low = letters.fold(found)
+    let scheme = if low.starts_with("https://") { 8u64 } else if low.starts_with("http://") { 7 } else { 0 }
+    let rest = found[scheme..].clone()
+    let host_end = rest.len()
+    for sign in ["/", "?", "#"] { if scan.index(rest, sign) is .Some(i) { host_end = std.num.min(host_end, i) } }
+    let host = rest[..host_end].clone()
+    if scheme == 0 && scan.index(host, "@") is .Some(i) {
+        if i > 0 && host_end == rest.len() && is_host(host[i + 1..].clone(), false) { return .Some(Thing { from, to, kind: .Mail }) }
+        return .None
+    }
+    if !is_host(host, scheme > 0 || low.starts_with("www.")) { return .None }
+    .Some(Thing { from, to, kind: .Link { url: if scheme > 0 { found } else { "https://$found" } } })
+}
+
+// ── Numbers ─────────────────────────────────────────────────────────────────
+
+fn digits(text: str) -> str {
+    let out = ""
+    for i in 0..text.len() { if text.byte(i) >= '0' && text.byte(i) <= '9' { out.push_byte(text.byte(i)) } }
+    out
+}
+
+/// The longest run around `at` of bytes that `ok` allows, which starts and ends with a number, a
+/// letter, a bracket or a plus.
+fn run(text: str, at: u64, ok: u8 -> bool) -> (u64, u64) {
+    if !ok(text.byte(at)) { return (at, at) }
+    let from = at
+    while from > 0 && ok(text.byte(from - 1)) { from -= 1 }
+    let to = at + 1
+    while to < text.len() && ok(text.byte(to)) { to += 1 }
+    while from < to && !is_edge(text.byte(from)) { from += 1 }
+    while to > from && !(is_edge(text.byte(to - 1)) && text.byte(to - 1) != '+' && text.byte(to - 1) != '(') { to -= 1 }
+    (from, to)
+}
+
+fn is_edge(c: u8) -> bool { c == '+' || c == '(' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' }
+
+/// Whether the bytes next to a run belong to something larger.
+fn is_cut(text: str, from: u64, to: u64) -> bool {
+    let before: u8 = if from > 0 { text.byte(from - 1) } else { ' ' }
+    let after: u8 = if to < text.len() { text.byte(to) } else { ' ' }
+    letters.is_letter(before.to_u32()) || letters.is_letter(after.to_u32()) || after == '%' || before == '$' || before == '#' || before == '/' || after == '/' || after == '@'
+}
+
+/// The lengths of the groups of digits in a number.
+fn groups(text: str) -> Vec<u64> {
+    let out: Vec<u64> = []
+    let n: u64 = 0
+    for i in 0..text.len() {
+        if text.byte(i) >= '0' && text.byte(i) <= '9' { n += 1 } else { if n > 0 { out.push(n) }; n = 0 }
+    }
+    if n > 0 { out.push(n) }
+    out
+}
+
+fn phone(text: str, at: u64) -> Option<Thing> {
+    let (from, to) = run(text, at, { c => c >= '0' && c <= '9' || c == '+' || c == '(' || c == ')' || c == '-' || c == '.' || c == ' ' })
+    if at < from || at >= to || is_cut(text, from, to) { return .None }
+    let shown = text[from..to].clone()
+    let number = digits(shown)
+    let n = number.len()
+    let g = groups(shown)
+    let abroad = shown.starts_with("+")
+    let plain = g.len() == 1
+    // One number after another, as in a table, isn't a phone number, and neither is 3.14159265.
+    if shown.contains("  ") || n > 15 || g.len() > 6 { return .None }
+    if shown.contains(".") && (g.len() < 3 || shown.contains(" ")) { return .None }
+    let last = g[g.len() - 1]
+    let fits = if abroad { n >= 8 } else if plain {
+        n == 10 && number.byte(0) >= '2' && (number.byte(3) >= '2' || number.byte(0) >= '6')
+    } else if n == 7 { g == [3, 4] && shown.contains("-") } else if n == 10 || n == 11 {
+        last == 4 && number.byte(0) != '0' && (n == 10 || number.byte(0) == '1') || last >= 3 && (number.byte(0) == '0' || g == [5, 5])
+    } else { n == 9 && number.byte(0) == '0' && g.len() > 2 }
+    if !fits { return .None }
+    .Some(Thing { from, to, kind: .Phone { number: if abroad { "+$number" } else { number } } })
+}
+
+/// UPS puts a check digit at the end: every second character counts double.
+fn is_ups(code: str) -> bool {
+    if code.len() != 18 || !code.starts_with("1Z") { return false }
+    let sum: u64 = 0
+    for i in 2..17u64 {
+        let c = code.byte(i).to_u64()
+        let value = if c >= '0' && c <= '9' { c - 48 } else { (c - 63) % 10 }
+        sum += if i % 2 == 1 { 2 * value } else { value }
+    }
+    (10 - sum % 10) % 10 == code.byte(17).to_u64() - 48
+}
+
+/// The check digit of USPS and of FedEx's long numbers: from the right, every second one counts
+/// three times.
+fn is_checked(number: str) -> bool {
+    let sum: u64 = 0
+    let n = number.len()
+    for i in 1..n { sum += (number.byte(n - 1 - i).to_u64() - 48) * (if i % 2 == 1 { 3 } else { 1 }) }
+    n > 1 && (10 - sum % 10) % 10 == number.byte(n - 1).to_u64() - 48
+}
+
+fn is_fedex(number: str) -> bool {
+    if number.len() != 12 { return false }
+    let weights: [u64; 3] = [1, 7, 3]
+    let sum: u64 = 0
+    for i in 0..11u64 { sum += (number.byte(10 - i).to_u64() - 48) * weights[i % 3] }
+    sum % 11 % 10 == number.byte(11).to_u64() - 48
+}
+
+fn parcel(text: str, at: u64) -> Option<Thing> {
+    let (from, to) = run(text, at, { c => c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c == ' ' })
+    if at < from || at >= to { return .None }
+    // Capital letters around it may be other words, so UPS's own start decides where it starts.
+    let (a, b) = chunk(text, at)
+    let code = text[a..b].clone()
+    // A 1 is easily read as an I or l.
+    if code.len() == 18 && (code.starts_with("IZ") || code.starts_with("lZ")) { code = "1${code[1..]}" }
+    if is_ups(code) { return .Some(Thing { from: a, to: b, kind: .Parcel { carrier: .Ups, number: code } }) }
+    let (from, to) = run(text, at, { c => c >= '0' && c <= '9' || c == ' ' })
+    if at < from || at >= to || is_cut(text, from, to) { return .None }
+    let number = digits(text[from..to])
+    let line = letters.fold(text)
+    let n = number.len()
+    let carrier: Carrier = if (n == 20 || n == 22) && number.byte(0) == '9' && is_checked(number) { .Usps }
+        else if is_fedex(number) && (line.contains("fedex") || line.contains("track") || line.contains("shipment")) { .FedEx }
+        else if n == 10 && line.contains("dhl") { .Dhl }
+        else { return .None }
+    .Some(Thing { from, to, kind: .Parcel { carrier, number } })
+}
+
+// ── Flights ─────────────────────────────────────────────────────────────────
+
+const AIRLINES: [(str, str); 62] = [
+    ("AA", "American Airlines"), ("AC", "Air Canada"), ("AF", "Air France"), ("AI", "Air India"), ("AR", "Aerolíneas Argentinas"), ("AS", "Alaska Airlines")
+    ("AV", "Avianca"), ("AY", "Finnair"), ("AZ", "ITA Airways"), ("A3", "Aegean Airlines"), ("BA", "British Airways"), ("BR", "EVA Air"), ("B6", "JetBlue")
+    ("CA", "Air China"), ("CI", "China Airlines"), ("CM", "Copa Airlines"), ("CX", "Cathay Pacific"), ("CZ", "China Southern Airlines"), ("DL", "Delta Air Lines")
+    ("DY", "Norwegian"), ("EI", "Aer Lingus"), ("EK", "Emirates"), ("ET", "Ethiopian Airlines"), ("EW", "Eurowings"), ("EY", "Etihad Airways"), ("FI", "Icelandair")
+    ("FR", "Ryanair"), ("F9", "Frontier Airlines"), ("GA", "Garuda Indonesia"), ("G3", "Gol"), ("HA", "Hawaiian Airlines"), ("HU", "Hainan Airlines"), ("IB", "Iberia")
+    ("JL", "Japan Airlines"), ("KE", "Korean Air"), ("KL", "KLM"), ("LA", "LATAM"), ("LH", "Lufthansa"), ("LO", "LOT Polish Airlines"), ("LX", "Swiss"), ("LY", "El Al")
+    ("MH", "Malaysia Airlines"), ("MS", "EgyptAir"), ("MU", "China Eastern Airlines"), ("NH", "ANA"), ("NZ", "Air New Zealand"), ("OS", "Austrian Airlines"), ("OZ", "Asiana Airlines")
+    ("QF", "Qantas"), ("QR", "Qatar Airways"), ("SK", "SAS"), ("SN", "Brussels Airlines"), ("SQ", "Singapore Airlines"), ("SV", "Saudia"), ("TG", "Thai Airways"), ("TK", "Turkish Airlines")
+    ("TP", "TAP Air Portugal"), ("UA", "United Airlines"), ("U2", "easyJet"), ("VS", "Virgin Atlantic"), ("WN", "Southwest Airlines"), ("6E", "IndiGo")
+]
+
+const FLIGHT_WORDS: str = "flight flights flying fly airport gate boarding departs departure departing arrives arrival arriving airlines airways"
+
+/// Whether the text around the number is about flights.
+fn about_flights(text: str) -> bool {
+    for p in scan.parts(text) { if scan.one_of(p.text, FLIGHT_WORDS) { return true } }
+    false
+}
+
+fn flight(text: str, at: u64) -> Option<Thing> {
+    let words = line.tokens(text)
+    for i in 0..words.len() {
+        let (from, to) = words[i]
+        if to - from < 2 || !text.is_char_boundary(from + 2) { continue }
+        let code = text[from..from + 2].clone()
+        for a in AIRLINES {
+            if a.0 != code { continue }
+            // UA1234, or UA 1234.
+            let spaced = to - from == 2 && i + 1 < words.len() && words[i + 1].0 == to + 1
+            let (start, end) = if spaced { words[i + 1] } else { (from + 2, to) }
+            let number = text[start..end].clone()
+            if at < from || at >= end || number.is_empty() || number.len() > 4 || digits(number) != number { continue }
+            if (spaced || number.len() < 3) && !about_flights(text) { continue }
+            return .Some(Thing { from, to: end, kind: .Flight { airline: a.1.clone(), code: "$code$number" } })
+        }
+    }
+    .None
+}
+
+/// What the byte at `at` is part of, or nothing when it is only words.
+pub fn find(text: str, at: u64, now: dates.Now) -> Option<Thing> {
+    if at >= text.len() || text.byte(at) == ' ' { return .None }
+    if link(text, at) is .Some(t) { return .Some(move t) }
+    if parcel(text, at) is .Some(t) { return .Some(move t) }
+    if dates.find(text, at, now) is .Some(d) { return .Some(Thing { from: d.from, to: d.to, kind: .When(d.moment) }) }
+    if phone(text, at) is .Some(t) { return .Some(move t) }
+    if flight(text, at) is .Some(t) { return .Some(move t) }
+    if addresses.find(text, at) is .Some(a) { return .Some(Thing { from: a.0, to: a.1, kind: .Address }) }
+    .None
+}
