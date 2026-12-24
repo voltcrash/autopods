@@ -1,0 +1,10 @@
+namespace place
+
+test "the controls keep clear of the keyboard wherever it is" {
+    let top = beside(.TopRight, 300.0, 1000.0)
+    assert top.top == .Some(320) && top.right == .Some(12) && top.bottom is .None && top.left is .None
+    let bottom = beside(.BottomCenter, 300.0, 1000.0)
+    assert bottom.bottom == .Some(320) && bottom.top is .None && bottom.left is .None
+    let middle = beside(.MiddleLeft, 300.0, 1000.0)
+    assert middle.top == .Some(658) && middle.left == .Some(12)
+}

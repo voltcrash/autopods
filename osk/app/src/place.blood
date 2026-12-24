@@ -1,0 +1,23 @@
+/// Where osk's windows go on the screen.
+namespace place
+
+/// Between the keyboard and the speech controls.
+const BETWEEN: i32 = 8
+
+fn edge(on: bool) -> Option<i32> { if on { .Some(metrics.EDGE) } else { .None } }
+
+/// The place that the position setting picks.
+pub fn at(p: config.Position) -> ui.WaylandOptions {
+    ui.WaylandOptions { keyboard: .None, top: edge(p.top()), bottom: edge(p.bottom()), left: edge(p.left()), right: edge(p.right()) }
+}
+
+/// Next to a keyboard at `p`: below it, or above it at the bottom of the screen. `keyboard` and
+/// `screen` are heights.
+pub fn beside(p: config.Position, keyboard: f32, screen: f32) -> ui.WaylandOptions {
+    let o = at(p)
+    let past = keyboard.to_i32() + BETWEEN
+    if p.bottom() { o.bottom = .Some(metrics.EDGE + past) }
+    else if p.top() { o.top = .Some(metrics.EDGE + past) }
+    else { o.top = .Some(((screen - keyboard) / 2.0).to_i32() + past) }
+    o
+}
