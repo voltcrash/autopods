@@ -15,6 +15,7 @@ based on wlroots. GNOME has neither.
 osk          # show the keyboard
 osk hide     # hide it
 osk toggle   # either; bind this one to a key
+osk speak    # read the selected text aloud, or stop
 ```
 
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
@@ -28,6 +29,11 @@ osk toggle   # either; bind this one to a key
   Noctalia when that is running, and otherwise uses `brightnessctl`,
   `playerctl`, `wpctl` and the like, whichever are installed.
 - **The power key** opens Lock, Sleep, Restart and Shut Down.
+- **The speaker** reads the text you selected in any app aloud, one sentence at a
+  time, and stops when you click it again. `osk speak` does the same without the
+  keyboard. `osk speak pause`, `back`, `forward` and `speed` control it. It needs
+  `wl-paste` (wl-clipboard) and `espeak-ng`, or `piper` and `aplay` for a Piper
+  voice. The text only passes through memory, never a file or a command line.
 - **The hot corner** shows and hides the keyboard when you push the pointer into
   a corner of the screen. Pick the corner in the settings. Only a tiny helper
   runs for it while the keyboard is hidden. To have it after you log in, start
@@ -40,7 +46,7 @@ no touchscreen support yet.
 
 ## Settings
 
-Everything is in the ⋯ menu. It is kept in `~/.config/osk/config.toml`, which
+Almost everything is in the ⋯ menu; the voice will be soon. It is kept in `~/.config/osk/config.toml`, which
 you can also edit; osk reads it when it opens.
 
 | Setting | Default | |
@@ -53,6 +59,8 @@ you can also edit; osk reads it when it opens.
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
+| `speech_voice` | `""` | A voice of eSpeak NG (the File column of `espeak-ng --voices`), or the full path of a Piper `.onnx` voice |
+| `speech_rate` | `0` | -100 is half the normal speed, 100 double |
 
 ## Building
 
@@ -83,7 +91,9 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/view.blood` | What the keyboard shows, and what clicks, hovering and time do |
 | `app/src/settings.blood` | The settings page |
 | `app/src/corner.blood` | The hot corner, a process of its own |
-| `app/src/instance.blood` | Keeps to one keyboard and one hot corner, and finds them |
+| `app/src/player.blood` | Speak Selection, a process of its own |
+| `app/src/speech.blood` | Splitting text into sentences, and the engines' commands |
+| `app/src/instance.blood` | Keeps to one of each process, and finds them |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood` | Typing suggestions, and the words they come from |
