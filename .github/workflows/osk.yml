@@ -91,3 +91,21 @@ jobs:
 
       - name: Test
         run: BLOOD_CC="$PWD/cc.sh" blood test app/src
+
+      - name: Release build
+        run: |
+          ./build.sh
+          ./osk help
+          ls -l osk
+          echo "glibc symbols needed:"
+          objdump -T osk | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          ldd osk
+          cp "$HOME/.local/wgpu-native/lib/libwgpu_native.so" .
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: osk-${{ matrix.arch }}
+          path: |
+            osk/osk
+            osk/libwgpu_native.so
+          if-no-files-found: error

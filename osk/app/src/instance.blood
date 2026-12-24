@@ -1,0 +1,36 @@
+/// One keyboard per session: the running osk holds a lock on a file, and the kernel says who that is.
+namespace instance
+
+// fcntl commands, and the lock type.
+const GET_LOCK: i32 = 5
+const SET_LOCK: i32 = 6
+const WRITE_LOCK: u64 = 1
+
+fn path() -> str needs { std.sys.Env } {
+    let display = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0"
+    "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp"}/osk-${display.replace("/", "_")}.lock"
+}
+
+/// Becomes the running osk, until this process ends. When there is one already, returns its
+/// process id instead.
+pub fn claim() -> Option<i32> needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    let name = std.bytes.Bytes.new()
+    name.push_str(path())
+    name.push_byte(0)
+    // Closing the file would let go of the lock, so it stays open.
+    let fd = sys.C.open(name.view_of(), std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC, 384)?
+    loop {
+        // struct flock: the type, the range (0 and 0 are the whole file), and the holder's id.
+        let lock: [u64; 4] = [WRITE_LOCK, 0, 0, 0]
+        let ours = try { sys.C.fcntl(fd, SET_LOCK, mut lock)?; true } catch {
+            std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EACCES { false } else { fail std.os.Errno { code } }
+        }
+        if ours { return .None }
+        sys.C.fcntl(fd, GET_LOCK, mut lock)?;
+        // It has gone in the meantime when there is no id.
+        if lock[3] != 0 { return .Some(lock[3].to_u32().to_i32()) }
+    }
+}
+
+/// Asks the running osk to go away.
+pub fn stop(pid: i32) needs { sys.C } { let _ = sys.C.kill(pid, std.os.SIGTERM) }
