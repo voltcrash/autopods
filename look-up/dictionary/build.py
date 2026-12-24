@@ -139,7 +139,7 @@ def example(e):
     return text
 
 
-def block(word, pos, entry, meanings, owners):
+def block(word, pos, entry, meanings, owners, mostly):
     """One part of speech of a word: its fields, joined."""
     said = {"US": "", "GB": ""}
     for p in entry.get("pronunciation", []):
@@ -155,6 +155,8 @@ def block(word, pos, entry, meanings, owners):
         synonyms = [w for w in m["members"] if w != word]
         for other in m.get("similar", []):
             synonyms += [w for w in meanings[other]["members"] if w != word]
+        # "Crisp" says more about "fresh" than "caller", which is hardly ever an adjective.
+        synonyms.sort(key=lambda w: mostly.get(w, pos[0]) != pos[0])
         names += "instance_hypernym" in m
         definition = clean("; ".join(m["definition"]))
         examples = [example(e) for e in m.get("example", [])]
@@ -184,9 +186,11 @@ def main():
     entries, meanings = wordnet(folder)
     said, split, small = cmudict(folder), syllables(folder), small_words()
     owners = {s["id"]: w for w, e in entries.items() for part in e.values() for s in part["sense"]}
+    # The part of speech with the most meanings.
+    mostly = {w: max(e, key=lambda pos: len(e[pos]["sense"]))[0] for w, e in entries.items()}
     lines, forms = [], collections.defaultdict(list)
     for word in sorted(set(entries) | set(small)):
-        blocks = [block(word, pos, e, meanings, owners) for pos, e in entries.get(word, {}).items()]
+        blocks = [block(word, pos, e, meanings, owners, mostly) for pos, e in entries.get(word, {}).items()]
         # What a word mostly is comes first. Two nouns that only look the same stay apart, in order.
         blocks = small.get(word, []) + [text for _, text in sorted(blocks, key=lambda b: -b[0])]
         for e in entries.get(word, {}).values():
