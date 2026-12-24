@@ -395,7 +395,7 @@ end)
 --   noctalia msg plugin voltcrash/autopods:service all cycle
 --   noctalia msg plugin voltcrash/autopods:service all mode anc
 --   noctalia msg plugin voltcrash/autopods:service all set conversation_awareness on
---   noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
+--   noctalia msg plugin voltcrash/autopods:service all audio mic airpods
 --   noctalia msg plugin voltcrash/autopods:service all audio profile headset
 --   noctalia msg plugin voltcrash/autopods:service all rename Desk Pods
 --   noctalia msg plugin voltcrash/autopods:service all reconnect

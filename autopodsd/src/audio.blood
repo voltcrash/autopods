@@ -3,7 +3,7 @@
 ///
 /// While an app records from a Bluetooth headset, WirePlumber switches it from A2DP (stereo
 /// playback, no mic) to the HFP headset profile (mic, but mono voice-band audio). That is the
-/// "audio quality dies when the mic is on" drop.
+/// "audio quality dies when the mic is on" drop. `mic` is the way around it.
 namespace audio
 
 const AUTOSWITCH_KEY: str = "bluetooth.autoswitch-to-headset-profile"
@@ -194,6 +194,19 @@ pub struct Audio {
     pub wireplumber: bool,
     /// The kinds of profile on offer, sorted.
     pub profiles: Vec<str>,
+    pub microphone: Microphone = Microphone {},
+}
+
+/// The microphone that apps get while the AirPods are connected.
+@derive(std.Eq)
+pub struct Microphone {
+    /// "airpods" for theirs with playback in high quality, "computer" for another one, or "headset"
+    /// for theirs in headset mode.
+    pub use: str = "headset",
+    /// Whether "airpods" is on offer.
+    pub offered: bool = false,
+    /// Whether "airpods" was picked but doesn't work.
+    pub failed: bool = false,
 }
 
 fn write_or_null(mut w: std.json.Writer, text: str) {
@@ -226,6 +239,12 @@ pub fn Audio.write(a: Audio, mut w: std.json.Writer) {
     w.bool(a.wireplumber)
     w.key("profiles")
     settings.write_list(mut w, a.profiles)
+    w.key("microphone")
+    w.begin_object()
+    w.field_str("use", a.microphone.use)
+    w.field_bool("offered", a.microphone.offered)
+    w.field_bool("failed", a.microphone.failed)
+    w.end_object()
     w.end_object()
 }
 
@@ -254,6 +273,39 @@ fn Graph.source_of(g: Graph, node: u32) -> str {
         return first(g.nodes.items[i].props, ["node.description", "node.nick", "node.name"])
     }
     ""
+}
+
+/// The node with this name.
+pub fn Graph.find(g: Graph, name: str) -> Option<u32> {
+    for i in 0..g.nodes.ids.len() { if g.nodes.items[i].props.get("node.name") == name { return .Some(g.nodes.ids[i]) } }
+    .None
+}
+
+/// The AirPods' speakers, unless they are suspended.
+pub fn Graph.open_sink(g: Graph, address: str) -> Option<u32> {
+    for i in 0..g.nodes.ids.len() {
+        let node = g.nodes.items[i]
+        if node.props.get("media.class") == "Audio/Sink" && same_address(node.props, address) && node.state != "suspended" { return .Some(g.nodes.ids[i]) }
+    }
+    .None
+}
+
+/// The name of the AirPods' speakers.
+pub fn Graph.sink_name(g: Graph, address: str) -> Option<str> {
+    for node in g.nodes.items {
+        if node.props.get("media.class") == "Audio/Sink" && same_address(node.props, address) { return .Some(node.props.get("node.name")) }
+    }
+    .None
+}
+
+/// Whether something records from this node. Level meters don't count.
+pub fn Graph.records_from(g: Graph, node: u32) -> bool {
+    for link in g.links.items {
+        if link.output != node { continue }
+        let .Some(i) = g.nodes.at(link.input) else { continue }
+        if g.nodes.items[i].state == "running" && g.nodes.items[i].props.get("stream.monitor") != "true" { return true }
+    }
+    false
 }
 
 /// The description of the node with this name, or "".
@@ -413,4 +465,10 @@ pub fn set_keep_quality(program: str, on: bool) -> str needs { std.sys.Process }
 /// Returns why it failed, or "".
 pub fn set_profile(program: str, target: Target) -> str needs { std.sys.Process } {
     wpctl(program, ["set-profile", "${target.device}", "${target.index}"], "wpctl set-profile failed")
+}
+
+/// Makes a node the default microphone, as someone does in the sound settings: WirePlumber goes back
+/// to it whenever it is there. Returns why it failed, or "".
+pub fn set_default(program: str, node: u32) -> str needs { std.sys.Process } {
+    wpctl(program, ["set-default", "$node"], "wpctl set-default failed")
 }

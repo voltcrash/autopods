@@ -66,14 +66,25 @@
   },
   "link": {
     "a2dp": "High quality",
+    "effect": {
+      "airpods": "Your AirPods' mic. They play in stereo, a little duller while an app records.",
+      "computer": "Your computer's mic. The AirPods keep playing in high quality.",
+      "headset": "Your AirPods' mic, but they play in call quality while an app records."
+    },
     "headset": "Headset mode",
-    "keep_quality": "Keep high quality with the mic on",
-    "keep_quality_caption": "When an app records, stay in high quality and use your computer's mic instead of switching the AirPods to headset mode. Applies to every Bluetooth headset.",
     "mic": "Default mic: {name}",
+    "microphone": "Mic for apps",
+    "microphone_caption": "Headset mode also applies to other Bluetooth headsets. The other two turn it off for all of them.",
+    "microphone_failed": "Your AirPods don't send their mic. Reconnect them, or pick another one.",
     "off": "No audio",
     "recording": "{app} is using {mic}",
     "recording_short": "Mic in use",
-    "recording_unknown_mic": "{app} is using the mic"
+    "recording_unknown_mic": "{app} is using the mic",
+    "use": {
+      "airpods": "AirPods",
+      "computer": "Computer",
+      "headset": "Headset mode"
+    }
   },
   "mode": {
     "adaptive": "Adaptive",

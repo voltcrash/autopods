@@ -38,6 +38,14 @@ pub extern service C {
     fn prctl(option: i32, ...arg: u64) -> i32 = "prctl";
     fn getpid() -> i32 = "getpid";
     fn getppid() -> i32 = "getppid";
+    fn mkfifo(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "mkfifo";
+    fn chdir(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "chdir";
+    fn fork() -> i32 fails { std.os.Errno } = "fork";
+    fn dup2(from: i32, to: i32) -> i32 = "dup2";
+    fn execvp(program: std.ffi.CStr, @ptr args: [u64]) -> i32 = "execvp";
+    fn exit_now(status: i32) = "_exit";
+    fn kill(pid: i32, signal: i32) -> i32 = "kill";
+    fn waitpid(pid: i32, status: u64, options: i32) -> i32 = "waitpid";
     fn getuid() -> u32 = "getuid";
 }
 
@@ -51,6 +59,9 @@ pub const SOCK_SEQPACKET: i32 = 5
 const MSG_DONTWAIT: i32 = 0x40
 const PR_SET_PDEATHSIG: i32 = 1
 const SIG_BLOCK: i32 = 0
+const SIG_SETMASK: i32 = 2
+const WNOHANG: i32 = 1
+const SIGKILL: i32 = 9
 
 /// The two failures that only mean "try again".
 pub fn interrupted(e: std.os.Errno) -> bool { e.code == std.os.EINTR }
@@ -181,4 +192,39 @@ pub fn catch_signals() -> i32 needs { C } fails { std.os.Errno } {
 /// Get SIGTERM when the shell that started us dies.
 pub fn die_with_parent() needs { C } {
     let _ = C.prctl(PR_SET_PDEATHSIG, std.os.SIGTERM.to_u64())
+}
+
+/// Starts `program` with `args` in `dir`. Its log goes with ours, and it gets SIGTERM when we die,
+/// however that happens.
+pub fn start(dir: str, program: std.ffi.CStr, args: [std.ffi.CStr; 2]) -> i32 needs { C } fails { std.os.Errno } {
+    // Between fork and exec nothing may be allocated, so everything is ready before.
+    let argv: [u64; 4] = [program.as_ptr(), args[0].as_ptr(), args[1].as_ptr(), 0]
+    let dir = cpath(dir)
+    let null = cpath("/dev/null")
+    let no_signals: [u64; 16] = [0; 16]
+    let parent = C.getpid()
+    let pid = C.fork()?
+    if pid > 0 { return pid }
+    die_with_parent()
+    // Our output is for the shell, which reads our states from it.
+    let _ = C.dup2(C.open(null.view_of(), std.os.O_WRONLY, 0) ?? -1, 1)
+    let _ = C.sigprocmask(SIG_SETMASK, no_signals, 0) ?? 0
+    let there = C.chdir(dir.view_of()) ?? -1
+    if there == 0 && C.getppid() == parent { let _ = C.execvp(program, argv) }
+    C.exit_now(127)
+    0
+}
+
+/// Whether a program we started has ended. Its number means nothing afterwards.
+pub fn ended(pid: i32) -> bool needs { C } { C.waitpid(pid, 0, WNOHANG) != 0 }
+
+/// Ends a program we started: with a request, then by force.
+pub fn stop(pid: i32) needs { C, std.sys.Clock } {
+    let _ = C.kill(pid, std.os.SIGTERM)
+    for _ in 0..50 {
+        if ended(pid) { return }
+        sleep_ms(10)
+    }
+    let _ = C.kill(pid, SIGKILL)
+    let _ = C.waitpid(pid, 0, 0)
 }

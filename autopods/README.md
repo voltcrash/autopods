@@ -114,8 +114,8 @@ noctalia msg plugin voltcrash/autopods:service all mode anc
 # Change one of the AirPods' settings
 noctalia msg plugin voltcrash/autopods:service all set conversation_awareness on
 
-# Keep high quality with the mic on, or switch the audio profile (a2dp | headset)
-noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
+# Pick the mic for apps (airpods | computer | headset), or switch the audio profile (a2dp | headset)
+noctalia msg plugin voltcrash/autopods:service all audio mic airpods
 noctalia msg plugin voltcrash/autopods:service all audio profile headset
 
 # Connect the paired AirPods and reopen the control channel
@@ -148,6 +148,11 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
   battery, and reads the PipeWire graph for the audio card. Each change you make runs `bin/autopodsd <command>`, which
   passes it to the running helper. The helper finds, connects, disconnects and renames the AirPods through BlueZ, and runs `wpctl`
   for the audio profile and setting. The plugin makes no network requests.
+- **The AirPods' mic.** With **Mic for apps** set to **AirPods**, the AirPods send their mic over the accessory
+  channel while an app records and for 20 seconds after. The helper decodes it and hands it to PipeWire through a pipe,
+  for which it runs a second `pipewire` process. While the mic is on, a third one plays silence to the AirPods, because
+  part of the mic's sound gets lost when nothing plays. The sound is never stored, and goes nowhere but to the apps that
+  record. Meanwhile the AirPods play a little quieter and duller.
 - **Heart rate.** On AirPods with a heart rate sensor, the panel shows your live heart rate and the last two hours
   while **Heart rate sensing** is on. The AirPods measure all the time while the panel is open, and for a few seconds
   every 5 minutes otherwise, because measuring uses their battery. The readings stay in the helper's memory. They are
@@ -160,8 +165,9 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
   their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `$XDG_STATE_HOME/autopods/`
   (`~/.local/state/autopods/` by default). Deleting that folder clears what the plugin remembers; the AirPods keep
   their own name and settings. The control socket (`control.sock`, `control.lock`, `control.owner`) lives in
-  `$XDG_RUNTIME_DIR/autopods/`. The audio quality toggle saves WirePlumber's `bluetooth.autoswitch-to-headset-profile`
-  setting with `wpctl settings --save`.
+  `$XDG_RUNTIME_DIR/autopods/`, next to `mic.conf` and `mic.pipe` while the AirPods' mic is on offer, and `silence.conf`
+  and `silence.pipe` while it is on. **Mic for apps** saves WirePlumber's `bluetooth.autoswitch-to-headset-profile`
+  setting with `wpctl settings --save`, and **AirPods** also makes their mic the default one with `wpctl set-default`.
 - **Settings marked "Not reported by the AirPods".** Some settings, such as press-and-hold actions, Allow Off, ear
   detection, the microphone choice and case sounds, are not always reported when the AirPods connect. The panel
   still lets you change them, and shows the last value you set or Apple's default.
@@ -171,4 +177,5 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
   does not change.
 - **Tested with** AirPods Pro 3 (`A3063`) on Fedora Asahi with Noctalia 5.6.0.
 - Protocol notes come from the [LibrePods](https://github.com/librepods-org/librepods) project. No LibrePods code is
-  used.
+  used. The decoder for the AirPods' mic is based on [Superwhisper Pods](https://github.com/superultrainc/pods) (MIT),
+  see [NOTICE.md](NOTICE.md).

@@ -18,7 +18,7 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 
 - **Battery & Status** — Live battery levels for left bud, right bud, and charging case, ear detection, low-battery notifications, and system-wide battery reporting (Bluetooth menus & UPower).
 - **Listening Modes & Audio** — Switch between Off, Transparency, Adaptive, and Noise Cancellation, adjust Adaptive strength, and toggle Conversation Awareness, Personalized Volume, and One-Bud ANC.
-- **High-Quality Audio with Mic** — Keep AirPods in high-quality stereo while apps use your computer's microphone, with a live red mic indicator in the bar showing which app is recording.
+- **High-Quality Audio with Mic** — Use your AirPods' own microphone while they keep playing in stereo, or your computer's microphone with no change in sound at all. A live red mic indicator in the bar shows which app is recording.
 - **Controls & Accessibility** — Customize press-and-hold actions and cycle modes, stem volume swipe, press speed, hold duration, tone volume, case sounds, microphone selection, sleep detection, and optimized charge limit.
 - **Switching Between Devices** — Play something on your computer and your AirPods move over from your iPhone by themselves; stop, and the iPhone can have them again. With a one-time setup they stay connected to both and switch instantly.
 - **Heart Rate** — On AirPods with a heart rate sensor, see your live heart rate and the last two hours in the panel.
@@ -109,8 +109,8 @@ noctalia msg plugin voltcrash/autopods:service all reconnect
 # Disconnect the AirPods, so your iPhone or another device can take them
 noctalia msg plugin voltcrash/autopods:service all release
 
-# Toggle high-quality audio with mic, or switch audio profile (a2dp | headset)
-noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
+# Pick the mic for apps (airpods | computer | headset), or switch audio profile (a2dp | headset)
+noctalia msg plugin voltcrash/autopods:service all audio mic airpods
 noctalia msg plugin voltcrash/autopods:service all audio profile headset
 
 # Rename your AirPods (up to 32 bytes)
@@ -130,7 +130,7 @@ autopods/bin/autopodsd set listening_cycle transparency,adaptive,anc
 autopods/bin/autopodsd heart_rate            # measure for 20 seconds, show the last two hours
 autopods/bin/autopodsd locate                # listen for AirPods that are elsewhere; "nearby" in the status
 autopods/bin/autopodsd audio                 # show profile, codec, and mic
-autopods/bin/autopodsd audio keep_quality on
+autopods/bin/autopodsd audio mic airpods
 autopods/bin/autopodsd audio profile a2dp
 ```
 
@@ -147,12 +147,21 @@ autopods/bin/autopodsd audio profile a2dp
 
 ## Audio Quality & Microphone
 
-On Linux, Bluetooth headsets operate in one of two profiles: **High Quality (A2DP)** for stereo playback without a mic, or **Headset Mode (HFP)** to enable the AirPods' mic at lower mono voice quality. Normally, audio drops to muffled headset mode the moment any app opens a microphone.
+Bluetooth headsets normally make you choose: stereo in high quality, or a working microphone with everything sounding like a phone call. Linux switches to the second the moment any app opens the mic. Newer AirPods can send their mic and play stereo at once, and autopods makes that available to every app.
 
-The panel's **Audio quality** card displays your active profile, codec (for example, `High quality · AAC` or `Headset mode · LC3 · 24 kHz`), and default microphone, along with a single toggle:
+Pick the **Mic for apps** in the panel's **Audio quality** card:
 
-- **Keep high quality with the mic on (On):** Your AirPods stay in stereo high quality while apps record from your computer's default microphone (such as your laptop's built-in mic). *Note: this saves a persistent WirePlumber setting that applies to all Bluetooth headsets; turn the toggle off to restore the default.*
-- **Keep high quality with the mic on (Off):** Standard Linux behavior—recording switches your AirPods to headset mode so apps can use the AirPods microphone, and switches back when recording stops. Because the two profiles keep separate volumes, the volume level may shift when switching. *(PipeWire 1.6+ automatically selects the higher-clarity 24 kHz LC3 codec when supported.)*
+| Mic for apps | Apps record from | Your AirPods play in |
+| --- | --- | --- |
+| **AirPods** | Your AirPods | High-quality stereo, a little quieter and duller while an app records |
+| **Computer** | Your computer's default mic | High-quality stereo |
+| **Headset mode** | Your AirPods | Call quality while an app records, then high quality again |
+
+- **AirPods** needs AirPods 4, AirPods Pro 2 or AirPods Pro 3, and PipeWire's own `pipewire` program. Their mic shows up under the AirPods' name like any other, and becomes the default. The AirPods only turn it on while an app records and for 20 seconds after. The sound then starts over, which may be heard as a gap of a second or two in one ear: without that, the AirPods would go on playing in one ear only. It is tested on AirPods Pro 3.
+- **Headset mode** is what Linux does by default. The two modes keep separate volumes, so the volume may shift when they switch. PipeWire 1.6 and newer pick the clearer 24 kHz LC3 codec when they can.
+- The choice between headset mode and the other two is a WirePlumber setting that applies to all Bluetooth headsets.
+
+The card also shows the current mode and codec (for example, `High quality · AAC`) and the default microphone.
 
 Whenever an app is actively recording, a **red mic indicator** appears next to the AirPods icon in your bar, and the panel shows which app is using which microphone.
 

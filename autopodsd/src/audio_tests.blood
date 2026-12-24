@@ -54,6 +54,40 @@ pub fn add_recorder(mut g: Graph, app: str, state: str) {
     g.links.put(400, Link { output: 51, input: 300 })
 }
 
+/// PipeWire's side of the AirPods' microphone (see `mic`).
+pub fn add_mic(mut g: Graph, id: u32) {
+    g.nodes.put(id, node("suspended", ["media.class", "Audio/Source", "node.name", mic.NODE, "node.description", "Pods"]))
+}
+
+/// An app that has a microphone open.
+pub fn add_link(mut g: Graph, mic: u32, state: str) {
+    g.nodes.put(300, node(state, ["media.class", "Stream/Input/Audio", "application.name", "Helium", "node.name", "rec"]))
+    g.links.put(400, Link { output: mic, input: 300 })
+}
+
+test "only running apps use a microphone, and level meters don't" {
+    let g = fixture("a2dp", "aac", "false")
+    add_mic(mut g, 700)
+    assert g.find(mic.NODE) == Option.Some(700u32) && g.find("other") is .None
+    assert !g.records_from(700)
+    add_link(mut g, 700, "idle")
+    assert !g.records_from(700)
+    add_link(mut g, 700, "running")
+    assert g.records_from(700) && !g.records_from(51)
+    if g.nodes.at(300) is .Some(i) { g.nodes.items[i].props.put("stream.monitor", "true") }
+    assert !g.records_from(700)
+}
+
+test "the AirPods' speakers, until they are suspended" {
+    let g = Graph.new()
+    assert g.open_sink(ADDR) is .None && g.sink_name(ADDR) is .None
+    g.nodes.put(60, node("running", ["media.class", "Audio/Sink", "node.name", "laptop"]))
+    g.nodes.put(61, node("idle", ["media.class", "Audio/Sink", "node.name", "pods", "api.bluez5.address", ADDR]))
+    assert g.open_sink(ADDR.lower()) == Option.Some(61u32) && g.sink_name(ADDR) == Option.Some("pods")
+    if g.nodes.at(61) is .Some(i) { g.nodes.items[i].state = "suspended" }
+    assert g.open_sink(ADDR) is .None && g.sink_name(ADDR) == Option.Some("pods")
+}
+
 pub fn json(a: Option<Audio>) -> str {
     let w = std.json.Writer.new()
     if a is .Some(a) { a.write(mut w) } else { w.null() }
@@ -61,7 +95,7 @@ pub fn json(a: Option<Audio>) -> str {
 }
 
 test "an A2DP link" {
-    assert json(fixture("a2dp", "aac", "true").audio_link(ADDR.lower())) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"MacBook Air J313 Microphone\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"]}"
+    assert json(fixture("a2dp", "aac", "true").audio_link(ADDR.lower())) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"MacBook Air J313 Microphone\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false}}"
 }
 
 test "a headset link" {
@@ -140,7 +174,7 @@ test "nothing known is null" {
     let props = Props.new()
     props.put("api.bluez5.address", ADDR)
     g.devices.put(3, Device { props, profiles: [], current: [] })
-    assert json(g.audio_link(ADDR)) == "{\"profile\":null,\"codec\":null,\"mic\":null,\"keep_quality\":false,\"playing\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[]}"
+    assert json(g.audio_link(ADDR)) == "{\"profile\":null,\"codec\":null,\"mic\":null,\"keep_quality\":false,\"playing\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false}}"
 }
 
 fn target(g: Graph, kind: str) -> str {
@@ -296,5 +330,5 @@ test "reads what pw-dump prints" {
            "api.bluez5.codec": "aac", "media.class": "Audio/Sink", "node.name": "out"}}}
         ]
         """
-    assert json(from_pw_dump(dump)?.audio_link(ADDR)) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"Mic\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\"]}"
+    assert json(from_pw_dump(dump)?.audio_link(ADDR)) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"Mic\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\"],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false}}"
 }

@@ -472,6 +472,16 @@ fn remember(mut s: Session, name: str, move value: settings.Value) needs { std.s
     store.save_settings(s.dev.address, s.remembered)
 }
 
+/// Whether apps get the AirPods' own microphone (see `mic`). Kept for each pair.
+pub fn Session.own_mic(s: Session) -> bool {
+    if s.remembered.get("own_mic") is .Some(v) { if v is .Bool { on } { return on && mic.offered(s.dev.product) } }
+    false
+}
+
+pub fn Session.use_own_mic(mut s: Session, on: bool) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if on != s.own_mic() { remember(mut s, "own_mic", .Bool { on }) }
+}
+
 /// Off is only accepted once the "allow off" option is on.
 fn allow_off_first(mut s: Session) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Error } {
     if s.values.get("allow_off") is .Some(v) { if v is .Bool { on: true } { return } }

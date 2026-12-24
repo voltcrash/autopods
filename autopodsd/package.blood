@@ -9,17 +9,24 @@ Package {
     entry: "autopodsd.main"
     ffi: Ffi {
         symbols: [
+            "_exit",
             "accept4",
             "bind",
+            "chdir",
             "chmod",
             "close",
             "connect",
+            "dup2",
+            "execvp",
             "flock",
+            "fork",
             "getpid",
             "getppid",
             "getsockopt",
             "getuid",
+            "kill",
             "listen",
+            "mkfifo",
             "open",
             "poll",
             "prctl",
@@ -33,6 +40,7 @@ Package {
             "socket",
             "socketpair",
             "unlink",
+            "waitpid",
             "write",
         ]
     }
