@@ -481,8 +481,46 @@ local function heartSection()
 	return ui.column({ gap = 8 }, { sectionTitle("panel.heart_rate"), group(rows) })
 end
 
+-- Which microphone apps get, and what that does to the sound.
+local function microphoneRow(mic)
+	local uses = mic.offered == true and { "airpods", "computer", "headset" } or { "computer", "headset" }
+	local labels, index = {}, 0
+	for i, use in ipairs(uses) do
+		table.insert(labels, noctalia.tr("link.use." .. use))
+		if use == mic.use then
+			index = i - 1
+		end
+	end
+	local failed = mic.failed == true
+	return ui.column({ key = "row-microphone", gap = 6, tooltip = noctalia.tr("link.microphone_caption") }, {
+		ui.row({ align = "center", gap = 12 }, {
+			badge("microphone", mic.use == "airpods" and not failed),
+			rowTitle("link.microphone"),
+			ui.select({
+				key = "select-microphone",
+				width = 164,
+				controlSize = "sm",
+				options = labels,
+				selectedIndex = index,
+				onChange = function(i)
+					local use = uses[(tonumber(i) or 0) + 1]
+					if use ~= nil then
+						common.send("audio", "mic", use)
+					end
+				end,
+			}),
+		}),
+		ui.label({
+			text = noctalia.tr(failed and "link.microphone_failed" or "link.effect." .. tostring(mic.use)),
+			fontSize = 12,
+			color = failed and "error" or QUIET,
+			maxLines = 2,
+		}),
+	})
+end
+
 -- Bluetooth audio link (from PipeWire): high-quality A2DP or headset mode, and
--- whether recording is allowed to switch the AirPods into headset mode.
+-- the microphone that apps get.
 local function audioLinkSection()
 	local a = state.audio
 	if type(a) ~= "table" then
@@ -518,18 +556,8 @@ local function audioLinkSection()
 		}))
 	end
 	local rows = { ui.column({ gap = 10 }, summary) }
-	if a.wireplumber == true then
-		table.insert(rows, ui.row({ key = "row-keep-quality", align = "center", gap = 12, tooltip = noctalia.tr("link.keep_quality_caption") }, {
-			badge("diamond", a.keep_quality == true),
-			rowTitle("link.keep_quality"),
-			ui.toggle({
-				key = "toggle-keep-quality",
-				checked = a.keep_quality == true,
-				onChange = function(v)
-					common.send("audio", "keep_quality", v == "true" and "on" or "off")
-				end,
-			}),
-		}))
+	if a.wireplumber == true and type(a.microphone) == "table" then
+		table.insert(rows, microphoneRow(a.microphone))
 	end
 	return ui.column({ gap = 8 }, { sectionTitle("panel.audio_link"), group(rows) })
 end
