@@ -280,14 +280,13 @@ pub fn Client.read(mut p: Client, now: u64) -> bool needs { sys.C, std.sys.Stdio
     let buf: [u8; 16384] = [0; 16384]
     let lost = ""
     for _ in 0..MAX_READS {
-        let n = try { sys.recv_now(p.fd, mut buf)? } catch {
-            std.os.Errno { code } => {
-                if code == std.os.EAGAIN { break }
-                if code == std.os.EINTR { continue }
-                lost = util.strerror(std.os.Errno { code })
-                break
+        let read = try { sys.recv_now(p.fd, mut buf)? } catch {
+            e => {
+                lost = util.strerror(e)
+                .None
             }
         }
+        let .Some(n) = read else { break }
         if n == 0 {
             lost = "connection closed"
             break

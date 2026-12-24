@@ -23,7 +23,7 @@ pub fn sent(peer: i32) -> Vec<str> needs { sys.C } {
     let out: Vec<str> = []
     let buf: [u8; 64] = [0; 64]
     loop {
-        let n = sys.recv_now(peer, mut buf) ?? 0
+        let .Some(n) = sys.recv_now(peer, mut buf) ?? .None else { return out }
         if n == 0 { return out }
         let hex = ""
         for i in 0..n { hex.push_hex_u64(buf[i].to_u64(), 2) }

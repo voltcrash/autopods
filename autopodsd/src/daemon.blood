@@ -640,17 +640,16 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
     let changed = false
     let buf: [u8; 4096] = [0; 4096]
     while d.session.connected() {
-        let gone = ""
-        let n = try { sys.recv_now(d.session.fd, mut buf)? } catch {
-            std.os.Errno { code } => {
-                if code == std.os.EAGAIN { break }
-                if code == std.os.EINTR { continue }
-                gone = util.error_text(std.os.Errno { code })
-                0
+        let gone = "channel closed"
+        let read = try { sys.recv_now(d.session.fd, mut buf)? } catch {
+            e => {
+                gone = util.error_text(e)
+                .Some(0)
             }
         }
+        let .Some(n) = read else { break }
         if n == 0 {
-            d.drop_session(if gone.is_empty() { "channel closed" } else { gone })
+            d.drop_session(gone)
             d.emit(true)
             return
         }

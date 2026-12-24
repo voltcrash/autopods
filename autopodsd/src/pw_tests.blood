@@ -16,7 +16,7 @@ struct Server {
 fn Server.calls(mut s: Server) -> Vec<str> needs { sys.C } fails { std.Malformed } {
     let buf: [u8; 4096] = [0; 4096]
     loop {
-        let n = sys.recv_now(s.fd, mut buf) ?? break
+        let .Some(n) = sys.recv_now(s.fd, mut buf) ?? .None else { break }
         s.unread.push_bytes(buf[..n])
         if n == 0 { break }
     }
@@ -330,7 +330,7 @@ test "messages arrive in pieces, and nonsense is passed over" {
         s.global(NODE, "Node", [])?
         s.ints(77, 0, [1])?
         let buf: [u8; 4096] = [0; 4096]
-        let n = sys.recv_now(p.fd, mut buf)?
+        let n = sys.recv_now(p.fd, mut buf)? ?? 0
         for i in 0..n {
             sys.send_all(s.fd, buf[i..i + 1], 1000)?
             let _ = p.read(NOW)

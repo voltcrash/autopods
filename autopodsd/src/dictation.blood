@@ -187,7 +187,7 @@ pub fn Dictation.take(mut d: Dictation, mut packet: std.bytes.Bytes) -> Option<N
             if !l2cap.opened(d.fd)? { return .None }
             d.find(1)?
         }
-        let n = sys.recv_now(d.fd, mut buf)?
+        let .Some(n) = sys.recv_now(d.fd, mut buf)? else { return .None }
         if n == 0 { fail std.os.Errno { code: std.os.ECONNRESET } }
         packet.clear()
         packet.push_bytes(buf[..n])
@@ -198,8 +198,8 @@ pub fn Dictation.take(mut d: Dictation, mut packet: std.bytes.Bytes) -> Option<N
         .Some(d.read(buf[..n]))
     } catch {
         std.os.Errno { code } => {
-            if code == std.os.EAGAIN { return .None }
-            if code == std.os.EINTR { return .Some(.Nothing) }
+            // A packet of ours that didn't fit counts as one the AirPods don't answer.
+            if code == std.os.EAGAIN || code == std.os.EINTR { return .None }
             let refused = d.stage == .Opening && code == std.os.ECONNREFUSED
             d.give_up(if refused { "they open it only once per connection" } else { util.strerror(std.os.Errno { code }) })
             .None
