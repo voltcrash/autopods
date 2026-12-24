@@ -14,7 +14,6 @@ pub enum Purpose {
     Release,
     AliasObjects,
     AliasSet,
-    BatteryObjects,
     BatteryRegister,
     MicObjects,
     ScanObjects,

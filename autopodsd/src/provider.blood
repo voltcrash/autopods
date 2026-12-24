@@ -16,17 +16,16 @@ const RETRY: u64 = 5 * sys.SEC
 /// Register again this often, in case BlueZ restarted and forgot us.
 const REFRESH: u64 = 60 * sys.SEC
 
-/// The AirPods to show and their battery level in percent.
+/// The AirPods to show, as BlueZ's object for them, and their battery level in percent.
 @derive(std.Eq)
 pub struct Wanted {
-    pub address: str,
+    pub device: str,
     pub level: u8,
 }
 
 struct Published {
     adapter: str,
     device: str,
-    address: str,
     level: u8,
 }
 
@@ -188,23 +187,19 @@ fn object_added(p: Published) -> dbus.Message {
 
 // ── Keeping it current ───────────────────────────────────────────────────────
 
-/// What the provider waits for from BlueZ.
-@derive(std.Eq, Copy)
-enum Step { Idle, Locating, Registering }
-
 pub struct Provider {
+    /// What our object shows, if there is one.
     current: Option<Published>,
     /// Whether the last registration went through (for the log).
     registered: bool,
-    /// The AirPods last registered for, and when to register again.
-    tried: Option<Wanted>,
+    /// Whether BlueZ has yet to answer one, and when to register again.
+    asking: bool,
     next_try: u64,
-    step: Step,
     last_error: str,
 }
 
 pub fn Provider.new() -> Provider {
-    Provider { current: .None, registered: false, tried: .None, next_try: 0, step: .Idle, last_error: "" }
+    Provider { current: .None, registered: false, asking: false, next_try: 0, last_error: "" }
 }
 
 /// Takes our object away. Unregisters even when the registration seemed to fail, since BlueZ may
@@ -213,18 +208,18 @@ fn Provider.leave(mut p: Provider, mut r: requests.Requests) needs { sys.C } {
     if p.current is .Some(old) { r.tell(manager(old.adapter, "UnregisterBatteryProvider")) }
     p.current = .None
     p.registered = false
+    p.asking = false
+    p.next_try = 0
 }
 
 /// Shows `want` to the system from now on, or nothing.
 pub fn Provider.sync(mut p: Provider, want: Option<Wanted>, now: u64, mut r: requests.Requests) needs { sys.C, std.sys.Clock, std.sys.Env } {
     let .Some(w) = want else {
         p.leave(mut r)
-        p.tried = .None
-        p.step = .Idle
         return
     }
-    // Other AirPods: drop the old ones' battery first, whether or not the new ones can be found.
-    let other = if p.current is .Some(old) { old.address != w.address } else { false }
+    // Other AirPods, or the same ones on another adapter.
+    let other = if p.current is .Some(old) { old.device != w.device } else { false }
     if other { p.leave(mut r) }
     // A new level goes out at once.
     if p.current is .Some(old) {
@@ -235,24 +230,21 @@ pub fn Provider.sync(mut p: Provider, want: Option<Wanted>, now: u64, mut r: req
             p.current = .Some(shown)
         }
     }
-    let new = if p.tried is .Some(tried) { tried.address != w.address } else { true }
-    p.tried = .Some(Wanted { address: w.address.clone(), level: w.level })
-    // New AirPods register at once; the same ones on a refresh, or a retry after a failure.
-    if new || (p.step is .Idle && now >= p.next_try) {
-        p.step = .Locating
-        p.next_try = now + RETRY
-        r.ask(bluez.get_objects(), .BatteryObjects, TIMEOUT_MS)
-    }
+    if p.asking || now < p.next_try { return }
+    let .Some(adapter) = bluez.adapter_of(w.device) else { return }
+    // Our object first: BlueZ reads it as soon as we register.
+    p.current = .Some(Published { adapter: adapter.clone(), device: w.device.clone(), level: w.level })
+    p.asking = true
+    p.next_try = now + RETRY
+    r.ask(manager(adapter, "RegisterBatteryProvider"), .BatteryRegister, TIMEOUT_MS)
 }
 
 /// When `sync` next has work to do by itself, or `until` if that is sooner.
 pub fn Provider.next_deadline(p: Provider, until: u64) -> u64 {
-    if p.tried is .Some(_) { if p.step is .Idle { return std.num.min(until, p.next_try) } }
-    until
+    if p.current is .None || p.asking { until } else { std.num.min(until, p.next_try) }
 }
 
 fn Provider.failed(mut p: Provider, text: str) needs { std.sys.Stdio } {
-    p.step = .Idle
     p.registered = false
     if text != p.last_error {
         util.log("could not show the AirPods' battery to the system: $text")
@@ -260,36 +252,10 @@ fn Provider.failed(mut p: Provider, text: str) needs { std.sys.Stdio } {
     }
 }
 
-/// BlueZ listed its objects: publish ours and register it with the AirPods' adapter.
-pub fn Provider.on_objects(mut p: Provider, a: requests.Answer, mut r: requests.Requests) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    if !(p.step is .Locating) { return }
-    let .Some(reply) = a.reply else {
-        p.failed(a.text)
-        return
-    }
-    let .Some(w) = p.tried else { return }
-    let level = w.level
-    let address = w.address.clone()
-    let .Some(device) = bluez.device_path(bluez.objects(reply), address) else {
-        p.failed("the AirPods are not known to BlueZ")
-        return
-    }
-    let .Some(adapter) = bluez.adapter_of(device) else {
-        p.failed("not a BlueZ device")
-        return
-    }
-    // Moved to another adapter: leave the old one.
-    let moved = if p.current is .Some(old) { old.device != device } else { false }
-    if moved { p.leave(mut r) }
-    // Our object first: BlueZ reads it as soon as we register.
-    p.current = .Some(Published { adapter: adapter.clone(), device, address, level })
-    p.step = .Registering
-    r.ask(manager(adapter, "RegisterBatteryProvider"), .BatteryRegister, TIMEOUT_MS)
-}
-
 /// BlueZ answered the registration.
 pub fn Provider.on_registered(mut p: Provider, a: requests.Answer, now: u64, mut r: requests.Requests) needs { sys.C, std.sys.Stdio } {
-    if !(p.step is .Registering) { return }
+    if !p.asking { return }
+    p.asking = false
     // Registering again: we're still known.
     if a.reply is .None { if a.error != "org.bluez.Error.AlreadyExists" {
         p.failed(a.text)
@@ -299,7 +265,6 @@ pub fn Provider.on_registered(mut p: Provider, a: requests.Answer, now: u64, mut
     if !p.registered { util.log("showing the AirPods' battery to the system") }
     p.registered = true
     p.last_error = ""
-    p.step = .Idle
     p.next_try = now + REFRESH
 }
 
@@ -314,8 +279,7 @@ pub fn Provider.on_call(p: Provider, call: dbus.Message, mut r: requests.Request
 
 /// The bus went away, and BlueZ has forgotten us with it.
 pub fn Provider.on_lost(mut p: Provider, now: u64) {
-    p.current = .None
     p.registered = false
-    p.step = .Idle
+    p.asking = false
     p.next_try = now + RETRY
 }

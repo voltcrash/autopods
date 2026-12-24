@@ -356,7 +356,6 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
                 .Release => d.finish_release(if answer.reply is .Some(_) { "" } else { answer.text }),
                 .AliasObjects => d.aliases.on_objects(answer, mut d.bluez),
                 .AliasSet => d.aliases.on_set(answer),
-                .BatteryObjects => d.battery.on_objects(answer, mut d.bluez),
                 .MicObjects => {
                     let flows = if answer.reply is .Some(m) { bluez.sound_flows(bluez.objects(m), d.session.dev.address) } else { false }
                     d.mic.flows(d.session.fd, flows, sys.now())
@@ -503,7 +502,7 @@ fn Daemon.sync_alias(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } 
 fn Daemon.sync_battery(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
     let want: Option<provider.Wanted> = .None
     if d.session.connected() {
-        if d.session.lowest_level() is .Some(level) { want = .Some(provider.Wanted { address: d.session.dev.address.clone(), level }) }
+        if d.session.lowest_level() is .Some(level) { want = .Some(provider.Wanted { device: d.session.dev.path.clone(), level }) }
     }
     d.battery.sync(want, sys.now(), mut d.bluez)
 }
