@@ -19,7 +19,7 @@ const HELP: str = """
 /// How often the speech is looked after.
 const TICK_MS: i32 = 30
 
-/// Starts the clock for the first fade, before anything has been touched.
+/// Starts the clocks, before anything has been touched.
 @derive(Copy)
 struct Starter { fade_seconds: i64 }
 
@@ -27,6 +27,7 @@ impl ui.App<view.Msg> for Starter {
     fn draw(_: Starter, mut _v: ui.View<view.Msg>) {}
     fn on(mut s: Starter, msg: view.Msg, mut cmds: ui.Cmds<view.Msg>) {
         if s.fade_seconds > 0 { cmds.after(std.time.seconds(s.fade_seconds), msg) }
+        cmds.after(std.time.millis(0), .SpeechCheck)
     }
 }
 
@@ -102,9 +103,13 @@ fn speak(order: Option<player.Order>) -> u8 needs { view.System, std.sys.Env } {
     }
     // Pausing nothing starts, as on a music player; the others have nothing to do.
     if order is .Some(o) && o != .Pause { return 0 }
-    let orders = player.listen() ?? -1
+    let orders = try { player.listen()? } catch { std.os.Errno { code } => {
+        // Without orders nothing could stop the speech.
+        std.sys.Stdio.eprintln("osk: can't take orders while speaking (error $code)")
+        return 1
+    } }
     let p = player.Player.start(config.load()) ?? return 1
-    while p.status == .Speaking || p.status == .Paused {
+    while p.is_busy() {
         sys.wait(orders, std.os.POLLIN, TICK_MS) ?? ()
         while player.next_order(orders) is .Some(o) { p.obey(o) }
         p.tick()

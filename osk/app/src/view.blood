@@ -38,7 +38,7 @@ pub enum Msg {
     Unlight(u64)
     DwellTick(u64)
     Fade(u64)
-    /// Looks whether something is still being read aloud.
+    /// Looks whether something is being read aloud. Goes on all the time: other commands start it too.
     SpeechCheck
 }
 
@@ -59,6 +59,8 @@ pub struct State {
     faded: bool = false
     fade_turn: u64 = 0
     speaking: bool = false
+    /// The speaker button was clicked since the last look.
+    asked: bool = false
     /// Open again, with the new settings, after closing.
     pub reopen: bool = false
 }
@@ -113,7 +115,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
             // The same command stops it.
             try { system.osk("speak")? } catch { e => log("can't speak: $e") }
             s.speaking = !s.speaking
-            cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck)
+            s.asked = true
         }
         .Open(menu) => s.menu = menu
         .Session(which) => {
@@ -197,11 +199,6 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             s.since = std.sys.Clock.now()
             s.dwelt = false
             s.dwell_turn += 1
-            // It may have been started without this keyboard.
-            if !s.speaking && instance.is_running(.Speech) {
-                s.speaking = true
-                cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck)
-            }
             if s.dwelling() { cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(s.dwell_turn)) }
         }
         .Leave => {
@@ -221,8 +218,9 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             }
         }
         .SpeechCheck => {
-            s.speaking = instance.is_running(.Speech)
-            if s.speaking { cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck) }
+            // Right after a click it may not have started or stopped yet.
+            if s.asked { s.asked = false } else { s.speaking = instance.is_running(.Speech) }
+            cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck)
         }
         .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }
     }
