@@ -72,7 +72,10 @@ fn run(command: str) needs { std.sys.Process, std.sys.Stdio } {
 }
 
 fn State.save(s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    try { config.save(s.config)? } catch { e => log("can't save the settings: $e") }
+    try { config.save(s.config)? } catch {
+        std.sys.IoError { path, kind } => log("can't save the settings: $path: $kind")
+        std.Malformed { .. } => log("can't save the settings: the file isn't text")
+    }
 }
 
 fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { System } {
@@ -116,14 +119,16 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         }
         .Suggestions => {
             s.config.suggestions = !s.config.suggestions
-            s.model.suggest.reset()
-            s.save()
+            s.model.suggest.turn(s.config.suggestions)
+            s.reopen = true
         }
     }
     if s.reopen {
         s.save()
         cmds.quit()
     }
+    // These take their own button away, and it can't say that the pointer left it.
+    if action is .Suggestion(_) | .Open(_) | .Session(_) { s.hovered = .Some(.Panel) }
     s.lit = .Some(action)
     s.lit_turn += 1
     cmds.after(std.time.millis(FLASH_MS), .Unlight(s.lit_turn))
@@ -147,10 +152,11 @@ pub fn State.renew(mut s: State) {
     s.hovered = .None
     s.lit = .None
     s.faded = false
-    s.dwell_turn += 1
-    s.lit_turn += 1
     s.fade_turn = 0
 }
+
+/// How tall the window is: the row above the keys is only there for suggestions.
+pub fn State.height(s: State) -> f32 { metrics.height(s.rows, s.unit, s.config.suggestions) }
 
 fn State.sleep_later(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.fade_turn += 1
@@ -363,21 +369,24 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
 }
 
 fn pill(mut v: ui.View<Msg>, s: State, key: str, words: str, action: Action, look: Look) {
-    control(mut v, s, key, action, 0.0, metrics.row_height(metrics.EXTRA_ROW, s.unit), look, true, .Text { text: words.clone(), size: s.unit * 0.31 })
+    control(mut v, s, key, action, 0.0, s.extra_height(), look, true, .Text { text: words.clone(), size: s.unit * 0.31 })
 }
 
-/// The row above the keys: suggestions, or the open menu.
+fn State.extra_height(s: State) -> f32 {
+    if s.config.suggestions { metrics.row_height(metrics.EXTRA_ROW, s.unit) } else { metrics.title_height(s.unit) }
+}
+
+/// The row above the keys: suggestions, or the open menu. Without suggestions there is no such row,
+/// and a menu takes the title bar's place.
 fn extra_row(mut v: ui.View<Msg>, s: State) {
     let danger = Look { fill: 0xa8322d, hover: 0xc03a34, border: 0xe0605a }
     let clip = v.style(ui.Style { clip_children: true })
-    let box = ui.Box { style: clip, h: .Fixed(metrics.row_height(metrics.EXTRA_ROW, s.unit)), gap: metrics.gap(s.unit), align: .Center }
+    let box = ui.Box { style: clip, h: .Fixed(s.extra_height()), gap: metrics.gap(s.unit), align: .Center }
     v.row("extra", box) { mut v =>
         match s.menu {
             .Closed => {
-                if s.config.suggestions {
-                    let words = s.model.suggest.completions(MAX_SUGGESTIONS)
-                    for i in 0..words.len() { pill(mut v, s, "word$i", words[i], .Suggestion(i), Look {}) }
-                }
+                let words = s.model.suggest.completions(MAX_SUGGESTIONS)
+                for i in 0..words.len() { pill(mut v, s, "word$i", words[i], .Suggestion(i), Look {}) }
                 return
             }
             .Power => {
@@ -442,8 +451,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.col("panel", box) { mut v =>
-        title_bar(mut v, s)
-        extra_row(mut v, s)
+        if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
+        if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
         for row in 0..s.rows.len() { key_row(mut v, s, row) }
     }
     watch(mut v, s, .Panel)
