@@ -49,7 +49,10 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `settings.blood` | The settings, listening modes and models AAP knows |
 | `heart.blood` | Heart rate: the sensor packets, when to measure, and the last two hours |
 | `mic.blood` | The AirPods' own microphone: when it is on, its packets, and the way to PipeWire |
-| `eld.blood`, `eld_tables.blood` | The AAC-ELD decoder for that microphone |
+| `dictation.blood` | The better way to get its sound: the AirPods' dictation service |
+| `opus.blood`, `opus_tables.blood` | The Opus decoder for dictation |
+| `eld.blood`, `eld_tables.blood` | The AAC-ELD decoder for the other way |
+| `dct.blood` | The transform that both decoders use |
 | `store.blood` | What is remembered between runs |
 | `l2cap.blood` | The Bluetooth L2CAP socket |
 | `dbus.blood`, `bus.blood` | D-Bus messages, and the connection to the system bus |
