@@ -1,0 +1,39 @@
+/// Sizes, all from the key unit: the width of a letter key and the gap after it. So the keyboard
+/// keeps its proportions at every size.
+namespace metrics
+
+/// Between the keyboard and the screen's edges.
+pub const EDGE: i32 = 12
+const MIN_UNIT: f32 = 22.0
+
+pub fn round(x: f32) -> f32 { std.f32.floor(x + 0.5) }
+
+pub fn gap(unit: f32) -> f32 { round(unit * 0.125) }
+pub fn padding_h(unit: f32) -> f32 { round(unit * 0.22) }
+pub fn padding_v(unit: f32) -> f32 { round(unit * 0.15) }
+pub fn title_height(unit: f32) -> f32 { std.num.max(24.0, round(unit * 0.57)) }
+
+/// Height of a row of keys `units` key units tall. The row above the keys is 0.85.
+pub fn row_height(units: f32, unit: f32) -> f32 { round(units * unit) - gap(unit) }
+pub const EXTRA_ROW: f32 = 0.85
+
+/// Width of a cell from `start` units on, so every row ends exactly where the others do.
+pub fn span(start: f32, units: f32, unit: f32) -> f32 {
+    round((start + units) * unit) - gap(unit) - round(start * unit)
+}
+
+pub fn width(unit: f32) -> f32 { span(0.0, layout.ROW_UNITS, unit) + 2.0 * padding_h(unit) }
+
+pub fn height(rows: Vec<layout.Row>, unit: f32) -> f32 {
+    let h = 2.0 * padding_v(unit) + title_height(unit) + gap(unit) + row_height(EXTRA_ROW, unit)
+    for row in rows { h += gap(unit) + row_height(row.height, unit) }
+    h
+}
+
+/// `unit`, or less when the keyboard would not fit on a screen of `w` by `h`.
+pub fn fit(rows: Vec<layout.Row>, unit: f32, w: f32, h: f32) -> f32 {
+    let edges = 2.0 * EDGE.to_f32()
+    let u = unit
+    while u > MIN_UNIT && (width(u) > w - edges || height(rows, u) > h - edges) { u -= 1.0 }
+    u
+}
