@@ -173,10 +173,8 @@ pub fn Player.tick(mut p: Player) needs { sys.C } {
 
 // ── Orders from other osk commands ──────────────────────────────────────────
 
-fn address() -> str needs { std.sys.Env } { instance.path(.Speech).replace(".lock", ".sock") }
-
 /// Listens for orders. Only the running one may call it.
-pub fn listen() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.listen_datagrams(address())? }
+pub fn listen() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.listen_datagrams(instance.mailbox(.Speech))? }
 
 /// The next order that has arrived.
 pub fn next_order(socket: i32) -> Option<Order> needs { sys.C } {
@@ -187,4 +185,4 @@ pub fn next_order(socket: i32) -> Option<Order> needs { sys.C } {
     order(name.into_str() ?? return .None)
 }
 
-pub fn send(o: Order) needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.send_datagram(address(), o.name())? }
+pub fn send(o: Order) needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.send_datagram(instance.mailbox(.Speech), o.name())? }

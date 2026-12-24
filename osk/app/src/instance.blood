@@ -71,5 +71,8 @@ pub fn is_running(kind: Kind) -> bool needs { sys.C, std.sys.Env } {
     (holder(fd) ?? .None) is .Some(_)
 }
 
+/// Where the running one takes messages.
+pub fn mailbox(kind: Kind) -> str needs { std.sys.Env } { path(kind).replace(".lock", ".sock") }
+
 /// Asks the running one to go away.
 pub fn stop(pid: i32) needs { sys.C } { let _ = sys.C.kill(pid, std.os.SIGTERM) }
