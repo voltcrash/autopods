@@ -32,9 +32,11 @@ pub const NAME_MAX: u64 = 32
 /// How long to wait for the channel, and for room in it during the handshake.
 const OPEN_TIMEOUT_MS: u64 = 6000
 
-/// A connected AirPods as BlueZ reports it.
+/// A pair of AirPods, as BlueZ knows them.
 @derive(std.Eq)
 pub struct Device {
+    /// BlueZ's object for them, e.g. /org/bluez/hci0/dev_70_11_22_AB_CD_EF.
+    pub path: str,
     pub address: str,
     pub name: str,
     pub product: u16,

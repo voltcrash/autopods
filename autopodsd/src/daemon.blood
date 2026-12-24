@@ -119,7 +119,7 @@ pub bundle System = { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Pro
 /// Seconds since 1970.
 fn wall() -> i64 needs { std.sys.Clock } { std.sys.Clock.wall().ns / sys.SEC.to_i64() }
 
-fn nobody() -> proto.Device { proto.Device { address: "", name: "", product: 0 } }
+fn nobody() -> proto.Device { proto.Device { path: "", address: "", name: "", product: 0 } }
 
 /// A daemon listening on `socket`. `signals` becomes readable when it has to stop, or is -1.
 pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Daemon needs { std.sys.Clock, std.sys.Env, std.sys.Fs } {
@@ -314,7 +314,7 @@ fn Daemon.on_paired(mut d: Daemon, answer: requests.Answer) needs { sys.C, std.s
         return
     }
     util.log("asking BlueZ to connect ${paired.device.name} ${paired.device.address}")
-    let call = dbus.Message.call(bluez.NAME, paired.path, bluez.DEVICE, "Connect")
+    let call = dbus.Message.call(bluez.NAME, paired.device.path, bluez.DEVICE, "Connect")
     d.bluez.ask(call, .Connect { device: paired.device.clone() }, CONNECT_TIMEOUT_MS)
 }
 
@@ -325,7 +325,6 @@ fn Daemon.on_connected(mut d: Daemon, dev: proto.Device) needs { std.sys.Clock, 
 
 /// Disconnects the AirPods from this computer, so that another device can have them.
 fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
-    let address = d.session.dev.address.clone()
     // The AirPods would go on measuring for the next device.
     d.heart.stop(d.session.fd)
     d.drop_session("released")
@@ -333,17 +332,8 @@ fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
     d.error = ""
     d.step = .Releasing
     d.arrival.release()
-    d.bluez.ask(bluez.get_objects(), .ReleaseObjects { address }, BLUEZ_TIMEOUT_MS)
+    d.bluez.ask(dbus.Message.call(bluez.NAME, d.session.dev.path, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
     control.done()
-}
-
-fn Daemon.on_release_objects(mut d: Daemon, address: str, answer: requests.Answer) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
-    let path: Option<str> = if answer.reply is .Some(m) { bluez.device_path(bluez.objects(m), address) } else { .None }
-    let .Some(device) = path else {
-        d.finish_release("BlueZ doesn't list them")
-        return
-    }
-    d.bluez.ask(dbus.Message.call(bluez.NAME, device, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
 }
 
 /// The release is over. After a failed one the search finds the AirPods still connected.
@@ -362,7 +352,7 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
                 .Find => d.on_found(answer),
                 .ConnectObjects => d.on_paired(answer),
                 .Connect { device } => if answer.reply is .Some(_) { d.on_connected(device) } else { d.finish_connect(bluez.connect_error(answer.text)) },
-                .ReleaseObjects { address } => d.on_release_objects(address, answer),
+
                 .Release => d.finish_release(if answer.reply is .Some(_) { "" } else { answer.text }),
                 .AliasObjects => d.aliases.on_objects(answer, mut d.bluez),
                 .AliasSet => d.aliases.on_set(answer),

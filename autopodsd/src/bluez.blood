@@ -94,12 +94,12 @@ fn modalias_product(modalias: str) -> u16 {
 
 /// The AirPods behind a device, or nothing for any other device: they offer the AAP service, or
 /// are an Apple product we know.
-fn airpods(dev: Remote) -> Option<proto.Device> {
+fn airpods(path: str, dev: Remote) -> Option<proto.Device> {
     let product = modalias_product(dev.modalias)
     let known = dev.modalias.contains(APPLE_VENDOR) && settings.known_product(product)
     if dev.address.is_empty() || !(dev.aap || known) { return .None }
     let name = if !dev.alias.is_empty() { dev.alias.clone() } else if !dev.name.is_empty() { dev.name.clone() } else { "AirPods" }
-    .Some(proto.Device { address: dev.address.clone(), name, product })
+    .Some(proto.Device { path: path.clone(), address: dev.address.clone(), name, product })
 }
 
 /// Whether `address` is the preferred one. "" prefers none.
@@ -124,7 +124,7 @@ pub fn pick(objects: Vec<Object>, prefer: str) -> Option<proto.Device> {
     for o in objects {
         let .Some(dev) = o.device else { continue }
         if !dev.connected || !wanted(dev.address, prefer) { continue }
-        if airpods(dev) is .Some(found) { return .Some(found) }
+        if airpods(o.path, dev) is .Some(found) { return .Some(found) }
     }
     .None
 }
@@ -132,8 +132,6 @@ pub fn pick(objects: Vec<Object>, prefer: str) -> Option<proto.Device> {
 /// Paired AirPods that BlueZ can connect.
 @derive(std.Eq)
 pub struct Paired {
-    /// The BlueZ object path, e.g. /org/bluez/hci0/dev_70_11_22_AB_CD_EF.
-    pub path: str,
     pub device: proto.Device,
     pub connected: bool,
 }
@@ -147,7 +145,7 @@ pub fn pick_paired(objects: Vec<Object>, prefer: str) -> Option<Paired> {
             let on = false
             for a in objects { if a.path == dev.adapter && a.powered { on = true } }
             if !on { continue }
-            if airpods(dev) is .Some(device) { return .Some(Paired { path: o.path.clone(), device, connected }) }
+            if airpods(o.path, dev) is .Some(device) { return .Some(Paired { device, connected }) }
         }
     }
     .None

@@ -10,8 +10,7 @@ pub enum Purpose {
     /// Looking for paired AirPods to connect.
     ConnectObjects,
     Connect { device: proto.Device },
-    /// Looking for the AirPods to disconnect.
-    ReleaseObjects { address: str },
+    /// Disconnecting them.
     Release,
     AliasObjects,
     AliasSet,

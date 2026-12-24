@@ -3,7 +3,7 @@ namespace proto
 /// Files in memory, an environment of the test's own, and real sockets.
 pub bundle Bench = { sys.C, std.sys.Env.Test, std.sys.MemFs, std.sys.Stdio.Null }
 
-pub fn pods() -> Device { Device { address: "70:11:22:AB:CD:EF", name: "Pods", product: 0x2027 } }
+pub fn pods() -> Device { Device { path: "/org/bluez/hci0/dev_1", address: "70:11:22:AB:CD:EF", name: "Pods", product: 0x2027 } }
 
 /// Bytes from hex, spaces ignored.
 pub fn packet(hex: str) -> std.bytes.Bytes fails { std.Malformed } {
@@ -459,7 +459,7 @@ test "the snapshot offers unreported settings" {
 
 test "an unknown product falls back" {
     provide { Bench } {
-        let s = Session.new(Device { address: "AA:BB:CC:DD:EE:FF", name: "", product: 0 })
+        let s = Session.new(Device { path: "", address: "AA:BB:CC:DD:EE:FF", name: "", product: 0 })
         let w = std.json.Writer.new()
         w.begin_object()
         s.write(mut w, .None)
