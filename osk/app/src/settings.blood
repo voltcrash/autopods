@@ -81,6 +81,24 @@ fn stepper(mut v: ui.View<Msg>, s: State, number: config.Number) {
     v.end(move g)
 }
 
+fn corners(mut v: ui.View<Msg>, s: State) {
+    let u = s.unit
+    let g = well(mut v, s, "corners")
+    for i in 0..config.CORNERS.len() {
+        let where = config.CORNERS[i]
+        let look = flat(if s.config.hot_corner == where { CHOSEN } else { WELL })
+        let shown: Face = match where {
+            .Off => .Text { text: "Off", size: u * 0.27 }
+            .TopLeft => .Icon { path: icons.TOP_LEFT, size: u * 0.42 }
+            .TopRight => .Icon { path: icons.TOP_RIGHT, size: u * 0.42 }
+            .BottomLeft => .Icon { path: icons.BOTTOM_LEFT, size: u * 0.42 }
+            .BottomRight => .Icon { path: icons.BOTTOM_RIGHT, size: u * 0.42 }
+        }
+        control(mut v, s, "corner$i", .HotCorner(where), u * 0.72, u * 0.54, look, false, shown)
+    }
+    v.end(move g)
+}
+
 /// A small screen with a keyboard in each place it can go.
 fn screen(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
     let style = v.style(ui.Style { bg: .Some(rgb(WELL)), border: .Some(rgb(0x48484b)), border_w: 1.0, radius: s.rounding() })
@@ -160,7 +178,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
             v.end(move fading)
         }
         v.col("right", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
-            let tall = 3.0 * pair + 2.0 * between
+            let tall = 3.0 * pair + between - h
             let place = card(mut v, s, "place", tall)
             let position = line(mut v, s, "Position", h)
             text(mut v, "value", s.config.position.label(), u * 0.27, DIM)
@@ -168,6 +186,12 @@ fn settings(mut v: ui.View<Msg>, s: State) {
             let side = u * 0.3
             screen(mut v, s, half - 2.0 * side, tall - h - side)
             v.end(move place)
+
+            let nook = card(mut v, s, "nook", h)
+            let hot = line(mut v, s, "Hot corner", h)
+            corners(mut v, s)
+            v.end(move hot)
+            v.end(move nook)
         }
     }
 }
