@@ -494,8 +494,8 @@ pub fn Microphone.next_deadline(m: Microphone, until: u64) -> u64 {
     if m.restart > 0 { soonest = std.num.min(soonest, m.restart) }
     if m.ending > 0 { soonest = std.num.min(soonest, m.ending) }
     let due = match m.phase {
-        .Settling { until, tried: _ } => until,
-        .Waking { until } => std.num.min(m.look, until),
+        .Settling { until: end, tried: _ } => end,
+        .Waking { until: end } => std.num.min(m.look, end),
         .Starting { .. } => m.due,
         .On => if m.used { m.due } else { std.num.min(m.due, m.until) },
         _ => NEVER,

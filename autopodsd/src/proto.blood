@@ -57,26 +57,39 @@ pub fn has_header(data: [u8]) -> bool {
 
 // ── Battery and ears ─────────────────────────────────────────────────────────
 
+/// What has a battery of its own. Headphones are a single one.
+@derive(Copy, std.Eq)
+pub enum Part { Single, Right, Left, Case }
+
+fn part_of(component: u8) -> Option<Part> {
+    match component {
+        0x01 => .Some(.Single),
+        0x02 => .Some(.Right),
+        0x04 => .Some(.Left),
+        0x08 => .Some(.Case),
+        _ => .None,
+    }
+}
+
+fn Part.name(p: Part) -> str {
+    match p {
+        .Single => "single",
+        .Right => "right",
+        .Left => "left",
+        .Case => "case",
+    }
+}
+
 /// One entry of the battery report.
-@derive(std.Eq)
+@derive(Copy, std.Eq)
 pub struct Battery {
-    pub part: str,
+    pub part: Part,
     /// Nothing while the part is out of reach.
     pub level: Option<u8>,
     pub charging: bool,
 }
 
-fn part_name(component: u8) -> Option<str> {
-    match component {
-        0x01 => .Some("single"),
-        0x02 => .Some("right"),
-        0x04 => .Some("left"),
-        0x08 => .Some("case"),
-        _ => .None,
-    }
-}
-
-pub fn find_part(battery: Vec<Battery>, part: str) -> Option<u64> {
+pub fn find_part(battery: Vec<Battery>, part: Part) -> Option<u64> {
     battery.find_index { b => b.part == part }
 }
 
@@ -171,7 +184,7 @@ pub struct Session {
     pub reported: Vec<str>,
     pub battery: Vec<Battery>,
     /// The bud the AirPods list first. Ear reports start with it.
-    pub primary: Option<str>,
+    pub primary: Option<Part>,
     /// The primary bud, then the other one.
     pub ears: (Ear, Ear),
     pub meta: Metadata,
@@ -265,7 +278,7 @@ pub fn Session.heart_rate_on(s: Session) -> Option<bool> {
 pub fn Session.lowest_level(s: Session) -> Option<u8> {
     let lowest: Option<u8> = .None
     for b in s.battery {
-        if b.part == "case" { continue }
+        if b.part == .Case { continue }
         if b.level is .Some(level) {
             let shown = std.num.min(level, 100)
             lowest = .Some(std.num.min(shown, lowest ?? shown))
@@ -369,15 +382,15 @@ fn decode(kind: settings.Kind, data: [u8]) -> Option<settings.Value> {
 
 fn battery(mut s: Session, body: [u8]) -> bool {
     let out: Vec<Battery> = []
-    let first: Option<str> = .None
+    let first: Option<Part> = .None
     for i in 0..body[0].to_u64() {
         let at = 1 + i * 5
         if at + 5 > body.len() { break }
-        let .Some(part) = part_name(body[at]) else { continue }
-        if first is .None && (part == "left" || part == "right") { first = .Some(part.clone()) }
+        let .Some(part) = part_of(body[at]) else { continue }
+        if first is .None && part is .Left | .Right { first = .Some(part) }
         let status = body[at + 3]
         let entry = Battery {
-            part: part.clone(),
+            part,
             level: if status != 0x04 { .Some(body[at + 2]) } else { .None },
             charging: status == 0x01,
         }
@@ -396,7 +409,7 @@ fn text_at(data: [u8], i: u64) -> bool {
     if b < 0xc2 || b > 0xf4 { return false }
     let len: u64 = if b >= 0xf0 { 4 } else if b >= 0xe0 { 3 } else { 2 }
     if i + len > data.len() { return false }
-    try { std.text.from_utf8_slice(data[i..i + len])?; true } catch { std.Malformed { .. } => false }
+    !(std.text.from_utf8_slice(data[i..i + len]) ?? "").is_empty()
 }
 
 /// 0x1D: a 6-byte header, then NUL-terminated UTF-8 strings: name, model, manufacturer, serial,
@@ -666,18 +679,20 @@ pub struct CaseShown {
     pub stale: bool,
 }
 
-fn write_part(mut w: std.json.Writer, part: str, level: Option<u8>, charging: bool, available: bool) {
-    w.key(part)
+/// Writes one part. `stale` is only known for a level from the broadcasts.
+fn write_part(mut w: std.json.Writer, b: Battery, stale: Option<bool>) {
+    let old = stale == Option.Some(true)
+    w.key(b.part.name())
     w.begin_object()
-    if level is .Some(n) { w.field_u64("level", n.to_u64()) } else { w.field_null("level") }
-    w.field_bool("charging", charging)
-    w.field_bool("available", available)
+    if b.level is .Some(n) { w.field_u64("level", n.to_u64()) } else { w.field_null("level") }
+    w.field_bool("charging", b.charging && !old)
+    w.field_bool("available", b.level is .Some(_) && !old)
+    if stale is .Some(last_known) { w.field_bool("last_known", last_known) }
+    w.end_object()
 }
 
 fn write_case(mut w: std.json.Writer, case: CaseShown) {
-    write_part(mut w, "case", .Some(case.level), case.charging && !case.stale, !case.stale)
-    w.field_bool("last_known", case.stale)
-    w.end_object()
+    write_part(mut w, Battery { part: .Case, level: .Some(case.level), charging: case.charging }, .Some(case.stale))
 }
 
 /// The battery report, with `case` filling in for the case when the report lacks it (it always
@@ -686,15 +701,14 @@ fn write_battery(mut w: std.json.Writer, battery: Vec<Battery>, case: Option<Cas
     w.begin_object()
     let listed = false
     for b in battery {
-        if b.part == "case" {
+        if b.part == .Case {
             listed = true
             if b.level is .None && case is .Some(shown) {
                 write_case(mut w, shown)
                 continue
             }
         }
-        write_part(mut w, b.part, b.level, b.charging, b.level is .Some(_))
-        w.end_object()
+        write_part(mut w, b, .None)
     }
     if !listed && case is .Some(shown) { write_case(mut w, shown) }
     w.end_object()
@@ -718,9 +732,9 @@ pub fn Session.write(s: Session, mut w: std.json.Writer, case: Option<CaseShown>
     w.key("ear")
     w.begin_object()
     if s.primary is .Some(primary) {
-        w.key(primary)
+        w.key(primary.name())
         s.ears.0.write(mut w)
-        w.key(if primary == "right" { "left" } else { "right" })
+        w.key(if primary == .Right { "left" } else { "right" })
         s.ears.1.write(mut w)
     }
     w.end_object()
