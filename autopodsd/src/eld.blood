@@ -90,7 +90,6 @@ fn Tree.read(t: Tree, mut b: Bits, data: [u8]) -> u32 fails { std.Malformed } {
 // ── Temporal noise shaping ───────────────────────────────────────────────────
 
 /// One filter along the spectrum.
-@derive(Copy)
 struct Filter {
     /// How many bands it covers, down from the last one's.
     bands: u64 = 0,
@@ -231,7 +230,7 @@ fn Decoder.read(mut d: Decoder, data: [u8], mut spectrum: [f64]) fails { std.Mal
         }
     }
 
-    let filters: [Filter; 3] = [Filter {}; 3]
+    let filters: [Filter; 3] = [Filter {}, Filter {}, Filter {}]
     if b.bit(data)? {
         let count = b.take(data, 2)?.to_u64()
         let fine = if count > 0 { b.bit(data)? } else { false }
