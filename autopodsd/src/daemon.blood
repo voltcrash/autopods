@@ -22,6 +22,9 @@ const LOCATE_S: u64 = 30
 /// A broadcast older than this no longer says how they are used. BlueZ often passes on only one
 /// every 10 seconds.
 const HEARD_FRESH: u64 = 25 * sys.SEC
+/// Being told to watch for the AirPods holds this long, so it ends by itself when the shell stops
+/// asking.
+const WATCH: u64 = 150 * sys.SEC
 /// The shortest wait of the loop, so nothing can make it spin.
 const MIN_WAIT_MS: u64 = 10
 const BLUEZ_TIMEOUT_MS: u64 = 5000
@@ -82,6 +85,8 @@ pub struct Daemon {
     locate_until: u64,
     /// When someone asked for that last, in seconds since 1970.
     located: i64,
+    /// Listen for them sparingly until then.
+    watch_until: u64,
     /// How they are used elsewhere, while someone asks.
     nearby: Option<Nearby>,
     aliases: alias.Aliases,
@@ -137,6 +142,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         paired: "",
         locate_until: 0,
         located: 0,
+        watch_until: 0,
         nearby: .None,
         aliases: alias.Aliases.new(),
         battery: provider.Provider.new(),
@@ -366,12 +372,12 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
 
 /// What to listen for. While the AirPods are connected, that is their case, and only while a bud is
 /// in it: only then do the broadcasts carry the case battery, as on Apple's devices. While they
-/// aren't, it is what they do elsewhere, and only while someone asks.
+/// aren't, it is what they do elsewhere, and only while someone asks or waits for them.
 fn Daemon.scan_target(mut d: Daemon, now: u64) -> Option<scan.Target> needs { std.sys.Env, std.sys.Fs } {
     let connected = d.session.connected()
     if connected || now >= d.locate_until { d.locate_until = 0 }
     let address = if connected { d.session.dev.address.clone() } else { d.paired.clone() }
-    if !connected && (d.locate_until == 0 || d.connecting || address.is_empty()) { return .None }
+    if !connected && ((d.locate_until == 0 && now >= d.watch_until) || d.connecting || address.is_empty()) { return .None }
     if d.case_for != address {
         // Other AirPods: forget what the last pair said.
         d.case_for = address.clone()
@@ -395,6 +401,7 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     let now = sys.now()
     let want = d.scan_target(now)
     let listening = want is .Some(_) && !d.session.connected()
+    d.scanner.sparing = listening && d.locate_until == 0
     d.scanner.sync(want, now)
     if !listening { d.scanner.heard = .None }
     let nearby: Option<Nearby> = .None
@@ -602,6 +609,11 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
                 d.located = wall()
                 d.scanner.restart()
             }
+            return control.finish(control.ok_writer(false), false)
+        },
+        "watch" => {
+            // Also while they are connected, for when they no longer are.
+            d.watch_until = sys.now() + WATCH
             return control.finish(control.ok_writer(false), false)
         },
         _ => (),

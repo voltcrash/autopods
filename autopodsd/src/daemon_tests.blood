@@ -665,6 +665,28 @@ test "locate tells what the AirPods do elsewhere" {
     }
 }
 
+test "watch listens sparingly, also after the AirPods leave" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        store.save_keys(audio.ADDR, ble.KEYS)
+        assert s.ask("watch") == "{\"ok\":true}" && s.d.watch_until <= sys.now() + WATCH
+        s.d.drop_session("")
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), paired()])?
+        s.d.work()
+        assert s.d.scanner.want is .Some(_) && s.d.scanner.sparing
+        // Someone wants to know now.
+        let _ = s.ask("locate")
+        s.d.work()
+        assert !s.d.scanner.sparing
+        s.d.locate_until = 0
+        s.d.watch_until = 0
+        s.d.work()
+        assert s.d.scanner.want is .None
+        s.end()?
+    }
+}
+
 test "a client gets one answer to one line" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?
