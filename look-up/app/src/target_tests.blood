@@ -1,0 +1,41 @@
+namespace target
+
+/// A line of text with the pointer at "^".
+fn at(marked: str) -> line.Line {
+    let place = marked.find("^") ?? 0
+    let text = "${marked[..place]}${marked[place + 1..]}"
+    let words: Vec<ocr.Word> = []
+    let starts: Vec<u64> = []
+    let from: u64 = 0
+    for w in text.split(" ") {
+        starts.push(from)
+        words.push(ocr.Word { text: w.clone(), x: from.to_f32() * 8.0, y: 0.0, w: w.len().to_f32() * 8.0, h: 12.0, line: 1 })
+        from += w.len() + 1
+    }
+    line.Line { words: move words, text, starts: move starts, at: place }
+}
+
+fn picked(marked: str, selection: str) -> str {
+    let l = at(marked)
+    let (from, to) = selected(l, selection) ?? return ""
+    l.text[from..to].clone()
+}
+
+test "a selection counts when the pointer is on it" {
+    assert picked("we saw a red ^panda today", "Red panda ") == "red panda"
+    assert picked("we saw a ^red panda today", "red panda") == "red panda"
+}
+
+test "a selection elsewhere doesn't count" {
+    assert picked("we ^saw a red panda", "red panda") == ""
+    assert picked("a red ^car", "red panda") == ""
+    assert picked("a ^car", "") == ""
+    assert picked("^red", "red panda and much more") == ""
+}
+
+test "words with hyphens fall apart when they have to" {
+    assert piece("cross-platform", 8) == (6, 14)
+    assert piece("cross-platform", 2) == (0, 5)
+    assert piece("O’Neill", 5) == (4, 9)
+    assert piece("word", 1) == (0, 4)
+}
