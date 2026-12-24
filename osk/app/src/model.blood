@@ -80,12 +80,11 @@ pub fn Model.press(mut m: Model, key: layout.Key) -> Outcome {
             .Stroke { code, mask: m.mask() }
         }
         .Function => {
+            // F1-F12 can do anything, and these two controls can move the focus.
+            if m.active(.Fn) || m.shortcut() || key.control == .Windows || key.control == .Launcher { m.suggest.reset() }
             if m.active(.Fn) {
-                m.suggest.reset()
                 .Stroke { code: key.code, mask: m.mask() }
             } else {
-                // These two can move the focus, and with it the cursor.
-                if key.control == .Windows || key.control == .Launcher { m.suggest.reset() }
                 .Control(key.control)
             }
         }
