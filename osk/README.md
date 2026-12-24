@@ -3,9 +3,50 @@
 An on-screen keyboard for Wayland, in [Blood](https://blood-lang.org/). It's
 pronounced "ox".
 
-It is being rewritten from a Noctalia plugin as an app of its own, so that it
-works on any desktop that can float a panel and offers a virtual keyboard. So
-far there is the part that types, and what the keys do.
+It looks and works like the macOS Accessibility Keyboard. It floats over your
+windows without taking focus from the app you are typing into, so a pointer is
+all it takes to type. It works on compositors with layer-shell and virtual
+keyboard support: Hyprland, niri, Sway, umbriel, river, labwc and most others
+based on wlroots. GNOME has neither.
+
+## Using it
+
+```sh
+osk          # show the keyboard
+osk hide     # hide it
+osk toggle   # either; bind this one to a key
+```
+
+- **Modifiers are sticky.** One click holds a modifier for the next key, a
+  second click keeps it down (blue), a third lets go.
+- **fn** turns the function row into F1-F12, the arrows into Home, End, Page Up
+  and Page Down, and delete into forward delete.
+- **Suggestions** above the keys finish the word you are typing. They come from
+  a fixed list of English words; nothing you type is learned or stored.
+- **Dwell clicking** (the clock) clicks whatever the pointer rests on.
+- **The function row** controls brightness, media, volume and more. It asks
+  Noctalia when that is running, and otherwise uses `brightnessctl`,
+  `playerctl`, `wpctl` and the like, whichever are installed.
+- **The power key** opens Lock, Sleep, Restart and Shut Down.
+- **The ⋯ button** changes the size, the position and the suggestions.
+
+The keys follow the US Mac layout, whatever layout your system uses. There is
+no touchscreen support yet.
+
+## Settings
+
+`~/.config/osk/config.toml`, read when the keyboard opens. The keyboard's own
+buttons save the first four.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `size` | `"medium"` | `small`, `medium`, `large` or `extra_large`. It shrinks to fit a small screen. |
+| `position` | `"top_right"` | `top_left`, `top_center`, `top_right`, `middle_left`, `center`, `middle_right`, `bottom_left`, `bottom_center` or `bottom_right` |
+| `suggestions` | `true` | |
+| `dwell` | `false` | Dwell clicking |
+| `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
+| `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
+| `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
 
 ## Building
 
@@ -17,6 +58,7 @@ fontconfig-devel`.
 
 ```sh
 ./setup.sh   # once, and after changing the Blood version
+./build.sh   # makes ./osk
 blood check app/src && blood lint app/src
 BLOOD_CC=$PWD/cc.sh blood test app/src
 ```
@@ -31,6 +73,9 @@ Each file has its tests next to it in `<name>_tests.blood`.
 
 | File | |
 | --- | --- |
+| `app/src/main.blood` | The commands, and opening the window |
+| `app/src/view.blood` | What the keyboard shows, and what clicks, hovering and time do |
+| `app/src/instance.blood` | Keeps to one keyboard, and finds it to hide it |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood` | Typing suggestions, and the words they come from |
