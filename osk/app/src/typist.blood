@@ -1,0 +1,216 @@
+/// Types keys through one Wayland virtual keyboard.
+///
+/// One keyboard with one keymap stays connected for as long as osk runs. So a key is sent as soon
+/// as it is clicked, and every app sees the same keycodes as on a real keyboard.
+namespace typist
+
+/// US ANSI, on the usual evdev keycodes. The compositor and the apps have these files; every
+/// xkeyboard-config install does.
+const KEYMAP: str = """
+    xkb_keymap {
+      xkb_keycodes { include "evdev+aliases(qwerty)" };
+      xkb_types { include "complete" };
+      xkb_compatibility { include "complete" };
+      xkb_symbols { include "pc+us+inet(evdev)" };
+    };
+    """
+
+pub const SHIFT: u32 = 1
+pub const CONTROL: u32 = 4
+pub const ALT: u32 = 8
+pub const SUPER: u32 = 64
+
+/// Some apps miss a key that is released in the instant it is pressed.
+const HOLD_MS: i64 = 2
+const TIMEOUT_MS: i32 = 2000
+
+const MANAGER: str = "zwp_virtual_keyboard_manager_v1"
+// Object ids. The compositor requires them to be created in order, without gaps.
+const DISPLAY_ID: u32 = 1
+const REGISTRY_ID: u32 = 2
+const GLOBALS_DONE_ID: u32 = 3
+const SEAT_ID: u32 = 4
+const MANAGER_ID: u32 = 5
+const KEYBOARD_ID: u32 = 6
+const KEYMAP_DONE_ID: u32 = 7
+
+@derive(Show)
+pub enum Problem {
+    /// The compositor can't be reached, or went away.
+    Io { code: i32 }
+    /// The compositor lacks what a virtual keyboard needs.
+    Missing { what: str }
+    /// The compositor refused a request.
+    Refused { why: str }
+}
+
+/// One event from the compositor.
+pub struct Event {
+    pub sender: u32,
+    pub opcode: u32,
+    pub body: std.bytes.Bytes,
+}
+
+/// A request to `target`.
+pub fn request(target: u32, opcode: u32, body: [u8]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(8 + body.len())
+    out.push_u32_le(target)
+    out.push_u32_le((8 + body.len()).to_u32() << 16 | opcode)
+    out.push_bytes(body)
+    out
+}
+
+pub fn words(values: [u32]) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(4 * values.len())
+    for v in values { out.push_u32_le(v) }
+    out
+}
+
+/// A string as Wayland sends it: its length with the NUL, the text, and padding to 4 bytes.
+pub fn push_text(mut out: std.bytes.Bytes, text: str) {
+    out.push_u32_le(text.len().to_u32() + 1)
+    out.push_str(text)
+    out.push_byte(0)
+    while out.len() % 4 != 0 { out.push_byte(0) }
+}
+
+/// The string at `at`, or nothing when the event is malformed.
+pub fn text_at(body: [u8], at: u64) -> Option<str> {
+    if at + 4 > body.len() { return .None }
+    let size = std.bytes.load_u32_le(body, at).to_u64()
+    if size == 0 || size > body.len() - at - 4 { return .None }
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(body[at + 4..at + 3 + size])
+    .Some(text.into_str() ?? return .None)
+}
+
+/// Takes the first whole event out of `unread`.
+pub fn take(mut unread: std.bytes.Bytes) -> Option<Event> fails { Problem } {
+    if unread.len() < 8 { return .None }
+    let header = std.bytes.load_u32_le(unread.view_of(), 4)
+    let size = (header >> 16).to_u64()
+    if size < 8 { fail Problem.Io { code: std.os.EPROTO } }
+    if unread.len() < size { return .None }
+    let body = std.bytes.Bytes.new()
+    body.push_bytes(unread.view_range(8, size))
+    let event = Event { sender: std.bytes.load_u32_le(unread.view_of(), 0), opcode: header & 0xffff, body }
+    unread.consume(size)
+    .Some(event)
+}
+
+pub struct Typist {
+    fd: i32,
+    unread: std.bytes.Bytes,
+    seat: Option<u32>,
+    manager: Option<u32>,
+}
+
+fn socket_path() -> str needs { std.sys.Env } {
+    let display = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0"
+    if display.starts_with("/") { return display }
+    "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? ""}/$display"
+}
+
+/// Adds a virtual keyboard to the session.
+pub fn Typist.open() -> Typist needs { sys.C, std.sys.Env, std.Unsafe } fails { Problem } {
+    let fd = try { sys.connect_unix(socket_path())? } catch { std.os.Errno { code } => fail Problem.Io { code } }
+    errdefer sys.close_fd(fd)
+    let t = Typist { fd, unread: std.bytes.Bytes.new(), seat: .None, manager: .None }
+    t.send(DISPLAY_ID, 1, words([REGISTRY_ID]).view_of())?
+    t.roundtrip(GLOBALS_DONE_ID)?
+    let seat = t.seat ?? fail Problem.Missing { what: "wl_seat" }
+    let manager = t.manager ?? fail Problem.Missing { what: MANAGER }
+    t.bind(seat, "wl_seat", SEAT_ID)?
+    t.bind(manager, MANAGER, MANAGER_ID)?
+    t.send(MANAGER_ID, 0, words([SEAT_ID, KEYBOARD_ID]).view_of())?
+    t.send_keymap()?
+    t.roundtrip(KEYMAP_DONE_ID)?
+    t
+}
+
+pub fn Typist.close(t: Typist) needs { sys.C } { sys.close_fd(t.fd) }
+
+fn Typist.send(t: Typist, target: u32, opcode: u32, body: [u8]) needs { sys.C } fails { Problem } {
+    try { sys.send_all(t.fd, request(target, opcode, body).view_of(), TIMEOUT_MS)? } catch {
+        std.os.Errno { code } => fail Problem.Io { code }
+    }
+}
+
+fn Typist.bind(t: Typist, name: u32, interface: str, id: u32) needs { sys.C } fails { Problem } {
+    let body = words([name])
+    push_text(mut body, interface)
+    body.push_u32_le(1)
+    body.push_u32_le(id)
+    t.send(REGISTRY_ID, 0, body.view_of())?
+}
+
+fn Typist.send_keymap(t: Typist) needs { sys.C, std.Unsafe } fails { Problem } {
+    let keymap = std.bytes.Bytes.new()
+    keymap.push_str(KEYMAP)
+    keymap.push_byte(0)
+    try {
+        let file = sys.memory_file(keymap.view_of())?
+        defer sys.close_fd(file)
+        // Format 1 is XKB text.
+        let body = words([1, keymap.len().to_u32()])
+        sys.send_with_file(t.fd, request(KEYBOARD_ID, 0, body.view_of()).view_of(), file)?
+    } catch { std.os.Errno { code } => fail Problem.Io { code } }
+}
+
+/// Reads what has arrived, without blocking.
+fn Typist.fill(mut t: Typist) needs { sys.C } fails { Problem } {
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        let n = try { sys.recv_now(t.fd, mut buf)? } catch {
+            std.os.Errno { code } => {
+                if code == std.os.EAGAIN { return }
+                if code == std.os.EINTR { continue }
+                fail Problem.Io { code }
+            }
+        }
+        if n == 0 { fail Problem.Io { code: std.os.ECONNRESET } }
+        t.unread.push_bytes(buf[..n])
+    }
+}
+
+/// Handles every event read so far. Returns whether the callback `awaited` was among them.
+fn Typist.handle(mut t: Typist, awaited: u32) -> bool fails { Problem } {
+    let done = false
+    while take(mut t.unread)? is .Some(event) {
+        if event.sender == awaited { done = true }
+        if event.sender == DISPLAY_ID && event.opcode == 0 {
+            fail Problem.Refused { why: text_at(event.body.view_of(), 8) ?? "no reason given" }
+        }
+        if event.sender == REGISTRY_ID && event.opcode == 0 && event.body.len() >= 8 {
+            let name = std.bytes.load_u32_le(event.body.view_of(), 0)
+            let interface = text_at(event.body.view_of(), 4) ?? ""
+            if interface == "wl_seat" && t.seat is .None { t.seat = .Some(name) }
+            if interface == MANAGER { t.manager = .Some(name) }
+        }
+    }
+    done
+}
+
+fn Typist.roundtrip(mut t: Typist, callback: u32) needs { sys.C } fails { Problem } {
+    t.send(DISPLAY_ID, 0, words([callback]).view_of())?
+    while !t.handle(callback)? {
+        try { sys.wait(t.fd, std.os.POLLIN, TIMEOUT_MS)? } catch { std.os.Errno { code } => fail Problem.Io { code } }
+        t.fill()?
+    }
+}
+
+fn Typist.key(t: Typist, code: u32, pressed: u32) needs { sys.C, std.sys.Clock } fails { Problem } {
+    let now = (std.sys.Clock.now() / 1_000_000 & 0xffff_ffff).to_u32()
+    t.send(KEYBOARD_ID, 1, words([now, code, pressed]).view_of())?
+}
+
+/// Presses and releases the evdev key `code` with the modifiers in `mask` held.
+pub fn Typist.stroke(mut t: Typist, code: u32, mask: u32) needs { sys.C, std.sys.Clock } fails { Problem } {
+    t.fill()?
+    let _ = t.handle(0)?
+    if mask != 0 { t.send(KEYBOARD_ID, 2, words([mask, 0, 0, 0]).view_of())? }
+    t.key(code, 1)?
+    std.sys.Clock.sleep(std.time.millis(HOLD_MS))
+    t.key(code, 0)?
+    if mask != 0 { t.send(KEYBOARD_ID, 2, words([0, 0, 0, 0]).view_of())? }
+}
