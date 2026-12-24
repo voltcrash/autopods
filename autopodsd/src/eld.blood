@@ -1,0 +1,414 @@
+/// Decodes the sound of the AirPods' microphone: AAC-ELD (ISO/IEC 14496-3), mono, 480 samples per
+/// unit, without any of its options. The AirPods play it at 64 kHz, though it is coded as 48 kHz.
+///
+/// After the decoder of Superwhisper Pods (https://github.com/superultrainc/pods, crates/aac).
+/// Copyright (c) 2026 SuperUltra, Inc., MIT License: see autopods/NOTICE.md.
+namespace eld
+
+/// Samples per unit.
+pub const UNIT: u64 = 480
+const HALF: u64 = 240
+
+/// The scale factor bands (Table 4.183): each starts where the last one ends.
+const BANDS: u64 = 35
+const EDGES: [u16; 36] = [
+    0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44, 48, 52, 56, 64, 72, 80, 88, 96, 108, 120, 132, 144, 156, 172, 188,
+    212, 240, 272, 304, 336, 368, 400, 432, 480,
+]
+
+// Codebooks other than the spectral ones, 1 to 11.
+const ZERO: u8 = 0
+const NOISE: u8 = 13
+/// The codebook whose largest value means that a longer number follows.
+const ESCAPE: u8 = 11
+const ESCAPED: u32 = 16
+
+/// The scale factor symbol for "as before".
+const SAME: i32 = 60
+/// The scale factor at which a value of 1 comes out as 2^-15, one step of 16-bit sound.
+const UNIT_GAIN: i32 = 160
+const MAX_SCALE: i32 = 255
+
+const TNS_BANDS: u64 = 31
+const TNS_ORDER: u64 = 12
+
+/// How the 240-point transform is split.
+const RADIXES: [u64; 4] = [4, 4, 3, 5]
+
+fn bad(b: Bits) -> std.Malformed { std.Malformed { at: b.at / 8 } }
+
+// ── Bits ─────────────────────────────────────────────────────────────────────
+
+/// Where reading has got to, in bits. The unit is passed along with it.
+@derive(Copy)
+struct Bits { at: u64 }
+
+fn Bits.bit(mut b: Bits, data: [u8]) -> bool fails { std.Malformed } {
+    if b.at / 8 >= data.len() { fail bad(b) }
+    let on = (data[b.at / 8] >> (7 - b.at % 8).to_u8()) & 1 != 0
+    b.at += 1
+    on
+}
+
+fn Bits.take(mut b: Bits, data: [u8], count: u32) -> u32 fails { std.Malformed } {
+    let out: u32 = 0
+    for _ in 0..count { out = (out << 1) | (if b.bit(data)? { 1 } else { 0 }) }
+    out
+}
+
+/// A code as a tree: the two children of every node. A leaf is its symbol with `LEAF` set.
+struct Tree { nodes: Vec<(u32, u32)> }
+
+const LEAF: u32 = 1 << 31
+
+fn Tree.new(codes: [u32]) -> Tree {
+    let nodes: Vec<(u32, u32)> = [(0, 0)]
+    for symbol in 0..codes.len() {
+        let len = codes[symbol] >> 20
+        let at: u64 = 0
+        for i in 1..=len {
+            let right = (codes[symbol] >> (len - i)) & 1 != 0
+            let next = if right { nodes[at].1 } else { nodes[at].0 }
+            if i == len {
+                next = LEAF | symbol.to_u32()
+            } else if next == 0 {
+                next = nodes.len().to_u32()
+                nodes.push((0, 0))
+            }
+            if right { nodes[at].1 = next } else { nodes[at].0 = next }
+            at = (next & ~LEAF).to_u64()
+        }
+    }
+    Tree { nodes }
+}
+
+fn Tree.read(t: Tree, mut b: Bits, data: [u8]) -> u32 fails { std.Malformed } {
+    let at: u32 = 0
+    loop {
+        let node = t.nodes[at.to_u64()]
+        at = if b.bit(data)? { node.1 } else { node.0 }
+        if at & LEAF != 0 { return at & ~LEAF }
+    }
+}
+
+// ── Temporal noise shaping ───────────────────────────────────────────────────
+
+/// One filter along the spectrum.
+@derive(Copy)
+struct Filter {
+    /// How many bands it covers, down from the last one's.
+    bands: u64 = 0,
+    order: u64 = 0,
+    downward: bool = false,
+    /// The filter itself, from its reflection coefficients.
+    lpc: [f64; 13] = [0.0; 13],
+}
+
+fn read_filter(mut b: Bits, data: [u8], fine: bool) -> Filter fails { std.Malformed } {
+    let f = Filter { bands: b.take(data, 6)?.to_u64(), order: b.take(data, 5)?.to_u64() }
+    if f.order > TNS_ORDER { fail bad(b) }
+    f.lpc[0] = 1.0
+    if f.order == 0 { return f }
+    f.downward = b.bit(data)?
+    let short = b.bit(data)?
+    let bits: u32 = (if fine { 4 } else { 3 }) - (if short { 1 } else { 0 })
+    let steps: f64 = if fine { 8.0 } else { 4.0 }
+    for m in 1..=f.order {
+        let raw = b.take(data, bits)?
+        let n = if raw >> (bits - 1) != 0 { (raw | (0xffff_ffffu32 << bits)).to_i32() } else { raw.to_i32() }
+        let r = std.f64.sin(n.to_f64() * std.f64.HALF_PI / (if n >= 0 { steps - 0.5 } else { steps + 0.5 }))
+        let last = f.lpc
+        for i in 1..m { f.lpc[i] = last[i] + r * last[m - i] }
+        f.lpc[m] = r
+    }
+    f
+}
+
+fn Filter.apply(f: Filter, mut spectrum: [f64], from: u64, to: u64) {
+    let past: [f64; 12] = [0.0; 12]
+    for step in 0..to - from {
+        let at = if f.downward { to - 1 - step } else { from + step }
+        let y = spectrum[at]
+        for i in 0..f.order { y -= f.lpc[i + 1] * past[i] }
+        for i in 1..f.order { past[f.order - i] = past[f.order - i - 1] }
+        past[0] = y
+        spectrum[at] = y
+    }
+}
+
+// ── The decoder ──────────────────────────────────────────────────────────────
+
+pub struct Decoder {
+    scales: Tree,
+    codes: Vec<Tree>,
+    /// n^(4/3) for the values that codes hold themselves.
+    powers: [f64; 17],
+    /// The 240th roots of 1.
+    roots: Vec<(f64, f64)>,
+    /// The turns before and after the transform.
+    turns: Vec<(f64, f64)>,
+    /// What the last units add to the next three.
+    overlap: Vec<f64>,
+    noise: u32,
+}
+
+pub fn Decoder.new() -> Decoder {
+    let powers: [f64; 17] = [0.0; 17]
+    for n in 0..17 { powers[n] = power(n.to_u32()) }
+    let roots: Vec<(f64, f64)> = []
+    let turns: Vec<(f64, f64)> = []
+    for i in 0..HALF {
+        let (s, c) = std.f64.sin_cos(std.f64.PI / 120.0 * i.to_f64())
+        roots.push((c, s))
+        let (s, c) = std.f64.sin_cos(std.f64.PI / 480.0 * (i.to_f64() + 0.125))
+        turns.push((c, s))
+    }
+    let overlap: Vec<f64> = []
+    for _ in 0..3 * UNIT { overlap.push(0.0) }
+    Decoder {
+        scales: Tree.new(SCALE_CODES),
+        codes: [
+            Tree.new(CODES_1), Tree.new(CODES_2), Tree.new(CODES_3), Tree.new(CODES_4), Tree.new(CODES_5),
+            Tree.new(CODES_6), Tree.new(CODES_7), Tree.new(CODES_8), Tree.new(CODES_9), Tree.new(CODES_10),
+            Tree.new(CODES_11),
+        ],
+        powers,
+        roots,
+        turns,
+        overlap,
+        noise: 0x1f2e_3d4c,
+    }
+}
+
+/// n^(4/3), which undoes how the values are rounded.
+fn power(n: u32) -> f64 { std.f64.pow(n.to_f64(), 4.0 / 3.0) }
+
+/// Forgets the sound so far, before one that doesn't follow on from it.
+pub fn Decoder.reset(mut d: Decoder) { for x in mut d.overlap { x = 0.0 } }
+
+/// Decodes the next unit into `out`, 480 samples between -1 and 1. A unit that makes no sense
+/// leaves the decoder as it was.
+pub fn Decoder.unit(mut d: Decoder, data: [u8], mut out: [f64]) fails { std.Malformed } {
+    let spectrum: [f64; 480] = [0.0; 480]
+    d.read(data, mut spectrum)?
+    d.synthesize(spectrum, mut out)
+}
+
+/// Stands in for a lost unit: what the last ones add to it, which fades out.
+pub fn Decoder.lost(mut d: Decoder, mut out: [f64]) {
+    let nothing: [f64; 480] = [0.0; 480]
+    d.synthesize(nothing, mut out)
+}
+
+/// Reads a unit's spectrum.
+fn Decoder.read(mut d: Decoder, data: [u8], mut spectrum: [f64]) fails { std.Malformed } {
+    let b = Bits { at: 0 }
+    let gain = b.take(data, 8)?.to_i32()
+    let bands = b.take(data, 6)?.to_u64()
+    if bands > BANDS { fail bad(b) }
+
+    // Which codebook each band uses, given for runs of bands.
+    let books: [u8; 35] = [ZERO; 35]
+    let band: u64 = 0
+    while band < bands {
+        let book = b.take(data, 4)?.to_u8()
+        let run: u64 = 0
+        loop {
+            let more = b.take(data, 5)?.to_u64()
+            run += more
+            if more != 31 { break }
+        }
+        if book == 12 || run == 0 || run > bands - band { fail bad(b) }
+        for i in band..band + run { books[i] = book }
+        band += run
+    }
+
+    // How loud each band is, given as the step from the last one of its kind.
+    let scales: [i32; 35] = [0; 35]
+    let level = gain
+    let noise = gain - 90
+    let first_noise = true
+    for i in 0..bands {
+        if books[i] == ZERO { continue }
+        if books[i] == NOISE && first_noise {
+            noise += b.take(data, 9)?.to_i32() - 256
+            first_noise = false
+            scales[i] = noise
+            continue
+        }
+        let step = d.scales.read(mut b, data)?.to_i32() - SAME
+        if books[i] == NOISE {
+            noise += step
+            scales[i] = noise
+        } else if books[i] <= ESCAPE {
+            level += step
+            if level < 0 || level > MAX_SCALE { fail bad(b) }
+            scales[i] = level
+        }
+    }
+
+    let filters: [Filter; 3] = [Filter {}; 3]
+    if b.bit(data)? {
+        let count = b.take(data, 2)?.to_u64()
+        let fine = if count > 0 { b.bit(data)? } else { false }
+        for i in 0..count { filters[i] = read_filter(mut b, data, fine)? }
+    }
+
+    let seed = d.noise
+    for i in 0..bands {
+        let from = EDGES[i].to_u64()
+        let to = EDGES[i + 1].to_u64()
+        if books[i] == NOISE {
+            fill_noise(mut spectrum[from..to], scales[i], mut seed)
+        } else if books[i] != ZERO && books[i] <= ESCAPE {
+            let scale = std.f64.exp2((scales[i] - UNIT_GAIN).to_f64() / 4.0)
+            d.read_band(mut b, data, books[i], scale, mut spectrum[from..to])?
+        }
+    }
+    d.noise = seed
+
+    let top = BANDS
+    for f in filters {
+        let bottom = top - std.num.min(top, f.bands)
+        let limit = std.num.min(bands, TNS_BANDS)
+        let from = EDGES[std.num.min(bottom, limit)].to_u64()
+        let to = EDGES[std.num.min(top, limit)].to_u64()
+        if f.order > 0 && from < to { f.apply(mut spectrum, from, to) }
+        top = bottom
+    }
+}
+
+/// Reads one band's values. Each code holds four of them, or two from codebook 5 on.
+fn Decoder.read_band(d: Decoder, mut b: Bits, data: [u8], book: u8, scale: f64, mut band: [f64]) fails { std.Malformed } {
+    let count: u64 = if book <= 4 { 4 } else { 2 }
+    // Some books hold the signs too, as an offset. For the others the signs follow the code.
+    let base: u32 = match book {
+        1 | 2 | 3 | 4 => 3,
+        5 | 6 => 9,
+        7 | 8 => 8,
+        9 | 10 => 13,
+        _ => 17,
+    }
+    let offset: i32 = match book {
+        1 | 2 => 1,
+        5 | 6 => 4,
+        _ => 0,
+    }
+    let at: u64 = 0
+    while at < band.len() {
+        let symbol = d.codes[book.to_u64() - 1].read(mut b, data)?
+        let values: [i32; 4] = [0; 4]
+        for i in 1..=count {
+            values[count - i] = (symbol % base).to_i32() - offset
+            symbol /= base
+        }
+        let negative: [bool; 4] = [false; 4]
+        for i in 0..count {
+            if values[i] < 0 {
+                negative[i] = true
+                values[i] = -values[i]
+            } else if offset == 0 && values[i] != 0 {
+                negative[i] = b.bit(data)?
+            }
+        }
+        for i in 0..count {
+            let n = values[i].to_u32()
+            if book == ESCAPE && n == ESCAPED { n = read_escape(mut b, data)? }
+            let x = (if n < 17 { d.powers[n.to_u64()] } else { power(n) }) * scale
+            band[at + i] = if negative[i] { -x } else { x }
+        }
+        at += count
+    }
+}
+
+/// A number too large for its code: ones that say how long it is, a zero, then the number.
+fn read_escape(mut b: Bits, data: [u8]) -> u32 fails { std.Malformed } {
+    let width: u32 = 4
+    while b.bit(data)? {
+        width += 1
+        if width > 12 { fail bad(b) }
+    }
+    (1u32 << width) | b.take(data, width)?
+}
+
+/// Fills a band that is only described as noise of some loudness.
+fn fill_noise(mut band: [f64], level: i32, mut seed: u32) {
+    let energy = 0.0
+    for x in mut band {
+        seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+        x = seed.to_i32().to_f64()
+        energy += x * x
+    }
+    if energy == 0.0 { return }
+    let scale = std.f64.exp2((std.num.clamp(level, -100, 155) - 60).to_f64() / 4.0) / std.f64.sqrt(energy)
+    for x in mut band { x *= scale }
+}
+
+// ── From the spectrum to sound ───────────────────────────────────────────────
+
+/// Turns a spectrum into the next 480 samples.
+fn Decoder.synthesize(mut d: Decoder, spectrum: [f64], mut out: [f64]) {
+    let wave: [f64; 480] = [0.0; 480]
+    d.transform(spectrum, mut wave)
+    // The transform's 1920 samples are the wave mirrored and repeated, under the window. They
+    // overlap the ones of the three units before.
+    for i in 0..UNIT {
+        let a = if i < 120 { -wave[119 - i] } else { -wave[i - 120] }
+        let c = if i < 120 { -wave[i + 360] } else { wave[599 - i] }
+        out[i] = d.overlap[i] + a * window(i)
+        d.overlap[i] = d.overlap[UNIT + i] + c * window(UNIT + i)
+        d.overlap[UNIT + i] = d.overlap[2 * UNIT + i] - a * window(2 * UNIT + i)
+        d.overlap[2 * UNIT + i] = -c * window(3 * UNIT + i)
+    }
+}
+
+fn window(i: u64) -> f64 { if i < 1800 { WINDOW[i].to_f64() } else { 0.0 } }
+
+/// The type 4 cosine transform: out[m] is the sum of x[k] cos(pi/480 (m + 1/2) (k + 1/2)), over 480.
+/// Done as a complex transform of half the size.
+fn Decoder.transform(d: Decoder, x: [f64], mut out: [f64]) {
+    let re: [f64; 240] = [0.0; 240]
+    let im: [f64; 240] = [0.0; 240]
+    for i in 0..HALF {
+        let (c, s) = d.turns[i]
+        let even = x[2 * i]
+        let odd = x[UNIT - 1 - 2 * i]
+        re[i] = even * c + odd * s
+        im[i] = even * s - odd * c
+    }
+    let stride: u64 = 1
+    for radix in RADIXES {
+        d.butterflies(mut re, mut im, radix, stride)
+        stride *= radix
+    }
+    for i in 0..HALF {
+        let (c, s) = d.turns[i]
+        out[2 * i] = (re[i] * c - im[i] * s) / 480.0
+        out[UNIT - 1 - 2 * i] = (re[i] * s + im[i] * c) / 480.0
+    }
+}
+
+/// One pass of the 240-point transform (Stockham's, so nothing needs reordering).
+fn Decoder.butterflies(d: Decoder, mut re: [f64; 240], mut im: [f64; 240], radix: u64, stride: u64) {
+    let from_re = re
+    let from_im = im
+    let groups = HALF / stride / radix
+    for k in 0..groups {
+        for u in 0..radix {
+            let (turn_re, turn_im) = d.roots[k * u * stride % HALF]
+            for j in 0..stride {
+                let sum_re = 0.0
+                let sum_im = 0.0
+                for t in 0..radix {
+                    let (c, s) = d.roots[u * t % radix * (HALF / radix)]
+                    let i = stride * (k + groups * t) + j
+                    sum_re += from_re[i] * c - from_im[i] * s
+                    sum_im += from_re[i] * s + from_im[i] * c
+                }
+                let to = stride * (radix * k + u) + j
+                re[to] = sum_re * turn_re - sum_im * turn_im
+                im[to] = sum_re * turn_im + sum_im * turn_re
+            }
+        }
+    }
+}

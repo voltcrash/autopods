@@ -1,0 +1,104 @@
+namespace eld
+
+/// Tones, noise and clicks, as libfdk-aac encodes them. Together they use every spectral codebook
+/// and noise shaping.
+const UNITS: [str; 4] = [
+    "7f7ed1085202ccdbd1d3e025516e11471e0dcede03d73b93aab73f019d9b67cf264e164bccbe7b25630e49c4dfeab5b45b37012e1ab68555a68600053c72c8f8c475fc5abdc69500",
+    "967e9484912218c61250dd53d6316b04118c9547e3362de7387e8d7a7e8de382442be524da913b76d01f08e8ffa3905132a02a1ea6492a1e559dfd0152bd4355f05b8d64b348ca4413c12219aae6302c64574d175a82f41150675a4e75ce0570cb30c5c92b56645c6aa1a7092a6c3a7ab1f23600",
+    "817c8cc8b28841601007fc32adc4287239ee34e2b32a9073a56bca6091712ee077191116e64d9f528c6a8b72d219099c848c1b73e47269011644be15bc40",
+    "927e9c8f711bb52b9ccec5002ad329c8328e2baa7c04e55f32dd3ce7d75062fcef54d9c6a44f0ed0308928e0c73a48f9c33c700e64fc52d7cfc2a789f283a35d780074814bdd918f008467f8ff79e89be50e18a2a7bf694fc428c12c351f14dc7a4ac26eafa3fc9f4aa262137a7318ca32ac00",
+]
+
+/// Every 24th sample that libfdk-aac decodes from them, from the 8th of each unit on.
+const HEARD: [i32; 80] = [
+    -128, 417, -404, 213, -158, 477, -1072, 1526, -1293, 104, 1849, -3929, 5590, -6370, 5900,
+    -4102, 1212, 2211, -5434, 7734, -8734, 7921, -4526, -944, 7994, -10960, 12508, -5799, -1402,
+    6679, -7814, 7303, -1628, -2590, 2983, -1314, 3756, 3686, -3070, 1531, -2312, -4, 5485, -1619,
+    7549, 3595, -1621, 1310, -7088, -5562, -5391, -6249, -1342, 1896, 6206, 8336, 6604, 3933,
+    -1082, -5493, -7430, -6444, -4227, -306, 2216, 3127, 7559, 6179, 822, 631, -977, -2186, 684,
+    33, 302, -90, -2605, 1894, 1051, -1706,
+]
+
+fn near(x: f64, y: f64, off: f64) -> bool { x - y < off && y - x < off }
+
+test "sounds the same as from another decoder" {
+    let d = Decoder.new()
+    let out: [f64; 480] = [0.0; 480]
+    for i in 0..UNITS.len() {
+        d.unit(std.text.from_hex(UNITS[i])?, mut out)?
+        for j in 0..20 { assert near(out[7 + 24 * j] * 32768.0, HEARD[20 * i + j].to_f64(), 2.0) }
+    }
+}
+
+test "the transform is the sum that defines it" {
+    let x: [f64; 480] = [0.0; 480]
+    let seed: u32 = 1
+    fill_noise(mut x, 60, mut seed)
+    let d = Decoder.new()
+    let out: [f64; 480] = [0.0; 480]
+    d.transform(x, mut out)
+    for m in 0..UNIT {
+        let sum = 0.0
+        for k in 0..UNIT { sum += x[k] * std.f64.cos(std.f64.PI / 480.0 * (m.to_f64() + 0.5) * (k.to_f64() + 0.5)) }
+        assert near(out[m], sum / 480.0, 1.0e-12)
+    }
+}
+
+test "a damaged unit is refused, and doesn't spoil the next ones" {
+    let good = Decoder.new()
+    let hurt = Decoder.new()
+    let a: [f64; 480] = [0.0; 480]
+    let b: [f64; 480] = [0.0; 480]
+    for unit in UNITS {
+        let data = std.text.from_hex(unit)?
+        // Cut short in the first half, it ends in the middle of something.
+        for end in 0..data.len() / 2 {
+            let refused = try { hurt.unit(data[..end], mut b)?; false } catch { std.Malformed { .. } => true }
+            assert refused
+        }
+        good.unit(data, mut a)?
+        hurt.unit(data, mut b)?
+        for i in 0..UNIT { assert a[i] == b[i] }
+    }
+}
+
+test "random bytes are never fatal" {
+    let d = Decoder.new()
+    let out: [f64; 480] = [0.0; 480]
+    let seed: u32 = 5
+    let understood: u64 = 0
+    for round in 0u64..3000 {
+        let data: [u8; 64] = [0; 64]
+        for b in mut data {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+            b = (seed >> 24).to_u8()
+        }
+        data[1] &= 0x1f // few enough bands
+        try {
+            d.unit(data[..1 + round % 64], mut out)?
+            understood += 1
+        } catch { std.Malformed { .. } => () }
+    }
+    assert understood > 0
+}
+
+test "noise bands are as loud as they say" {
+    let band: [f64; 48] = [0.0; 48]
+    let seed: u32 = 7
+    fill_noise(mut band, 20, mut seed)
+    let energy = 0.0
+    for x in band { energy += x * x }
+    assert near(energy, 1.0 / 1_048_576.0, 1.0e-12) // 2^((20 - 60) / 4), squared
+}
+
+test "after a lost unit the sound fades" {
+    let d = Decoder.new()
+    let out: [f64; 480] = [0.0; 480]
+    for unit in UNITS { d.unit(std.text.from_hex(unit)?, mut out)? }
+    for i in 0..4 {
+        d.lost(mut out)
+        let silent = true
+        for x in out { if x != 0.0 { silent = false } }
+        assert silent == (i == 3)
+    }
+}
