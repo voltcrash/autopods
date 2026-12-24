@@ -28,15 +28,16 @@ osk toggle   # either; bind this one to a key
   Noctalia when that is running, and otherwise uses `brightnessctl`,
   `playerctl`, `wpctl` and the like, whichever are installed.
 - **The power key** opens Lock, Sleep, Restart and Shut Down.
-- **The ⋯ button** changes the size, the position and the suggestions.
+- **The ⋯ button** opens the settings, right on the keyboard. They save as you
+  change them.
 
 The keys follow the US Mac layout, whatever layout your system uses. There is
 no touchscreen support yet.
 
 ## Settings
 
-`~/.config/osk/config.toml`, read when the keyboard opens. The keyboard's own
-buttons save the first four.
+Everything is in the ⋯ menu. It is kept in `~/.config/osk/config.toml`, which
+you can also edit; osk reads it when it opens.
 
 | Setting | Default | |
 | --- | --- | --- |
@@ -75,6 +76,7 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | --- | --- |
 | `app/src/main.blood` | The commands, and opening the window |
 | `app/src/view.blood` | What the keyboard shows, and what clicks, hovering and time do |
+| `app/src/settings.blood` | The settings page |
 | `app/src/instance.blood` | Keeps to one keyboard, and finds it to hide it |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
