@@ -62,9 +62,9 @@ const HAND_BUTTON: u32 = 2
 const HAND_FRAME: u32 = 4
 const LEFT_BUTTON: u32 = 0x110
 
-const FALLBACK_MS: i32 = 2500
+const FALLBACK_MS: u64 = 2500
 /// When the pointer hasn't come after this time, a button is held.
-const HELD_MS: i32 = 50
+const HELD_MS: u64 = 50
 
 /// Connects, and learns about the screens.
 pub fn Screens.open() -> Screens needs { sys.C, std.sys.Env } fails { wire.Problem } {
@@ -117,7 +117,7 @@ fn Screens.spot(s: Screens, output: u64, x: f32, y: f32) -> Spot {
 /// Where the pointer is. Some compositors tell, when the graphics hardware draws the pointer. From
 /// the others it is found out with a window that can't be seen, which the pointer enters. It stays
 /// until `close`, and hides the pointer, which would be in the way in a picture.
-pub fn Screens.pointer(mut s: Screens) -> Spot needs { sys.C, std.Unsafe } fails { wire.Problem } {
+pub fn Screens.pointer(mut s: Screens) -> Spot needs { sys.C, std.Unsafe, std.sys.Clock } fails { wire.Problem } {
     let seat = s.wire.bind_first("wl_seat")?
     let pointer = s.wire.id()
     s.wire.send(seat, SEAT_POINTER, [pointer])?
@@ -158,7 +158,7 @@ fn Screens.told(mut s: Screens, pointer: u32) -> Option<Spot> needs { sys.C } fa
 }
 
 /// Covers every screen with a window that can't be seen, until the pointer enters one.
-fn Screens.felt(mut s: Screens, seat: u32, pointer: u32) -> Spot needs { sys.C, std.Unsafe } fails { wire.Problem } {
+fn Screens.felt(mut s: Screens, seat: u32, pointer: u32) -> Spot needs { sys.C, std.Unsafe, std.sys.Clock } fails { wire.Problem } {
     let compositor = s.wire.bind_first("wl_compositor")?
     let shm = s.wire.bind_first(SHM)?
     let layers = s.wire.bind_first("zwlr_layer_shell_v1")?
@@ -178,7 +178,8 @@ fn Screens.felt(mut s: Screens, seat: u32, pointer: u32) -> Spot needs { sys.C, 
         surfaces.push(surface)
         covers.push(cover)
     }
-    let left = FALLBACK_MS
+    let start = std.sys.Clock.now()
+    let held = false
     loop {
         while s.wire.next()? is .Some(e) {
             for i in 0..covers.len() {
@@ -192,10 +193,13 @@ fn Screens.felt(mut s: Screens, seat: u32, pointer: u32) -> Spot needs { sys.C, 
                 }
             }
         }
-        if left <= 0 { fail wire.Problem.Missing { what: "a pointer on the screen" } }
-        if s.wire.wait_briefly(HELD_MS)? { continue }
-        if left == FALLBACK_MS { s.let_go(seat)? }
-        left -= HELD_MS
+        let waited = (std.sys.Clock.now() - start) / 1_000_000
+        if waited >= FALLBACK_MS { fail wire.Problem.Missing { what: "a pointer on the screen" } }
+        if waited >= HELD_MS && !held {
+            held = true
+            s.let_go(seat)?
+        }
+        let _ = s.wire.wait_briefly(HELD_MS.to_i32())?
     }
 }
 
