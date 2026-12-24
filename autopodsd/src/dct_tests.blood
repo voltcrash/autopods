@@ -1,0 +1,21 @@
+namespace dct
+
+test "is the sum that defines it" {
+    let transforms: Vec<Transform> = [Transform.new([4, 4, 3, 5]), Transform.new([4, 4, 2, 3, 5]), Transform.new([4, 3, 5])]
+    for t in mut transforms {
+        let x: Vec<f64> = []
+        let out: Vec<f64> = []
+        let seed: u32 = 1
+        for _ in 0..t.size {
+            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+            x.push(seed.to_i32().to_f64() / 2147483648.0)
+            out.push(0.0)
+        }
+        t.run(x.view_of(), mut out)
+        for m in 0..t.size {
+            let sum = 0.0
+            for k in 0..t.size { sum += x[k] * std.f64.cos(std.f64.PI / t.size.to_f64() * (m.to_f64() + 0.5) * (k.to_f64() + 0.5)) }
+            assert out[m] - sum < 1.0e-9 && sum - out[m] < 1.0e-9
+        }
+    }
+}

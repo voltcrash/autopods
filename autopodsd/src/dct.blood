@@ -1,0 +1,91 @@
+/// The type 4 cosine transform, which both microphone decoders turn a spectrum into sound with.
+namespace dct
+
+pub struct Transform {
+    /// How many values it takes, and how a complex transform of half as many is split.
+    size: u64,
+    radixes: Vec<u64>,
+    /// The roots of 1.
+    roots: Vec<(f64, f64)>,
+    /// The turns before and after the transform.
+    turns: Vec<(f64, f64)>,
+    re: Vec<f64>,
+    im: Vec<f64>,
+    from_re: Vec<f64>,
+    from_im: Vec<f64>,
+}
+
+/// One for twice as many values as the product of `radixes`.
+pub fn Transform.new(radixes: [u64]) -> Transform {
+    let half: u64 = 1
+    for radix in radixes { half *= radix }
+    let roots: Vec<(f64, f64)> = []
+    let turns: Vec<(f64, f64)> = []
+    let zeros: Vec<f64> = []
+    for i in 0..half {
+        let (s, c) = std.f64.sin_cos(2.0 * std.f64.PI / half.to_f64() * i.to_f64())
+        roots.push((c, s))
+        let (s, c) = std.f64.sin_cos(std.f64.PI / (2 * half).to_f64() * (i.to_f64() + 0.125))
+        turns.push((c, s))
+        zeros.push(0.0)
+    }
+    Transform {
+        size: 2 * half,
+        radixes: radixes.to_vec(),
+        roots,
+        turns,
+        re: zeros.clone(),
+        im: zeros.clone(),
+        from_re: zeros.clone(),
+        from_im: zeros,
+    }
+}
+
+/// out[m] is the sum of x[k] cos(pi/size (m + 1/2) (k + 1/2)).
+pub fn Transform.run(mut t: Transform, x: [f64], mut out: [f64]) {
+    for i in 0..t.size / 2 {
+        let (c, s) = t.turns[i]
+        let even = x[2 * i]
+        let odd = x[t.size - 1 - 2 * i]
+        t.re[i] = even * c + odd * s
+        t.im[i] = even * s - odd * c
+    }
+    let stride: u64 = 1
+    for i in 0..t.radixes.len() {
+        t.butterflies(t.radixes[i], stride)
+        stride *= t.radixes[i]
+    }
+    for i in 0..t.size / 2 {
+        let (c, s) = t.turns[i]
+        out[2 * i] = t.re[i] * c - t.im[i] * s
+        out[t.size - 1 - 2 * i] = t.re[i] * s + t.im[i] * c
+    }
+}
+
+/// One pass of the complex transform (Stockham's, so nothing needs reordering).
+fn Transform.butterflies(mut t: Transform, radix: u64, stride: u64) {
+    let half = t.size / 2
+    let groups = half / stride / radix
+    for i in 0..half {
+        t.from_re[i] = t.re[i]
+        t.from_im[i] = t.im[i]
+    }
+    for k in 0..groups {
+        for u in 0..radix {
+            let (turn_re, turn_im) = t.roots[k * u * stride % half]
+            for j in 0..stride {
+                let sum_re = 0.0
+                let sum_im = 0.0
+                for n in 0..radix {
+                    let (c, s) = t.roots[u * n % radix * (half / radix)]
+                    let i = stride * (k + groups * n) + j
+                    sum_re += t.from_re[i] * c - t.from_im[i] * s
+                    sum_im += t.from_re[i] * s + t.from_im[i] * c
+                }
+                let to = stride * (radix * k + u) + j
+                t.re[to] = sum_re * turn_re - sum_im * turn_im
+                t.im[to] = sum_re * turn_im + sum_im * turn_re
+            }
+        }
+    }
+}
