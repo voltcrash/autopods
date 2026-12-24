@@ -104,7 +104,8 @@ pub struct Microphone {
     broken_off: u64,
     /// Until when the end of dictation may take, or 0.
     ending: u64,
-    decoder: eld.Decoder,
+    /// Only while the sound comes: it takes more memory than the rest of the helper.
+    decoder: Option<eld.Decoder>,
     /// The time stamp the next unit should have.
     next: Option<u32>,
     /// How much of it came since the microphone went on, and how much was lost on the way, in half
@@ -133,7 +134,7 @@ pub fn Microphone.new() -> Microphone {
         dictating: false,
         broken_off: 0,
         ending: 0,
-        decoder: eld.Decoder.new(),
+        decoder: .None,
         next: .None,
         heard: 0,
         lost: 0,
@@ -234,6 +235,7 @@ pub fn Microphone.stop(mut m: Microphone, fd: i32, now: u64) needs { sys.C, std.
     if m.lost > 0 { util.log("${m.lost / 2} ms of ${(m.heard + m.lost) / 2000} s from the microphone got lost") }
     m.heard = 0
     m.lost = 0
+    m.decoder = .None
     m.phase = .Off
 }
 
@@ -370,7 +372,7 @@ fn Microphone.sounds(mut m: Microphone, dictated: bool, now: u64) -> bool {
         .Starting { .. } => {
             m.phase = .On
             m.since = now
-            m.decoder.reset()
+            m.decoder = .None
         },
         _ => return false,
     }
@@ -405,6 +407,7 @@ fn Microphone.write(m: Microphone, pcm: std.bytes.Bytes) needs { sys.C } { if m.
 /// The samples of a sound packet, 16 bits each.
 fn Microphone.decode(mut m: Microphone, packet: [u8]) -> std.bytes.Bytes {
     let out = std.bytes.Bytes.new()
+    let decoder = std.mem.take(mut m.decoder) ?? eld.Decoder.new()
     let samples: [f64; 480] = [0.0; 480]
     let at = UNITS_AT
     while at + UNIT_HEAD <= packet.len() {
@@ -415,18 +418,19 @@ fn Microphone.decode(mut m: Microphone, packet: [u8]) -> std.bytes.Bytes {
         if m.next is .Some(next) {
             let lost = stamp.wrapping_sub(next) / STAMP
             if lost < 1 << 16 { m.lost += lost.to_u64() * UNIT_LASTS }
-            if lost > MAX_LOST { m.decoder.reset() } else {
+            if lost > MAX_LOST { decoder = eld.Decoder.new() } else {
                 for _ in 0..lost {
-                    m.decoder.lost(mut samples)
+                    decoder.lost(mut samples)
                     push(mut out, samples)
                 }
             }
         }
         m.next = .Some(stamp.wrapping_add(STAMP))
         m.heard += UNIT_LASTS
-        m.decoder.unit(packet[from..at], mut samples) ?? m.decoder.lost(mut samples)
+        decoder.unit(packet[from..at], mut samples) ?? decoder.lost(mut samples)
         push(mut out, samples)
     }
+    m.decoder = .Some(decoder)
     out
 }
 

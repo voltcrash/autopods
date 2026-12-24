@@ -169,7 +169,7 @@ pub fn Dictation.quiet(mut d: Dictation) {
 
 test "finds the pauses" {
     let d = prepared(-1)
-    d.reset()
+    d.forget()
     // Loud, quiet, loud, then a pause that isn't as quiet as before.
     let seen: Vec<bool> = []
     for (frames, size) in [(100u64, 0.1f64), (50, 0.001), (100, 0.1), (30, 0.0012), (10, 0.1)] {

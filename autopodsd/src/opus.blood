@@ -732,18 +732,6 @@ pub fn Decoder.new() -> Decoder {
     }
 }
 
-/// Forgets the sound so far, before one that doesn't follow on from it.
-pub fn Decoder.reset(mut d: Decoder) {
-    d.loud = [0.0; 17]
-    d.before = [QUIET; 17]
-    d.earlier = [QUIET; 17]
-    d.seed = 0
-    d.overlap = [0.0; 120]
-    for x in mut d.sound { x = 0.0 }
-    d.pitch = Pitch {}
-    d.level = 0.0
-}
-
 /// Decodes the next packet into `out`, 960 samples between -1 and 1. A packet of another kind leaves
 /// the decoder as it was.
 pub fn Decoder.packet(mut d: Decoder, data: [u8], mut out: [f64]) fails { std.Malformed } {

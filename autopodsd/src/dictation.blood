@@ -99,7 +99,8 @@ pub struct Dictation {
     due: u64,
     /// The handle of each part, or 0.
     handles: [u16; 6],
-    decoder: opus.Decoder,
+    /// Only during a recording: it takes more memory than the rest of the helper.
+    decoder: Option<opus.Decoder>,
     /// The number the next frame should have.
     next: Option<u16>,
     /// How many frames came since the start, and when the first one was due if the last one came on
@@ -121,7 +122,7 @@ pub fn Dictation.new() -> Dictation {
         stage: .New,
         due: 0,
         handles: [0; 6],
-        decoder: opus.Decoder.new(),
+        decoder: .None,
         next: .None,
         count: 0,
         due_first: 0,
@@ -274,10 +275,14 @@ fn Dictation.prepare(mut d: Dictation, packet: [u8]) needs { sys.C, std.sys.Stdi
 pub fn Dictation.start(mut d: Dictation) needs { sys.C } {
     d.next = .None
     d.count = 0
+    d.forget()
     d.send(TELL, d.handles[START], b"\x01\x00") ?? () // a lost connection shows on the next read
 }
 
-pub fn Dictation.stop(d: Dictation) needs { sys.C } { d.send(TELL, d.handles[STOP], b"\x01\x00\x00") ?? () }
+pub fn Dictation.stop(mut d: Dictation) needs { sys.C } {
+    d.decoder = .None
+    d.send(TELL, d.handles[STOP], b"\x01\x00\x00") ?? ()
+}
 
 /// What a packet says once everything is ready.
 fn Dictation.read(d: Dictation, packet: [u8]) -> News {
@@ -323,6 +328,7 @@ fn Dictation.measure(mut d: Dictation, samples: [f64; 960]) {
 /// Adds the samples of a sound packet to `out`, at 64 kHz, unless they are from before the start.
 /// Returns how many frames it had, and how many got lost before them.
 pub fn Dictation.decode(mut d: Dictation, packet: [u8], mut out: Vec<f64>, now: u64) -> (u64, u64) {
+    let decoder = std.mem.take(mut d.decoder) ?? opus.Decoder.new()
     let samples: [f64; 960] = [0.0; 960]
     let heard: u64 = 0
     let gone: u64 = 0
@@ -332,28 +338,32 @@ pub fn Dictation.decode(mut d: Dictation, packet: [u8], mut out: Vec<f64>, now: 
         let from = at + FRAME_HEAD
         at = from + packet[at + 4].to_u64()
         if at > packet.len() { break }
-        let lost: u16 = 0
-        if d.next is .Some(next) { lost = number.wrapping_sub(next) } else { d.reset() }
+        let lost = if d.next is .Some(next) { number.wrapping_sub(next) } else { 0 }
         if lost >= 1 << 15 { continue } // it came before
         gone += lost.to_u64()
-        if lost > MAX_LOST { d.reset() } else {
+        if lost > MAX_LOST {
+            d.forget()
+            decoder = opus.Decoder.new()
+        } else {
             for _ in 0..lost {
-                d.decoder.lost(mut samples)
+                decoder.lost(mut samples)
                 d.push(samples, mut out)
             }
         }
         d.next = .Some(number.wrapping_add(1))
         heard += 1
-        d.decoder.packet(packet[from..at], mut samples) ?? d.decoder.lost(mut samples)
+        decoder.packet(packet[from..at], mut samples) ?? decoder.lost(mut samples)
         d.measure(samples)
         d.push(samples, mut out)
     }
+    d.decoder = .Some(decoder)
     if !d.on_time(heard + gone, now) { out.clear() }
     (heard, gone)
 }
 
-fn Dictation.reset(mut d: Dictation) {
-    d.decoder.reset()
+/// Forgets the sound so far, before one that doesn't follow on from it.
+fn Dictation.forget(mut d: Dictation) {
+    d.decoder = .None
     d.past = [0.0; 7]
     d.levels = [1.0e9; 15]
     d.floor = 1.0e9
