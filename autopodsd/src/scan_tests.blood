@@ -159,6 +159,8 @@ test "a refused scan is tried again" {
         s.read(NOW)
         assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: could not scan for the AirPods' broadcasts: Resource Not Ready\n"
         assert s.next_deadline(NOW + 99 * sys.SEC) == NOW + RETRY
+        s.failed("Resource Not Ready")
+        assert std.sys.Stdio.Capture.stderr_text()?.count("\n") == 1 // the same again is no news
         far.close()
         s.read(NOW)
         assert std.sys.Stdio.Capture.stderr_text()?.contains("broadcast scanner: ")

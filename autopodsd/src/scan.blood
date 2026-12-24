@@ -51,6 +51,8 @@ pub struct Scanner {
     adapter: str,
     announced: bool,
     next_start: u64,
+    /// Why scanning failed last, so that it is logged once.
+    failure: str,
 }
 
 pub fn Scanner.new() -> Scanner {
@@ -63,6 +65,7 @@ pub fn Scanner.new() -> Scanner {
         adapter: "",
         announced: false,
         next_start: 0,
+        failure: "",
     }
 }
 
@@ -116,7 +119,8 @@ pub fn Scanner.stop(mut s: Scanner) needs { sys.C } {
 
 fn Scanner.failed(mut s: Scanner, text: str) needs { std.sys.Stdio } {
     s.step = .Idle
-    util.log("could not scan for the AirPods' broadcasts: $text")
+    if text != s.failure { util.log("could not scan for the AirPods' broadcasts: $text") }
+    s.failure = text.clone()
 }
 
 fn call(adapter: str, member: str) -> dbus.Message { dbus.Message.call(bluez.NAME, adapter, bluez.ADAPTER, member) }
@@ -159,6 +163,7 @@ fn Scanner.on_answer(mut s: Scanner, a: requests.Answer, now: u64) needs { sys.C
         _ => {
             if !s.announced { util.log("scanning for the AirPods' broadcasts") }
             s.announced = true
+            s.failure = ""
             s.step = .Idle
             s.next_start = now + RESCAN
         },
