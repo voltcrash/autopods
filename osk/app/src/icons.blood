@@ -1,0 +1,50 @@
+/// The icons, as strokes on a 24 by 24 grid, after Tabler Icons (MIT, Paweł Kuna).
+///
+/// A path is a list of commands: `M x y` moves, `L x y` draws a line, `Q cx cy x y` a curve,
+/// `R cx cy r a b` an arc from `a` to `b` degrees, and `T` with three points a filled triangle.
+namespace icons
+
+pub const CLOSE: str = "M 6 6 L 18 18 M 18 6 L 6 18"
+pub const CLOCK: str = "R 12 12 9 0 360 M 12 7 L 12 12 L 15 15"
+pub const DOTS: str = "R 5 12 0.6 0 360 R 12 12 0.6 0 360 R 19 12 0.6 0 360"
+pub const POWER: str = "R 12 11.92 7.75 -49.8 229.8 M 12 4 L 12 12"
+pub const BACKSPACE: str = "M 9 6 L 20 6 Q 21 6 21 7 L 21 17 Q 21 18 20 18 L 9 18 L 4 13 Q 3.2 12 4 11 L 9 6 M 12 10 L 16 14 M 16 10 L 12 14"
+pub const TAB: str = "M 4 12 L 14 12 M 10 8 L 14 12 L 10 16 M 20 4 L 20 20"
+pub const RETURN: str = "M 18 6 L 18 12 Q 18 15 15 15 L 5 15 M 9 11 L 5 15 L 9 19"
+pub const SHIFT: str = "M 9 20 L 9 12 L 5.4 12 Q 3.6 11.6 4.7 10.3 L 11.3 3.7 Q 12 3 12.7 3.7 L 19.3 10.3 Q 20.4 11.6 18.6 12 L 15 12 L 15 20 Q 15 21 14 21 L 10 21 Q 9 21 9 20"
+pub const CAPS: str = "M 9 12 L 5.4 12 Q 3.6 11.6 4.7 10.3 L 11.3 3.7 Q 12 3 12.7 3.7 L 19.3 10.3 Q 20.4 11.6 18.6 12 L 15 12 L 15 17 L 9 17 L 9 12 M 9 21 L 15 21"
+pub const CONTROL: str = "M 6 15 L 12 9 L 18 15"
+pub const OPTION: str = "M 4 5 L 9 5 L 15 19 L 20 19 M 14 5 L 20 5"
+pub const COMMAND: str = "R 7 7 2 90 360 R 17 7 2 180 450 R 7 17 2 0 270 R 17 17 2 -90 180 M 9 7 L 9 17 M 15 7 L 15 17 M 7 9 L 17 9 M 7 15 L 17 15"
+pub const LEFT: str = "T 14 7 14 17 9 12 M 14 7 L 14 17 L 9 12 L 14 7"
+pub const RIGHT: str = "T 10 7 10 17 15 12 M 10 7 L 10 17 L 15 12 L 10 7"
+pub const UP: str = "T 7 14 17 14 12 9 M 7 14 L 17 14 L 12 9 L 7 14"
+pub const DOWN: str = "T 7 10 17 10 12 15 M 7 10 L 17 10 L 12 15 L 7 10"
+pub const BRIGHTNESS_DOWN: str = "R 12 12 3 0 360 M 12 5 L 12 5.4 M 17 7 L 16.7 7.3 M 19 12 L 18.6 12 M 17 17 L 16.7 16.7 M 12 19 L 12 18.6 M 7 17 L 7.3 16.7 M 5 12 L 5.4 12 M 7 7 L 7.3 7.3"
+pub const BRIGHTNESS_UP: str = "R 12 12 3 0 360 M 12 5 L 12 3 M 17 7 L 18.4 5.6 M 19 12 L 21 12 M 17 17 L 18.4 18.4 M 12 19 L 12 21 M 7 17 L 5.6 18.4 M 5 12 L 3 12 M 7 7 L 5.6 5.6"
+pub const WINDOWS: str = "M 4 4 L 10 4 L 10 10 L 4 10 L 4 4 M 14 4 L 20 4 L 20 10 L 14 10 L 14 4 M 4 14 L 10 14 L 10 20 L 4 20 L 4 14 M 14 14 L 20 14 L 20 20 L 14 20 L 14 14"
+pub const LAUNCHER: str = "M 4 4 L 10 4 L 10 10 L 4 10 L 4 4 M 4 14 L 10 14 L 10 20 L 4 20 L 4 14 M 14 14 L 20 14 L 20 20 L 14 20 L 14 14 M 14 7 L 20 7 M 17 4 L 17 10"
+pub const KEY_LIGHT_UP: str = "M 3 12 L 4 12 M 12 3 L 12 4 M 20 12 L 21 12 M 5.6 5.6 L 6.3 6.3 M 18.4 5.6 L 17.7 6.3 R 12 12 5 126.9 413.1 M 9 16 Q 10 17 10 18 L 10 19 Q 10 21 12 21 Q 14 21 14 19 L 14 18 Q 14 17 15 16 M 9.7 17 L 14.3 17"
+pub const KEY_LIGHT_DOWN: str = "M 3 3 L 21 21 M 3 12 L 4 12 M 12 3 L 12 4 M 20 12 L 21 12 M 5.6 5.6 L 6.3 6.3 M 18.4 5.6 L 17.7 6.3 R 12 12 5 126.9 413.1 M 9 16 Q 10 17 10 18 L 10 19 Q 10 21 12 21 Q 14 21 14 19 L 14 18 Q 14 17 15 16 M 9.7 17 L 14.3 17"
+pub const PREVIOUS: str = "M 21 5 L 21 19 L 13 12 L 21 5 M 11 5 L 11 19 L 3 12 L 11 5"
+pub const NEXT: str = "M 3 5 L 3 19 L 11 12 L 3 5 M 13 5 L 13 19 L 21 12 L 13 5"
+pub const PLAY: str = "M 7 4 L 7 20 L 20 12 L 7 4"
+pub const MUTE: str = "M 6 15 L 4 15 Q 3 15 3 14 L 3 10 Q 3 9 4 9 L 6 9 L 9.5 4.5 Q 11 3.6 11 5 L 11 19 Q 11 20.4 9.5 19.5 L 6 15 M 16 10 L 20 14 M 20 10 L 16 14"
+pub const VOLUME_DOWN: str = "M 6 15 L 4 15 Q 3 15 3 14 L 3 10 Q 3 9 4 9 L 6 9 L 9.5 4.5 Q 11 3.6 11 5 L 11 19 Q 11 20.4 9.5 19.5 L 6 15 R 12 12 5 -53.1 53.1"
+pub const VOLUME_UP: str = "M 6 15 L 4 15 Q 3 15 3 14 L 3 10 Q 3 9 4 9 L 6 9 L 9.5 4.5 Q 11 3.6 11 5 L 11 19 Q 11 20.4 9.5 19.5 L 6 15 R 12 12 5 -53.1 53.1 R 12 12 9 -51 51"
+
+/// The path as numbers: each command's letter, then its numbers. Empty when it can't be read.
+pub fn parse(path: str) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for word in path.split(" ") {
+        let first = word.byte(0)
+        if first >= 'A' && first <= 'Z' { out.push(first.to_f32()) }
+        else { out.push(std.num.parse_f32(word) ?? return []) }
+    }
+    out
+}
+
+/// How many numbers follow a command.
+pub fn arguments(command: u8) -> u64 {
+    match command { 'M' | 'L' => 2, 'Q' => 4, 'R' => 5, 'T' => 6, _ => 0 }
+}
