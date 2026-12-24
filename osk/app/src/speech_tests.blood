@@ -27,7 +27,13 @@ test "a voice can't add to the command" {
 }
 
 test "speeds and sample rates read well" {
+    assert speed_label(1.0) == "1×" && speed_label(1.25) == "1.25×" && speed_label(0.5) == "0.5×"
     assert speed(100, 1.0) == 2.0 && speed(-100, 2.0) == 1.0 && speed(100, 4.0) == 4.0
     assert sample_rate("{\"audio\": {\"sample_rate\": 16000}}") == 16000
     assert sample_rate("{}") == 22050
+}
+
+test "the voices are found in espeak-ng's list" {
+    let v = voices("Pty Language       Age/Gender VoiceName          File                 Other Languages\n 2  en-gb           --/M      English_(Great_Britain) gmw/en               (en 2)\n 3  en-uk           --/M      english-mb-en1     mb/mb-en1            (en-gb 3)\n 5  variant         --/M      Storm              !v/Storm\n")
+    assert v.len() == 1 && v[0].id == "gmw/en" && v[0].label == "English (Great Britain)"
 }
