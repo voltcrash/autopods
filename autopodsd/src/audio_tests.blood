@@ -229,13 +229,21 @@ test "a table keeps id order" {
     assert t.ids.view_of() == [1u32, 3, 9]
 }
 
+/// Why the command failed, or "".
+fn failure(program: str, args: [str]) -> str needs { std.sys.Process } {
+    try {
+        wpctl(program, args, "what")?
+        ""
+    } catch { e => e.why }
+}
+
 test "says why wpctl failed" {
     provide { std.sys.SystemProcess } {
-        assert wpctl("/bin/sh", ["-c", "exit 0"], "what") == ""
-        assert wpctl("/bin/sh", ["-c", "echo out; echo ' err ' >&2; exit 1"], "what") == "err"
-        assert wpctl("/bin/sh", ["-c", "echo out; exit 1"], "what") == "out"
-        assert wpctl("/bin/sh", ["-c", "exit 1"], "what") == "what"
-        assert wpctl("/nonexistent/wpctl", [], "what") == "wpctl failed: [Errno 2] No such file or directory"
+        assert failure("/bin/sh", ["-c", "exit 0"]) == ""
+        assert failure("/bin/sh", ["-c", "echo out; echo ' err ' >&2; exit 1"]) == "err"
+        assert failure("/bin/sh", ["-c", "echo out; exit 1"]) == "out"
+        assert failure("/bin/sh", ["-c", "exit 1"]) == "what"
+        assert failure("/nonexistent/wpctl", []) == "wpctl failed: [Errno 2] No such file or directory"
     }
 }
 

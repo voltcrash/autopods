@@ -165,34 +165,31 @@ pub fn Graph.profile_target(g: Graph, address: str, kind: str) -> Option<Target>
 
 // ── WirePlumber commands ─────────────────────────────────────────────────────
 
-/// Runs `wpctl`. Returns why it failed, or "".
-fn wpctl(program: str, args: [str], what: str) -> str needs { std.sys.Process } {
+/// Runs `wpctl`. `what` is what to say when it fails without a word.
+fn wpctl(program: str, args: [str], what: str) needs { std.sys.Process } fails { util.Refused } {
     let cmd = std.sys.command(program)
     for a in args { std.sys.arg(mut cmd, a) }
     cmd.timeout_ns = WPCTL_TIMEOUT
     let out = try { std.sys.Process.run_status(cmd)? } catch {
-        std.sys.IoError { kind } => {
-            return "wpctl failed: ${util.error_text(util.errno_of(kind))}"
-        }
+        std.sys.IoError { kind } => fail util.refuse("wpctl failed: ${util.error_text(util.errno_of(kind))}")
     }
-    if out.status is .Code { code } { if code == 0 { return "" } }
+    if out.status is .Code { code } { if code == 0 { return } }
     let said = util.strip(if out.stderr.is_empty() { out.stdout } else { out.stderr })
-    if said.is_empty() { what.clone() } else { said }
+    fail util.refuse(either(said, what))
 }
 
 /// Turns WirePlumber's switch to headset mode on recording off (on=true) or back on. Saved, so it
-/// survives a restart; applies to every headset. Returns why it failed, or "".
-pub fn set_keep_quality(program: str, on: bool) -> str needs { std.sys.Process } {
-    wpctl(program, ["settings", "--save", AUTOSWITCH_KEY, if on { "false" } else { "true" }], "wpctl failed")
+/// survives a restart; applies to every headset.
+pub fn set_keep_quality(program: str, on: bool) needs { std.sys.Process } fails { util.Refused } {
+    wpctl(program, ["settings", "--save", AUTOSWITCH_KEY, if on { "false" } else { "true" }], "wpctl failed")?
 }
 
-/// Returns why it failed, or "".
-pub fn set_profile(program: str, target: Target) -> str needs { std.sys.Process } {
-    wpctl(program, ["set-profile", "${target.device}", "${target.index}"], "wpctl set-profile failed")
+pub fn set_profile(program: str, target: Target) needs { std.sys.Process } fails { util.Refused } {
+    wpctl(program, ["set-profile", "${target.device}", "${target.index}"], "wpctl set-profile failed")?
 }
 
 /// Makes a node the default microphone, as someone does in the sound settings: WirePlumber goes back
-/// to it whenever it is there. Returns why it failed, or "".
-pub fn set_default(program: str, node: u32) -> str needs { std.sys.Process } {
-    wpctl(program, ["set-default", "$node"], "wpctl set-default failed")
+/// to it whenever it is there.
+pub fn set_default(program: str, node: u32) needs { std.sys.Process } fails { util.Refused } {
+    wpctl(program, ["set-default", "$node"], "wpctl set-default failed")?
 }

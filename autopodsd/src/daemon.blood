@@ -554,8 +554,7 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
     if d.mic_picked && own {
         if node is .Some(id) {
             d.mic_picked = false
-            let error = audio.set_default(d.wpctl, id)
-            if !error.is_empty() { util.log(error) }
+            try { audio.set_default(d.wpctl, id)? } catch { e => util.log(e.why) }
         }
     }
     let same = if d.audio is .Some(a) { a.microphone.failed == d.mic.failed() && a.microphone.music == d.mic.music() } else { true }
@@ -779,8 +778,7 @@ fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails {
     let .Some(target) = d.pipewire.graph.profile_target(d.session.dev.address, kind) else {
         fail util.refuse("The AirPods have no $kind profile in PipeWire")
     }
-    let error = audio.set_profile(d.wpctl, target)
-    if !error.is_empty() { fail util.refuse(error) }
+    audio.set_profile(d.wpctl, target)?
 }
 
 /// Picks the microphone that apps get.
@@ -788,8 +786,7 @@ fn Daemon.pick_mic(mut d: Daemon, use: str) needs { System } fails { util.Refuse
     if use == "airpods" && !mic.offered(d.session.dev.product) {
         fail util.refuse("These AirPods only have a microphone in headset mode")
     }
-    let error = audio.set_keep_quality(d.wpctl, use != "headset")
-    if !error.is_empty() { fail util.refuse(error) }
+    audio.set_keep_quality(d.wpctl, use != "headset")?
     d.session.use_own_mic(use == "airpods")
     d.mic_picked = use == "airpods"
     // With the switch off, WirePlumber no longer moves the AirPods back from headset mode by itself,
