@@ -76,7 +76,10 @@ pub fn Model.press(mut m: Model, key: layout.Key) -> Outcome {
         }
         .Named => {
             let code = if m.active(.Fn) && key.fn_code != 0 { key.fn_code } else { key.code }
-            if code == layout.BACKSPACE && !m.shortcut() { m.suggest.backspace() } else { m.suggest.reset() }
+            if m.shortcut() { m.suggest.reset() }
+            else if code == layout.SPACE { m.suggest.typed(' ') }
+            else if code == layout.BACKSPACE { m.suggest.backspace() }
+            else { m.suggest.reset() }
             .Stroke { code, mask: m.mask() }
         }
         .Function => {

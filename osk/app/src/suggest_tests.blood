@@ -94,3 +94,13 @@ test "long text drops its start" {
     let s = after("word ".repeat(100))
     assert s.before.len() <= REACH && !s.whole && s.before.starts_with("word")
 }
+
+test "typing goes on from what the field said" {
+    let s = inside("")
+    let typed = "how "
+    for i in 0..typed.len() {
+        s.typed(typed.byte(i))
+        assert s.before == typed[..i + 1]
+        assert !s.completions(6).is_empty()
+    }
+}
