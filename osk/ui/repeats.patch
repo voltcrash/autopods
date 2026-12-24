@@ -1,0 +1,80 @@
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -155,6 +155,10 @@
+     uint32_t              ptr_serial;
+     bool                  ptr_inside;
+     bool                  ptr_down;
++    // The last press that counted and the last release, as the device timed them.
++    uint32_t              press_ms, lift_ms;
++    double                press_x, press_y;
++    bool                  pressed_before, press_ignored;
+     struct wl_output     *wl_out[MAX_OUTPUTS];
+     int32_t               out_x[MAX_OUTPUTS];
+     int32_t               out_y[MAX_OUTPUTS];
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -566,13 +566,36 @@
+     s->ptr_y = wl_fixed_to_double(y) / us;
+     push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+ }
++// How soon after a press another one in the same place is the same press again, in ms.
++static _Atomic uint32_t g_repeat_ms;
++void ui_linux_ignore_repeats(uint32_t ms) { atomic_store_explicit(&g_repeat_ms, ms, memory_order_relaxed); }
++
++// Trackpads and touchscreens can report one press as two, and libinput only filters that for mice.
++// `t` is when the device saw it, so a slow frame doesn't make two presses look closer than they were.
++static bool press_repeats(LinuxShell *s, uint32_t t, double x, double y) {
++    const double near_pt = 16.0;
++    uint32_t ms = atomic_load_explicit(&g_repeat_ms, memory_order_relaxed);
++    bool here = s->pressed_before && fabs(x - s->press_x) < near_pt && fabs(y - s->press_y) < near_pt;
++    // After a long press, what counts is how soon it came back.
++    if (here && (t - s->press_ms < ms || t - s->lift_ms < ms / 2u)) return true;
++    s->pressed_before = true;
++    s->press_ms = t;
++    s->press_x = x;
++    s->press_y = y;
++    return false;
++}
+ // A press and a release carry the point they happened at, so the host can tell a click from a drag.
+ static void ptr_button(void *d, struct wl_pointer *p, uint32_t ser, uint32_t t, uint32_t button, uint32_t state) {
+-    (void)p; (void)t;
++    (void)p;
+     LinuxShell *s = d;
+     if (state == WL_POINTER_BUTTON_STATE_PRESSED) wl_clip_set_serial(s, ser);
+     if (button == 0x110u) {
+-        s->ptr_down = state == WL_POINTER_BUTTON_STATE_PRESSED;
++        bool pressed = state == WL_POINTER_BUTTON_STATE_PRESSED;
++        if (pressed) s->press_ignored = press_repeats(s, t, s->ptr_x, s->ptr_y);
++        else s->lift_ms = t;
++        // Together with its release.
++        if (s->press_ignored) return;
++        s->ptr_down = pressed;
+         push_point(s, s->ptr_down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+     }
+ }
+@@ -614,20 +637,22 @@
+     push_point(s, EV_MOVE, mods, -1.0, -1.0);
+ }
+ static void touch_down(void *d, struct wl_touch *t, uint32_t ser, uint32_t time, struct wl_surface *sf, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+-    (void)t; (void)time;
++    (void)t;
+     LinuxShell *s = d;
+     if (sf != s->wl_surf || !ui_shell_core_is_visible(&s->core)) return;
+     // Typing with two thumbs, the next finger often lands before the last one lifts.
+     touch_end(s, true);
+     wl_clip_set_serial(s, ser);
++    touch_to(s, x, y);
++    if (press_repeats(s, time, s->touch_x, s->touch_y)) return;
+     s->touching = true;
+     s->touch_id = id;
+-    touch_to(s, x, y);
+     push_point(s, EV_DOWN, xkb_mods(s->xkb_st), s->touch_x, s->touch_y);
+ }
+ static void touch_up(void *d, struct wl_touch *t, uint32_t ser, uint32_t time, int32_t id) {
+-    (void)t; (void)ser; (void)time;
++    (void)t; (void)ser;
+     LinuxShell *s = d;
++    s->lift_ms = time;
+     if (s->touching && id == s->touch_id) touch_end(s, true);
+ }
+ static void touch_motion(void *d, struct wl_touch *t, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
