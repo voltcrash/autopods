@@ -1,0 +1,33 @@
+namespace speech
+
+test "sentences end at punctuation before a space, and at line breaks" {
+    let s = split("Hello there.  It's 3.14, or \"fine!\" Really?!\nNew line\n\n  last")
+    assert s.len() == 5
+    assert s[0] == "Hello there." && s[1] == "It's 3.14, or \"fine!\"" && s[2] == "Really?!"
+    assert s[3] == "New line" && s[4] == "last"
+    assert split(" \n\t ").is_empty()
+}
+
+test "a long text is cut" {
+    let long = ""
+    for _ in 0..12000 { long.push("word ") }
+    let s = split(long)
+    let total: u64 = 0
+    for one in s {
+        assert one.len() <= 4000
+        total += one.len()
+    }
+    assert total > 19000 && total <= 20000
+}
+
+test "a voice can't add to the command" {
+    assert command(.Espeak, "", 1.0, 0) == "exec espeak-ng --stdin -s 175"
+    assert command(.Espeak, "a'; echo x", 2.0, 0) == "exec espeak-ng --stdin -s 350 -v 'a'\\''; echo x'"
+    assert command(.Espeak, "/voices/x.onnx", 1.0, 0) == "exec espeak-ng --stdin -s 175"
+}
+
+test "speeds and sample rates read well" {
+    assert speed(100, 1.0) == 2.0 && speed(-100, 2.0) == 1.0 && speed(100, 4.0) == 4.0
+    assert sample_rate("{\"audio\": {\"sample_rate\": 16000}}") == 16000
+    assert sample_rate("{}") == 22050
+}
