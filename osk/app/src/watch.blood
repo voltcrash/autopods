@@ -50,7 +50,7 @@ fn Watch.now(w: Watch) -> field.Field { if w.fields.is_empty() { .None } else { 
 
 /// Follows the fields while there is a use for it. Other input methods can work the rest of the time.
 fn Watch.follow(mut w: Watch) needs { view.System } {
-    let wanted = w.config.open_in_fields || w.config.read_fields && w.keyboard
+    let wanted = w.config.open_in_fields || w.config.reads() && w.keyboard
     if !wanted || w.failures > RETRIES {
         w.unfollow()
         return
@@ -67,7 +67,7 @@ fn Watch.follow(mut w: Watch) needs { view.System } {
 
 /// Tells the keyboard about the field, if there is news. Returns whether it has to try again.
 fn Watch.tell(mut w: Watch) -> bool needs { view.System } {
-    if !w.config.read_fields || !w.keyboard { return false }
+    if !w.config.reads() || !w.keyboard { return false }
     let now = w.now()
     if w.told is .Some(known) && known == now { return false }
     try { field.tell(now)? } catch { std.os.Errno { code } => return code == std.os.EAGAIN }

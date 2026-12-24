@@ -7,6 +7,8 @@ const MAX_SUGGESTIONS: u64 = 6
 const FLASH_MS: i64 = 60
 const DWELL_FRAME_MS: i64 = 33
 const SPEECH_CHECK_MS: i64 = 500
+/// Soon enough for the next word, and still nothing for the processor.
+const FIELD_CHECK_MS: i64 = 100
 
 @derive(Copy, Eq, Show)
 pub enum Menu { Closed, Power, Confirm(system.Session), Options, SpeechOptions }
@@ -42,6 +44,8 @@ pub enum Msg {
     Fade(u64)
     /// Looks whether something is being read aloud. Goes on all the time: other commands start it too.
     SpeechCheck
+    /// Looks whether the helper has said something about the text field.
+    FieldCheck
 }
 
 pub struct State {
@@ -50,6 +54,8 @@ pub struct State {
     pub config: config.Config
     pub typist: typist.Typist
     pub unit: f32
+    /// Where the helper tells about the text field, or -1.
+    pub mailbox: i32
     pub menu: Menu = .Closed
     hovered: Option<Action> = .None
     /// When the pointer came to rest on `hovered`, and whether that was a click already.
@@ -81,6 +87,11 @@ fn State.stroke(mut s: State, code: u32, mask: u32) needs { sys.C, std.sys.Clock
 
 fn run(command: str) needs { std.sys.Process, std.sys.Stdio } {
     try { system.run(command)? } catch { e => log("can't run a command: $e") }
+}
+
+/// Starts the helper over, with the settings as they are saved now.
+fn renew_helper() needs { std.sys.Process, std.sys.Stdio } {
+    try { system.osk("watch")? } catch { e => log("can't wait for the hot corner and text fields: $e") }
 }
 
 fn State.save(s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -140,7 +151,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         .HotCorner(where) => {
             s.config.hot_corner = where
             s.save()
-            try { system.osk("corner")? } catch { e => log("can't start the hot corner: $e") }
+            renew_helper()
         }
         .Step { number, up } => {
             s.config.step(number, up)
@@ -157,6 +168,8 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         .Suggestions => {
             s.config.suggestions = !s.config.suggestions
             s.model.suggest.turn(s.config.suggestions)
+            s.save()
+            renew_helper()
             s.reopen = true
         }
     }
@@ -254,6 +267,10 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             } else {
                 cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
             }
+        }
+        .FieldCheck => {
+            if field.told(s.mailbox) is .Some(f) { s.model.suggest.look(f) }
+            cmds.after(std.time.millis(FIELD_CHECK_MS), .FieldCheck)
         }
         .SpeechCheck => {
             // Right after a click it may not have started or stopped yet.

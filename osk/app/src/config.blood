@@ -80,6 +80,12 @@ pub fn Position.bottom(p: Position) -> bool { p == .BottomLeft || p == .BottomCe
 pub fn Position.left(p: Position) -> bool { p == .TopLeft || p == .MiddleLeft || p == .BottomLeft }
 pub fn Position.right(p: Position) -> bool { p == .TopRight || p == .MiddleRight || p == .BottomRight }
 
+/// Whether the keyboard has a use for the text in the field.
+pub fn Config.reads(c: Config) -> bool { c.suggestions && c.read_fields }
+
+/// Whether something has to wait while the keyboard is hidden, or tell it about text fields.
+pub fn Config.needs_helper(c: Config) -> bool { c.hot_corner != .Off || c.open_in_fields || c.reads() }
+
 /// The settings that are numbers, which the keyboard changes step by step.
 @derive(Copy, Eq, Show)
 pub enum Number { DwellTime, FadeAfter, FadedOpacity, SpeechRate }
