@@ -1,8 +1,9 @@
 namespace config
 
 test "settings are read, and bad ones keep their defaults" {
-    let c = parse("# mine\nsize = \"large\"  # big\nposition = \"center\"\nsuggestions = false\ndwell_ms = 50\nfade_seconds = soon\nnonsense\n")
+    let c = parse("# mine\nsize = \"large\"  # big\nposition = \"center\"\nsuggestions = false\ndwell_ms = 50\nfade_seconds = soon\nspeech_voice = \"gmw/en-US\"\nspeech_rate = -20\nnonsense\n")
     assert c.size == .Large && c.position == .Center && !c.suggestions
+    assert c.speech_voice == "gmw/en-US" && c.speech_rate == -20
     assert c.dwell_ms == 200 && c.fade_seconds == 10
     assert parse("size = \"huge\"") == Config {}
     assert parse("") == Config {}
