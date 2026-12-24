@@ -18,3 +18,5 @@ done
 chmod -R u+w pkg
 find pkg -name '*_tests.blood' -delete
 find pkg -name package.blood -exec sed -i -E '/^ *test_deps:/d; /marks: \[\.Test/d' {} +
+# The library has no touch support on Linux yet.
+git apply ui/touch.patch
