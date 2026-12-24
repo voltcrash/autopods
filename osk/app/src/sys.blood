@@ -22,6 +22,18 @@ pub extern service C {
     fn close(fd: i32) -> i32 = "close";
     fn open(@ptr path: [u8], flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open";
     fn fcntl(fd: i32, command: i32, @ptr mut lock: [u64]) -> i32 fails { std.os.Errno } = "fcntl";
+    fn bind(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "bind";
+    fn unlink(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "unlink";
+    fn lseek(fd: i32, offset: i64, from: i32) -> i64 fails { std.os.Errno } = "lseek";
+    fn fork() -> i32 fails { std.os.Errno } = "fork";
+    fn setpgid(pid: i32, group: i32) -> i32 = "setpgid";
+    fn getpid() -> i32 = "getpid";
+    fn getppid() -> i32 = "getppid";
+    fn prctl(option: i32, ...arg: u64) -> i32 = "prctl";
+    fn dup2(from: i32, to: i32) -> i32 = "dup2";
+    fn execv(program: std.ffi.CStr, @ptr args: [u64]) -> i32 = "execv";
+    fn exit_now(status: i32) = "_exit";
+    fn waitpid(pid: i32, @ptr mut status: [i32], options: i32) -> i32 = "waitpid";
     fn kill(pid: i32, signal: i32) -> i32 = "kill";
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
     fn free(block: std.ffi.MutPtr<u8>) = "free";
@@ -31,6 +43,9 @@ pub extern service C {
 pub const TIMED_OUT: i32 = -1
 
 const SOCK_STREAM: i32 = 1
+const SOCK_DGRAM: i32 = 2
+const PR_SET_PDEATHSIG: i32 = 1
+const WNOHANG: i32 = 1
 const MSG_DONTWAIT: i32 = 0x40
 const MFD_CLOEXEC: u32 = 1
 
@@ -50,13 +65,38 @@ pub fn wait(fd: i32, events: i16, timeout_ms: i32) needs { C } fails { std.os.Er
     }
 }
 
-/// A stream connected to the Unix socket at `path`.
-pub fn connect_unix(path: str) -> i32 needs { C } fails { std.os.Errno } {
+/// `struct sockaddr_un` for `path`.
+fn unix_address(path: str) -> std.bytes.Bytes fails { std.os.Errno } {
     if path.len() > 107 { fail std.os.Errno { code: std.os.EINVAL } }
     let addr = std.bytes.Bytes.with_capacity(110)
     addr.push_u16_le(std.os.AF_UNIX.to_u16())
     addr.push_str(path)
     addr.push_byte(0)
+    addr
+}
+
+/// Receives datagrams at `path`, in place of anything that was there.
+pub fn listen_datagrams(path: str) -> i32 needs { C } fails { std.os.Errno } {
+    let addr = unix_address(path)?
+    let _ = C.unlink(addr.view_of()[2..]) ?? 0
+    let fd = C.socket(std.os.AF_UNIX, SOCK_DGRAM | std.os.SOCK_CLOEXEC, 0)?
+    errdefer close_fd(fd)
+    C.bind(fd, addr.view_of(), addr.len().to_u32())?;
+    fd
+}
+
+/// Sends one datagram to the socket at `path`.
+pub fn send_datagram(path: str, text: str) needs { C } fails { std.os.Errno } {
+    let addr = unix_address(path)?
+    let fd = C.socket(std.os.AF_UNIX, SOCK_DGRAM | std.os.SOCK_CLOEXEC, 0)?
+    defer close_fd(fd)
+    C.connect(fd, addr.view_of(), addr.len().to_u32())?;
+    let _ = C.send(fd, text, std.os.MSG_NOSIGNAL)?
+}
+
+/// A stream connected to the Unix socket at `path`.
+pub fn connect_unix(path: str) -> i32 needs { C } fails { std.os.Errno } {
+    let addr = unix_address(path)?
     let fd = C.socket(std.os.AF_UNIX, SOCK_STREAM | std.os.SOCK_CLOEXEC, 0)?
     errdefer close_fd(fd)
     C.connect(fd, addr.view_of(), addr.len().to_u32())?;
@@ -111,4 +151,48 @@ pub fn send_with_file(fd: i32, data: [u8], carried: i32) needs { C, std.Unsafe }
     // struct msghdr: no address, one iovec, and the control message.
     let header: [u64; 7] = [0, 0, at, 1, at + 16, 24, 0]
     let _ = C.sendmsg(fd, header, std.os.MSG_NOSIGNAL)?
+}
+
+/// Runs a shell command in a process group of its own, with `text` as its standard input and
+/// nothing to see of its output. It ends when we do. Returns its process id.
+pub fn start_fed(command: str, text: str) -> i32 needs { C } fails { std.os.Errno } {
+    let input = memory_file(text)?
+    defer close_fd(input)
+    C.lseek(input, 0, 0)?;
+    let null = C.open(b"/dev/null\0", std.os.O_WRONLY | std.os.O_CLOEXEC, 0)?
+    defer close_fd(null)
+    provide { std.mem.Arena } {
+        // Between fork and exec nothing may be allocated, so everything is ready before.
+        let text_command = try { std.ffi.CStr.from_str(command)? } catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.EINVAL } }
+        let shell = std.ffi.cstr_static("/bin/sh")
+        let argv: [u64; 4] = [shell.as_ptr(), std.ffi.cstr_static("-c").as_ptr(), text_command.as_ptr(), 0]
+        let parent = C.getpid()
+        let pid = C.fork()?
+        if pid > 0 {
+            // Also done here, so that the group exists before anyone stops it.
+            let _ = C.setpgid(pid, pid)
+            return pid
+        }
+        let _ = C.setpgid(0, 0)
+        let _ = C.prctl(PR_SET_PDEATHSIG, std.os.SIGTERM.to_u64())
+        let _ = C.dup2(input, 0)
+        let _ = C.dup2(null, 1)
+        let _ = C.dup2(null, 2)
+        if C.getppid() == parent { let _ = C.execv(shell, argv) }
+        C.exit_now(127)
+        0
+    }
+}
+
+/// How a program we started ended, 0 when all went well, or nothing while it runs.
+pub fn ended(pid: i32) -> Option<i32> needs { C } {
+    let status: [i32; 1] = [0]
+    if C.waitpid(pid, mut status, WNOHANG) == 0 { .None } else { .Some(status[0]) }
+}
+
+/// Ends a program we started and everything it started.
+pub fn stop_group(pid: i32) needs { C } {
+    let _ = C.kill(-pid, std.os.SIGTERM)
+    let status: [i32; 1] = [0]
+    let _ = C.waitpid(pid, mut status, 0)
 }

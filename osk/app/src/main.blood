@@ -7,13 +7,19 @@ const HELP: str = """
       osk [show]     show the keyboard
       osk hide       hide it
       osk toggle     show it, or hide it when it is showing
+      osk speak      read the selected text aloud, or stop
+      osk speak pause | back | forward | speed
+                     pause or go on, go a sentence back or forward, or change the speed
       osk corner     show and hide it with the hot corner, from now on
 
     Settings are in ~/.config/osk/config.toml.
 
     """
 
-/// Starts the clock for the first fade, before anything has been touched.
+/// How often the speech is looked after.
+const TICK_MS: i32 = 30
+
+/// Starts the clocks, before anything has been touched.
 @derive(Copy)
 struct Starter { fade_seconds: i64 }
 
@@ -21,6 +27,7 @@ impl ui.App<view.Msg> for Starter {
     fn draw(_: Starter, mut _v: ui.View<view.Msg>) {}
     fn on(mut s: Starter, msg: view.Msg, mut cmds: ui.Cmds<view.Msg>) {
         if s.fade_seconds > 0 { cmds.after(std.time.seconds(s.fade_seconds), msg) }
+        cmds.after(std.time.millis(0), .SpeechCheck)
     }
 }
 
@@ -83,6 +90,37 @@ fn watch_corner() -> u8 needs { view.System, std.Unsafe } {
     1
 }
 
+/// Reads the selection aloud, or passes `order` to the osk that is doing so. Without one, it stops
+/// that osk. Returns an exit status.
+fn speak(order: Option<player.Order>) -> u8 needs { view.System, std.sys.Env } {
+    let running = try { instance.claim(.Speech)? } catch { std.os.Errno { code } => {
+        std.sys.Stdio.eprintln("osk: can't tell whether osk is speaking (error $code)")
+        return 1
+    } }
+    if running is .Some(_) {
+        try { player.send(order ?? .Stop)? } catch { std.os.Errno { .. } => return 1 }
+        return 0
+    }
+    // Pausing nothing starts, as on a music player; the others have nothing to do.
+    if order is .Some(o) && o != .Pause { return 0 }
+    let orders = try { player.listen()? } catch { std.os.Errno { code } => {
+        // Without orders nothing could stop the speech.
+        std.sys.Stdio.eprintln("osk: can't take orders while speaking (error $code)")
+        return 1
+    } }
+    let p = player.Player.start(config.load()) ?? return 1
+    while p.is_busy() {
+        sys.wait(orders, std.os.POLLIN, TICK_MS) ?? ()
+        while player.next_order(orders) is .Some(o) { p.obey(o) }
+        p.tick()
+    }
+    if p.status == .Failed {
+        player.tell("The speech engine failed to speak the text.")
+        return 1
+    }
+    0
+}
+
 pub fn main() -> u8 {
     provide {
         std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio
@@ -90,6 +128,8 @@ pub fn main() -> u8 {
     } {
         let args = std.os.args()
         let command = if args.is_empty() { "show" } else { args[0].clone() }
+        if command == "speak" && args.len() == 1 { return speak(.None) }
+        if command == "speak" && args.len() == 2 && player.order(args[1]) is .Some(o) { return speak(.Some(o)) }
         if command != "show" && command != "hide" && command != "toggle" && command != "corner" {
             std.sys.Stdio.eprintln(HELP.trim_end())
             return if command == "help" || command == "--help" || command == "-h" { 0 } else { 2 }
@@ -115,7 +155,7 @@ pub fn main() -> u8 {
         } }
         let state = view.State {
             rows: layout.rows(), model: model.Model.new(), typist: move t
-            unit: settings.size.unit(), config: settings
+            unit: settings.size.unit(), config: settings.clone()
         }
         state.model.suggest.turn(settings.suggestions)
         loop {

@@ -26,7 +26,7 @@ pub fn Corner.name(c: Corner) -> str {
     }
 }
 
-@derive(Copy, Eq, Show)
+@derive(Eq, Show)
 pub struct Config {
     pub size: Size = .Medium
     pub position: Position = .TopRight
@@ -37,6 +37,10 @@ pub struct Config {
     /// 0 never fades.
     pub fade_seconds: i64 = 10
     pub faded_percent: i64 = 35
+    /// A voice of eSpeak NG, the path of a Piper voice, or empty for the usual one.
+    pub speech_voice: str = ""
+    /// -100 is half the normal speed, 100 double.
+    pub speech_rate: i64 = 0
 }
 
 /// The word in the file.
@@ -125,6 +129,8 @@ pub fn parse(text: str) -> Config {
             "dwell_ms" => c.dwell_ms = number(value, 200, 5000, c.dwell_ms)
             "fade_seconds" => c.fade_seconds = number(value, 0, 3600, c.fade_seconds)
             "faded_percent" => c.faded_percent = number(value, 10, 100, c.faded_percent)
+            "speech_voice" => c.speech_voice = value.clone()
+            "speech_rate" => c.speech_rate = number(value, -100, 100, c.speech_rate)
             _ => {}
         }
     }

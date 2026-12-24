@@ -9,11 +9,11 @@ const WRITE_LOCK: u64 = 1
 
 /// What can run.
 @derive(Copy, Eq, Show)
-pub enum Kind { Keyboard, Corner }
+pub enum Kind { Keyboard, Corner, Speech }
 
-fn Kind.name(k: Kind) -> str { match k { .Keyboard => "keyboard", .Corner => "corner" } }
+fn Kind.name(k: Kind) -> str { match k { .Keyboard => "keyboard", .Corner => "corner", .Speech => "speech" } }
 
-fn path(kind: Kind) -> str needs { std.sys.Env } {
+pub fn path(kind: Kind) -> str needs { std.sys.Env } {
     let display = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0"
     "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp"}/osk-${kind.name()}-${display.replace("/", "_")}.lock"
 }

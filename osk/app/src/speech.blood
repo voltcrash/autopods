@@ -1,0 +1,95 @@
+/// Speak Selection: how text is split into sentences, and the command that speaks one.
+namespace speech
+
+/// Longer selections are cut here.
+const MAX_BYTES: u64 = 20000
+/// A sentence longer than this is split anyway.
+const MAX_SENTENCE: u64 = 4000
+
+/// The speeds the controls step through.
+pub const FACTORS: [f64; 6] = [1.0, 1.25, 1.5, 2.0, 0.5, 0.75]
+
+@derive(Copy, Eq, Show)
+pub enum Engine { Espeak, Piper }
+
+fn is_space(c: u8) -> bool { c <= ' ' || c == 127 }
+fn ends(c: u8) -> bool { c == '.' || c == '!' || c == '?' }
+fn closes(c: u8) -> bool { c == '"' || c == '\'' || c == ')' || c == ']' }
+
+fn finish(mut out: Vec<str>, mut sentence: std.bytes.Bytes) {
+    let text = std.mem.replace(mut sentence, std.bytes.Bytes.new()).into_str_lossy()
+    if !text.trim().is_empty() { out.push(text.trim().clone()) }
+}
+
+/// Splits text into sentences. One ends at ".", "!" or "?", with any closing quotes or brackets,
+/// before a space, or at a line break. Runs of spaces and control characters become one space.
+pub fn split(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let sentence = std.bytes.Bytes.new()
+    let n = std.num.min(text.len(), MAX_BYTES)
+    let i: u64 = 0
+    while i < n {
+        let c = text.byte(i)
+        i += 1
+        if c == '\n' {
+            finish(mut out, mut sentence)
+        } else if is_space(c) {
+            if sentence.len() > 0 && sentence.byte(sentence.len() - 1) != ' ' { sentence.push_byte(' ') }
+            // Only at a space, so never in the middle of a character.
+            if sentence.len() >= MAX_SENTENCE { finish(mut out, mut sentence) }
+        } else {
+            sentence.push_byte(c)
+            if !ends(c) { continue }
+            while i < n && (ends(text.byte(i)) || closes(text.byte(i))) {
+                sentence.push_byte(text.byte(i))
+                i += 1
+            }
+            if i >= n || is_space(text.byte(i)) { finish(mut out, mut sentence) }
+        }
+    }
+    finish(mut out, mut sentence)
+    out
+}
+
+/// Whether a voice setting is the path of a Piper voice.
+pub fn is_piper(voice: str) -> bool { voice.ends_with(".onnx") }
+
+fn quoted(text: str) -> str { "'${text.replace("'", "'\\''")}'" }
+
+/// The sample rate in a Piper voice's settings, which are JSON.
+pub fn sample_rate(settings: str) -> i64 {
+    let name = "\"sample_rate\""
+    let at = settings.find(name) ?? return 22050
+    let from = at + name.len()
+    while from < settings.len() && (is_space(settings.byte(from)) || settings.byte(from) == ':') { from += 1 }
+    let to = from
+    while to < settings.len() && settings.byte(to) >= '0' && settings.byte(to) <= '9' { to += 1 }
+    std.num.parse_i64(settings[from..to]) ?? 22050
+}
+
+/// `x` with two decimals.
+fn hundredths(x: f64) -> str {
+    let n = std.f64.round(x * 100.0).to_i64()
+    "${n / 100}.${n / 10 % 10}${n % 10}"
+}
+
+/// The shell command that speaks the sentence on its standard input. `speed` 1 is normal, and
+/// `rate` is the Piper voice's sample rate.
+pub fn command(engine: Engine, voice: str, speed: f64, rate: i64) -> str {
+    match engine {
+        .Espeak => {
+            let words = std.num.clamp(std.f64.round(175.0 * speed).to_i64(), 80, 500)
+            let chosen = if voice.is_empty() || is_piper(voice) { "" } else { " -v ${quoted(voice)}" }
+            "exec espeak-ng --stdin -s $words$chosen"
+        }
+        // A pipe only reports how its last part ended, so Piper's end goes around it. When osk is
+        // killed, only this shell hears of it. So it waits where a signal can reach it, and passes
+        // the signal on to its whole group.
+        .Piper => "trap 'trap - TERM; kill 0' TERM; exec 4<&0; { end=$$({ { piper --model ${quoted(voice)} --length_scale ${hundredths(1.0 / speed)} --output_raw 2>/dev/null; echo $$? >&3; } | aplay -q -t raw -f S16_LE -c 1 -r $rate >&2; } 3>&1) && exit $$end; } <&4 & wait $$!"
+    }
+}
+
+/// The speed for a rate setting from -100 (half) to 100 (double), times the controls' factor.
+pub fn speed(rate: i64, factor: f64) -> f64 {
+    std.num.clamp(std.f64.exp2(rate.to_f64() / 100.0) * factor, 0.25, 4.0)
+}

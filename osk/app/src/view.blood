@@ -6,6 +6,7 @@ const MAX_SUGGESTIONS: u64 = 6
 /// How long a pressed key stays lit before it eases back.
 const FLASH_MS: i64 = 60
 const DWELL_FRAME_MS: i64 = 33
+const SPEECH_CHECK_MS: i64 = 500
 
 @derive(Copy, Eq, Show)
 pub enum Menu { Closed, Power, Confirm(system.Session), Options }
@@ -18,6 +19,7 @@ pub enum Action {
     Suggestion(u64)
     Close
     Dwell
+    Speak
     Open(Menu)
     Session(system.Session)
     Suggestions
@@ -36,6 +38,8 @@ pub enum Msg {
     Unlight(u64)
     DwellTick(u64)
     Fade(u64)
+    /// Looks whether something is being read aloud. Goes on all the time: other commands start it too.
+    SpeechCheck
 }
 
 pub struct State {
@@ -54,6 +58,9 @@ pub struct State {
     lit_turn: u64 = 0
     faded: bool = false
     fade_turn: u64 = 0
+    speaking: bool = false
+    /// The speaker button was clicked since the last look.
+    asked: bool = false
     /// Open again, with the new settings, after closing.
     pub reopen: bool = false
 }
@@ -103,6 +110,12 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         .Dwell => {
             s.config.dwell = !s.config.dwell
             s.save()
+        }
+        .Speak => {
+            // The same command stops it.
+            try { system.osk("speak")? } catch { e => log("can't speak: $e") }
+            s.speaking = !s.speaking
+            s.asked = true
         }
         .Open(menu) => s.menu = menu
         .Session(which) => {
@@ -203,6 +216,11 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             } else {
                 cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
             }
+        }
+        .SpeechCheck => {
+            // Right after a click it may not have started or stopped yet.
+            if s.asked { s.asked = false } else { s.speaking = instance.is_running(.Speech) }
+            cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck)
         }
         .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }
     }
@@ -433,7 +451,7 @@ fn title_button(mut v: ui.View<Msg>, s: State, key: str, path: str, action: Acti
 fn title_bar(mut v: ui.View<Msg>, s: State) {
     let h = metrics.title_height(s.unit)
     // As wide on both sides, so the title stays in the middle.
-    let side = 2.0 * h + metrics.gap(s.unit)
+    let side = 3.0 * h + 2.0 * metrics.gap(s.unit)
     v.row("title", ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         v.row("left", ui.Box { w: .Fixed(side), align: .Center }) { mut v =>
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
@@ -442,6 +460,7 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
             text(mut v, "text", TITLE, h * 0.5, 0xffffff)
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
+            title_button(mut v, s, "speak", icons.VOLUME_UP, .Speak, s.speaking)
             title_button(mut v, s, "dwell", icons.CLOCK, .Dwell, s.config.dwell)
             title_button(mut v, s, "options", icons.DOTS, .Open(.Options), false)
         }
