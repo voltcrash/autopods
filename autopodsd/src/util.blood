@@ -68,6 +68,12 @@ pub fn error_text(e: std.os.Errno) -> str {
     "[Errno ${e.code}] ${e.message()}"
 }
 
+/// A command that can't be done, and why, for whoever gave it.
+@derive(std.Eq)
+pub struct Refused { pub why: str }
+
+pub fn refuse(why: str) -> Refused { Refused { why: why.clone() } }
+
 /// A `std.sys` file or process failure as an errno, so both kinds read the same.
 pub fn errno_of(kind: std.sys.IoKind) -> std.os.Errno {
     let code = match kind {

@@ -728,30 +728,30 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
             _ => control.failed("unknown command '${request.cmd}'"),
         }
     } catch {
-        proto.Error.Usage { text } => control.failed(text),
-        proto.Error.Io { code } => {
-            let text = util.error_text(std.os.Errno { code })
+        util.Refused { why } => control.failed(why),
+        e => {
+            let text = util.error_text(e)
             d.drop_session(text)
             control.failed("Lost the AirPods connection: $text")
         }
     }
 }
 
-fn Daemon.mode(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
-    if args.is_empty() { fail proto.usage("usage: mode off|anc|transparency|adaptive") }
+fn Daemon.mode(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+    if args.is_empty() { fail util.refuse("usage: mode off|anc|transparency|adaptive") }
     d.session.set("listening_mode", args[0])?
     control.done_with("mode", args[0])
 }
 
-fn Daemon.set(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
-    if args.len() < 2 { fail proto.usage("usage: set <setting> <value>") }
+fn Daemon.set(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+    if args.len() < 2 { fail util.refuse("usage: set <setting> <value>") }
     let words: Vec<str> = [word.clone() for word in args[1..]]
     d.session.set(args[0], std.text.join(words, " "))?
     control.done()
 }
 
-fn Daemon.rename(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
-    if args.is_empty() { fail proto.usage("usage: rename <name>") }
+fn Daemon.rename(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+    if args.is_empty() { fail util.refuse("usage: rename <name>") }
     let name = d.session.rename(std.text.join(args, " "))?
     let address = d.session.dev.address.clone()
     d.session.dev.name = name.clone()
@@ -764,8 +764,8 @@ fn Daemon.rename(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System 
 }
 
 /// Measures without a break for a while, for a panel that shows it.
-fn Daemon.watch_heart(mut d: Daemon) -> control.Reply needs { System } fails { proto.Error } {
-    if d.session.heart_rate_on() != Option.Some(true) { fail proto.usage("Heart rate sensing is off") }
+fn Daemon.watch_heart(mut d: Daemon) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+    if d.session.heart_rate_on() != Option.Some(true) { fail util.refuse("Heart rate sensing is off") }
     d.heart.watch(sys.now())
     let _ = d.sync_heart()
     let w = control.ok_writer(true)
@@ -774,22 +774,22 @@ fn Daemon.watch_heart(mut d: Daemon) -> control.Reply needs { System } fails { p
     control.finish(w, true)
 }
 
-fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails { proto.Error } {
-    if !d.pipewire.graph.connected { fail proto.usage("Could not read PipeWire (is it running?)") }
+fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails { util.Refused, std.os.Errno } {
+    if !d.pipewire.graph.connected { fail util.refuse("Could not read PipeWire (is it running?)") }
     let .Some(target) = d.pipewire.graph.profile_target(d.session.dev.address, kind) else {
-        fail proto.usage("The AirPods have no $kind profile in PipeWire")
+        fail util.refuse("The AirPods have no $kind profile in PipeWire")
     }
     let error = audio.set_profile(d.wpctl, target)
-    if !error.is_empty() { fail proto.usage(error) }
+    if !error.is_empty() { fail util.refuse(error) }
 }
 
 /// Picks the microphone that apps get.
-fn Daemon.pick_mic(mut d: Daemon, use: str) needs { System } fails { proto.Error } {
+fn Daemon.pick_mic(mut d: Daemon, use: str) needs { System } fails { util.Refused, std.os.Errno } {
     if use == "airpods" && !mic.offered(d.session.dev.product) {
-        fail proto.usage("These AirPods only have a microphone in headset mode")
+        fail util.refuse("These AirPods only have a microphone in headset mode")
     }
     let error = audio.set_keep_quality(d.wpctl, use != "headset")
-    if !error.is_empty() { fail proto.usage(error) }
+    if !error.is_empty() { fail util.refuse(error) }
     d.session.use_own_mic(use == "airpods")
     d.mic_picked = use == "airpods"
     // With the switch off, WirePlumber no longer moves the AirPods back from headset mode by itself,
@@ -811,10 +811,10 @@ fn Daemon.restart_sound(mut d: Daemon) needs { sys.C } {
     if d.pipewire.graph.open_sink(d.session.dev.address) is .Some(sink) { d.pipewire.suspend([sink]) }
 }
 
-fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { proto.Error } {
+fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
     if args.is_empty() {
         let changed = d.refresh_audio()
-        let .Some(audio) = d.audio else { fail proto.usage("PipeWire has no audio device for the AirPods") }
+        let .Some(audio) = d.audio else { fail util.refuse("PipeWire has no audio device for the AirPods") }
         let w = control.ok_writer(false)
         w.key("audio")
         audio.write(mut w)
@@ -826,27 +826,27 @@ fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { 
     match what {
         "revive" => d.revive(),
         "mic" => {
-            if args[1] != "airpods" && args[1] != "computer" && args[1] != "headset" { fail proto.usage("mic takes airpods, computer or headset") }
+            if args[1] != "airpods" && args[1] != "computer" && args[1] != "headset" { fail util.refuse("mic takes airpods, computer or headset") }
             d.pick_mic(args[1])?
         },
         // From before the AirPods' own microphone worked in high quality.
         "keep_quality" => {
             let value = args[1].lower()
-            if value != "on" && value != "off" { fail proto.usage("keep_quality takes on/off") }
+            if value != "on" && value != "off" { fail util.refuse("keep_quality takes on/off") }
             d.pick_mic(if value == "on" { "computer" } else { "headset" })?
         },
         "profile" => {
-            if args[1] != "a2dp" && args[1] != "headset" { fail proto.usage("profile takes a2dp or headset") }
+            if args[1] != "a2dp" && args[1] != "headset" { fail util.refuse("profile takes a2dp or headset") }
             d.switch_profile(args[1])?
         },
-        _ => fail proto.usage("usage: audio [mic airpods|computer|headset | profile a2dp|headset | revive]"),
+        _ => fail util.refuse("usage: audio [mic airpods|computer|headset | profile a2dp|headset | revive]"),
     }
     let _ = d.refresh_audio()
     control.done()
 }
 
 fn Daemon.on_client(mut d: Daemon, conn: i32) needs { System } {
-    let reply = try { d.command(control.read_request(conn)?) } catch { control.Bad { text } => control.failed(text) }
+    let reply = try { d.command(control.read_request(conn)?) } catch { util.Refused { why } => control.failed(why) }
     control.answer(conn, reply)
     if reply.changed { d.emit(false) }
 }

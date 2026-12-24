@@ -66,11 +66,6 @@ pub struct Request {
     pub args: Vec<str>,
 }
 
-/// Why a request can't be used.
-pub struct Bad { pub text: str }
-
-fn bad(text: str) -> Bad { Bad { text: text.clone() } }
-
 /// An argument as text. Anything but a string is spelled as Python would.
 fn as_text(v: std.json.Value) -> str {
     match v {
@@ -81,25 +76,25 @@ fn as_text(v: std.json.Value) -> str {
     }
 }
 
-fn parse(line: str) -> Request fails { Bad } {
+fn parse(line: str) -> Request fails { util.Refused } {
     let request = Request { cmd: "", args: [] }
     if line.is_empty() { return request }
-    let json = try { std.json.Value.parse(line)? } catch { std.json.Bad { .. } => fail bad("the request is not valid JSON") }
-    if !json.is_object() { fail bad("request must be a JSON object") }
+    let json = try { std.json.Value.parse(line)? } catch { std.json.Bad { .. } => fail util.refuse("the request is not valid JSON") }
+    if !json.is_object() { fail util.refuse("request must be a JSON object") }
     if json.get_view("cmd") is .Some(cmd) { request.cmd = as_text(cmd) }
     if json.get_view("args") is .Some(args) {
-        if !args.is_array() { fail bad("args must be a list") }
+        if !args.is_array() { fail util.refuse("args must be a list") }
         for i in 0..args.len() { if args.at_view(i) is .Some(arg) { request.args.push(as_text(arg)) } }
     }
     request
 }
 
 /// Reads one request, a line of JSON.
-pub fn read_request(conn: i32) -> Request needs { sys.C } fails { Bad } {
+pub fn read_request(conn: i32) -> Request needs { sys.C } fails { util.Refused } {
     let line = try { sys.read_line(conn, TIMEOUT_MS, MAX_REQUEST)? } catch {
-        e => fail bad(util.error_text(e))
+        e => fail util.refuse(util.error_text(e))
     }
-    let text = try { line.into_str()? } catch { std.Malformed { .. } => fail bad("the request is not valid UTF-8") }
+    let text = try { line.into_str()? } catch { std.Malformed { .. } => fail util.refuse("the request is not valid UTF-8") }
     parse(text)?
 }
 

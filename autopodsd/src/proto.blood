@@ -40,16 +40,6 @@ pub struct Device {
     pub product: u16,
 }
 
-/// Why a command failed. `Usage` is reported as is; `Io` means the AAP socket failed and the link
-/// is gone.
-@derive(std.Eq)
-pub enum Error {
-    Usage { text: str },
-    Io { code: i32 },
-}
-
-pub fn usage(text: str) -> Error { .Usage { text: text.clone() } }
-
 /// Whether `data` is a data packet. Handshake acks are not.
 pub fn has_header(data: [u8]) -> bool {
     data.len() >= 4 && data[0] == 4 && data[1] == 0 && data[2] == 4 && data[3] == 0
@@ -453,24 +443,24 @@ fn parse_keys(body: [u8]) -> Option<ble.Keys> {
 
 // ── Outgoing ─────────────────────────────────────────────────────────────────
 
-fn send(s: Session, packet: [u8]) needs { sys.C } fails { Error } {
-    if !s.connected() { fail usage("AirPods are not connected") }
-    try { let _ = sys.send_now(s.fd, packet)? } catch { e => fail Error.Io { code: e.code } }
+fn send(s: Session, packet: [u8]) needs { sys.C } fails { util.Refused, std.os.Errno } {
+    if !s.connected() { fail util.refuse("AirPods are not connected") }
+    let _ = sys.send_now(s.fd, packet)?
 }
 
 /// Sets control `id` to `a`, and to `b` for the controls that carry two bytes.
-fn send_control(s: Session, id: u8, a: u8, b: u8 = 0) needs { sys.C } fails { Error } {
+fn send_control(s: Session, id: u8, a: u8, b: u8 = 0) needs { sys.C } fails { util.Refused, std.os.Errno } {
     send(s, [4, 0, 4, 0, OP_CONTROL, 0, id, a, b, 0, 0])?
 }
 
 /// Renames the AirPods. They keep the name and report it on later connections; Apple devices show
 /// it too. Returns the name they were given.
-pub fn Session.rename(mut s: Session, raw: str) -> str needs { sys.C } fails { Error } {
+pub fn Session.rename(mut s: Session, raw: str) -> str needs { sys.C } fails { util.Refused, std.os.Errno } {
     let name = util.strip(raw)
-    if name.is_empty() { fail usage("the name can't be empty") }
-    if name.len() > NAME_MAX { fail usage("the name can be at most $NAME_MAX bytes") }
+    if name.is_empty() { fail util.refuse("the name can't be empty") }
+    if name.len() > NAME_MAX { fail util.refuse("the name can be at most $NAME_MAX bytes") }
     for c in name.chars() {
-        if c < 0x20 || (c >= 0x7f && c <= 0x9f) { fail usage("the name can't contain control characters") }
+        if c < 0x20 || (c >= 0x7f && c <= 0x9f) { fail util.refuse("the name can't contain control characters") }
     }
     let packet = std.bytes.Bytes.with_capacity(9 + name.len())
     packet.push_bytes([4, 0, 4, 0, OP_RENAME, 0, 1, name.len().to_u8(), 0])
@@ -496,7 +486,7 @@ pub fn Session.use_own_mic(mut s: Session, on: bool) needs { std.sys.Env, std.sy
 }
 
 /// Off is only accepted once the "allow off" option is on.
-fn allow_off_first(mut s: Session) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Error } {
+fn allow_off_first(mut s: Session) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { util.Refused, std.os.Errno } {
     if s.values.get("allow_off") is .Some(v) { if v is .Bool { on: true } { return } }
     let i = settings.find("allow_off") ?? 0
     send_control(s, settings.TABLE[i].id, 0x01)?
@@ -520,34 +510,34 @@ fn choice(names: [str], raw: str) -> Option<u64> {
 }
 
 /// Sets a setting from what the user typed.
-pub fn Session.set(mut s: Session, name: str, typed: str) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Error } {
-    let .Some(at) = settings.find(name) else { fail usage("unknown setting '$name'") }
+pub fn Session.set(mut s: Session, name: str, typed: str) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { util.Refused, std.os.Errno } {
+    let .Some(at) = settings.find(name) else { fail util.refuse("unknown setting '$name'") }
     let id = settings.TABLE[at].id
     let raw = util.strip(typed).lower()
     let value: settings.Value = match settings.TABLE[at].kind {
         .Mode => {
             let .Some(mode) = settings.value_of(settings.MODES, raw) else {
-                fail usage("mode must be off, anc, transparency or adaptive")
+                fail util.refuse("mode must be off, anc, transparency or adaptive")
             }
             if raw == "off" { allow_off_first(mut s)? }
             send_control(s, id, mode)?
             settings.text(raw)
         },
         .Bool => {
-            let .Some(on) = on_off(raw) else { fail usage("$name takes on/off") }
+            let .Some(on) = on_off(raw) else { fail util.refuse("$name takes on/off") }
             send_control(s, id, if on { 0x01 } else { 0x02 })?
             settings.Value.Bool { on }
         },
         .Int { max } => {
             let number = std.num.parse_f64(raw) ?? std.f64.NAN
-            if !number.is_finite() { fail usage("$name takes a number 0-$max") }
+            if !number.is_finite() { fail util.refuse("$name takes a number 0-$max") }
             let n = std.num.clamp(number.to_i64(), 0, max)
             send_control(s, id, n.to_u8())?
             settings.Value.Num { n }
         },
         .Enum { names } => {
             let .Some(i) = choice(names, raw) else {
-                fail usage("$name takes one of: ${names[0]}, ${names[1]}, ${names[2]}")
+                fail util.refuse("$name takes one of: ${names[0]}, ${names[1]}, ${names[2]}")
             }
             send_control(s, id, i.to_u8())?
             settings.text(names[i])
@@ -561,7 +551,7 @@ pub fn Session.set(mut s: Session, name: str, typed: str) needs { sys.C, std.sys
             }
             // At least two modes: more than one bit set.
             if (mask & (mask - std.num.min(mask, 1))) == 0 {
-                fail usage("listening_cycle takes at least two of: off anc transparency adaptive")
+                fail util.refuse("listening_cycle takes at least two of: off anc transparency adaptive")
             }
             if modes.contains("off") { allow_off_first(mut s)? }
             send_control(s, id, mask)?
@@ -569,7 +559,7 @@ pub fn Session.set(mut s: Session, name: str, typed: str) needs { sys.C, std.sys
         },
         .Hold { side } => {
             let .Some(action) = settings.value_of(settings.HOLD_ACTIONS, raw) else {
-                fail usage("$name takes one of: noise_control, siri")
+                fail util.refuse("$name takes one of: noise_control, siri")
             }
             // One control carries both buds: keep the other bud's action.
             let other = settings.HOLD_SIDES[1 - side].clone()
@@ -595,11 +585,11 @@ fn saved_cycle(values: settings.Values) -> Option<Vec<str>> {
 }
 
 /// Moves to the next mode of the press-and-hold cycle. Returns its name.
-pub fn Session.cycle(mut s: Session) -> str needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { Error } {
+pub fn Session.cycle(mut s: Session) -> str needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } fails { util.Refused, std.os.Errno } {
     let cycle = saved_cycle(s.values) ?? saved_cycle(s.remembered) ?? default_cycle(s)
     let order: [str; 4] = ["off", "transparency", "adaptive", "anc"]
     let modes = [mode.clone() for mode in order if cycle.contains(mode)]
-    if modes.is_empty() { fail usage("the listening cycle has no known modes") }
+    if modes.is_empty() { fail util.refuse("the listening cycle has no known modes") }
     let current = if s.values.get("listening_mode") is .Some(v) { settings.as_text(v) } else { "" }
     let at: u64 = 0
     for i in 0..modes.len() { if modes[i] == current { at = (i + 1) % modes.len() } }

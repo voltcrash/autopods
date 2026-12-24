@@ -50,8 +50,8 @@ fn shown(s: Session, name: str) -> str fails { std.json.Bad, std.NotFound } {
 /// The message a refused setting gives.
 fn refusal(mut s: Session, name: str, typed: str) -> str needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try { s.set(name, typed)?; "accepted" } catch {
-        Error.Usage { text } => text,
-        Error.Io { code } => "io $code",
+        util.Refused { why } => why,
+        std.os.Errno { code } => "io $code",
     }
 }
 
@@ -209,11 +209,11 @@ test "renames the AirPods" {
         assert s.rename("x".repeat(NAME_MAX))?.len() == NAME_MAX
         sent(c.1);
         for bad in ["", "   ", "x".repeat(NAME_MAX + 1), "a\nb", "a\u{85}b"] {
-            assert try { s.rename(bad)?; false } catch { Error.Usage { .. } => true, Error.Io { .. } => false }
+            assert try { s.rename(bad)?; false } catch { util.Refused { .. } => true, std.os.Errno { .. } => false }
         }
         assert sent(c.1).is_empty() // nothing sent for a bad name
         s.close()
-        assert try { s.rename("Pods")?; false } catch { Error.Usage { .. } => true, Error.Io { .. } => false }
+        assert try { s.rename("Pods")?; false } catch { util.Refused { .. } => true, std.os.Errno { .. } => false }
         sys.close_fd(c.1)
     }
 }
