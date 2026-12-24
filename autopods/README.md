@@ -165,8 +165,9 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
   their Bluetooth LE broadcast keys (`<address>.keys`, readable only by you) go in `$XDG_STATE_HOME/autopods/`
   (`~/.local/state/autopods/` by default). Deleting that folder clears what the plugin remembers; the AirPods keep
   their own name and settings. The control socket (`control.sock`, `control.lock`, `control.owner`) lives in
-  `$XDG_RUNTIME_DIR/autopods/`. The audio quality toggle saves WirePlumber's `bluetooth.autoswitch-to-headset-profile`
-  setting with `wpctl settings --save`.
+  `$XDG_RUNTIME_DIR/autopods/`, next to `mic.conf` and `mic.pipe` while the AirPods' mic is on offer, and `silence.conf`
+  and `silence.pipe` while it is on. **Mic for apps** saves WirePlumber's `bluetooth.autoswitch-to-headset-profile`
+  setting with `wpctl settings --save`, and **AirPods** also makes their mic the default one with `wpctl set-default`.
 - **Settings marked "Not reported by the AirPods".** Some settings, such as press-and-hold actions, Allow Off, ear
   detection, the microphone choice and case sounds, are not always reported when the AirPods connect. The panel
   still lets you change them, and shows the last value you set or Apple's default.
