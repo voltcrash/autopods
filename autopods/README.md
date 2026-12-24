@@ -94,6 +94,7 @@ Plugin settings, in **Settings → Plugins**:
 | `pause_on_removal` | `bool` | `true` | Pause media when you take an AirPod out, and resume the same player when you put it back. |
 | `low_battery_alert` | `bool` | `true` | Send a notification when the lowest AirPod that is not charging is at 15% or lower. It alerts again once that lowest level is back at 25% or higher. |
 | `osd_on_mode_change` | `bool` | `true` | Show an on-screen popup when the listening mode is cycled from the bar, the tile or a keybind. |
+| `connect_on_open` | `bool` | `true` | Connect the AirPods as soon as they turn up, for example when their case is opened, unless another device has them. While they are shared, one other device may. Never during a call. |
 | `take_on_play` | `bool` | `true` | Connect the AirPods when playback starts here while you wear them on another device, and pause what plays there. Never during a call. |
 | `release_after` | `int` | `30` | Disconnect the AirPods after this many seconds without sound from this computer while you wear them, so an iPhone can take them. `0` never does. Not used while they are shared. |
 
