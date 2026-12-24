@@ -1,0 +1,257 @@
+/// The dictionary that comes with look-up, a file of sorted lines. See dictionary/build.py for
+/// what is in them.
+namespace dictionary
+
+pub struct Sense {
+    pub meaning: str
+    pub examples: Vec<str>
+    pub synonyms: Vec<str>
+}
+
+/// What a word means as one part of speech.
+pub struct Block {
+    pub part: str
+    /// How it is said in the US and in the UK, or empty.
+    pub us: str
+    pub gb: str
+    pub forms: Vec<str>
+    pub opposites: Vec<str>
+    pub senses: Vec<Sense>
+}
+
+pub struct Entry {
+    pub word: str
+    /// With dots between its syllables, or empty.
+    pub syllables: str
+    pub blocks: Vec<Block>
+}
+
+/// Where the dictionary is. It is only in memory while something is looked up.
+pub struct Dictionary { path: str }
+
+fn beside_program() -> str needs { std.sys.Fs } {
+    let program = std.sys.Fs.resolve("/proc/self/exe") ?? return ""
+    let slash = std.text.rfind(program, "/") ?? return ""
+    "${program[..slash]}/dictionary.txt"
+}
+
+/// The dictionary, which lies next to the program.
+pub fn Dictionary.find() -> Dictionary needs { std.sys.Env, std.sys.Fs } {
+    Dictionary { path: std.sys.Env.var_non_empty("LOOK_UP_DICTIONARY") ?? beside_program() }
+}
+
+pub fn Dictionary.is_there(d: Dictionary) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(d.path) ?? false }
+
+fn Dictionary.map(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
+    std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.path)) ?? std.ReadMap.empty()
+}
+
+/// Where the line that `at` is in starts.
+fn line_start(data: [u8], at: u64) -> u64 {
+    let i = at
+    while i > 0 && data[i - 1] != '\n' { i -= 1 }
+    i
+}
+
+fn line_end(data: [u8], at: u64) -> u64 {
+    let i = at
+    while i < data.len() && data[i] != '\n' { i += 1 }
+    i
+}
+
+/// Compares the key of the line at `at` with `key`: -1 when it comes before, 0 when it is the same.
+fn compare(data: [u8], at: u64, key: str) -> i32 {
+    let i: u64 = 0
+    loop {
+        let c: u8 = if at + i < data.len() && data[at + i] != '\t' { data[at + i] } else { 0 }
+        if i == key.len() { return if c == 0 { 0 } else { 1 } }
+        let k = key.byte(i)
+        if c != k { return if c < k { -1 } else { 1 } }
+        i += 1
+    }
+}
+
+/// Where the first line with this key starts.
+fn find(data: [u8], key: str) -> Option<u64> {
+    let low: u64 = 0
+    let high = data.len()
+    while low < high {
+        let start = line_start(data, (low + high) / 2)
+        if compare(data, start, key) < 0 { low = std.num.min(line_end(data, start) + 1, data.len()) } else { high = start }
+    }
+    if low < data.len() && compare(data, low, key) == 0 { .Some(low) } else { .None }
+}
+
+/// The lines with this key, without the key.
+fn lines(data: [u8], key: str) -> Vec<str> {
+    let out: Vec<str> = []
+    let at = find(data, key) ?? return out
+    while at < data.len() && compare(data, at, key) == 0 {
+        let end = line_end(data, at)
+        out.push(std.text.from_utf8_lossy(data[at + key.len() + 1..end]))
+        at = end + 1
+    }
+    out
+}
+
+fn items(text: str, by: str) -> Vec<str> {
+    if text.is_empty() { return [] }
+    [part.clone() for part in text.split(by)]
+}
+
+fn block(text: str) -> Option<Block> {
+    let f = items(text, "\x1e")
+    if f.len() < 6 { return .None }
+    let senses: Vec<Sense> = []
+    for i in 5..f.len() {
+        let s: Vec<str> = [part.clone() for part in f[i].split("\x1f")]
+        if s.len() == 3 { senses.push(Sense { meaning: s[0].clone(), examples: items(s[1], "\x1c"), synonyms: items(s[2], "\x1c") }) }
+    }
+    .Some(Block {
+        part: f[0].clone(), us: f[1].clone(), gb: f[2].clone(), forms: items(f[3], "\x1c"), opposites: items(f[4], "\x1c"), senses: move senses
+    })
+}
+
+/// The entry in a line, or nothing when it only refers to other words.
+fn entry(line: str) -> Option<Entry> {
+    let f: Vec<str> = [part.clone() for part in line.split("\t")]
+    if f.len() != 3 || f[0] == ">" { return .None }
+    let blocks: Vec<Block> = []
+    for text in f[2].split("\x1d") { if block(text) is .Some(b) { blocks.push(move b) } }
+    .Some(Entry { word: f[0].clone(), syllables: f[1].clone(), blocks: move blocks })
+}
+
+/// The entries for exactly this text, the one written the same first, and then those of the words
+/// it is an irregular form of.
+fn exact(data: [u8], text: str) -> Vec<Entry> {
+    let same: Vec<Entry> = []
+    let others: Vec<Entry> = []
+    let origins: Vec<str> = []
+    for line in lines(data, letters.fold(text)) {
+        if line.starts_with(">\t") { let words = items(line[2..].clone(), "\x1c"); origins.append_move(move words) }
+        if entry(line) is .Some(e) { if e.word == text { same.push(move e) } else { others.push(move e) } }
+    }
+    same.append_move(move others)
+    for w in origins {
+        for line in lines(data, letters.fold(w)) {
+            if entry(line) is .Some(e) && e.word == w { same.push(move e) }
+        }
+    }
+    same
+}
+
+/// Endings that make a form of a word: the ending, what the word has in its place, and the part of
+/// speech that takes it. After WordNet's own rules.
+const ENDINGS: [(str, str, str); 19] = [
+    ("'s", "", ""), ("s'", "s", ""), ("s", "", "noun"), ("s", "", "verb"), ("ies", "y", "noun"), ("ies", "y", "verb"), ("es", "", "noun"), ("es", "", "verb"),
+    ("men", "man", "noun"), ("ed", "e", "verb"), ("ed", "", "verb"), ("ied", "y", "verb"), ("ing", "e", "verb"), ("ing", "", "verb"),
+    ("er", "", "adjective"), ("est", "", "adjective"), ("er", "e", "adjective"), ("ier", "y", "adjective"), ("iest", "y", "adjective"),
+]
+
+/// What the word may be a regular form of, each with the part of speech it then has to be.
+fn origins(word: str) -> Vec<(str, str)> {
+    let out: Vec<(str, str)> = []
+    for rule in ENDINGS {
+        let (ending, instead, part) = rule
+        if !word.ends_with(ending) || word.len() < ending.len() + 2 { continue }
+        let stem = word[..word.len() - ending.len()].clone()
+        out.push(("$stem$instead", part.clone()))
+        // stopped, running, bigger
+        let n = stem.len()
+        if instead.is_empty() && (part == "verb" && ending != "s" || part == "adjective") && n >= 3 && stem.byte(n - 1) == stem.byte(n - 2) {
+            out.push((stem[..n - 1].clone(), part.clone()))
+        }
+    }
+    if word.ends_with("est") && word.len() > 5 { out.push(("${word[..word.len() - 3]}e", "adjective")) }
+    out
+}
+
+fn Entry.has(e: Entry, part: str) -> bool {
+    for b in e.blocks { if part.is_empty() || b.part == part || part == "noun" && b.part == "proper noun" { return true } }
+    false
+}
+
+fn look(data: [u8], text: str) -> Vec<Entry> {
+    let found = exact(data, text)
+    if !found.is_empty() { return found }
+    for (word, part) in origins(letters.fold(text)) {
+        for e in exact(data, word) { if e.has(part) { return exact(data, word) } }
+    }
+    found
+}
+
+/// What is known about `text`, which may be a form of a word, such as "hikes" or "ran".
+pub fn Dictionary.look(d: Dictionary, text: str) -> Vec<Entry> needs { std.sys.Fs } {
+    let map = d.map()
+    let found = look(map.view_of(), text)
+    map.close() ?? ()
+    found
+}
+
+/// A term of several words, and whether it may be there by accident: "run in" in "run in the park".
+@derive(Copy, Eq, Show)
+pub struct Term { pub from: u64, pub to: u64, pub weak: bool }
+
+/// The longest term a dictionary has.
+const LONGEST: u64 = 5
+const WEAK_ENDS: str = " a an the in on up out off down over away back by to at for with about around through into of along after before behind it "
+const WEAK_STARTS: str = " a an the be is are was were been am to of and or in on at it "
+
+/// Whether the term is in the text as the dictionary writes it: names keep their capitals.
+fn fits(term: str, text: str) -> bool {
+    let a = letters.points(term)
+    let b = letters.points(text)
+    // Forms are not written the same anyway.
+    if a.len() != b.len() { return !letters.is_upper(a[0].0) || letters.is_upper(b[0].0) }
+    for i in 0..a.len() { if letters.is_upper(a[i].0) && !letters.is_upper(b[i].0) { return false } }
+    true
+}
+
+/// The longest term around the word at `at`, as macOS picks "New York" for either word.
+fn term(data: [u8], words: Vec<str>, at: u64) -> Option<Term> {
+    let size = LONGEST
+    while size >= 2 {
+        let first = if at + 1 >= size { at + 1 - size } else { 0 }
+        for from in first..at + 1 {
+            if from + size > words.len() { break }
+            let parts: Vec<str> = [words[i].clone() for i in from..from + size]
+            let text = std.text.join(parts, " ")
+            for e in look_term(data, parts) {
+                if !fits(e.word, text) { continue }
+                let weak = WEAK_ENDS.contains(" ${letters.fold(parts[size - 1])} ") || WEAK_STARTS.contains(" ${letters.fold(parts[0])} ")
+                // "The Hague" is written like that on purpose.
+                let name = letters.is_upper(letters.points(parts[size - 1])[0].0) && letters.is_upper(letters.points(parts[0])[0].0)
+                return .Some(Term { from, to: from + size, weak: weak && !name })
+            }
+        }
+        size -= 1
+    }
+    .None
+}
+
+/// Looks up a term whose first or last word may be a form: "kicked the bucket", "traffic lights".
+fn look_term(data: [u8], parts: Vec<str>) -> Vec<Entry> {
+    let found = look(data, std.text.join(parts, " "))
+    if !found.is_empty() { return found }
+    let rest: Vec<str> = [parts[i].clone() for i in 1..parts.len()]
+    for e in look(data, parts[0]) {
+        if !e.has("verb") { continue }
+        let found = exact(data, "${e.word} ${std.text.join(rest, " ")}")
+        if !found.is_empty() { return found }
+    }
+    []
+}
+
+pub fn Dictionary.term(d: Dictionary, words: Vec<str>, at: u64) -> Option<Term> needs { std.sys.Fs } {
+    let map = d.map()
+    let found = term(map.view_of(), words, at)
+    map.close() ?? ()
+    found
+}
+
+pub fn Dictionary.look_term(d: Dictionary, parts: Vec<str>) -> Vec<Entry> needs { std.sys.Fs } {
+    let map = d.map()
+    let found = look_term(map.view_of(), parts)
+    map.close() ?? ()
+    found
+}
