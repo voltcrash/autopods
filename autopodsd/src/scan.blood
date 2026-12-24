@@ -10,6 +10,10 @@ const TIMEOUT_MS: u64 = 5000
 const RETRY: u64 = 5 * sys.SEC
 /// Ask BlueZ to scan again this often, in case it restarted and forgot.
 const RESCAN: u64 = 30 * sys.SEC
+/// A sparing scan listens this long, then pauses. AirPods broadcast a few times a second, so one
+/// turn is enough to hear them, and other Bluetooth and Wi-Fi traffic gets the radio in between.
+const LISTEN: u64 = sys.SEC
+const PAUSE: u64 = 2 * sys.SEC
 
 const CHANGED: str = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'"
 const ADDED: str = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.ObjectManager',member='InterfacesAdded'"
@@ -46,6 +50,11 @@ pub struct Scanner {
     pub seen: Option<Seen>,
     /// The last broadcast.
     pub heard: Option<Heard>,
+    /// Pause between turns of listening. For scans that go on for hours.
+    pub sparing: bool,
+    /// When this turn of listening is over, or 0 before BlueZ has started it.
+    turn_ends: u64,
+    pausing: bool,
     step: Step,
     /// The adapter asked to scan, or "".
     adapter: str,
@@ -61,6 +70,9 @@ pub fn Scanner.new() -> Scanner {
         want: .None,
         seen: .None,
         heard: .None,
+        sparing: false,
+        turn_ends: 0,
+        pausing: false,
         step: .Idle,
         adapter: "",
         announced: false,
@@ -78,8 +90,19 @@ pub fn Scanner.sync(mut s: Scanner, want: Option<Target>, now: u64) needs { sys.
         s.next_start = 0
         return
     }
+    if s.pausing && !s.sparing {
+        s.pausing = false
+        s.next_start = now
+    }
+    if s.sparing && s.step is .Idle && s.turn_ends != 0 && now >= s.turn_ends {
+        s.stop()
+        s.pausing = true
+        s.next_start = now + PAUSE
+        return
+    }
     if !(s.step is .Idle) || now < s.next_start { return }
     s.next_start = now + RETRY
+    s.pausing = false
     if !s.requests.bus.is_open() {
         let error: Option<str> = try {
             s.requests.open()?
@@ -100,8 +123,9 @@ pub fn Scanner.sync(mut s: Scanner, want: Option<Target>, now: u64) needs { sys.
 /// When `sync` next has work to do by itself, or `until` if that is sooner.
 pub fn Scanner.next_deadline(s: Scanner, until: u64) -> u64 {
     let soonest = s.requests.next_deadline(until)
-    if s.want is .Some(_) { if s.step is .Idle { return std.num.min(soonest, s.next_start) } }
-    soonest
+    if s.want is .None || !(s.step is .Idle) { return soonest }
+    if s.sparing && s.turn_ends != 0 { soonest = std.num.min(soonest, s.turn_ends) }
+    std.num.min(soonest, s.next_start)
 }
 
 /// Scans anew right away. BlueZ passes on what the AirPods send at the start of a scan, and after
@@ -115,6 +139,8 @@ pub fn Scanner.stop(mut s: Scanner) needs { sys.C } {
     s.requests.close()
     s.step = .Idle
     s.adapter = ""
+    s.turn_ends = 0
+    s.pausing = false
 }
 
 fn Scanner.failed(mut s: Scanner, text: str) needs { std.sys.Stdio } {
@@ -165,6 +191,7 @@ fn Scanner.on_answer(mut s: Scanner, a: requests.Answer, now: u64) needs { sys.C
             s.announced = true
             s.failure = ""
             s.step = .Idle
+            s.turn_ends = now + LISTEN
             s.next_start = now + RESCAN
         },
     }

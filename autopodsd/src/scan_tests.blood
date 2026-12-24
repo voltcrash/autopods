@@ -147,6 +147,46 @@ test "asks BlueZ for a scan and repeats it" {
     }
 }
 
+/// Lets the fake BlueZ start the scan that `s` just asked for.
+fn begin(mut s: Scanner, mut far: bus.Bus, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.os.Errno, std.NotFound } {
+    list(mut far, "/org/bluez/hci0")?
+    s.read(now)
+    for _ in 0..2 {
+        let _ = far.send(requests.reply(requests.received(mut far)?))?
+        s.read(now)
+    }
+}
+
+test "a sparing scan pauses between turns" {
+    provide { Bench } {
+        let f = scanner()?
+        let s = f.0
+        let far = f.1
+        s.sparing = true
+        s.sync(target(), NOW)
+        begin(mut s, mut far, NOW)?
+        assert s.next_deadline(NOW + 99 * sys.SEC) == NOW + LISTEN
+        s.sync(target(), NOW + LISTEN - 1)
+        assert s.requests.bus.is_open()
+        s.sync(target(), NOW + LISTEN)
+        assert !s.requests.bus.is_open() && s.want == target()
+        assert s.next_deadline(NOW + 99 * sys.SEC) == NOW + LISTEN + PAUSE
+        s.sync(target(), NOW + LISTEN + PAUSE - 1)
+        assert s.step is .Idle
+        // Someone wants to know now: no more pauses.
+        s.sparing = false
+        let again = requests.fake()?
+        s.requests = again.0
+        far = again.1
+        s.sync(target(), NOW + LISTEN + 1)
+        begin(mut s, mut far, NOW + LISTEN + 1)?
+        assert s.next_deadline(NOW + 99 * sys.SEC) == NOW + LISTEN + 1 + RESCAN
+        assert std.sys.Stdio.Capture.stderr_text()?.count("\n") == 1 // one scan, as far as the log goes
+        s.stop()
+        far.close()
+    }
+}
+
 test "a refused scan is tried again" {
     provide { Bench } {
         let f = scanner()?
