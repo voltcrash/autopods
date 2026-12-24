@@ -5,7 +5,6 @@ namespace instance
 // fcntl commands, and the lock type.
 const GET_LOCK: i32 = 5
 const SET_LOCK: i32 = 6
-const WAIT_FOR_LOCK: i32 = 7
 const WRITE_LOCK: u64 = 1
 
 /// What can run.
@@ -57,11 +56,13 @@ pub fn claim(kind: Kind) -> Option<i32> needs { sys.C, std.sys.Env } fails { std
 }
 
 /// Becomes the running one, and ends the one there was.
-pub fn replace(kind: Kind) needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+pub fn replace(kind: Kind) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
     let fd = file(kind)?
-    if holder(fd)? is .Some(pid) { stop(pid) }
-    let lock = WHOLE_FILE
-    let _ = sys.C.fcntl(fd, WAIT_FOR_LOCK, mut lock)?
+    // Another one may be doing the same, so whoever holds the lock has to go each time.
+    while !lock(fd)? {
+        if holder(fd)? is .Some(pid) { stop(pid) }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
 }
 
 pub fn is_running(kind: Kind) -> bool needs { sys.C, std.sys.Env } {
