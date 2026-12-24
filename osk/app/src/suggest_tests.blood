@@ -24,4 +24,12 @@ test "accepting types the rest and a space" {
     assert s.completions(6).is_empty()
 }
 
+test "turned off, it forgets the word and ignores the next" {
+    let s = after("tha")
+    s.turn(false)
+    s.typed('t')
+    s.turn(true)
+    assert s.completions(6).is_empty()
+}
+
 test "at most as many as asked for" { assert after("t").completions(6).len() == 6 }

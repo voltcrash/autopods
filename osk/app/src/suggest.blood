@@ -8,14 +8,22 @@ pub struct Suggest {
     list: Vec<str>,
     /// The part of the word before the cursor.
     current: str,
+    on: bool,
 }
 
-pub fn Suggest.new() -> Suggest { Suggest { list: [w.clone() for w in words.LIST.split(" ")], current: "" } }
+pub fn Suggest.new() -> Suggest { Suggest { list: [w.clone() for w in words.LIST.split(" ")], current: "", on: true } }
+
+/// Turned off, it doesn't follow what is typed at all.
+pub fn Suggest.turn(mut s: Suggest, on: bool) {
+    s.on = on
+    s.reset()
+}
 
 fn is_letter(c: u8) -> bool { (c | 0x20) >= 'a' && (c | 0x20) <= 'z' }
 fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '\'' }
 
 pub fn Suggest.typed(mut s: Suggest, c: u8) {
+    if !s.on { return }
     // An apostrophe only belongs inside a word ("don't"); before one it is a quote.
     if c == '\'' && s.current.is_empty() { return }
     if c < 128 && is_word(c) { s.current.push_byte(c) } else { s.reset() }
