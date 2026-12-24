@@ -1,2 +1,4 @@
-/// osk, an on-screen keyboard for Wayland.
-Workspace { members: ["app"] }
+/// osk, and local copies of the interface library's packages (see setup.sh).
+Workspace {
+    members: ["app", "pkg/abi", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens"]
+}
