@@ -145,19 +145,19 @@ pub fn Wire.send_file(w: Wire, target: u32, opcode: u32, body: [u8], file: i32) 
 }
 
 /// Binds the global called `name` and returns its new id.
-pub fn Wire.bind(mut w: Wire, name: u32, interface: str) -> u32 needs { sys.C } fails { Problem } {
+pub fn Wire.bind(mut w: Wire, name: u32, interface: str, version: u32 = 1) -> u32 needs { sys.C } fails { Problem } {
     let id = w.id()
     let body = words([name])
     push_text(mut body, interface)
-    body.push_u32_le(1)
+    body.push_u32_le(version)
     body.push_u32_le(id)
     w.send_bytes(REGISTRY_ID, 0, body.view_of())?
     id
 }
 
 /// Binds the first global with this interface.
-pub fn Wire.bind_first(mut w: Wire, interface: str) -> u32 needs { sys.C } fails { Problem } {
-    for g in w.globals { if g.interface == interface { return w.bind(g.name, interface)? } }
+pub fn Wire.bind_first(mut w: Wire, interface: str, version: u32 = 1) -> u32 needs { sys.C } fails { Problem } {
+    for g in w.globals { if g.interface == interface { return w.bind(g.name, interface, version)? } }
     fail Problem.Missing { what: interface.clone() }
 }
 
