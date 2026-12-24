@@ -90,6 +90,8 @@ fn run(args: Vec<str>) -> u8 needs { daemon.System } {
 
 fn main() -> u8 {
     provide { sys.C, std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio } {
+        // Before the first allocation, or the heap may already have one.
+        sys.no_huge_pages()
         run(std.os.args())
     }
 }

@@ -35,7 +35,7 @@ pub extern service C {
     fn flock(fd: i32, how: i32) -> i32 fails { std.os.Errno } = "flock";
     fn sigprocmask(how: i32, @ptr set: [u64], old: u64) -> i32 fails { std.os.Errno } = "sigprocmask";
     fn signalfd(fd: i32, @ptr set: [u64], flags: i32) -> i32 fails { std.os.Errno } = "signalfd";
-    fn prctl(option: i32, ...arg: u64) -> i32 = "prctl";
+    fn prctl(option: i32, ...a: u64, b: u64, c: u64, d: u64) -> i32 = "prctl";
     fn getpid() -> i32 = "getpid";
     fn getppid() -> i32 = "getppid";
     fn mkfifo(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "mkfifo";
@@ -58,6 +58,7 @@ pub const SOCK_STREAM: i32 = 1
 pub const SOCK_SEQPACKET: i32 = 5
 const MSG_DONTWAIT: i32 = 0x40
 const PR_SET_PDEATHSIG: i32 = 1
+const PR_SET_THP_DISABLE: i32 = 41
 const SIG_BLOCK: i32 = 0
 const SIG_SETMASK: i32 = 2
 const WNOHANG: i32 = 1
@@ -196,7 +197,13 @@ pub fn catch_signals() -> i32 needs { C } fails { std.os.Errno } {
 
 /// Get SIGTERM when the shell that started us dies.
 pub fn die_with_parent() needs { C } {
-    let _ = C.prctl(PR_SET_PDEATHSIG, std.os.SIGTERM.to_u64())
+    let _ = C.prctl(PR_SET_PDEATHSIG, std.os.SIGTERM.to_u64(), 0, 0, 0)
+}
+
+/// Keeps the kernel from backing our small heap with huge pages: a single one is 2 MB, several times
+/// what the helper uses. Also holds for the programs it starts.
+pub fn no_huge_pages() needs { C } {
+    let _ = C.prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0)
 }
 
 /// Starts `program` with `args` in `dir`. Its log goes with ours, and it gets SIGTERM when we die,
