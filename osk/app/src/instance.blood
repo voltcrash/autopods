@@ -6,12 +6,15 @@ namespace instance
 const GET_LOCK: i32 = 5
 const SET_LOCK: i32 = 6
 const WRITE_LOCK: u64 = 1
+const NO_LOCK: u64 = 2
 
-/// What can run.
+/// What can run. The keyboard keeps running while it is hidden, and is `Shown` in between.
 @derive(Copy, Eq, Show)
-pub enum Kind { Keyboard, Corner, Speech }
+pub enum Kind { Keyboard, Shown, Corner, Speech }
 
-fn Kind.name(k: Kind) -> str { match k { .Keyboard => "keyboard", .Corner => "corner", .Speech => "speech" } }
+fn Kind.name(k: Kind) -> str {
+    match k { .Keyboard => "keyboard", .Shown => "shown", .Corner => "corner", .Speech => "speech" }
+}
 
 pub fn path(kind: Kind) -> str needs { std.sys.Env } {
     let display = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0"
@@ -84,6 +87,43 @@ pub fn end(kind: Kind) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.o
     for _ in 0..100u64 {
         if holder(fd)? != .Some(pid) { return }
         std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+/// The keyboard's mark that it is on the screen, which it can set and take back.
+@derive(Copy)
+pub struct Mark { fd: i32 }
+
+pub fn Mark.open() -> Mark needs { sys.C, std.sys.Env } fails { std.os.Errno } { Mark { fd: file(.Shown)? } }
+
+pub fn Mark.set(m: Mark, on: bool) needs { sys.C } {
+    let lock = WHOLE_FILE
+    if !on { lock[0] = NO_LOCK }
+    let _ = sys.C.fcntl(m.fd, SET_LOCK, mut lock) ?? 0
+}
+
+/// Where the keyboard takes orders.
+pub fn orders() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.listen_datagrams(mailbox(.Shown))? }
+
+/// Gives the keyboard that is running an order: `show`, `hide` or `toggle`; others only ask whether there
+/// is one, which it returns. One that has only just started may not listen yet.
+pub fn order(what: str) -> bool needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    for _ in 0..200u64 {
+        if try { sys.send_datagram(mailbox(.Shown), what)?; true } catch { std.os.Errno { .. } => false } { return true }
+        if !is_running(.Keyboard) { return false }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    // An older osk, which takes no orders.
+    end(.Keyboard)?
+    false
+}
+
+/// Hides the keyboard, and waits until it no longer counts as shown.
+pub fn hide() needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    if !order("hide")? { return }
+    for _ in 0..200u64 {
+        if !is_running(.Shown) { return }
+        std.sys.Clock.sleep(std.time.millis(5))
     }
 }
 
