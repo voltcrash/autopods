@@ -82,8 +82,10 @@ pub fn command(engine: Engine, voice: str, speed: f64, rate: i64) -> str {
             let chosen = if voice.is_empty() || is_piper(voice) { "" } else { " -v ${quoted(voice)}" }
             "exec espeak-ng --stdin -s $words$chosen"
         }
-        // A pipe only reports how its last part ended, so Piper's end goes around it.
-        .Piper => "end=$$({ { piper --model ${quoted(voice)} --length_scale ${hundredths(1.0 / speed)} --output_raw 2>/dev/null; echo $$? >&3; } | aplay -q -t raw -f S16_LE -c 1 -r $rate >&2; } 3>&1) && exit $$end"
+        // A pipe only reports how its last part ended, so Piper's end goes around it. When osk is
+        // killed, only this shell hears of it. So it waits where a signal can reach it, and passes
+        // the signal on to its whole group.
+        .Piper => "trap 'trap - TERM; kill 0' TERM; exec 4<&0; { end=$$({ { piper --model ${quoted(voice)} --length_scale ${hundredths(1.0 / speed)} --output_raw 2>/dev/null; echo $$? >&3; } | aplay -q -t raw -f S16_LE -c 1 -r $rate >&2; } 3>&1) && exit $$end; } <&4 & wait $$!"
     }
 }
 
