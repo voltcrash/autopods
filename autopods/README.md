@@ -69,14 +69,17 @@ While they are elsewhere, the panel shows what they are doing there and has a **
 
 Bluetooth headsets on Linux play either in high quality stereo (A2DP) or in headset mode (HFP), which turns on the
 AirPods' microphone at lower, mono quality. The panel's **Audio quality** card shows the active profile, codec and
-default microphone, and has one toggle:
+default microphone. **Mic for apps** picks what apps record from:
 
-- **Keep high quality with the mic on** on: WirePlumber stops switching Bluetooth headsets to headset mode when an
-  app starts recording, so the AirPods stay in stereo while apps use another microphone, such as your laptop's
-  built-in one (pick it in your sound settings or the app if needed). This saves a WirePlumber setting that applies to
-  every Bluetooth headset.
-- Off: turns WirePlumber's automatic switching back on and saves that. Recording switches the AirPods to headset mode
-  so apps can use their microphone, and back when it stops.
+- **AirPods** (AirPods 4, AirPods Pro 2 and AirPods Pro 3): the AirPods' own microphone, while they stay in stereo. On
+  most connections the music keeps its full quality. On others it sounds a little duller while an app records, and the
+  panel says so.
+- **Computer**: the AirPods stay in stereo while apps use another microphone, such as your laptop's built-in one (pick
+  it in your sound settings or the app if needed).
+- **Headset mode**: recording switches the AirPods to headset mode so apps can use their microphone, and back when it
+  stops.
+
+The choice between headset mode and the other two is a WirePlumber setting that applies to every Bluetooth headset.
 
 While an app records, a red mic indicator appears next to the AirPods icon in the bar, and the panel shows which app
 uses which microphone.
@@ -148,11 +151,13 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
   battery, and reads the PipeWire graph for the audio card. Each change you make runs `bin/autopodsd <command>`, which
   passes it to the running helper. The helper finds, connects, disconnects and renames the AirPods through BlueZ, and runs `wpctl`
   for the audio profile and setting. The plugin makes no network requests.
-- **The AirPods' mic.** With **Mic for apps** set to **AirPods**, the AirPods send their mic over the accessory
-  channel while an app records and for 20 seconds after. The helper decodes it and hands it to PipeWire through a pipe,
+- **The AirPods' mic.** With **Mic for apps** set to **AirPods**, the AirPods send their mic over the Bluetooth
+  attribute channel (L2CAP PSM `0x001F`), as they do for dictation, while an app records. On connections where they
+  refuse that, they send it over the accessory channel instead, play a little quieter and duller meanwhile, and stop 20
+  seconds after the app. The helper decodes it and hands it to PipeWire through a pipe,
   for which it runs a second `pipewire` process. While the mic is on, a third one plays silence to the AirPods, because
   part of the mic's sound gets lost when nothing plays. The sound is never stored, and goes nowhere but to the apps that
-  record. Meanwhile the AirPods play a little quieter and duller.
+  record.
 - **Heart rate.** On AirPods with a heart rate sensor, the panel shows your live heart rate and the last two hours
   while **Heart rate sensing** is on. The AirPods measure all the time while the panel is open, and for a few seconds
   every 5 minutes otherwise, because measuring uses their battery. The readings stay in the helper's memory. They are
@@ -177,5 +182,5 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
   does not change.
 - **Tested with** AirPods Pro 3 (`A3063`) on Fedora Asahi with Noctalia 5.6.0.
 - Protocol notes come from the [LibrePods](https://github.com/librepods-org/librepods) project. No LibrePods code is
-  used. The decoder for the AirPods' mic is based on [Superwhisper Pods](https://github.com/superultrainc/pods) (MIT),
-  see [NOTICE.md](NOTICE.md).
+  used. The decoders for the AirPods' mic are based on [Superwhisper Pods](https://github.com/superultrainc/pods) (MIT)
+  and the reference decoder for Opus (BSD), see [NOTICE.md](NOTICE.md).
