@@ -56,7 +56,7 @@ pub fn add_recorder(mut g: Graph, app: str, state: State) {
 
 /// PipeWire's side of the AirPods' microphone (see `mic`).
 pub fn add_mic(mut g: Graph, id: u32) {
-    g.nodes.put(id, node(.Suspended, ["media.class", "Audio/Source", "node.name", mic.NODE, "node.description", "Pods"]))
+    g.nodes.put(id, node(.Suspended, ["media.class", "Audio/Source", "node.name", tunnel.NODE, "node.description", "Pods"]))
 }
 
 /// An app that has a microphone open.
@@ -68,7 +68,7 @@ pub fn add_link(mut g: Graph, mic: u32, state: State) {
 test "only running apps use a microphone, and level meters don't" {
     let g = fixture("a2dp", "aac", "false")
     add_mic(mut g, 700)
-    assert g.find(mic.NODE) == Option.Some(700u32) && g.find("other") is .None
+    assert g.find(tunnel.NODE) == Option.Some(700u32) && g.find("other") is .None
     assert !g.records_from(700)
     add_link(mut g, 700, .Idle)
     assert !g.records_from(700)

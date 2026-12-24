@@ -179,7 +179,7 @@ test "the AirPods' microphone is on while an app records from it" {
 
         audio.add_link(mut s.d.pipewire.graph, 700, .Running)
         s.list([])?
-        assert proto.sent(s.pods).is_empty() && s.d.mic.silence > 0 // sound first
+        assert proto.sent(s.pods).is_empty() && s.d.mic.silence.playing() // sound first
         sys.sleep_ms(100)
         let address = s.d.session.dev.address.clone()
         let pods = bluez.Object { path: "/pods", powered: false, device: .Some(bluez.device(address, true, true, "", "")) }
@@ -190,7 +190,7 @@ test "the AirPods' microphone is on while an app records from it" {
         s.d.next_audio = 0
         s.d.work()
         assert proto.sent(s.pods) == [mic.STOPS]
-        assert s.d.mic.pid == 0
+        assert s.d.mic.source.pid == 0
         assert s.ask("audio").contains("\"use\":\"computer\"")
         s.end()?
     }

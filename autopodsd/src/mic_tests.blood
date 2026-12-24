@@ -22,7 +22,7 @@ pub fn fake(dir: str) -> Microphone needs { sys.C, std.sys.Fs } fails { std.sys.
     std.sys.Fs.write(path, std.bytes.of_str("#!/bin/sh\nexec sleep 60\n"))?
     let _ = sys.C.chmod(sys.cpath(path).view_of(), 0o700)?
     let m = Microphone.new()
-    m.program = c"./fake"
+    m.source.program = c"./fake"
     m.dictation.stage = .Gone
     m
 }
@@ -217,9 +217,9 @@ test "PipeWire's side starts, gets the sound and goes away" {
         let m = fake("$dir/autopods")?
         let t = 100 * sys.SEC
         m.keep(.Some("\"Desk\" Pods"), .None, t)
-        assert m.pid == 0 // PipeWire is away
+        assert m.source.pid == 0 // PipeWire is away
         m.keep(.Some("\"Desk\" Pods"), .Some(false), t)
-        assert m.pid > 0 && !sys.ended(m.pid)
+        assert m.source.pid > 0 && !sys.ended(m.source.pid)
         assert std.sys.Fs.read_text("$dir/autopods/mic.conf")?.contains("node.description = \"\\\"Desk\\\" Pods\" }")
 
         // Only a recording gets sound.
@@ -227,36 +227,36 @@ test "PipeWire's side starts, gets the sound and goes away" {
         let p = sys.pair(sys.SOCK_SEQPACKET)?
         m.record(p.0, HERE, t)
         m.hear(sound([(0, TONE)])?.view_of(), t)
-        assert sys.C.read(m.pipe, mut pcm)? == 960
+        assert sys.C.read(m.source.pipe, mut pcm)? == 960
         m.sync(p.0, false, HERE, t)
         m.hear(sound([(STAMP, TONE)])?.view_of(), t)
-        assert (sys.C.read(m.pipe, mut pcm) ?? 0) == 0
+        assert (sys.C.read(m.source.pipe, mut pcm) ?? 0) == 0
         m.stop(p.0, t)
 
         // Silence keeps the AirPods awake for as long as the microphone is on.
         m.record(p.0, HERE, t)
         m.keep_awake(.Some("pods"))
-        let silence = m.silence
+        let silence = m.silence.pid
         assert silence > 0 && !sys.ended(silence)
         assert std.sys.Fs.read_text("$dir/autopods/silence.conf")?.contains("target.object = \"pods\" }")
         m.stop(p.0, t)
         m.keep_awake(.Some("pods"))
-        assert m.silence == 0 && !(std.sys.Fs.exists("$dir/autopods/silence.conf")?)
+        assert !m.silence.playing() && !(std.sys.Fs.exists("$dir/autopods/silence.conf")?)
 
         // A new name needs a new process, and so does a restarted PipeWire.
-        let first = m.pid
+        let first = m.source.pid
         m.keep(.Some("Pods"), .Some(true), t)
-        let second = m.pid
+        let second = m.source.pid
         assert second > 0 && second != first
         m.keep(.Some("Pods"), .Some(false), t + sys.SEC)
-        assert m.pid == second && !m.failed()
-        m.keep(.Some("Pods"), .Some(false), t + APPEAR)
-        assert m.pid == 0 && m.failed()
-        m.keep(.Some("Pods"), .Some(false), t + APPEAR + RETRY)
-        m.keep(.Some("Pods"), .Some(true), t + APPEAR + RETRY)
-        assert m.pid > 0 && !m.failed()
-        m.keep(.None, .Some(true), t + APPEAR + RETRY)
-        assert m.pid == 0 && !(std.sys.Fs.exists("$dir/autopods/mic.pipe")?)
+        assert m.source.pid == second && !m.failed()
+        m.keep(.Some("Pods"), .Some(false), t + tunnel.APPEAR)
+        assert m.source.pid == 0 && m.failed()
+        m.keep(.Some("Pods"), .Some(false), t + tunnel.APPEAR + tunnel.RETRY)
+        m.keep(.Some("Pods"), .Some(true), t + tunnel.APPEAR + tunnel.RETRY)
+        assert m.source.pid > 0 && !m.failed()
+        m.keep(.None, .Some(true), t + tunnel.APPEAR + tunnel.RETRY)
+        assert m.source.pid == 0 && !(std.sys.Fs.exists("$dir/autopods/mic.pipe")?)
         sys.close_fd(p.0)
         sys.close_fd(p.1)
         std.sys.Fs.remove_tree(dir)?

@@ -332,7 +332,7 @@ fn Daemon.microphone(d: Daemon, link: audio.Audio) -> audio.Microphone {
 fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
     let now = sys.now()
     let graph = d.pipewire.graph
-    let node = graph.find(mic.NODE)
+    let node = graph.find(tunnel.NODE)
     let own = if d.session.connected() { if d.audio is .Some(a) { a.microphone.use == .Airpods } else { false } } else { false }
     let name: Option<str> = if own { .Some(d.session.reported_name() ?? d.session.dev.name.clone()) } else { .None }
     if own { d.mic.dictation.open(d.session.dev.address, now) }
