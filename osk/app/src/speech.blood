@@ -102,6 +102,14 @@ pub fn speed_label(speed: f64) -> str {
     "$shown×"
 }
 
+/// The language in a locale like "de_DE.UTF-8" or "kok_IN". English when it names none.
+pub fn language(locale: str) -> str {
+    let n: u64 = 0
+    while n < locale.len() && locale.byte(n) != '_' && locale.byte(n) != '.' && locale.byte(n) != '@' { n += 1 }
+    let name: str = locale[..n].clone()
+    if name.is_empty() || name == "C" || name == "POSIX" { "en" } else { name }
+}
+
 pub struct Voice { pub id: str, pub label: str }
 
 /// The voices in the list that `espeak-ng --voices` prints. Leaves out those that need other

@@ -75,14 +75,12 @@ fn pick_engine(voice: str) -> Option<speech.Engine> needs { std.sys.Fs, std.sys.
 
 /// The voices for the language of the session.
 pub fn voices() -> Vec<speech.Voice> needs { std.sys.Env, std.sys.Process } {
-    let language = "en"
+    let set = ""
     for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
-        let set = std.sys.Env.var_non_empty(name) ?? continue
-        // "de_DE.UTF-8"; "C" and "POSIX" are no language.
-        if set.len() > 2 && set.byte(2) == '_' { language = set[..2].clone() }
+        set = std.sys.Env.var_non_empty(name) ?? continue
         break
     }
-    speech.voices(output("espeak-ng", ["--voices=$language"]))
+    speech.voices(output("espeak-ng", ["--voices=${speech.language(set)}"]))
 }
 
 /// Starts reading the selection, or tells why it can't.

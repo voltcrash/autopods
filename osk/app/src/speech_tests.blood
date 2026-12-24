@@ -37,3 +37,8 @@ test "the voices are found in espeak-ng's list" {
     let v = voices("Pty Language       Age/Gender VoiceName          File                 Other Languages\n 2  en-gb           --/M      English_(Great_Britain) gmw/en               (en 2)\n 3  en-uk           --/M      english-mb-en1     mb/mb-en1            (en-gb 3)\n 5  variant         --/M      Storm              !v/Storm\n")
     assert v.len() == 1 && v[0].id == "gmw/en" && v[0].label == "English (Great Britain)"
 }
+
+test "the language is found in any locale" {
+    assert language("de_DE.UTF-8") == "de" && language("de.UTF-8") == "de" && language("kok_IN") == "kok" && language("ca@valencia") == "ca"
+    assert language("C.UTF-8") == "en" && language("POSIX") == "en" && language("") == "en"
+}
