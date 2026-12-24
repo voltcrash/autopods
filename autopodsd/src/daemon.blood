@@ -142,7 +142,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         signals,
         pipewire: pw.Client.new(),
         wpctl: "wpctl",
-        bluez: requests.Requests.new(),
+        bluez: requests.Requests.new([]),
 
         connect_error: "",
 

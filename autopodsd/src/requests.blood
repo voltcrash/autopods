@@ -47,11 +47,15 @@ struct Waiting {
 
 pub struct Requests {
     pub bus: bus.Bus,
+    /// Which signals to get, as D-Bus match rules.
+    rules: Vec<str>,
     waiting: Vec<Waiting>,
     events: Vec<Event>,
 }
 
-pub fn Requests.new() -> Requests { Requests { bus: bus.Bus.closed(), waiting: [], events: [] } }
+pub fn Requests.new(rules: [str]) -> Requests {
+    Requests { bus: bus.Bus.closed(), rules: [rule.clone() for rule in rules], waiting: [], events: [] }
+}
 
 fn Requests.fail_answer(mut r: Requests, move purpose: Purpose, text: str) {
     r.events.push(.Answer { answer: Answer { purpose, reply: .None, error: "", text: text.clone() } })
@@ -65,8 +69,11 @@ fn Requests.lose(mut r: Requests, e: std.os.Errno) needs { sys.C } {
 }
 
 /// Connects to the bus if that hasn't happened yet.
-pub fn Requests.open(mut r: Requests) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
-    if !r.bus.is_open() { r.bus = bus.Bus.open()? }
+fn Requests.open(mut r: Requests) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    if r.bus.is_open() { return }
+    r.bus = bus.Bus.open()?
+    errdefer r.bus.close()
+    for rule in r.rules { r.bus.subscribe(rule)? }
 }
 
 /// Sends `m` and expects an answer within `timeout_ms`.

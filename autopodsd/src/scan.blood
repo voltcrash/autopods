@@ -64,7 +64,7 @@ pub struct Scanner {
 
 pub fn Scanner.new() -> Scanner {
     Scanner {
-        requests: requests.Requests.new(),
+        requests: requests.Requests.new([CHANGED, ADDED]),
         want: .None,
         seen: .None,
         heard: .None,
@@ -103,19 +103,6 @@ pub fn Scanner.sync(mut s: Scanner, move want: Option<Target>, now: u64) needs {
     if !(s.step is .Idle) || now < s.next_start { return }
     s.next_start = now + RETRY
     s.pausing = false
-    if !s.requests.bus.is_open() {
-        try {
-            s.requests.open()?
-            s.requests.bus.subscribe(CHANGED)?
-            s.requests.bus.subscribe(ADDED)?
-        } catch {
-            e => {
-                s.failed(util.strerror(e))
-                s.stop()
-                return
-            }
-        }
-    }
     let filter = dbus.Encoder.new()
     let entries = filter.begin_array(8)
     filter.text_entry("Transport", "s", "le")
