@@ -181,22 +181,20 @@ pub fn main() -> u8 {
             rows: layout.rows(), model: model.Model.new(), typist: move t, mailbox, orders, mark
             unit: settings.size.unit(), config: move settings, wanted: command != "ready"
         }
-        // Whether someone is waiting for the keyboard.
-        let asked = state.wanted
         loop {
             let window = match open(mut state) {
                 .Some(w) => move w
                 .None => {
                     let why = no_panel()
-                    if asked || why != NO_SCREEN || !state.typist.connected() {
+                    if state.wanted || why != NO_SCREEN || !state.typist.connected() {
                         std.sys.Stdio.eprintln("osk: $why")
                         return 2
                     }
-                    asked = try { sys.wait(orders, std.os.POLLIN, SCREEN_MS)?; true } catch { std.os.Errno { .. } => false }
+                    sys.wait(orders, std.os.POLLIN, SCREEN_MS) ?? ()
+                    state.hear()
                     continue
                 }
             }
-            asked = false
             let scene = ui.Scene.new<view.Msg>(metrics.width(state.unit), state.height())
             state.wake = window.watch_fd(orders, EV_HOTKEY)
             // When this fails there are too many orders already.
