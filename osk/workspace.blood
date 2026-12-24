@@ -1,0 +1,2 @@
+/// osk, an on-screen keyboard for Wayland.
+Workspace { members: ["app"] }

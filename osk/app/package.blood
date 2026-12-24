@@ -1,0 +1,13 @@
+/// `osk`: an on-screen keyboard for Wayland.
+Package {
+    name: "osk"
+    version: "0.1.0"
+    src: "src"
+    ffi: Ffi {
+        symbols: ["close", "connect", "free", "malloc", "memfd_create", "poll", "recv", "send", "sendmsg", "socket", "write"]
+    }
+    batches: [
+        Batch { name: "osk", include: ["app/src/*.blood"], exclude: ["app/src/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["app/src/*_tests.blood"] }
+    ]
+}
