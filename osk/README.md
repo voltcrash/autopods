@@ -98,6 +98,7 @@ you can also edit; osk reads it when it opens.
 | `suggestions` | `true` | |
 | `read_fields` | `true` | Whether suggestions go by the text in the field. Otherwise they only go by the keys you click. |
 | `open_in_fields` | `false` | Whether the keyboard comes and goes with text fields. To have it after you log in, start `osk watch` with your compositor. |
+| `repeat_ms` | `100` | Trackpads and touchscreens can report one press as two, which would type a letter twice. A second press in the same place within this time is ignored; `0` ignores none. Raise it if letters still double. |
 | `dwell` | `false` | Dwell clicking |
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
@@ -124,7 +125,8 @@ BLOOD_CC=$PWD/cc.sh blood test app/src
 `setup.sh` fetches Blood's `ui` library into `pkg/`, pinned by
 `ui/package.lock`. It exists because Blood can't build `ui` on Linux as an
 ordinary dependency yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)).
-It also applies `ui/touch.patch`, which adds touchscreens to that library.
+It also applies two patches to that library: `ui/touch.patch` adds touchscreens, and
+`ui/repeats.patch` ignores a press that arrives twice.
 
 Each file has its tests next to it in `<name>_tests.blood`.
 
