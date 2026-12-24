@@ -18,7 +18,7 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 
 - **Battery & Status** — Live battery levels for left bud, right bud, and charging case, ear detection, low-battery notifications, and system-wide battery reporting (Bluetooth menus & UPower).
 - **Listening Modes & Audio** — Switch between Off, Transparency, Adaptive, and Noise Cancellation, adjust Adaptive strength, and toggle Conversation Awareness, Personalized Volume, and One-Bud ANC.
-- **High-Quality Audio with Mic** — Keep AirPods in high-quality stereo while apps use your computer's microphone, with a live red mic indicator in the bar showing which app is recording.
+- **High-Quality Audio with Mic** — Use your AirPods' own microphone while they keep playing in stereo, or your computer's microphone with no change in sound at all. A live red mic indicator in the bar shows which app is recording.
 - **Controls & Accessibility** — Customize press-and-hold actions and cycle modes, stem volume swipe, press speed, hold duration, tone volume, case sounds, microphone selection, sleep detection, and optimized charge limit.
 - **Switching Between Devices** — Play something on your computer and your AirPods move over from your iPhone by themselves; stop, and the iPhone can have them again. With a one-time setup they stay connected to both and switch instantly.
 - **Heart Rate** — On AirPods with a heart rate sensor, see your live heart rate and the last two hours in the panel.
