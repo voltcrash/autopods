@@ -4,8 +4,8 @@ An on-screen keyboard for Wayland, in [Blood](https://blood-lang.org/). It's
 pronounced "ox".
 
 It looks and works like the macOS Accessibility Keyboard. It floats over your
-windows without taking focus from the app you are typing into, so a pointer is
-all it takes to type. It works on compositors with layer-shell and virtual
+windows without taking focus from the app you are typing into, so a pointer or a
+touchscreen is all it takes to type. It works on compositors with layer-shell and virtual
 keyboard support: Hyprland, niri, Sway, umbriel, river, labwc and most others
 based on wlroots. GNOME has neither.
 
@@ -58,8 +58,9 @@ osk speak    # read the selected text aloud, or stop
 - **The ⋯ button** opens the settings, right on the keyboard. They save as you
   change them.
 
-The keys follow the US Mac layout, whatever layout your system uses. There is
-no touchscreen support yet.
+The keys follow the US Mac layout, whatever layout your system uses. On a
+touchscreen a key types when you lift the finger, or when the next finger lands;
+slide off the key to change your mind.
 
 ## Settings
 
@@ -98,6 +99,7 @@ BLOOD_CC=$PWD/cc.sh blood test app/src
 `setup.sh` fetches Blood's `ui` library into `pkg/`, pinned by
 `ui/package.lock`. It exists because Blood can't build `ui` on Linux as an
 ordinary dependency yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)).
+It also applies `ui/touch.patch`, which adds touchscreens to that library.
 
 Each file has its tests next to it in `<name>_tests.blood`.
 
