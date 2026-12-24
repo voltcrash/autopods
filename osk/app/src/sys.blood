@@ -39,6 +39,8 @@ pub extern service C {
     fn free(block: std.ffi.MutPtr<u8>) = "free";
     /// From ui/repeats.patch: a press this soon after the last one, in the same place, is ignored.
     fn ignore_repeats(ms: u32) = "ui_linux_ignore_repeats";
+    /// From ui/modifiers.patch: the modifiers held on a real keyboard, as far as the compositor tells.
+    fn real_mods() -> u32 = "ui_linux_real_mods";
 }
 
 /// Not an errno: a wait of our own ran out.

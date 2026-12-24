@@ -1,0 +1,79 @@
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -159,6 +159,8 @@
+     uint32_t              press_ms, lift_ms;
+     double                press_x, press_y;
+     bool                  pressed_before, press_ignored;
++    // The keyboard that typed last is osk's own.
++    bool                  own_keymap;
+     struct wl_output     *wl_out[MAX_OUTPUTS];
+     int32_t               out_x[MAX_OUTPUTS];
+     int32_t               out_y[MAX_OUTPUTS];
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -508,6 +508,44 @@
+     .key = kbd_key, .modifiers = kbd_mods, .repeat_info = kbd_repeat,
+ };
+ 
++// A window that never takes the keyboard still hears about modifiers while the pointer is on it, from
++// compositors that tell. `real_mods` are XKB's: Shift 1, Lock 2, Control 4, Alt 8 and Super 64.
++static _Atomic uint32_t g_real_mods;
++uint32_t ui_linux_real_mods(void) { return atomic_load_explicit(&g_real_mods, memory_order_relaxed); }
++static void set_real_mods(LinuxShell *s, uint32_t mods) {
++    if (atomic_exchange_explicit(&g_real_mods, mods, memory_order_relaxed) == mods) return;
++    ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 1, .t_ns = mono_ns() });
++}
++static void real_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int32_t fd, uint32_t size) {
++    (void)k;
++    LinuxShell *s = d;
++    // The compositor switches to the keyboard that typed last. osk's own has its name on it: what that
++    // one says about modifiers is only what osk clicked.
++    static const char name[] = "xkb_symbols \"osk\"";
++    s->own_keymap = false;
++    if (fd < 0) return;
++    char *text = fmt == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0u ? mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
++    if (text != MAP_FAILED) {
++        const size_t n = sizeof name - 1u;
++        for (size_t i = 0; i + n <= size && !s->own_keymap; i++) s->own_keymap = memcmp(text + i, name, n) == 0;
++        munmap(text, size);
++    }
++    close(fd);
++}
++static void real_mods(void *d, struct wl_keyboard *k, uint32_t ser, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
++    (void)k; (void)ser; (void)grp;
++    LinuxShell *s = d;
++    if (!s->own_keymap) set_real_mods(s, ((dep | lat | lock) & (1u | 4u | 8u | 64u)) | (lock & 2u));
++}
++static void real_enter(void *d, struct wl_keyboard *k, uint32_t ser, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)ser; (void)sf; (void)keys; }
++static void real_leave(void *d, struct wl_keyboard *k, uint32_t ser, struct wl_surface *sf) { (void)d; (void)k; (void)ser; (void)sf; }
++static void real_key(void *d, struct wl_keyboard *k, uint32_t ser, uint32_t t, uint32_t key, uint32_t state) { (void)d; (void)k; (void)ser; (void)t; (void)key; (void)state; }
++static void real_repeat(void *d, struct wl_keyboard *k, int32_t rate, int32_t delay) { (void)d; (void)k; (void)rate; (void)delay; }
++static const struct wl_keyboard_listener real_l = {
++    .keymap = real_keymap, .enter = real_enter, .leave = real_leave,
++    .key = real_key, .modifiers = real_mods, .repeat_info = real_repeat,
++};
++
+ // The compositor accepts only the latest enter serial, even for the default arrow.
+ static bool apply_cursor(LinuxShell *s, uint32_t kind) {
+     static const uint32_t shapes[] = {
+@@ -550,6 +588,7 @@
+     bool dragging = s->ptr_down;
+     s->ptr_inside = false;
+     s->ptr_down = false;
++    if (s->no_key) set_real_mods(s, 0);
+     if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
+ }
+ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) {
+@@ -696,10 +735,10 @@
+ 
+ static void seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {
+     LinuxShell *s = d;
+-    if (!s->no_key && (caps & WL_SEAT_CAPABILITY_KEYBOARD)) {
++    if (caps & WL_SEAT_CAPABILITY_KEYBOARD) {
+         if (!s->wl_kbd) {
+             s->wl_kbd = wl_seat_get_keyboard(seat);
+-            if (s->wl_kbd) wl_keyboard_add_listener(s->wl_kbd, &kbd_l, s);
++            if (s->wl_kbd) wl_keyboard_add_listener(s->wl_kbd, s->no_key ? &real_l : &kbd_l, s);
+         }
+     } else if (s->wl_kbd) {
+         release_wl_keyboard(s);

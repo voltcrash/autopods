@@ -18,5 +18,6 @@ done
 chmod -R u+w pkg
 find pkg -name '*_tests.blood' -delete
 find pkg -name package.blood -exec sed -i -E '/^ *test_deps:/d; /marks: \[\.Test/d' {} +
-# The library has no touch support on Linux yet, and takes a press that a trackpad reports twice for two.
-git apply ui/touch.patch ui/repeats.patch
+# The library has no touch support on Linux yet, takes a press that a trackpad reports twice for two, and
+# doesn't tell a window without the keyboard which modifiers are held.
+git apply ui/touch.patch ui/repeats.patch ui/modifiers.patch

@@ -36,6 +36,10 @@ osk speak    # read the selected text aloud, or stop
 
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
+- **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
+  keyboard, or turn on its Caps Lock, and the keys on the screen show it and type
+  accordingly. The compositor only tells osk while the pointer is over the keyboard;
+  umbriel does, others may not.
 - **fn** turns the function row into F1-F12, the arrows into Home, End, Page Up
   and Page Down, and delete into forward delete.
 - **Suggestions** above the keys finish the word you are typing and offer the
@@ -125,8 +129,9 @@ BLOOD_CC=$PWD/cc.sh blood test app/src
 `setup.sh` fetches Blood's `ui` library into `pkg/`, pinned by
 `ui/package.lock`. It exists because Blood can't build `ui` on Linux as an
 ordinary dependency yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)).
-It also applies two patches to that library: `ui/touch.patch` adds touchscreens, and
-`ui/repeats.patch` ignores a press that arrives twice.
+It also applies three patches to that library: `ui/touch.patch` adds touchscreens,
+`ui/repeats.patch` ignores a press that arrives twice, and `ui/modifiers.patch` tells
+which modifiers are held on a real keyboard.
 
 Each file has its tests next to it in `<name>_tests.blood`.
 

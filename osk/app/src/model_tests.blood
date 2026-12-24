@@ -93,3 +93,28 @@ test "the space bar goes on with the sentence, and the arrows leave it" {
     let _ = press_code(mut m, rows, 105)
     assert m.suggest.completions(1).is_empty()
 }
+
+test "a modifier held on a real keyboard counts like a clicked one, until it is let go" {
+    let rows = layout.rows()
+    let m = Model.new()
+    m.real = typist.SHIFT
+    assert m.pressed(.Shift) && !m.pressed(.Control) && !m.pressed(.Fn)
+    assert press_char(mut m, rows, 'a') == .Stroke { code: 30, mask: typist.SHIFT }
+    assert press_char(mut m, rows, '1') == .Stroke { code: 2, mask: typist.SHIFT }
+    m.real = typist.CONTROL
+    assert press_char(mut m, rows, 'c') == .Stroke { code: 46, mask: typist.CONTROL }
+    m.real = 0
+    assert press_char(mut m, rows, 'a') == .Stroke { code: 30, mask: 0 }
+}
+
+test "a click undoes caps lock of a real keyboard" {
+    let rows = layout.rows()
+    let m = Model.new()
+    m.real = typist.CAPS
+    assert m.capital()
+    assert press_char(mut m, rows, 'q') == .Stroke { code: 16, mask: typist.SHIFT }
+    assert press_char(mut m, rows, '2') == .Stroke { code: 3, mask: 0 }
+    m.caps = true
+    assert !m.capital()
+    assert press_char(mut m, rows, 'q') == .Stroke { code: 16, mask: 0 }
+}
