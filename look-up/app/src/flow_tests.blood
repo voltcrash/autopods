@@ -8,7 +8,7 @@ fn plain(text: str) -> Span { Span { text: text.clone(), size: 10.0 } }
 test "a paragraph breaks between words" {
     provide { ui.WindowHost } {
         let p = page()
-        assert p.paragraph([plain("aaaa bbbb cccc dddd eeee")], 0.0, 0.0, 100.0, 12.0) == 2
+        p.paragraph([plain("aaaa bbbb cccc dddd eeee")], 0.0, 0.0, 100.0, 12.0)
         assert p.runs.len() == 2 && p.runs[1].text == "eeee" && p.runs[1].x == 0.0 && p.runs[1].y == 12.0
         assert p.y == 24.0
     }
@@ -26,7 +26,8 @@ test "punctuation in another font stays with its word" {
 test "a word that is too long doesn't loop" {
     provide { ui.WindowHost } {
         let p = page()
-        assert p.paragraph([plain("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b")], 0.0, 0.0, 100.0, 12.0) == 2
+        p.paragraph([plain("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b")], 0.0, 0.0, 100.0, 12.0)
+        assert p.runs.len() == 2 && p.y == 24.0
     }
 }
 

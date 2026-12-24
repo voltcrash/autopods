@@ -12,7 +12,7 @@ pub const SERIF_ITALIC: u8 = 18
 
 /// What a colour is for. Which one it is depends on whether the popover is light or dark.
 @derive(Copy, Eq, Show)
-pub enum Ink { Text, Title, Dim, Faint, Accent }
+pub enum Ink { Text, Title, Dim, Faint, Accent, OnAccent }
 
 /// What a click does.
 @derive(Copy, Eq, Show)
@@ -126,11 +126,11 @@ fn pieces(spans: Vec<Span>, r: Ruler) -> Vec<Piece> needs { ui.WindowHost } {
 }
 
 /// Sets a paragraph between `left` and `right`, whose first line starts at `first`. Lines are
-/// `pitch` apart. Returns how many there are.
-pub fn Page.paragraph(mut p: Page, spans: Vec<Span>, first: f32, left: f32, right: f32, pitch: f32) -> u64 needs { ui.WindowHost } {
+/// `pitch` apart.
+pub fn Page.paragraph(mut p: Page, spans: Vec<Span>, first: f32, left: f32, right: f32, pitch: f32) needs { ui.WindowHost } {
     let all = pieces(spans, p.ruler)
     let x = first
-    let lines: u64 = 1
+    let wrapped = false
     let i: u64 = 0
     // The baseline of the first line, from its largest font.
     let base: f32 = 0.0
@@ -142,15 +142,14 @@ pub fn Page.paragraph(mut p: Page, spans: Vec<Span>, first: f32, left: f32, righ
         if !all[i].blank { while to < all.len() && !all[to].blank { w += all[to].w; to += 1 } }
         if x + w > right && x > left && !all[i].blank {
             x = left
-            lines += 1
+            wrapped = true
             p.y += pitch
         }
-        if all[i].blank && x <= left && lines > 1 { i = to; continue }
+        if all[i].blank && x <= left && wrapped { i = to; continue }
         for k in i..to { x = p.put(spans[all[k].span], all[k], x, base, pitch) }
         i = to
     }
     p.y += pitch
-    lines
 }
 
 /// Places a piece, joined to the one before when nothing sets them apart.
