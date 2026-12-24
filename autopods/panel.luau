@@ -5,7 +5,7 @@
 
 local common = require("./lib/common.luau")
 
-local state = noctalia.state.get(common.STATE_KEY) or {}
+local state
 local strengthDraft = nil -- adaptive strength while the slider is dragged
 local toneDraft = nil -- tone volume while the slider is dragged
 local showMore = false
@@ -816,19 +816,17 @@ function render()
 	}))
 end
 
-noctalia.state.watch(common.STATE_KEY, function(value)
-	if type(value) == "table" then
-		state = value
-		-- Drop the drag draft once the device reports the value we sent.
-		if strengthDraft ~= nil and common.setting(state, "adaptive_strength") == math.floor(strengthDraft + 0.5) then
-			strengthDraft = nil
-		end
-		-- Or once the AirPods disconnect: the write may never have arrived.
-		if toneDraft ~= nil and (not common.isConnected(state) or common.setting(state, "tone_volume") == math.floor(toneDraft + 0.5)) then
-			toneDraft = nil
-		end
-		render()
+state = common.follow(function(new)
+	state = new
+	-- Drop the drag draft once the device reports the value we sent.
+	if strengthDraft ~= nil and common.setting(state, "adaptive_strength") == math.floor(strengthDraft + 0.5) then
+		strengthDraft = nil
 	end
+	-- Or once the AirPods disconnect: the write may never have arrived.
+	if toneDraft ~= nil and (not common.isConnected(state) or common.setting(state, "tone_volume") == math.floor(toneDraft + 0.5)) then
+		toneDraft = nil
+	end
+	render()
 end)
 
 -- While someone looks, the helper measures without a break. A request lasts 20

@@ -213,6 +213,16 @@ function M.statusText(state)
 	return noctalia.tr("status.starting")
 end
 
+-- Calls `changed` with every new state, and returns the current one.
+function M.follow(changed)
+	noctalia.state.watch(M.STATE_KEY, function(state)
+		if type(state) == "table" then
+			changed(state)
+		end
+	end)
+	return noctalia.state.get(M.STATE_KEY) or {}
+end
+
 -- Send a command to the service (which owns the helper process).
 local seq = 0
 function M.send(...)
