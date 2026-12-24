@@ -1,0 +1,160 @@
+# look-up
+
+Look up what the pointer is on, as on macOS, for Wayland. In [Blood](https://blood-lang.org/).
+
+Press the trackpad hard on a word, and a popover on it says what it means. If it isn't a word but a
+link, a date or an address, the popover shows that instead, with what you can do with it. It works in
+every app, as look-up reads the screen instead of asking the app.
+
+It is for compositors with layer-shell and screen copying, which are most of those based on wlroots,
+Hyprland and niri. So far it has only been tried on umbriel. GNOME has neither, and KDE keeps screen
+copying to itself.
+
+## Installing
+
+There are no packages yet, so it takes a build; see [Building](#building) for what that needs. Then:
+
+```sh
+sh install.sh
+```
+
+The same command works in a build downloaded from this repository's look-up workflow. It puts look-up,
+its dictionary and its graphics library in `~/.local/lib/look-up`, and the command in `~/.local/bin`.
+
+look-up reads the screen with [Tesseract](https://github.com/tesseract-ocr/tesseract), and goes online
+with `curl`:
+
+```sh
+sudo dnf install tesseract tesseract-langpack-eng curl     # Fedora
+sudo apt install tesseract-ocr tesseract-ocr-eng curl      # Debian, Ubuntu
+sudo pacman -S tesseract tesseract-data-eng curl           # Arch
+```
+
+To uninstall, run `look-up quit`, then delete `~/.local/lib/look-up` and `~/.local/bin/look-up`.
+
+## Pressing hard
+
+Where the kernel reports a hard press on a Force Touch trackpad, it is the key `XF86Info`. Bind it to
+`look-up` in your compositor. In umbriel:
+
+```toml
+[keybinds]
+"XF86Info" = { action = "spawn look-up", repeat = false }
+```
+
+In Hyprland it is `bind = , XF86Info, exec, look-up`, in Sway `bindsym XF86Info exec look-up`, and in
+niri `XF86Info { spawn "look-up"; }`.
+
+Kernels that don't report it, and other trackpads, need something else to bind: a tap with three
+fingers if your compositor has that, which is the other way to look up on macOS, or a key such as
+Super+D. `wev` shows whether a hard press arrives as a key.
+
+Start `look-up ready` with your compositor to have the first look be as quick as the others.
+
+## Using it
+
+```sh
+look-up              # show what is under the pointer
+look-up word TEXT    # look up TEXT
+look-up ready        # start without showing anything
+look-up quit         # end it, instead of only hiding it
+```
+
+| On | It shows |
+| --- | --- |
+| a word | Its meanings, how it is said, its synonyms, and what Wikipedia says about it. Terms count as one, such as "New York" or "kicked the bucket". |
+| selected text | The same for all of it |
+| a link | The page's title, description and picture. Open or copy it. |
+| a date or time | The month, with the day marked. Make an event of it, which goes to your calendar app. |
+| an address | A map. Open it in OpenStreetMap or copy it. |
+| an email address | Write to it, or copy it. |
+| a phone number | Call it, send it a message, or copy it. |
+| a flight | Track it. |
+| a parcel's number | Track it, for UPS, USPS, FedEx and DHL. |
+
+Click elsewhere, scroll elsewhere or press Escape to close the popover. Left and Right go from the
+dictionary to Wikipedia. Press hard on a word in the popover to look that up.
+
+The dictionary is an English one. Dates, addresses and phone numbers are found in the ways they are
+written in English.
+
+## What leaves your computer
+
+The picture of the screen stays in memory and goes to nobody but Tesseract, on your computer. The
+dictionary is on your computer too. These go online, only for what you look up:
+
+- the word or term, to Wikipedia,
+- a link, to its own site, for the preview. Not to addresses in your own network.
+- an address, to OpenStreetMap, for the map.
+
+*Configure Dictionaries* in the popover turns off the first, or the other two.
+
+## Good to know
+
+- **The app gets the click too.** A hard press starts as an ordinary click, so on a link it opens the
+  link as well. macOS apps wait for the harder press; on Linux nothing tells them to. look-up lets go of the button for the
+  app, so that you don't drag or select anything.
+- **Reading the screen has limits.** Very small, very decorated or faint text can be misread, and
+  what is covered can't be read at all.
+- It takes about a quarter of a second, most of which is reading.
+- Hidden, look-up keeps running to be quick. That takes memory, but no processor time.
+
+## Settings
+
+They are in *Configure Dictionaries*, except for two languages, and kept in
+`~/.config/look-up/config.toml`. look-up reads it each time it shows.
+
+| Setting | Default | |
+| --- | --- | --- |
+| `thesaurus` | `true` | Show synonyms |
+| `pronunciation` | `"us"` | `us` or `uk` |
+| `wikipedia` | `true` | Look words up on Wikipedia too |
+| `wikipedia_language` | `"en"` | Which Wikipedia, as in `en.wikipedia.org` |
+| `previews` | `true` | Previews of links, and maps of addresses |
+| `appearance` | `"auto"` | `auto`, `light` or `dark` |
+| `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
+
+## Building
+
+Needs what [osk](../osk/README.md#building) needs, and Python 3 for the dictionary.
+
+```sh
+./setup.sh                    # once, and again after updating look-up or Blood
+./build.sh                    # makes ./look-up
+python3 dictionary/build.py   # makes ./dictionary.txt from 15 MB of downloads
+blood check app/src && blood lint app/src
+BLOOD_CC=$PWD/../osk/cc.sh blood test app/src
+```
+
+Each file has its tests next to it in `<name>_tests.blood`.
+
+## Layout
+
+| File | |
+| --- | --- |
+| `app/src/main.blood` | The commands, and opening the window |
+| `app/src/view.blood` | What happens from a press to the popover, and drawing it |
+| `app/src/instance.blood` | Keeps to one look-up, and gives it orders |
+| `app/src/screen.blood` | The picture of the screen, and where the pointer is |
+| `app/src/wire.blood` | A small Wayland connection, for that and the selection |
+| `app/src/ocr.blood` | Readies the picture for Tesseract, and reads its answer |
+| `app/src/line.blood` | The line of text under the pointer |
+| `app/src/selection.blood` | The selected text |
+| `app/src/target.blood` | What the pointer means on that line |
+| `app/src/detect.blood`, `dates.blood`, `addresses.blood` | Links, numbers, dates and addresses |
+| `app/src/scan.blood`, `letters.blood` | Text in parts, and characters |
+| `app/src/dictionary.blood` | Searching the dictionary |
+| `app/src/wiki.blood`, `web.blood`, `online.blood` | Wikipedia, link previews, maps, and asking for them |
+| `app/src/cards.blood`, `calendar.blood`, `flow.blood` | What the popover says, and laying out its text |
+| `app/src/paper.blood`, `highlight.blood`, `icons.blood` | Colours, the arrow, the highlight and the icons |
+| `app/src/place.blood` | Where the popover goes |
+| `app/src/config.blood`, `locale.blood` | The settings, and how your country writes dates |
+| `app/src/job.blood`, `sys.blood` | Running other programs, and libc calls |
+| `dictionary/build.py`, `small.txt` | Makes the dictionary, and the small words it needs besides |
+
+## Thanks
+
+The dictionary is made from [Open English WordNet](https://en-word.net) (CC BY 4.0), the
+[CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) and Moby Hyphenator II; see
+[dictionary/NOTICE.txt](dictionary/NOTICE.txt). Maps are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
+contributors, and the icons are after [Tabler Icons](https://tabler.io/icons) (MIT).
