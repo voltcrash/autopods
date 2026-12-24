@@ -79,7 +79,14 @@ fn Corner.handle(mut c: Corner, e: wire.Event) -> bool needs { sys.C } fails { w
     if e.sender == wire.REGISTRY_ID {
         if e.opcode == 0 && wire.text_at(e.body.view_of(), 4) == .Some("wl_output") { c.add(e.word(0))? }
         // A screen that was unplugged takes its panel along.
-        if e.opcode == 1 { c.panels.retain { p => p.output != e.word(0) } }
+        if e.opcode == 1 {
+            for p in c.panels {
+                if p.output != e.word(0) { continue }
+                c.wire.send(p.layer, 7, [])?
+                c.wire.send(p.surface, 0, [])?
+            }
+            c.panels.retain { p => p.output != e.word(0) }
+        }
         return false
     }
     if e.sender == c.seat && e.opcode == 0 {
