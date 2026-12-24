@@ -136,6 +136,10 @@
     "title": "autopods"
   },
   "settings": {
+    "connect_on_open": {
+      "description": "Connect the AirPods as soon as they turn up near this computer. Never during a call.",
+      "label": "Connect when you open the case"
+    },
     "device_address": {
       "description": "Bluetooth address of the AirPods to control (AA:BB:CC:DD:EE:FF). Leave empty to use the first connected pair.",
       "label": "Device address"
