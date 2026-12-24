@@ -80,6 +80,8 @@ pub struct Daemon {
     paired: str,
     /// Listen for them until then.
     locate_until: u64,
+    /// When someone asked for that last, in seconds since 1970.
+    located: i64,
     /// How they are used elsewhere, while someone asks.
     nearby: Option<Nearby>,
     aliases: alias.Aliases,
@@ -134,6 +136,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         releasing: false,
         paired: "",
         locate_until: 0,
+        located: 0,
         nearby: .None,
         aliases: alias.Aliases.new(),
         battery: provider.Provider.new(),
@@ -398,8 +401,11 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     if d.scanner.heard is .Some(heard) {
         if now < heard.at + HEARD_FRESH { nearby = .Some(Nearby { heard, wall: wall() - ((now - heard.at) / sys.SEC).to_i64() }) }
     }
-    // The same broadcast keeps the time it was first shown with.
-    if nearby is .Some(new) { if d.nearby is .Some(old) { if old.heard == new.heard { nearby = .Some(old) } } }
+    // The same broadcast keeps the time it was first shown with, unless someone asked since: they
+    // want to know whether it still holds.
+    if nearby is .Some(new) { if d.nearby is .Some(old) {
+        if old.heard.presence == new.heard.presence && (old.wall >= d.located || new.wall < d.located) { nearby = .Some(old) }
+    } }
     let changed = d.scanner.seen != d.case_seen || nearby != d.nearby
     d.case_seen = d.scanner.seen
     d.nearby = nearby
@@ -593,6 +599,7 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
             // Connected AirPods are here.
             if !d.session.connected() {
                 d.locate_until = sys.now() + seconds * sys.SEC
+                d.located = wall()
                 d.scanner.restart()
             }
             return control.finish(control.ok_writer(false), false)
