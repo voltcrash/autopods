@@ -72,8 +72,6 @@
       "headset": "Your AirPods' mic, but they play in call quality while an app records."
     },
     "headset": "Headset mode",
-    "keep_quality": "Keep high quality with the mic on",
-    "keep_quality_caption": "When an app records, stay in high quality and use your computer's mic instead of switching the AirPods to headset mode. Applies to every Bluetooth headset.",
     "mic": "Default mic: {name}",
     "microphone": "Mic for apps",
     "microphone_caption": "Headset mode also applies to other Bluetooth headsets. The other two turn it off for all of them.",
