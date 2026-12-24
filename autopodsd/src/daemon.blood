@@ -89,6 +89,7 @@ pub struct Daemon {
     case_seen: Option<scan.Seen>,
     case_for: str,
     heart: heart.Monitor,
+    mic: mic.Microphone,
 }
 
 /// Everything the daemon touches.
@@ -138,6 +139,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         case_seen: .None,
         case_for: "",
         heart: heart.Monitor.new(),
+        mic: mic.Microphone.new(),
     }
 }
 
@@ -192,6 +194,7 @@ fn Daemon.emit(mut d: Daemon, always: bool) needs { std.sys.Clock, std.sys.Stdio
 // ── Connecting ───────────────────────────────────────────────────────────────
 
 fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
+    d.mic.stop(d.session.fd)
     d.session.close()
     d.audio = .None
     if !reason.is_empty() { util.log("disconnected: $reason") }
@@ -408,6 +411,33 @@ fn Daemon.sync_heart(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock } {
     d.heart.status(worn) != before
 }
 
+/// The AirPods' microphone as shown, and as `sync_mic` provides it.
+fn Daemon.microphone(d: Daemon, link: audio.Audio) -> audio.Microphone {
+    let offered = link.wireplumber && mic.offered(d.session.dev.product)
+    // Someone who turned the switch to headset mode back on elsewhere wants that.
+    let own = offered && link.keep_quality && d.session.own_mic()
+    audio.Microphone {
+        use: if own { "airpods" } else if link.keep_quality { "computer" } else { "headset" },
+        offered,
+        failed: own && d.mic.failed(),
+    }
+}
+
+/// Offers the AirPods' microphone to apps, and has it on while one records. Returns whether what is
+/// shown changed.
+fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
+    let now = sys.now()
+    let graph = d.pipewire.graph
+    let node = graph.find(mic.NODE)
+    let own = if d.session.connected() { if d.audio is .Some(a) { a.microphone.use == "airpods" } else { false } } else { false }
+    let name: Option<str> = if own { .Some(d.session.reported_name() ?? d.session.dev.name.clone()) } else { .None }
+    d.mic.keep(name, if graph.connected { .Some(node is .Some(_)) } else { .None }, now)
+    let used = if node is .Some(id) { own && d.session.worn() && graph.records_from(id) } else { false }
+    d.mic.sync(d.session.fd, used, d.session.source, now)
+    let shown = if d.audio is .Some(a) { a.microphone.failed } else { false }
+    own && shown != d.mic.failed() && d.refresh_audio()
+}
+
 /// Once we have given BlueZ an alias for these AirPods, keeps it in step with their own name: a name
 /// given elsewhere (on an iPhone), or ours when BlueZ missed it (a failed write, or the helper quit
 /// first). Asked once per connection and name.
@@ -470,7 +500,10 @@ fn Daemon.check_alive(mut d: Daemon, now: u64) needs { System } {
 fn Daemon.refresh_audio(mut d: Daemon) -> bool {
     d.next_audio = NEVER
     if !d.session.connected() { return false }
-    let audio = d.pipewire.graph.audio_link(d.session.dev.address)
+    let audio: Option<audio.Audio> = if d.pipewire.graph.audio_link(d.session.dev.address) is .Some(link) {
+        link.microphone = d.microphone(link)
+        .Some(link)
+    } else { .None }
     let changed = audio != d.audio
     d.audio = audio
     changed
@@ -502,7 +535,9 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
             d.last_rx = sys.now()
             d.probes = 0
         }
-        if heart.is_sensor(packet) {
+        if mic.is_sound(packet) {
+            d.mic.hear(packet, sys.now())
+        } else if heart.is_sensor(packet) {
             if d.heart.handle(packet, d.session.fd, sys.now(), wall()) { changed = true }
         } else if d.session.handle(packet) {
             changed = true
@@ -680,6 +715,7 @@ fn Daemon.work(mut d: Daemon) needs { System } {
     d.check_alive(now)
     if d.sync_scan() { d.emit(false) }
     if d.sync_heart() { d.emit(false) }
+    if d.sync_mic() { d.emit(false) }
     d.sync_alias()
     d.sync_battery()
     // The heartbeat lets the shell notice a dead helper.
@@ -698,6 +734,7 @@ fn Daemon.deadline(d: Daemon) -> u64 {
         if !d.connecting && !d.releasing && !d.finding { at = std.num.min(at, d.next_discover) }
         if d.locate_until != 0 { at = std.num.min(at, d.locate_until) }
     }
+    at = d.mic.next_deadline(at)
     at = d.pipewire.next_deadline(at)
     at = d.bluez.next_deadline(at)
     at = d.battery.next_deadline(at)
@@ -732,6 +769,8 @@ pub fn Daemon.run(mut d: Daemon) needs { System } {
     while d.running { d.step() }
     // The AirPods would go on measuring.
     if d.session.connected() { d.heart.stop(d.session.fd) }
+    d.mic.stop(d.session.fd)
+    d.mic.keep(.None, .None, sys.now())
     d.session.close()
     d.scanner.stop()
     d.bluez.close()
