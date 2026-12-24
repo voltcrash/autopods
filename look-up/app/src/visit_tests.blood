@@ -17,7 +17,7 @@ test "a site is only asked at its public addresses" {
 
 test "names that can't be public aren't looked up" {
     for url in ["http://localhost:3000/", "http://192.168.1.1/reboot", "http://[::1]/", "http://nas/", "http://nas.local/", "https://a@b.org/", "http://a.org\\@b.org/",
-        "http://%6c.org/", "http://ä.org/", "http://a.org:80:81/", "http://a.org:/", "http://a.org./", "http://-a.org/", "ftp://example.org/", ""] {
+        "http://%6c.org/", "http://ä.org/", "http://a‐b.org/", "http://a‑b.org/", "http://a.org:80:81/", "http://a.org:/", "http://a.org./", "http://-a.org/", "ftp://example.org/", ""] {
         assert Visit { url: url.clone(), limit: 10 }.names() is .None
     }
 }

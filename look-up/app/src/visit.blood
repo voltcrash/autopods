@@ -23,6 +23,8 @@ fn host(url: str) -> Option<Host> {
     let start = (scan.index(url, "://") ?? return .None) + 3
     let end = start
     while end < url.len() && !(url.byte(end) == '/' || url.byte(end) == '?' || url.byte(end) == '#') { end += 1 }
+    // Before folding, which would turn other hyphens into plain ones.
+    for i in start..end { if url.byte(i) >= 128 { return .None } }
     let name = letters.fold(url[start..end])
     if scan.index(name, ":") is .Some(i) {
         port = name[i + 1..].clone()
