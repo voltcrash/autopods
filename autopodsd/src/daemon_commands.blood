@@ -142,7 +142,7 @@ fn Daemon.restart_sound(mut d: Daemon) needs { sys.C } {
     if d.pipewire.graph.open_sink(d.session.dev.address) is .Some(sink) { d.pipewire.suspend([sink]) }
 }
 
-fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused } {
     if args.is_empty() {
         let changed = d.refresh_audio()
         let .Some(audio) = d.audio else { fail util.refuse("PipeWire has no audio device for the AirPods") }
