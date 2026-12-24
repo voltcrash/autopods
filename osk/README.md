@@ -28,6 +28,10 @@ osk toggle   # either; bind this one to a key
   Noctalia when that is running, and otherwise uses `brightnessctl`,
   `playerctl`, `wpctl` and the like, whichever are installed.
 - **The power key** opens Lock, Sleep, Restart and Shut Down.
+- **The hot corner** shows and hides the keyboard when you push the pointer into
+  a corner of the screen. Pick the corner in the settings. Only a tiny helper
+  runs for it while the keyboard is hidden. To have it after you log in, start
+  `osk corner` with your compositor.
 - **The ⋯ button** opens the settings, right on the keyboard. They save as you
   change them.
 
@@ -43,6 +47,7 @@ you can also edit; osk reads it when it opens.
 | --- | --- | --- |
 | `size` | `"medium"` | `small`, `medium`, `large` or `extra_large`. It shrinks to fit a small screen. |
 | `position` | `"top_right"` | `top_left`, `top_center`, `top_right`, `middle_left`, `center`, `middle_right`, `bottom_left`, `bottom_center` or `bottom_right` |
+| `hot_corner` | `"off"` | `off`, `top_left`, `top_right`, `bottom_left` or `bottom_right`. After editing the file, run `osk corner`. |
 | `suggestions` | `true` | |
 | `dwell` | `false` | Dwell clicking |
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
@@ -77,7 +82,8 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/main.blood` | The commands, and opening the window |
 | `app/src/view.blood` | What the keyboard shows, and what clicks, hovering and time do |
 | `app/src/settings.blood` | The settings page |
-| `app/src/instance.blood` | Keeps to one keyboard, and finds it to hide it |
+| `app/src/corner.blood` | The hot corner, a process of its own |
+| `app/src/instance.blood` | Keeps to one keyboard and one hot corner, and finds them |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood` | Typing suggestions, and the words they come from |
@@ -86,4 +92,5 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/system.blood` | Volume, brightness, media and power commands |
 | `app/src/icons.blood`, `paint.blood` | The icons on the keys, as strokes, and drawing them |
 | `app/src/typist.blood` | Types keys through a Wayland virtual keyboard |
+| `app/src/wire.blood` | A small Wayland connection, for that and the hot corner |
 | `app/src/sys.blood` | libc calls |

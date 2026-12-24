@@ -1,4 +1,5 @@
-/// One keyboard per session: the running osk holds a lock on a file, and the kernel says who that is.
+/// One of each kind per session: the running one holds a lock on a file, and the kernel says who
+/// that is.
 namespace instance
 
 // fcntl commands, and the lock type.
@@ -6,31 +7,69 @@ const GET_LOCK: i32 = 5
 const SET_LOCK: i32 = 6
 const WRITE_LOCK: u64 = 1
 
-fn path() -> str needs { std.sys.Env } {
+/// What can run.
+@derive(Copy, Eq, Show)
+pub enum Kind { Keyboard, Corner }
+
+fn Kind.name(k: Kind) -> str { match k { .Keyboard => "keyboard", .Corner => "corner" } }
+
+fn path(kind: Kind) -> str needs { std.sys.Env } {
     let display = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0"
-    "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp"}/osk-${display.replace("/", "_")}.lock"
+    "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp"}/osk-${kind.name()}-${display.replace("/", "_")}.lock"
 }
 
-/// Becomes the running osk, until this process ends. When there is one already, returns its
-/// process id instead.
-pub fn claim() -> Option<i32> needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+/// The file only ever closes when the process ends: closing it would let go of the lock.
+fn file(kind: Kind) -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } {
     let name = std.bytes.Bytes.new()
-    name.push_str(path())
+    name.push_str(path(kind))
     name.push_byte(0)
-    // Closing the file would let go of the lock, so it stays open.
-    let fd = sys.C.open(name.view_of(), std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC, 384)?
-    loop {
-        // struct flock: the type, the range (0 and 0 are the whole file), and the holder's id.
-        let lock: [u64; 4] = [WRITE_LOCK, 0, 0, 0]
-        let ours = try { sys.C.fcntl(fd, SET_LOCK, mut lock)?; true } catch {
-            std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EACCES { false } else { fail std.os.Errno { code } }
-        }
-        if ours { return .None }
-        sys.C.fcntl(fd, GET_LOCK, mut lock)?;
-        // It has gone in the meantime when there is no id.
-        if lock[3] != 0 { return .Some(lock[3].to_u32().to_i32()) }
+    sys.C.open(name.view_of(), std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC, 384)?
+}
+
+/// struct flock: the type, the range (0 and 0 are the whole file), and the holder's id.
+const WHOLE_FILE: [u64; 4] = [WRITE_LOCK, 0, 0, 0]
+
+/// Becomes the running one, until this process ends. Returns whether it did.
+fn lock(fd: i32) -> bool needs { sys.C } fails { std.os.Errno } {
+    let lock = WHOLE_FILE
+    try { sys.C.fcntl(fd, SET_LOCK, mut lock)?; true } catch {
+        std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EACCES { false } else { fail std.os.Errno { code } }
     }
 }
 
-/// Asks the running osk to go away.
+/// The process id of the running one, unless that is this process.
+fn holder(fd: i32) -> Option<i32> needs { sys.C } fails { std.os.Errno } {
+    let lock = WHOLE_FILE
+    sys.C.fcntl(fd, GET_LOCK, mut lock)?;
+    if lock[3] == 0 { .None } else { .Some(lock[3].to_u32().to_i32()) }
+}
+
+/// Becomes the running one, until this process ends. When there is one already, returns its
+/// process id instead.
+pub fn claim(kind: Kind) -> Option<i32> needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    let fd = file(kind)?
+    loop {
+        if lock(fd)? { return .None }
+        // It has gone in the meantime when there is no id.
+        if holder(fd)? is .Some(pid) { return .Some(pid) }
+    }
+}
+
+/// Becomes the running one, and ends the one there was.
+pub fn replace(kind: Kind) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    let fd = file(kind)?
+    // Another one may be doing the same, so whoever holds the lock has to go each time.
+    while !lock(fd)? {
+        if holder(fd)? is .Some(pid) { stop(pid) }
+        std.sys.Clock.sleep(std.time.millis(10))
+    }
+}
+
+pub fn is_running(kind: Kind) -> bool needs { sys.C, std.sys.Env } {
+    let fd = file(kind) ?? return false
+    defer sys.close_fd(fd)
+    (holder(fd) ?? .None) is .Some(_)
+}
+
+/// Asks the running one to go away.
 pub fn stop(pid: i32) needs { sys.C } { let _ = sys.C.kill(pid, std.os.SIGTERM) }

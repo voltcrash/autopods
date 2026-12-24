@@ -1,4 +1,4 @@
-namespace typist
+namespace wire
 
 test "a request carries its target, size and opcode" {
     let r = request(6, 1, words([7, 30, 1]).view_of())

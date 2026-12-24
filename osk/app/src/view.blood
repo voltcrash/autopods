@@ -23,6 +23,7 @@ pub enum Action {
     Suggestions
     Size(config.Size)
     Position(config.Position)
+    HotCorner(config.Corner)
     Step { number: config.Number, up: bool }
 }
 
@@ -115,6 +116,11 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         .Position(position) => {
             s.reopen = s.config.position != position
             s.config.position = position
+        }
+        .HotCorner(where) => {
+            s.config.hot_corner = where
+            s.save()
+            try { system.osk("corner")? } catch { e => log("can't start the hot corner: $e") }
         }
         .Step { number, up } => {
             s.config.step(number, up)
