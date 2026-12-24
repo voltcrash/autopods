@@ -14,6 +14,12 @@ local parts = require("./panel/parts.luau")
 local settings = require("./panel/settings.luau")
 
 local state
+-- How old the heart rate shown is, in words. That changes by itself.
+local heartStatus = nil
+
+local function currentHeartStatus()
+	return type(state.heart_rate) == "table" and common.heartStatus(state.heart_rate) or nil
+end
 
 -- "They hear you talking", right under its setting, so it reads as part of that row.
 local function conversationRow(s, name)
@@ -57,6 +63,7 @@ local function header(connected)
 end
 
 local function render()
+	heartStatus = currentHeartStatus()
 	local connected = common.isConnected(state)
 	-- A section the AirPods don't have is nil, which table.insert skips. In a list
 	-- written out, it would leave a hole.
@@ -119,6 +126,9 @@ function update()
 	if state.connected == false and state.status == "no_device" and now - locatedAt >= 20000 then
 		locatedAt = now
 		common.send("locate")
+	end
+	if currentHeartStatus() ~= heartStatus then
+		render()
 	end
 end
 
