@@ -802,6 +802,11 @@ pub fn Daemon.run(mut d: Daemon) needs { System } {
     if d.session.connected() { d.heart.stop(d.session.fd) }
     d.mic.stop(d.session.fd, sys.now())
     d.mic.keep(.None, .None, sys.now())
+    // Nobody else would bring the sound in both ears back.
+    if d.mic.restarting() {
+        sys.sleep_ms(mic.RESTART / sys.MS)
+        d.restart_sound()
+    }
     d.session.close()
     d.scanner.stop()
     d.bluez.close()
