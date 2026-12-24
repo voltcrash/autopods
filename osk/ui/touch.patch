@@ -1,0 +1,100 @@
+--- a/pkg/ui/linux/shell_linux.h
++++ b/pkg/ui/linux/shell_linux.h
+@@ -144,6 +144,10 @@
+     uint32_t              wl_seat_ver;
+     struct wl_keyboard   *wl_kbd;
+     struct wl_pointer    *wl_ptr;
++    struct wl_touch      *wl_touch;
++    // The finger that acts as the pointer, while `touching`.
++    int32_t touch_id;
++    bool touching;
+     struct wp_cursor_shape_manager_v1 *cur_mgr;
+     struct wp_cursor_shape_device_v1 *cur_dev;
+     uint32_t              cur_kind;
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -596,6 +596,61 @@
+     .frame = ptr_frame, .axis_source = ptr_source, .axis_stop = ptr_stop, .axis_discrete = ptr_discrete,
+ };
+ 
++// One finger at a time acts as the pointer's left button.
++static void touch_at(LinuxShell *s, uint32_t kind, wl_fixed_t x, wl_fixed_t y) {
++    double us = (double)ui_scale_of(s);
++    s->ptr_x = wl_fixed_to_double(x) / us;
++    s->ptr_y = wl_fixed_to_double(y) / us;
++    push_point(s, kind, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
++}
++static void touch_end(LinuxShell *s, bool click) {
++    if (!s->touching) return;
++    s->touching = false;
++    // Without a click, let go of it where nothing is.
++    double x = click ? s->ptr_x : -1.0, y = click ? s->ptr_y : -1.0;
++    push_point(s, EV_UP, xkb_mods(s->xkb_st), x, y);
++    s->ptr_down = false;
++    pointer_left(s);
++}
++static void touch_down(void *d, struct wl_touch *t, uint32_t ser, uint32_t time, struct wl_surface *sf, int32_t id, wl_fixed_t x, wl_fixed_t y) {
++    (void)t; (void)time;
++    LinuxShell *s = d;
++    if (sf != s->wl_surf || !ui_shell_core_is_visible(&s->core)) return;
++    // Typing with two thumbs, the next finger often lands before the last one lifts.
++    touch_end(s, true);
++    wl_clip_set_serial(s, ser);
++    s->touching = true;
++    s->touch_id = id;
++    touch_at(s, EV_MOVE, x, y);
++    s->ptr_down = true;
++    touch_at(s, EV_DOWN, x, y);
++}
++static void touch_up(void *d, struct wl_touch *t, uint32_t ser, uint32_t time, int32_t id) {
++    (void)t; (void)ser; (void)time;
++    LinuxShell *s = d;
++    if (s->touching && id == s->touch_id) touch_end(s, true);
++}
++static void touch_motion(void *d, struct wl_touch *t, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
++    (void)t; (void)time;
++    LinuxShell *s = d;
++    if (s->touching && id == s->touch_id) touch_at(s, EV_MOVE, x, y);
++}
++static void touch_frame(void *d, struct wl_touch *t) { (void)d; (void)t; }
++static void touch_cancel(void *d, struct wl_touch *t) { (void)t; touch_end(d, false); }
++static void touch_shape(void *d, struct wl_touch *t, int32_t id, wl_fixed_t major, wl_fixed_t minor) { (void)d; (void)t; (void)id; (void)major; (void)minor; }
++static void touch_orientation(void *d, struct wl_touch *t, int32_t id, wl_fixed_t angle) { (void)d; (void)t; (void)id; (void)angle; }
++static const struct wl_touch_listener touch_l = {
++    .down = touch_down, .up = touch_up, .motion = touch_motion, .frame = touch_frame, .cancel = touch_cancel,
++    .shape = touch_shape, .orientation = touch_orientation,
++};
++static void release_wl_touch(LinuxShell *s) {
++    if (!s->wl_touch) return;
++    touch_end(s, false);
++    if (s->wl_seat_ver >= 3u) wl_touch_release(s->wl_touch);
++    else wl_touch_destroy(s->wl_touch);
++    s->wl_touch = NULL;
++}
++
+ static void release_wl_keyboard(LinuxShell *s) {
+     if (!s->wl_kbd) return;
+     if (s->wl_seat_ver >= 3u) wl_keyboard_release(s->wl_kbd);
+@@ -632,6 +687,14 @@
+     } else if (s->wl_ptr) {
+         release_wl_pointer(s);
+     }
++    if (!s->ignores_mouse && (caps & WL_SEAT_CAPABILITY_TOUCH)) {
++        if (!s->wl_touch) {
++            s->wl_touch = wl_seat_get_touch(seat);
++            if (s->wl_touch) wl_touch_add_listener(s->wl_touch, &touch_l, s);
++        }
++    } else {
++        release_wl_touch(s);
++    }
+ }
+ static void seat_name(void *d, struct wl_seat *seat, const char *name) { (void)d; (void)seat; (void)name; }
+ static const struct wl_seat_listener seat_l = { .capabilities = seat_caps, .name = seat_name };
+@@ -1030,6 +1093,7 @@
+     wayland_drop_frame(s);
+     if (s->wl_surf) { wl_surface_destroy(s->wl_surf); s->wl_surf = NULL; }
+     release_wl_keyboard(s);
++    release_wl_touch(s);
+     release_wl_pointer(s);
+     if (s->cur_mgr) { wp_cursor_shape_manager_v1_destroy(s->cur_mgr); s->cur_mgr = NULL; }
+     s->cur_kind = UI_CURSOR_DEFAULT;
