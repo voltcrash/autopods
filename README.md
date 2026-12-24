@@ -210,6 +210,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | **Pause when removed** | `On` | Automatically pause media when an AirPod is removed and resume when put back in |
 | **Low battery notification** | `On` | Send a desktop notification when an AirPod drops to 15% |
 | **Show mode changes on screen** | `On` | Display an on-screen popup (OSD) when cycling listening modes |
+| **Connect when you open the case** | `On` | Connect the AirPods as soon as they turn up near your computer, unless another device already has them; next to an iPhone they are [shared](#share-them-with-an-iphone) with, also then. Never during a call |
 | **Move the AirPods here when you play something** | `On` | Connect AirPods you wear on another device when playback starts here, and pause what plays there; never during a call |
 | **Let the AirPods go after silence (seconds)** | `30` | Disconnect the AirPods after this long without sound from your computer, so an iPhone can take them (`0` = never). Not used while they are [shared](#share-them-with-an-iphone) |
 | **Bar: Show battery** | `On` | Show the lowest AirPod battery percentage next to the bar icon |
