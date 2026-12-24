@@ -230,7 +230,8 @@ fn Reader.times(mut r: Reader, sure: bool) -> Option<(u32, Option<u32>)> {
         let start = a.minutes
         // "3–4 PM" starts in the afternoon too.
         if a.half is .None && b.half == .Some(true) && start < 720 && start + 720 < b.minutes { start += 720 }
-        if (sure || b.half is .Some(_) || a.half is .Some(_)) && b.minutes > start { return .Some((start, .Some(b.minutes))) }
+        let overnight = a.half == .Some(true) && b.half == .Some(false)
+        if (sure || b.half is .Some(_) || a.half is .Some(_)) && (b.minutes > start || overnight) { return .Some((start, .Some(b.minutes))) }
     }
     r.at = after
     if a.half is .Some(_) || sure && (a.colon || led) { return .Some((a.minutes, .None)) }

@@ -47,6 +47,7 @@ test "times" {
     assert at("at ^11 a.m. tomorrow") == "at 11 a.m. tomorrow: 2026-12-25 11:00"
     assert at("^noon on Friday") == "noon on Friday: 2026-12-25 12:00"
     assert at("11 AM ^to 1 PM") == "11 AM to 1 PM: 2026-12-24 11:00-13:00"
+    assert at("10 PM ^to 1 AM") == "10 PM to 1 AM: 2026-12-24 22:00-01:00"
 }
 
 test "ordinary words and numbers are not dates" {
