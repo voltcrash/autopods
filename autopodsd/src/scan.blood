@@ -104,16 +104,16 @@ pub fn Scanner.sync(mut s: Scanner, want: Option<Target>, now: u64) needs { sys.
     s.next_start = now + RETRY
     s.pausing = false
     if !s.requests.bus.is_open() {
-        let error: Option<str> = try {
+        try {
             s.requests.open()?
             s.requests.bus.subscribe(CHANGED)?
             s.requests.bus.subscribe(ADDED)?
-            .None
-        } catch { e => .Some(util.strerror(e)) }
-        if error is .Some(text) {
-            s.failed(text)
-            s.stop()
-            return
+        } catch {
+            e => {
+                s.failed(util.strerror(e))
+                s.stop()
+                return
+            }
         }
     }
     s.step = .Locating

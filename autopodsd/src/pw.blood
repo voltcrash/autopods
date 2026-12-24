@@ -236,16 +236,15 @@ fn Client.flush(mut p: Client) needs { sys.C } fails { std.os.Errno } {
 pub fn Client.open(mut p: Client, now: u64) needs { sys.C, std.sys.Env, std.sys.Stdio } {
     if p.fd >= 0 || now < p.next_try { return }
     p.next_try = now + RETRY
-    let error: Option<str> = try {
+    try {
         p.connect()?
-        .None
-    } catch { e => .Some(util.strerror(e)) }
-    if error is .Some(text) {
-        if !p.reported { util.log("could not connect to PipeWire: $text") }
-        p.reported = true
-        p.reset()
-    } else {
         p.reported = false
+    } catch {
+        e => {
+            if !p.reported { util.log("could not connect to PipeWire: ${util.strerror(e)}") }
+            p.reported = true
+            p.reset()
+        }
     }
 }
 

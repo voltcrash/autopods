@@ -277,17 +277,15 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     d.emit(false)
     let session = proto.Session.new(dev)
     session.own = ble.octets(d.host.address)
-    let error: Option<str> = try {
-        session.open()?
-        .None
-    } catch { e => .Some(util.strerror(e)) }
-    if error is .Some(text) {
-        d.status = "error"
-        d.error = "Could not open the AirPods control channel: $text"
-        util.log(d.error)
-        d.next_discover = sys.now() + d.backoff
-        d.backoff = std.num.min(d.backoff * 2, MAX_BACKOFF)
-        return
+    try { session.open()? } catch {
+        e => {
+            d.status = "error"
+            d.error = "Could not open the AirPods control channel: ${util.strerror(e)}"
+            util.log(d.error)
+            d.next_discover = sys.now() + d.backoff
+            d.backoff = std.num.min(d.backoff * 2, MAX_BACKOFF)
+            return
+        }
     }
     util.log("connected to ${session.dev.name} ${session.dev.address}")
     d.session = session
