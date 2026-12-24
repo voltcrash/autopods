@@ -345,6 +345,10 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
                 .AliasObjects => d.aliases.on_objects(answer, mut d.bluez),
                 .AliasSet => d.aliases.on_set(answer),
                 .BatteryObjects => d.battery.on_objects(answer, mut d.bluez),
+                .MicObjects => {
+                    let flows = if answer.reply is .Some(m) { bluez.sound_flows(bluez.objects(m), d.session.dev.address) } else { false }
+                    d.mic.flows(d.session.fd, flows, sys.now())
+                },
                 .BatteryRegister => d.battery.on_registered(answer, sys.now(), mut d.bluez),
                 _ => (),
             },
@@ -436,9 +440,10 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
     let name: Option<str> = if own { .Some(d.session.reported_name() ?? d.session.dev.name.clone()) } else { .None }
     d.mic.keep(name, if graph.connected { .Some(node is .Some(_)) } else { .None }, now)
     let used = if node is .Some(id) { own && d.session.worn() && graph.records_from(id) } else { false }
+    if d.mic.restart_due(now) { d.restart_sound() }
     d.mic.sync(d.session.fd, used, d.session.source, now)
     d.mic.keep_awake(graph.sink_name(d.session.dev.address))
-    if d.mic.restart_due(now) { d.restart_sound() }
+    if d.mic.look_due(now) { d.bluez.ask(bluez.get_objects(), .MicObjects, BLUEZ_TIMEOUT_MS) }
     if d.mic_picked && own {
         if node is .Some(id) {
             d.mic_picked = false

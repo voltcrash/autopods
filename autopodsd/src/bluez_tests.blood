@@ -26,6 +26,9 @@ fn path_of(found: Option<Paired>) -> str {
     if found is .Some(p) { if p.connected { "${p.path} connected" } else { p.path.clone() } } else { "none" }
 }
 
+/// The sound link of the device at `path`, with sound flowing.
+pub fn flowing(path: str) -> Object { Object { path: "$path/sep2/fd0", powered: false, device: .None, flowing: true } }
+
 /// A `GetManagedObjects` answer listing `objects`.
 pub fn answer(objects: Vec<Object>) -> dbus.Message {
     let e = dbus.Encoder.new()
@@ -35,7 +38,12 @@ pub fn answer(objects: Vec<Object>) -> dbus.Message {
         e.text(o.path)
         let interfaces = e.begin_array(8)
         e.align(8)
-        if o.device is .Some(d) {
+        if o.flowing {
+            e.text(TRANSPORT)
+            let props = e.begin_array(8)
+            e.text_entry("State", "s", "active")
+            e.end_array(props)
+        } else if o.device is .Some(d) {
             e.text(DEVICE)
             let props = e.begin_array(8)
             e.text_entry("Address", "s", d.address)
@@ -141,6 +149,15 @@ test "finds the device paths for an address" {
     assert device_path(o, "99:99:99:99:99:99") == .None
     assert adapter_of("/org/bluez/hci1/dev_a") == .Some("/org/bluez/hci1")
     assert adapter_of("/org/bluez") == .None
+}
+
+test "sound flows to the device whose link is active" {
+    let pods = "/org/bluez/hci0/dev_a"
+    let o: Vec<Object> = [on(pods, device(PODS, true, false, "", "Pods")), flowing("${pods}b")]
+    assert !sound_flows(o, PODS) // someone else's
+    o.push(flowing(pods))
+    assert objects(answer(o)) == o
+    assert sound_flows(o, PODS.lower()) && !sound_flows(o, "99:99:99:99:99:99")
 }
 
 test "connect errors read well" {
