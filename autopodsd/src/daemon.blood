@@ -27,8 +27,11 @@ const HEARD_FRESH: u64 = 25 * sys.SEC
 const WATCH: u64 = 150 * sys.SEC
 /// AirPods not heard for this long were put away.
 const QUIET: u64 = 15 * sys.SEC
-/// For how long to connect AirPods that just turned up, in case they are in use at first.
+/// How often and for how long to try to connect AirPods that just turned up. The first try often
+/// fails while the lid is still moving.
+const ARRIVAL_TRIES: u64 = 3
 const ARRIVAL: u64 = 30 * sys.SEC
+const ARRIVAL_RETRY: u64 = sys.SEC
 /// The shortest wait of the loop, so nothing can make it spin.
 const MIN_WAIT_MS: u64 = 10
 const BLUEZ_TIMEOUT_MS: u64 = 5000
@@ -95,8 +98,10 @@ pub struct Daemon {
     away: bool,
     /// Nothing was heard since then.
     quiet_since: u64,
-    /// Turned up, and to be connected until then, or 0.
+    /// Turned up, and to be connected until then, with this many tries left.
     arrival_ends: u64,
+    tries: u64,
+    next_try: u64,
     /// How they are used elsewhere, while someone asks.
     nearby: Option<Nearby>,
     aliases: alias.Aliases,
@@ -156,6 +161,8 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         away: true,
         quiet_since: now,
         arrival_ends: 0,
+        tries: 0,
+        next_try: 0,
         nearby: .None,
         aliases: alias.Aliases.new(),
         battery: provider.Provider.new(),
@@ -414,7 +421,9 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     let now = sys.now()
     let want = d.scan_target(now)
     let listening = want is .Some(_) && !d.session.connected()
-    d.scanner.sparing = listening && d.locate_until == 0
+    // The first broadcasts of an opening case still say that it is closed.
+    let opening = if d.scanner.heard is .Some(heard) { heard.presence.shut && now < heard.at + QUIET } else { false }
+    d.scanner.sparing = listening && d.locate_until == 0 && d.tries == 0 && !opening
     d.scanner.sync(want, now)
     if !listening { d.scanner.heard = .None }
     let nearby: Option<Nearby> = .None
@@ -448,10 +457,11 @@ fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env,
     let now = sys.now()
     if d.session.connected() {
         d.away = false
-        d.arrival_ends = 0
+        d.tries = 0
         d.quiet_since = now
         return
     }
+    if now >= d.arrival_ends { d.tries = 0 }
     if d.connecting || d.releasing { return }
     let last = if d.scanner.heard is .Some(heard) { heard.at } else { 0 }
     // Silent before the last broadcast, or since.
@@ -462,16 +472,19 @@ fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env,
     if now >= heard.at + QUIET { return } // too old to act on
     if heard.presence.shut {
         d.away = true
-        d.arrival_ends = 0
+        d.tries = 0
         return
     }
     if d.away {
         d.away = false
+        d.tries = ARRIVAL_TRIES
         d.arrival_ends = now + ARRIVAL
+        d.next_try = now
         util.log("the AirPods turned up")
     }
-    if now >= d.arrival_ends || now >= d.watch_until || !d.joinable(heard.presence) { return }
-    d.arrival_ends = 0
+    if d.tries == 0 || now < d.next_try || now >= d.watch_until || !d.joinable(heard.presence) { return }
+    d.tries -= 1
+    d.next_try = now + ARRIVAL_RETRY
     d.start_connect()
     d.emit(false)
 }

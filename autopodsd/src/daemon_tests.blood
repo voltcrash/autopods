@@ -693,12 +693,25 @@ test "opening the case connects the AirPods" {
         let closed = free_pods()
         closed.shut = true
         s.hear(closed, 0)
-        assert !s.d.connecting
+        assert !s.d.connecting && !s.d.scanner.sparing // it is being opened: listen closely
         s.hear(free_pods(), 0)
         assert s.d.connecting && shown("status")? == "\"connecting\""
-        s.d.finish_connect("no")
+        // The first try fails while the lid still moves, so there is another.
+        s.list([bluez.adapter(true), paired()])?
+        s.answer_call("Connect", "br-connection-canceled")?
+        s.d.on_bluez()
+        assert !s.d.connecting && s.d.tries == ARRIVAL_TRIES - 1
         s.hear(free_pods(), 0)
-        assert !s.d.connecting // one try each time
+        assert !s.d.connecting // not at once
+        for left in [1u64, 0u64] {
+            s.d.next_try = 0
+            s.hear(free_pods(), 0)
+            assert s.d.connecting && s.d.tries == left
+            s.d.finish_connect("no")
+        }
+        s.d.next_try = 0
+        s.hear(free_pods(), 0)
+        assert !s.d.connecting // that was the last one
         s.end()?
     }
 }
@@ -736,6 +749,7 @@ test "only AirPods that were away turn up" {
         s.hear(free_pods(), 0)
         assert s.d.connecting
         s.d.connecting = false
+        s.d.tries = 0
         let closed = free_pods()
         closed.shut = true
         s.hear(closed, 0)
