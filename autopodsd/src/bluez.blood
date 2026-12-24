@@ -175,6 +175,16 @@ pub fn sound_flows(objects: Vec<Object>, address: str) -> bool {
     false
 }
 
+/// The paths of the paired AirPods, on any adapter.
+pub fn paired_paths(objects: Vec<Object>) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in objects {
+        let .Some(dev) = o.device else { continue }
+        if dev.paired && airpods(o.path, dev) is .Some(_) { out.push(o.path.clone()) }
+    }
+    out
+}
+
 /// The adapter a device object belongs to.
 pub fn adapter_of(device: str) -> Option<str> {
     let at = device.rfind("/dev_") ?? return .None
@@ -188,6 +198,29 @@ pub fn call(path: str, interface: str, member: str) -> dbus.Message {
 
 /// Asks BlueZ for all its objects.
 pub fn get_objects() -> dbus.Message { call("/", dbus.OBJECT_MANAGER, "GetManagedObjects") }
+
+// ── Signals ──────────────────────────────────────────────────────────────────
+
+/// Tells when BlueZ starts or stops.
+pub const RESTARTED: str = "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'"
+/// Tells when an adapter goes on or off, and more.
+pub const ADAPTER_CHANGED: str = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Adapter1'"
+
+/// The rule that tells when the device at `path` connects, and more. One for all devices would wake
+/// us for every broadcast of every device around while something scans.
+pub fn device_changed(path: str) -> str {
+    "type='signal',sender='org.bluez',path='$path',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'"
+}
+
+/// Whether one of these signals may change which AirPods are connected.
+pub fn is_news(signal: dbus.Message) -> bool {
+    if signal.member == "NameOwnerChanged" { return true }
+    let args = signal.args_with(["Connected", "Paired", "Powered"]) ?? return false
+    if args.len() < 2 { return false }
+    if args[1] is .Map { entries } { !entries.is_empty() } else { false }
+}
+
+// ── Words ────────────────────────────────────────────────────────────────────
 
 /// What to show for a failed `Device1.Connect`.
 pub fn connect_error(detail: str) -> str {

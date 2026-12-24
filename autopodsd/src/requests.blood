@@ -76,6 +76,13 @@ fn Requests.open(mut r: Requests) needs { sys.C, std.sys.Clock, std.sys.Env } fa
     for rule in r.rules { r.bus.subscribe(rule)? }
 }
 
+/// Gets the signals `rule` describes from now on.
+pub fn Requests.follow(mut r: Requests, rule: str) needs { sys.C } {
+    if r.rules.contains(rule) { return }
+    r.rules.push(rule.clone())
+    if r.bus.is_open() { try { r.bus.subscribe(rule)? } catch { e => r.lose(e) } }
+}
+
 /// Sends `m` and expects an answer within `timeout_ms`.
 pub fn Requests.ask(mut r: Requests, move m: dbus.Message, move purpose: Purpose, timeout_ms: u64) needs { sys.C, std.sys.Clock, std.sys.Env } {
     try { r.open()? } catch {

@@ -13,13 +13,11 @@ pub fn fake() -> (Requests, bus.Bus) needs { sys.C } fails { std.os.Errno } {
     (r, far)
 }
 
-/// The next message the helper sent to the fake bus.
+/// The next message the helper sent to the fake bus, other than for a subscription.
 pub fn received(mut far: bus.Bus) -> dbus.Message needs { sys.C } fails { std.os.Errno, std.NotFound } {
     far.fill()?
-    match far.next()? {
-        .Some(m) => m,
-        .None => fail std.NotFound {},
-    }
+    while far.next()? is .Some(m) { if m.member != "AddMatch" { return m } }
+    fail std.NotFound {}
 }
 
 /// An empty reply to `m`.

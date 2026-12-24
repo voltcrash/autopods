@@ -6,7 +6,12 @@
 namespace daemon
 
 const HEARTBEAT: u64 = 10 * sys.SEC
+/// How often to look for connected AirPods, until BlueZ knows some. From then on it says when they
+/// connect, and this is in case it didn't.
 const DISCOVER: u64 = 4 * sys.SEC
+const CHECK: u64 = 30 * sys.SEC
+/// AirPods that have just connected don't open their channel yet.
+const FRESH: u64 = sys.SEC
 /// How long to let a burst of PipeWire changes settle before reading the audio link.
 const AUDIO_SETTLE: u64 = 50 * sys.MS
 /// After this long without a packet, ask the AirPods for their state. A channel that never answers
@@ -142,7 +147,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         signals,
         pipewire: pw.Client.new(),
         wpctl: "wpctl",
-        bluez: requests.Requests.new([]),
+        bluez: requests.Requests.new([bluez.RESTARTED, bluez.ADAPTER_CHANGED]),
 
         connect_error: "",
 
@@ -231,8 +236,11 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
                 _ => (),
             },
             .Call { message } => d.battery.on_call(message, mut d.bluez),
-            .Signal { message: _ } => (),
-            .Lost { text: _ } => d.battery.on_lost(sys.now()),
+            .Signal { message } => if bluez.is_news(message) { d.next_discover = std.num.min(d.next_discover, sys.now() + FRESH) },
+            .Lost { text: _ } => {
+                d.battery.on_lost(sys.now())
+                d.next_discover = std.num.min(d.next_discover, sys.now() + DISCOVER)
+            },
         }
     }
 }

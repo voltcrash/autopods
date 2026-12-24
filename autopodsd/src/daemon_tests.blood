@@ -535,6 +535,39 @@ fn paired() -> bluez.Object {
     bluez.Object { path: "/org/bluez/hci0/dev_1", powered: false, device: .Some(dev) }
 }
 
+/// BlueZ says that something about one of its objects changed.
+fn Stage.news(mut s: Stage, path: str, property: str) needs { System } fails { std.os.Errno } {
+    let body = dbus.Encoder.new()
+    body.text("org.bluez.Something1")
+    let changed = body.begin_array(8)
+    body.bool_entry(property, true)
+    body.end_array(changed)
+    body.end_array(body.begin_array(4))
+    let signal = dbus.Message { kind: dbus.SIGNAL, path: path.clone(), interface: dbus.PROPERTIES, member: "PropertiesChanged" }
+    let _ = s.bluez.send(signal.with("sa{sv}as", body))?
+    s.d.bluez.read()
+    s.d.on_bluez()
+}
+
+test "BlueZ tells when the paired AirPods connect" {
+    provide { Bench } {
+        let s = empty_stage()?
+        s.list([bluez.adapter(true)])?
+        assert s.d.next_discover <= sys.now() + DISCOVER // none to be told about
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), paired()])?
+        assert s.d.next_discover > sys.now() + DISCOVER
+        s.bluez.fill()?
+        let .Some(told) = s.bluez.next()? else { assert false; return }
+        assert told.member == "AddMatch" && told.args()?[0].as_text() == bluez.device_changed("/org/bluez/hci0/dev_1")
+        s.news("/org/bluez/hci0", "Discovering")?
+        assert s.d.next_discover > sys.now() + DISCOVER
+        s.news("/org/bluez/hci0/dev_1", "Connected")?
+        assert s.d.next_discover <= sys.now() + FRESH
+        s.end()?
+    }
+}
+
 test "reconnect connects the paired AirPods" {
     provide { Bench } {
         let s = empty_stage()?
