@@ -83,15 +83,13 @@ fn Watch.tell(mut w: Watch) -> bool needs { view.System } {
 /// Opens the keyboard on entering a field, and closes it a moment after leaving.
 fn Watch.pop_up(mut w: Watch) needs { view.System } {
     if !w.config.open_in_fields { return }
-    if w.now() != .None {
-        w.left_at = .None
-        if w.fields[0].entered && !instance.is_running(.Keyboard) {
-            w.popup = .Asked
-            osk("show")
-        }
-        return
+    // Even when it was left at once: a compositor moves the focus around while the keyboard before
+    // this one closes, and may only give it back when the next one opens.
+    if !w.fields.is_empty() && w.fields[0].entered && !instance.is_running(.Keyboard) {
+        w.popup = .Asked
+        osk("show")
     }
-    if w.popup == .No || w.fields.is_empty() {
+    if w.now() != .None || w.popup == .No || w.fields.is_empty() {
         w.left_at = .None
         return
     }
@@ -100,7 +98,8 @@ fn Watch.pop_up(mut w: Watch) needs { view.System } {
     if now_ms() >= since + LEAVE_MS {
         w.popup = .No
         w.left_at = .None
-        osk("hide")
+        // Gone for sure, or the next field would find it still there and not open another.
+        try { instance.end(.Keyboard)? } catch { std.os.Errno { code } => log("can't close the keyboard (error $code)") }
     }
 }
 
