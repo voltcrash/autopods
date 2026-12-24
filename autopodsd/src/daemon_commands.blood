@@ -1,0 +1,183 @@
+/// What clients can ask the daemon to do.
+namespace daemon
+
+/// How long to listen for AirPods that aren't connected after someone asks where they are, at most.
+const LOCATE_S: u64 = 30
+
+/// Runs one command.
+fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply needs { System } {
+    match request.cmd {
+        "quit" => {
+            d.running = false
+            return control.finish(control.ok_writer(false), false)
+        },
+        "status" => {
+            let w = control.ok_writer(false)
+            w.key("state")
+            d.write_state(mut w)
+            return control.finish(w, false)
+        },
+        "reconnect" => {
+            d.drop_session("reconnect requested")
+            d.next_discover = sys.now()
+            // The AirPods may not be connected over Bluetooth at all.
+            d.start_connect()
+            return control.done()
+        },
+        "locate" => {
+            let seconds = if request.args.is_empty() { LOCATE_S } else { std.num.parse_u64(request.args[0]) ?? 0 }
+            if seconds == 0 || seconds > LOCATE_S { return control.failed("locate takes 1 to $LOCATE_S seconds") }
+            // Connected AirPods are here.
+            if !d.session.connected() {
+                d.locate_until = sys.now() + seconds * sys.SEC
+                d.located = wall()
+                d.scanner.restart()
+            }
+            return control.finish(control.ok_writer(false), false)
+        },
+        "watch" => {
+            // Also while they are connected, for when they no longer are.
+            d.arrival.watch(sys.now())
+            return control.finish(control.ok_writer(false), false)
+        },
+        _ => (),
+    }
+    if !d.session.connected() { return control.failed("No AirPods connected") }
+    try {
+        match request.cmd {
+            "audio" => d.audio_command(request.args)?,
+            "mode" => d.mode(request.args)?,
+            "cycle" => control.done_with("mode", d.session.cycle()?),
+            "set" => d.set(request.args)?,
+            "rename" => d.rename(request.args)?,
+            "heart_rate" => d.watch_heart()?,
+            "release" => d.release(),
+            "settings" => {
+                let w = control.ok_writer(false)
+                w.key("settings")
+                d.session.shown().values.write(mut w)
+                control.finish(w, false)
+            },
+            _ => control.failed("unknown command '${request.cmd}'"),
+        }
+    } catch {
+        util.Refused { why } => control.failed(why),
+        e => {
+            let text = util.error_text(e)
+            d.drop_session(text)
+            control.failed("Lost the AirPods connection: $text")
+        }
+    }
+}
+
+fn Daemon.mode(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+    if args.is_empty() { fail util.refuse("usage: mode off|anc|transparency|adaptive") }
+    d.session.set("listening_mode", args[0])?
+    control.done_with("mode", args[0])
+}
+
+fn Daemon.set(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+    if args.len() < 2 { fail util.refuse("usage: set <setting> <value>") }
+    let words: Vec<str> = [word.clone() for word in args[1..]]
+    d.session.set(args[0], std.text.join(words, " "))?
+    control.done()
+}
+
+fn Daemon.rename(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+    if args.is_empty() { fail util.refuse("usage: rename <name>") }
+    let name = d.session.rename(std.text.join(args, " "))?
+    let address = d.session.dev.address.clone()
+    d.session.dev.name = name.clone()
+    // BlueZ shows the new name too, once the loop gets to it.
+    store.save_alias(address, name)
+    d.session.alias_ours = true
+    d.session.alias_asked = .Some(name.clone())
+    d.aliases.queue(address, name)
+    control.done_with("name", name)
+}
+
+/// Measures without a break for a while, for a panel that shows it.
+fn Daemon.watch_heart(mut d: Daemon) -> control.Reply needs { System } fails { util.Refused } {
+    if d.session.heart_rate_on() != Option.Some(true) { fail util.refuse("Heart rate sensing is off") }
+    d.heart.watch(sys.now())
+    let _ = d.sync_heart()
+    let w = control.ok_writer(true)
+    w.key("heart_rate")
+    d.heart.write(mut w, d.session.worn(), wall())
+    control.finish(w, true)
+}
+
+fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails { util.Refused } {
+    if !d.pipewire.graph.connected { fail util.refuse("Could not read PipeWire (is it running?)") }
+    let .Some(target) = d.pipewire.graph.profile_target(d.session.dev.address, kind) else {
+        fail util.refuse("The AirPods have no $kind profile in PipeWire")
+    }
+    audio.set_profile(d.wpctl, target)?
+}
+
+/// Picks the microphone that apps get.
+fn Daemon.pick_mic(mut d: Daemon, use: audio.Choice) needs { System } fails { util.Refused, std.os.Errno } {
+    if use == .Airpods && !mic.offered(d.session.dev.product) {
+        fail util.refuse("These AirPods only have a microphone in headset mode")
+    }
+    audio.set_keep_quality(d.wpctl, use != .Headset)?
+    d.session.use_own_mic(use == .Airpods)
+    d.mic_picked = use == .Airpods
+    // With the switch off, WirePlumber no longer moves the AirPods back from headset mode by itself,
+    // so do it now.
+    let _ = d.refresh_audio()
+    let headset = if d.audio is .Some(a) { a.profile == "headset" } else { false }
+    if use != .Headset && headset { d.switch_profile("a2dp")? }
+}
+
+/// Gets an app's sound to the AirPods going again when it is stuck.
+fn Daemon.revive(mut d: Daemon) needs { sys.C } {
+    let step = d.pipewire.graph.revival(d.session.dev.address)
+    d.pipewire.suspend(step.nodes)
+    d.reviving = step.more
+}
+
+/// Starts the sound to the AirPods over. What plays goes on by itself.
+fn Daemon.restart_sound(mut d: Daemon) needs { sys.C } {
+    if d.pipewire.graph.open_sink(d.session.dev.address) is .Some(sink) { d.pipewire.suspend([sink]) }
+}
+
+fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { System } fails { util.Refused, std.os.Errno } {
+    if args.is_empty() {
+        let changed = d.refresh_audio()
+        let .Some(audio) = d.audio else { fail util.refuse("PipeWire has no audio device for the AirPods") }
+        let w = control.ok_writer(false)
+        w.key("audio")
+        audio.write(mut w)
+        w.field_bool("changed", changed)
+        return control.finish(w, changed)
+    }
+    let what = if args.len() == 2 { args[0].clone() } else { "" }
+    if args.len() == 1 && args[0] == "revive" { what = "revive" }
+    match what {
+        "revive" => d.revive(),
+        "mic" => {
+            let .Some(use) = audio.choice(args[1]) else { fail util.refuse("mic takes airpods, computer or headset") }
+            d.pick_mic(use)?
+        },
+        // From before the AirPods' own microphone worked in high quality.
+        "keep_quality" => {
+            let value = args[1].lower()
+            if value != "on" && value != "off" { fail util.refuse("keep_quality takes on/off") }
+            d.pick_mic(if value == "on" { .Computer } else { .Headset })?
+        },
+        "profile" => {
+            if args[1] != "a2dp" && args[1] != "headset" { fail util.refuse("profile takes a2dp or headset") }
+            d.switch_profile(args[1])?
+        },
+        _ => fail util.refuse("usage: audio [mic airpods|computer|headset | profile a2dp|headset | revive]"),
+    }
+    let _ = d.refresh_audio()
+    control.done()
+}
+
+fn Daemon.on_client(mut d: Daemon, conn: i32) needs { System } {
+    let reply = try { d.command(control.read_request(conn)?) } catch { util.Refused { why } => control.failed(why) }
+    control.answer(conn, reply)
+    if reply.changed { d.emit(false) }
+}

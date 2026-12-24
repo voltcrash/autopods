@@ -17,6 +17,7 @@ const RETRY: u64 = sys.SEC
 /// A connection that breaks this soon after the computer woke up broke in its sleep.
 const WAKING: u64 = 30 * sys.SEC
 
+@derive(Copy)
 pub struct Arrival {
     /// Connect them as soon as they turn up, until then.
     watch_until: u64,

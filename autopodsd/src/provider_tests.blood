@@ -67,7 +67,7 @@ test "introspection leads to the object" {
     assert xml(OBJECT)?.contains(PROVIDER)
 }
 
-fn pump(mut p: Provider, mut r: requests.Requests, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+fn pump(mut p: Provider, mut r: requests.Requests, now: u64) needs { sys.C, std.sys.Stdio } {
     r.read()
     while r.take() is .Some(e) {
         match e {
