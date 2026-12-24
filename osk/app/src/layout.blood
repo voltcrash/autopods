@@ -1,0 +1,139 @@
+/// The keys, laid out like the macOS Accessibility Keyboard (US ANSI).
+///
+/// Every row is `ROW_UNITS` key units wide. As on a Mac keyboard the arrows are half height: left
+/// and right sit at the bottom of their cells, and up and down share one.
+namespace layout
+
+pub const ROW_UNITS: f32 = 14.5
+
+@derive(Copy, Eq, Show)
+pub enum Kind {
+    /// Types a character: `base`, or `shifted` with shift.
+    Char
+    /// Has a keycode of its own, and another one with fn held.
+    Named
+    Modifier
+    Caps
+    /// F1-F12 with fn, otherwise the system control printed on it.
+    Function
+    Power
+}
+
+@derive(Copy, Eq, Show)
+pub enum Modifier { Shift, Control, Option, Command, Fn }
+
+pub fn Modifier.index(m: Modifier) -> u64 {
+    match m { .Shift => 0, .Control => 1, .Option => 2, .Command => 3, .Fn => 4 }
+}
+
+/// The modifier's bit in the virtual keyboard's mask. Fn has none: only osk knows about it.
+pub fn Modifier.mask(m: Modifier) -> u32 {
+    match m { .Shift => typist.SHIFT, .Control => typist.CONTROL, .Option => typist.ALT, .Command => typist.SUPER, .Fn => 0 }
+}
+
+/// Where a key sits in its cell.
+@derive(Copy, Eq, Show)
+pub enum Place { Full, Low, Upper, Lower }
+
+pub struct Key {
+    pub kind: Kind
+    pub width: f32 = 1.0
+    pub base: u8 = 0
+    pub shifted: u8 = 0
+    /// Linux evdev keycode, the same as on a real keyboard.
+    pub code: u32 = 0
+    pub text: str = ""
+    pub icon: str = ""
+    pub fn_code: u32 = 0
+    pub fn_text: str = ""
+    pub modifier: Modifier = .Shift
+    pub right: bool = false
+    pub control: system.Control = .Mute
+    pub place: Place = .Full
+}
+
+pub struct Row { pub height: f32 = 1.0, pub keys: Vec<Key> }
+
+/// The characters of `base` typed by the keycodes from `code` on.
+fn push_chars(mut keys: Vec<Key>, base: str, shifted: str, code: u32) {
+    for i in 0..base.len() {
+        keys.push(Key { kind: .Char, base: base.byte(i), shifted: shifted.byte(i), code: code + i.to_u32() })
+    }
+}
+
+fn modifier(m: Modifier, right: bool, width: f32, icon: str, text: str) -> Key {
+    Key { kind: .Modifier, modifier: m, right, width, icon: icon.clone(), text: text.clone() }
+}
+
+fn function_row() -> Row {
+    let keys: Vec<Key> = [Key { kind: .Named, code: 1, width: 1.5, text: "esc" }]
+    let codes: [u32; 12] = [59, 60, 61, 62, 63, 64, 65, 66, 67, 68, 87, 88]
+    let controls: [system.Control; 12] = [
+        .BrightnessDown, .BrightnessUp, .Windows, .Launcher, .KeyLightDown, .KeyLightUp,
+        .Previous, .PlayPause, .Next, .Mute, .VolumeDown, .VolumeUp,
+    ]
+    for i in 0..12u64 {
+        keys.push(Key { kind: .Function, code: codes[i], control: controls[i], icon: controls[i].icon(), fn_text: "F${i + 1}" })
+    }
+    keys.push(Key { kind: .Power, icon: icons.POWER })
+    Row { height: 0.75, keys: move keys }
+}
+
+pub fn rows() -> Vec<Row> {
+    let number: Vec<Key> = []
+    push_chars(mut number, "`", "~", 41)
+    push_chars(mut number, "1234567890-=", "!@#$$%^&*()_+", 2)
+    number.push(Key { kind: .Named, code: 14, width: 1.5, icon: icons.BACKSPACE, fn_code: 111, fn_text: "del" })
+
+    let top: Vec<Key> = [Key { kind: .Named, code: 15, width: 1.5, icon: icons.TAB }]
+    push_chars(mut top, "qwertyuiop[]", "QWERTYUIOP{}", 16)
+    push_chars(mut top, "\\", "|", 43)
+
+    let home: Vec<Key> = [Key { kind: .Caps, width: 1.75, icon: icons.CAPS }]
+    push_chars(mut home, "asdfghjkl;'", "ASDFGHJKL:\"", 30)
+    home.push(Key { kind: .Named, code: 28, width: 1.75, icon: icons.RETURN })
+
+    let bottom: Vec<Key> = [modifier(.Shift, false, 2.25, icons.SHIFT, "")]
+    push_chars(mut bottom, "zxcvbnm,./", "ZXCVBNM<>?", 44)
+    bottom.push(modifier(.Shift, true, 2.25, icons.SHIFT, ""))
+
+    let last: Vec<Key> = [
+        modifier(.Fn, false, 1.0, "", "fn"),
+        modifier(.Control, false, 1.0, icons.CONTROL, ""),
+        modifier(.Option, false, 1.0, icons.OPTION, ""),
+        modifier(.Command, false, 1.25, icons.COMMAND, ""),
+        Key { kind: .Named, code: SPACE, width: 5.0 },
+        modifier(.Command, true, 1.25, icons.COMMAND, ""),
+        modifier(.Option, true, 1.0, icons.OPTION, ""),
+        Key { kind: .Named, code: 105, icon: icons.LEFT, fn_code: 102, fn_text: "home", place: .Low },
+        Key { kind: .Named, code: 103, icon: icons.UP, fn_code: 104, fn_text: "pg up", place: .Upper },
+        Key { kind: .Named, code: 108, icon: icons.DOWN, fn_code: 109, fn_text: "pg dn", place: .Lower },
+        Key { kind: .Named, code: 106, icon: icons.RIGHT, fn_code: 107, fn_text: "end", place: .Low },
+    ]
+    [
+        function_row(),
+        Row { keys: move number },
+        Row { keys: move top },
+        Row { keys: move home },
+        Row { keys: move bottom },
+        Row { keys: move last },
+    ]
+}
+
+pub const SPACE: u32 = 57
+pub const RETURN: u32 = 28
+pub const TAB: u32 = 15
+pub const BACKSPACE: u32 = 14
+
+/// The keycode and modifier mask that type `c`, when a key does.
+pub fn stroke_for(rows: Vec<Row>, c: u8) -> Option<(u32, u32)> {
+    if c == ' ' { return .Some((SPACE, 0)) }
+    for row in rows {
+        for key in row.keys {
+            if key.kind != .Char { continue }
+            if key.base == c { return .Some((key.code, 0)) }
+            if key.shifted == c { return .Some((key.code, typist.SHIFT)) }
+        }
+    }
+    .None
+}
