@@ -39,16 +39,18 @@ pub fn State.width(s: State) -> f32 { 4.0 * button(s.unit()) + wide(s.unit()) + 
 pub fn State.height(s: State) -> f32 { button(s.unit()) + 2.0 * PAD }
 
 pub fn State.place(s: State) -> ui.WaylandOptions {
+    // Until a window has been on the screen its size is a guess.
+    let screen = s.screen ?? (1920.0, 1080.0)
     if !s.beside { return place.at(s.config.position) }
-    let tall = metrics.height(layout.rows(), s.unit(), s.config.suggestions)
-    place.beside(s.config.position, tall, if s.screen is .Some(size) { size.1 } else { 0.0 })
+    place.beside(s.config.position, metrics.height(layout.rows(), s.unit(), s.config.suggestions), s.height(), screen.1)
 }
 
-/// Learns the size of the screen. Returns whether the controls belong somewhere else on it.
+/// Learns the size of the screen. Returns whether the controls need another place or size on it.
 pub fn State.measure(mut s: State, w: f32, h: f32) -> bool {
-    let before = s.place()
+    let place = s.place()
+    let unit = s.unit()
     s.screen = .Some((w, h))
-    s.place() != before
+    s.place() != place || s.unit() != unit
 }
 
 /// Whether the keyboard came, went or changed.
