@@ -224,8 +224,12 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
         switch(mut v, s, "Follow the text in the field", h, .ReadFields, s.config.read_fields)
         v.end(move words)
 
-        let fields = card(mut v, s, "fields", h)
+        let fields = card(mut v, s, "fields", pair)
         switch(mut v, s, "Open in text fields", h, .OpenInFields, s.config.open_in_fields)
+        hairline(mut v)
+        let repeats = line(mut v, s, "Ignore repeated clicks within", h)
+        stepper(mut v, s, .RepeatTime)
+        v.end(move repeats)
         v.end(move fields)
 
         hint(mut v, s, "Some apps don't report their text fields. There, suggestions follow your clicks.", h)
