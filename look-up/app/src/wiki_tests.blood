@@ -1,7 +1,7 @@
 namespace wiki
 
 test "an article is read from the answer" {
-    let a = read("{\"type\":\"standard\",\"title\":\"Hike\",\"description\":\"A walk\",\"extract\":\"Text \\u00e9\",\"thumbnail\":{\"source\":\"https://x/y.jpg\"},\"content_urls\":{\"desktop\":{\"page\":\"https://en.wikipedia.org/wiki/Hike\"}}}") ?? return
+    let a = read("{\"type\":\"standard\",\"title\":\"Hike\",\"description\":\"A walk\",\"extract\":\"Text \\u00e9\",\"thumbnail\":{\"source\":\"https://x/y.jpg\"},\"content_urls\":{\"desktop\":{\"page\":\"https://en.wikipedia.org/wiki/Hike\"}}}") ?? { assert false; return }
     assert a.title == "Hike" && a.about == "A walk" && a.text == "Text é" && a.picture == "https://x/y.jpg" && a.url == "https://en.wikipedia.org/wiki/Hike"
 }
 

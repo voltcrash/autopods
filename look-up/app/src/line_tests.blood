@@ -9,7 +9,7 @@ fn sample() -> Vec<ocr.Word> {
 }
 
 test "the line around the pointer leaves out other columns" {
-    let l = find(sample(), 280.0, 104.0) ?? return
+    let l = find(sample(), 280.0, 104.0) ?? { assert false; return }
     assert l.text == "fresh our hike,"
     assert l.at >= 10 && l.at < 14
     assert l.word_at(l.at) == 2
@@ -19,7 +19,7 @@ test "between lines and far from words there is nothing" {
     assert find(sample(), 100.0, 104.0) is .None
     assert find(sample(), 280.0, 60.0) is .None
     assert find([], 1.0, 1.0) is .None
-    let below = find(sample(), 210.0, 125.0) ?? return
+    let below = find(sample(), 210.0, 125.0) ?? { assert false; return }
     assert below.text == "below"
 }
 
@@ -31,7 +31,7 @@ test "words are cut out of what surrounds them" {
 }
 
 test "a part of a word takes its part of the place" {
-    let l = find(sample(), 280.0, 104.0) ?? return
+    let l = find(sample(), 280.0, 104.0) ?? { assert false; return }
     let whole = l.place(0, 9)
     assert whole.x == 200.0 && whole.right() == 268.0 && whole.h == 12.0
     let hike = l.place(10, 14)

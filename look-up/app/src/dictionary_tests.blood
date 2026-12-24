@@ -60,7 +60,7 @@ test "words that only happen to be next to each other don't count as much" {
 
 test "an entry has everything the file says" {
     let line = "Polish\tPol·ish\tnoun\x1eˈpoʊlɪʃ\x1eˈpəʊlɪʃ\x1eone\x1ctwo\x1ebad\x1ea language\x1fshe speaks Polish\x1fPolish language\x1ctongue\x1ea people\x1f\x1f"
-    let e = entry(line) ?? return
+    let e = entry(line) ?? { assert false; return }
     assert e.word == "Polish" && e.syllables == "Pol·ish" && e.blocks.len() == 1
     assert e.blocks[0].us == "ˈpoʊlɪʃ" && e.blocks[0].gb == "ˈpəʊlɪʃ"
     assert e.blocks[0].forms == ["one", "two"] && e.blocks[0].opposites == ["bad"]
