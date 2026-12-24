@@ -1,0 +1,110 @@
+/// The controls that show while something is read aloud: a sentence back, pause, a sentence
+/// forward, the speed, and stop.
+namespace controls
+
+const TICK_MS: i64 = 50
+/// How many ticks pass between looks at where the keyboard is.
+const LOOK_EVERY: u64 = 8
+
+@derive(Copy, Eq, Show)
+pub enum Msg { Tick, Do(player.Order) }
+
+pub struct State {
+    pub player: player.Player
+    config: config.Config
+    /// The keyboard shows, so the controls go next to it.
+    beside: bool
+    /// The screen's width and height, once a window has been on it.
+    screen: Option<(f32, f32)> = .None
+    ticks: u64 = 0
+    /// Open again, in another place.
+    pub reopen: bool = false
+}
+
+pub fn State.new(move p: player.Player, c: config.Config) -> State needs { sys.C, std.sys.Env } {
+    State { player: move p, config: c.clone(), beside: instance.is_running(.Keyboard) }
+}
+
+fn State.unit(s: State) -> f32 {
+    let unit = s.config.size.unit()
+    if s.screen is .Some(size) { metrics.fit(layout.rows(), unit, size.0, size.1) } else { unit }
+}
+
+fn button(unit: f32) -> f32 { metrics.round(unit * 0.65) }
+fn wide(unit: f32) -> f32 { metrics.round(unit * 1.13) }
+const GAP: f32 = 6.0
+const PAD: f32 = 7.0
+
+pub fn State.width(s: State) -> f32 { 4.0 * button(s.unit()) + wide(s.unit()) + 4.0 * GAP + 2.0 * PAD }
+pub fn State.height(s: State) -> f32 { button(s.unit()) + 2.0 * PAD }
+
+pub fn State.place(s: State) -> ui.WaylandOptions {
+    if !s.beside { return place.at(s.config.position) }
+    let tall = metrics.height(layout.rows(), s.unit(), s.config.suggestions)
+    place.beside(s.config.position, tall, if s.screen is .Some(size) { size.1 } else { 0.0 })
+}
+
+/// Learns the size of the screen. Returns whether the controls belong somewhere else on it.
+pub fn State.measure(mut s: State, w: f32, h: f32) -> bool {
+    let before = s.place()
+    s.screen = .Some((w, h))
+    s.place() != before
+}
+
+/// Whether the keyboard came, went or changed.
+fn State.look(mut s: State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
+    let now = config.load()
+    let beside = instance.is_running(.Keyboard)
+    let moved = beside != s.beside || now.position != s.config.position || now.size != s.config.size || now.suggestions != s.config.suggestions
+    s.beside = beside
+    s.config = move now
+    moved
+}
+
+/// Handles a message and any orders from other osk commands. `orders` is their socket.
+pub fn State.update(mut s: State, msg: Msg, orders: i32, mut cmds: ui.Cmds<Msg>) needs { sys.C, std.sys.Env, std.sys.Fs } {
+    if msg is .Do(o) { s.player.obey(o) }
+    while player.next_order(orders) is .Some(o) { s.player.obey(o) }
+    s.player.tick()
+    if msg == .Tick {
+        s.ticks += 1
+        s.reopen = s.ticks % LOOK_EVERY == 0 && s.look()
+        cmds.after(std.time.millis(TICK_MS), .Tick)
+    }
+    if !s.player.is_busy() { s.reopen = false }
+    if s.reopen || !s.player.is_busy() { cmds.quit() }
+}
+
+fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: str) {
+    let h = button(s.unit())
+    let style = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x2a2a2c, 1.0)), hover_bg: .Some(ui.Color.from_rgb(0x3d3d40, 1.0))
+        pressed_bg: .Some(ui.Color.from_rgb(0x7c7c81, 1.0)), border: .Some(ui.Color.from_rgb(0x636368, 1.0))
+        border_w: 1.0, radius: h * 0.24, transition: .Curve(ui.motion.Spring { duration: 0.22, bounce: 0.0 })
+    })
+    let ink = ui.Color.from_rgb(0xffffff, 1.0)
+    v.col(name, ui.Box { style, w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
+        if icon.is_empty() {
+            let font = v.style(ui.Style { font: ui.Font.aligned(h * 0.45, 0, .Center), color: .Some(ink), text_trim: .Cap })
+            v.text("text", s.player.speed_label(), font)
+        } else {
+            let size = h * 0.56
+            v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => paint.icon(mut c, icon, size, ink) }
+        }
+    }
+    v.on_click(.Do(o))
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    let one = button(s.unit())
+    let panel = v.style(ui.Style {
+        bg: .Some(ui.Color.from_rgb(0x111113, 1.0)), border: .Some(ui.Color.from_rgb(0x48484b, 1.0)), border_w: 1.0, radius: one * 0.4
+    })
+    v.row("panel", ui.Box { style: panel, w: .Fill, h: .Fill, gap: GAP, align: .Center, pad: ui.Insets.all(PAD) }) { mut v =>
+        key(mut v, s, "back", .Back, one, icons.PREVIOUS)
+        key(mut v, s, "pause", .Pause, one, if s.player.status == .Paused { icons.PLAY } else { icons.PAUSE })
+        key(mut v, s, "forward", .Forward, one, icons.NEXT)
+        key(mut v, s, "speed", .Speed, wide(s.unit()), "")
+        key(mut v, s, "stop", .Stop, one, icons.CLOSE)
+    }
+}

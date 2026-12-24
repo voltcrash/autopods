@@ -31,21 +31,11 @@ impl ui.App<view.Msg> for Starter {
     }
 }
 
-fn place(p: config.Position) -> ui.WaylandOptions {
-    ui.WaylandOptions {
-        keyboard: .None
-        top: if p.top() { .Some(metrics.EDGE) } else { .None }
-        bottom: if p.bottom() { .Some(metrics.EDGE) } else { .None }
-        left: if p.left() { .Some(metrics.EDGE) } else { .None }
-        right: if p.right() { .Some(metrics.EDGE) } else { .None }
-    }
-}
-
 /// Opens the keyboard's window, in the size and place the settings ask for.
 fn open(mut s: view.State) -> Option<ui.Window> needs { std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
     let w = metrics.width(s.unit)
     let h = s.height()
-    let window = ui.Window.open_layer(w, h, "osk", .Dark, .FloatingPanel { focus: .NoKey }, place(s.config.position))
+    let window = ui.Window.open_layer(w, h, "osk", .Dark, .FloatingPanel { focus: .NoKey }, place.at(s.config.position))
     if !window.is_open() {
         std.sys.Stdio.eprintln("osk: can't open a window")
         return .None
@@ -90,35 +80,63 @@ fn watch_corner() -> u8 needs { view.System, std.Unsafe } {
     1
 }
 
-/// Reads the selection aloud, or passes `order` to the osk that is doing so. Without one, it stops
-/// that osk. Returns an exit status.
-fn speak(order: Option<player.Order>) -> u8 needs { view.System, std.sys.Env } {
+/// Starts reading the selection aloud, or passes `order` to the osk that is doing so. Without one,
+/// it stops that osk. Returns the player and the socket for its orders, or an exit status when
+/// there is nothing more to do.
+fn begin_speaking(order: Option<player.Order>) -> Result<(player.Player, i32), u8> needs { view.System } {
     let running = try { instance.claim(.Speech)? } catch { std.os.Errno { code } => {
         std.sys.Stdio.eprintln("osk: can't tell whether osk is speaking (error $code)")
-        return 1
+        return .Err(1)
     } }
     if running is .Some(_) {
-        try { player.send(order ?? .Stop)? } catch { std.os.Errno { .. } => return 1 }
-        return 0
+        try { player.send(order ?? .Stop)? } catch { std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("osk: can't reach the osk that is speaking (error $code)")
+            return .Err(1)
+        } }
+        return .Err(0)
     }
     // Pausing nothing starts, as on a music player; the others have nothing to do.
-    if order is .Some(o) && o != .Pause { return 0 }
+    if order is .Some(o) && o != .Pause { return .Err(0) }
     let orders = try { player.listen()? } catch { std.os.Errno { code } => {
         // Without orders nothing could stop the speech.
         std.sys.Stdio.eprintln("osk: can't take orders while speaking (error $code)")
-        return 1
+        return .Err(1)
     } }
-    let p = player.Player.start(config.load()) ?? return 1
+    .Ok((player.Player.start(config.load()) ?? return .Err(1), orders))
+}
+
+/// Opens the speech controls where they belong.
+fn open_controls(mut s: controls.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
+    loop {
+        let window = ui.Window.open_layer(s.width(), s.height(), "osk-speech", .Dark, .FloatingPanel { focus: .NoKey }, s.place())
+        if !window.is_open() { return .None }
+        if !window.uses_layer_shell() {
+            window.close()
+            return .None
+        }
+        let screen = window.window_display() ?? return .Some(window)
+        let size = std.simd.f32x4.to_array(screen.frame)
+        // It takes a window to know the screen. At most one more try, as the size is known then.
+        if !s.measure(size[2], size[3]) { return .Some(window) }
+        window.close()
+    }
+}
+
+/// Speaks to the end without any controls on the screen.
+fn speak_unseen(mut p: player.Player, orders: i32) needs { sys.C } {
     while p.is_busy() {
         sys.wait(orders, std.os.POLLIN, TICK_MS) ?? ()
         while player.next_order(orders) is .Some(o) { p.obey(o) }
         p.tick()
     }
-    if p.status == .Failed {
-        player.tell("The speech engine failed to speak the text.")
-        return 1
-    }
-    0
+}
+
+@derive(Copy)
+struct Ticker {}
+
+impl ui.App<controls.Msg> for Ticker {
+    fn draw(_: Ticker, mut _v: ui.View<controls.Msg>) {}
+    fn on(mut _t: Ticker, msg: controls.Msg, mut cmds: ui.Cmds<controls.Msg>) { cmds.after(std.time.millis(0), msg) }
 }
 
 pub fn main() -> u8 {
@@ -128,8 +146,27 @@ pub fn main() -> u8 {
     } {
         let args = std.os.args()
         let command = if args.is_empty() { "show" } else { args[0].clone() }
-        if command == "speak" && args.len() == 1 { return speak(.None) }
-        if command == "speak" && args.len() == 2 && player.order(args[1]) is .Some(o) { return speak(.Some(o)) }
+        if command == "speak" && (args.len() == 1 || args.len() == 2 && player.order(args[1]) is .Some(_)) {
+            let order: Option<player.Order> = if args.len() == 2 { player.order(args[1]) } else { .None }
+            let (p, orders) = match move begin_speaking(order) { .Ok(both) => move both, .Err(status) => return status }
+            let c = config.load()
+            let s = controls.State.new(move p, c)
+            while c.speech_controls && s.player.is_busy() {
+                let window = open_controls(mut s) ?? break
+                let scene = ui.Scene.new<controls.Msg>(s.width(), s.height())
+                let ticker = Ticker {}
+                ui.dispatch(mut scene, mut ticker, .Tick)
+                scene.invalidate()
+                window.run_with(mut scene, mut s, 16, controls.draw) { mut s, move msg, move cmds =>
+                    s.update(msg, orders, mut cmds)
+                    move cmds
+                }
+                window.close()
+                if !s.reopen { s.player.obey(.Stop) }
+            }
+            speak_unseen(mut s.player, orders)
+            return s.player.finish()
+        }
         if command != "show" && command != "hide" && command != "toggle" && command != "corner" {
             std.sys.Stdio.eprintln(HELP.trim_end())
             return if command == "help" || command == "--help" || command == "-h" { 0 } else { 2 }
