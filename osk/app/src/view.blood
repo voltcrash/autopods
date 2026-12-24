@@ -11,7 +11,7 @@ const SPEECH_CHECK_MS: i64 = 500
 const FIELD_CHECK_MS: i64 = 100
 
 @derive(Copy, Eq, Show)
-pub enum Menu { Closed, Power, Confirm(system.Session), Options, SpeechOptions }
+pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, SpeechOptions }
 
 /// Everything that can be clicked. `Panel` is the background, which only wakes the keyboard.
 @derive(Copy, Eq, Show)
@@ -25,6 +25,8 @@ pub enum Action {
     Open(Menu)
     Session(system.Session)
     Suggestions
+    ReadFields
+    OpenInFields
     Size(config.Size)
     Position(config.Position)
     HotCorner(config.Corner)
@@ -164,6 +166,17 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         .SpeechControls => {
             s.config.speech_controls = !s.config.speech_controls
             s.save()
+        }
+        .ReadFields => {
+            s.config.read_fields = !s.config.read_fields
+            s.model.suggest.look(.None)
+            s.save()
+            renew_helper()
+        }
+        .OpenInFields => {
+            s.config.open_in_fields = !s.config.open_in_fields
+            s.save()
+            renew_helper()
         }
         .Suggestions => {
             s.config.suggestions = !s.config.suggestions
@@ -490,7 +503,7 @@ fn extra_row(mut v: ui.View<Msg>, s: State) {
                 text(mut v, "question", question, s.unit * 0.3, 0xffffff)
                 pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), danger)
             }
-            .Options | .SpeechOptions => {}
+            .Options | .TypingOptions | .SpeechOptions => {}
         }
         v.space()
         pill(mut v, s, "cancel", "Cancel", .Open(.Closed), Look {})
@@ -537,7 +550,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.col("panel", box) { mut v =>
-        if s.menu is .Options | .SpeechOptions { return settings(mut v, s) }
+        if s.menu is .Options | .TypingOptions | .SpeechOptions { return settings(mut v, s) }
         if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
         if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
         for row in 0..s.rows.len() { key_row(mut v, s, row) }

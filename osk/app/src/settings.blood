@@ -127,17 +127,18 @@ fn screen(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
 fn settings_bar(mut v: ui.View<Msg>, s: State) {
     let h = metrics.title_height(s.unit)
     let side = 2.0 * h + metrics.gap(s.unit)
+    let tabs: [(str, Menu); 3] = [("General", .Options), ("Typing", .TypingOptions), ("Speech", .SpeechOptions)]
     v.row("title", ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         v.row("left", ui.Box { w: .Fixed(side), align: .Center }) { mut v =>
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
         }
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-            let tabs = well(mut v, s, "tabs")
-            let general = flat(if s.menu == .Options { CHOSEN } else { WELL })
-            let speech = flat(if s.menu == .SpeechOptions { CHOSEN } else { WELL })
-            control(mut v, s, "general", .Open(.Options), s.unit * 1.9, h - 4.0, general, false, .Text { text: "General", size: h * 0.46 })
-            control(mut v, s, "speech", .Open(.SpeechOptions), s.unit * 1.9, h - 4.0, speech, false, .Text { text: "Speech", size: h * 0.46 })
-            v.end(move tabs)
+            let strip = well(mut v, s, "tabs")
+            for tab in tabs {
+                let look = flat(if s.menu == tab.1 { CHOSEN } else { WELL })
+                control(mut v, s, tab.0, .Open(tab.1), s.unit * 1.9, h - 4.0, look, false, .Text { text: tab.0.clone(), size: h * 0.46 })
+            }
+            v.end(move strip)
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End }) { mut v =>
             let look = Look { fill: PANEL, hover: 0x38383b, border: PANEL, ink: 0x64b2ff }
@@ -155,6 +156,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     let h = std.f32.floor((pair - 1.0) / 2.0)
     let half = std.f32.floor((metrics.width(u) - 2.0 * metrics.padding_h(u) - between) / 2.0)
     settings_bar(mut v, s)
+    if s.menu == .TypingOptions { return typing_settings(mut v, s, pair, h, between) }
     if s.menu == .SpeechOptions { return speech_settings(mut v, s, pair, h, between) }
     v.row("settings", ui.Box { h: .Fixed(all), gap: between }) { mut v =>
         v.col("left", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
@@ -163,9 +165,9 @@ fn settings(mut v: ui.View<Msg>, s: State) {
             sizes(mut v, s)
             v.end(move size)
             hairline(mut v)
-            let suggestions = line(mut v, s, "Suggestions", h)
-            toggle(mut v, s, .Suggestions, s.config.suggestions)
-            v.end(move suggestions)
+            let hot = line(mut v, s, "Hot corner", h)
+            corners(mut v, s)
+            v.end(move hot)
             v.end(move look)
 
             let hands_free = card(mut v, s, "dwell", pair)
@@ -189,21 +191,44 @@ fn settings(mut v: ui.View<Msg>, s: State) {
             v.end(move fading)
         }
         v.col("right", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
-            let tall = 3.0 * pair + between - h
-            let place = card(mut v, s, "place", tall)
+            let place = card(mut v, s, "place", all)
             let position = line(mut v, s, "Position", h)
             text(mut v, "value", s.config.position.label(), u * 0.27, DIM)
             v.end(move position)
             let side = u * 0.3
-            screen(mut v, s, half - 2.0 * side, tall - h - side)
+            screen(mut v, s, half - 2.0 * side, all - h - side)
             v.end(move place)
-
-            let nook = card(mut v, s, "nook", h)
-            let hot = line(mut v, s, "Hot corner", h)
-            corners(mut v, s)
-            v.end(move hot)
-            v.end(move nook)
         }
+    }
+}
+
+/// A setting that is on or off, on a line of its own.
+fn switch(mut v: ui.View<Msg>, s: State, name: str, h: f32, action: Action, on: bool) {
+    let g = line(mut v, s, name, h)
+    toggle(mut v, s, action, on)
+    v.end(move g)
+}
+
+/// A remark below the cards.
+fn hint(mut v: ui.View<Msg>, s: State, words: str, h: f32) {
+    v.row("hint", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
+        text(mut v, "text", words, s.unit * 0.27, DIM)
+    }
+}
+
+fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
+    v.col("typing", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
+        let words = card(mut v, s, "words", pair)
+        switch(mut v, s, "Suggestions", h, .Suggestions, s.config.suggestions)
+        hairline(mut v)
+        switch(mut v, s, "Follow the text in the field", h, .ReadFields, s.config.read_fields)
+        v.end(move words)
+
+        let fields = card(mut v, s, "fields", h)
+        switch(mut v, s, "Open in text fields", h, .OpenInFields, s.config.open_in_fields)
+        v.end(move fields)
+
+        hint(mut v, s, "Some apps don't report their text fields. There, suggestions follow your clicks.", h)
     }
 }
 
@@ -221,13 +246,9 @@ fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
         v.end(move sound)
 
         let look = card(mut v, s, "controls", h)
-        let controls = line(mut v, s, "Show controls while speaking", h)
-        toggle(mut v, s, .SpeechControls, s.config.speech_controls)
-        v.end(move controls)
+        switch(mut v, s, "Show controls while speaking", h, .SpeechControls, s.config.speech_controls)
         v.end(move look)
 
-        v.row("hint", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-            text(mut v, "text", "Select text in any app, then click the speaker on the keyboard.", u * 0.27, DIM)
-        }
+        hint(mut v, s, "Select text in any app, then click the speaker on the keyboard.", h)
     }
 }
