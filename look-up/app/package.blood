@@ -8,7 +8,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "_exit", "bind", "close", "connect", "dup2", "execvp", "fcntl", "fork", "free", "ftruncate", "getpid", "getppid", "kill", "malloc",
-            "memfd_create", "lseek", "open", "pipe2", "poll", "prctl", "pread", "recv", "send", "sendmsg", "setpgid", "socket", "unlink", "waitpid", "write",
+            "memfd_create", "lseek", "open", "pipe2", "poll", "prctl", "pread", "read", "recv", "send", "sendmsg", "setpgid", "socket", "unlink", "waitpid", "write",
         ]
     }
     batches: [

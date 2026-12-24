@@ -16,6 +16,7 @@ pub extern service C {
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send";
     fn sendmsg(fd: i32, @ptr header: [u64], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg";
     fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv";
+    fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read";
     fn write(fd: i32, data: [u8]) -> i64 fails { std.os.Errno } = "write";
     fn memfd_create(@ptr name: [u8], flags: u32) -> i32 fails { std.os.Errno } = "memfd_create";
     fn poll(@ptr mut fds: [PollFd], count: u64, timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll";
@@ -145,6 +146,27 @@ pub fn blank_file(size: u64) -> i32 needs { C } fails { std.os.Errno } {
     errdefer close_fd(fd)
     C.ftruncate(fd, size.to_i64())?;
     fd
+}
+
+/// A pipe: where to read and where to write.
+pub fn pipe() -> (i32, i32) needs { C } fails { std.os.Errno } {
+    let ends: [i32; 2] = [-1, -1]
+    C.pipe2(mut ends, std.os.O_CLOEXEC)?;
+    (ends[0], ends[1])
+}
+
+/// Reads a pipe until its other end is closed, `limit` bytes have come, or nothing comes for
+/// `timeout_ms`.
+pub fn read_to_end(fd: i32, limit: u64, timeout_ms: i32) -> std.bytes.Bytes needs { C } fails { std.os.Errno } {
+    let out = std.bytes.Bytes.new()
+    let buf: [u8; 4096] = [0; 4096]
+    while out.len() < limit {
+        wait(fd, std.os.POLLIN, timeout_ms)?
+        let n = C.read(fd, mut buf)?.to_u64()
+        if n == 0 { break }
+        out.push_bytes(buf[..n])
+    }
+    out
 }
 
 /// Everything in the file `fd`, up to `limit` bytes.
