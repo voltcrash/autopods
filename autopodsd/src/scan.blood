@@ -79,7 +79,7 @@ pub fn Scanner.new() -> Scanner {
 }
 
 /// Listens for `want` from now on, or not at all.
-pub fn Scanner.sync(mut s: Scanner, move want: Option<Target>, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+pub fn Scanner.sync(mut s: Scanner, move want: Option<Target>, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env } {
     let adapter = if want is .Some(target) { target.adapter.clone() } else { "" }
     let before = if s.want is .Some(target) { target.adapter.clone() } else { "" }
     s.want = want
