@@ -1,8 +1,6 @@
 /// The hot corner: pushing the pointer into a corner of the screen shows or hides the keyboard.
 ///
-/// This is a process of its own, so that the keyboard itself needn't run while it is hidden. It
-/// has a transparent 2 by 2 pixel panel in that corner of every screen, above everything else, and
-/// sleeps until the pointer enters one.
+/// It is a transparent 2 by 2 pixel panel in that corner of every screen, above everything else.
 namespace corner
 
 const SIZE: u32 = 2
@@ -112,10 +110,13 @@ fn Corner.handle(mut c: Corner, e: wire.Event) -> bool needs { sys.C } fails { w
     false
 }
 
-/// Sleeps until the pointer comes into the corner.
-pub fn Corner.wait(mut c: Corner) needs { sys.C } fails { wire.Problem } {
-    loop {
-        while c.wire.next()? is .Some(e) { if c.handle(e)? { return } }
-        c.wire.wait(-1)?
-    }
+/// What to wait on for more events.
+pub fn Corner.source(c: Corner) -> i32 { c.wire.source() }
+
+/// Handles what has arrived. Returns whether the pointer came into the corner.
+pub fn Corner.pointed(mut c: Corner) -> bool needs { sys.C } fails { wire.Problem } {
+    c.wire.fill()?
+    let pointed = false
+    while c.wire.next()? is .Some(e) { if c.handle(e)? { pointed = true } }
+    pointed
 }

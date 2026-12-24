@@ -1,17 +1,29 @@
-/// Typing suggestions: completions of the word being typed, from a bundled word list.
+/// Typing suggestions: completions of the word being typed, and words that may come next.
 ///
-/// osk only sees what is typed through it, so it rebuilds the word from its own key presses, and
-/// forgets it whenever the cursor may have moved. It never learns or stores what you type.
+/// What was typed before comes from the text field, when its app tells. Otherwise osk only knows
+/// what is typed through it, and forgets it whenever the cursor may have moved. It never learns or
+/// stores what you type.
 namespace suggest
+
+/// As far back as it remembers.
+const REACH: u64 = 200
 
 pub struct Suggest {
     list: Vec<str>,
-    /// The part of the word before the cursor.
-    current: str,
+    /// The text before the cursor.
+    before: str,
+    /// Whether that is all there is before the cursor. Otherwise something unknown comes first.
+    whole: bool,
+    /// Whether the word goes on after the cursor.
+    after: bool,
+    /// Whether the text field wants no words, as for a password.
+    wordless: bool,
     on: bool,
 }
 
-pub fn Suggest.new() -> Suggest { Suggest { list: [w.clone() for w in words.LIST.split(" ")], current: "", on: true } }
+pub fn Suggest.new() -> Suggest {
+    Suggest { list: [w.clone() for w in words.LIST.split(" ")], before: "", whole: false, after: false, wordless: false, on: true }
+}
 
 /// Turned off, it doesn't follow what is typed at all.
 pub fn Suggest.turn(mut s: Suggest, on: bool) {
@@ -20,42 +32,136 @@ pub fn Suggest.turn(mut s: Suggest, on: bool) {
 }
 
 fn is_letter(c: u8) -> bool { (c | 0x20) >= 'a' && (c | 0x20) <= 'z' }
-fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '\'' }
+/// Every character beyond ASCII counts as part of a word.
+pub fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '\'' || c >= 128 }
 
+/// A character typed through osk.
 pub fn Suggest.typed(mut s: Suggest, c: u8) {
-    if !s.on { return }
-    // An apostrophe only belongs inside a word ("don't"); before one it is a quote.
-    if c == '\'' && s.current.is_empty() { return }
-    if c < 128 && is_word(c) { s.current.push_byte(c) } else { s.reset() }
+    if !s.on || s.wordless || c >= 128 { return }
+    s.before.push_byte(c)
+    if s.before.len() > REACH { s.forget_start() }
+}
+
+/// Drops the oldest text, up to a space.
+fn Suggest.forget_start(mut s: Suggest) {
+    let half = s.before.floor_char_boundary(s.before.len() / 2)
+    let at = half + (s.before[half..].find(" ") ?? s.before.len() - half - 1) + 1
+    s.before = s.before[at..].clone()
+    s.whole = false
 }
 
 pub fn Suggest.backspace(mut s: Suggest) {
-    if s.current.len() > 0 { s.current = s.current[..s.current.len() - 1].clone() }
+    if s.before.is_empty() { s.whole = false }
+    let end = s.before.len()
+    // The rest of a character beyond ASCII goes along.
+    while end > 0 && (s.before.byte(end - 1) & 0xc0) == 0x80 { end -= 1 }
+    s.before = s.before[..if end > 0 { end - 1 } else { 0 }].clone()
 }
 
-pub fn Suggest.reset(mut s: Suggest) { s.current = "" }
+/// The cursor may be anywhere now.
+pub fn Suggest.reset(mut s: Suggest) {
+    s.before = ""
+    s.whole = false
+    s.after = false
+}
+
+/// Takes in what the text field says about itself.
+pub fn Suggest.look(mut s: Suggest, f: field.Field) {
+    s.reset()
+    s.wordless = f == .Wordless
+    if s.on && f is .Text { before, after } {
+        s.before = before.clone()
+        s.whole = before.len() + 4 < REACH
+        s.after = after
+    }
+}
+
+/// Where the word at the cursor starts.
+fn Suggest.word_start(s: Suggest) -> u64 {
+    let at = s.before.len()
+    while at > 0 && is_word(s.before.byte(at - 1)) { at -= 1 }
+    // An apostrophe only belongs inside a word ("don't"); before one it is a quote.
+    while at < s.before.len() && s.before.byte(at) == '\'' { at += 1 }
+    at
+}
+
+/// The words before the one at the cursor, in lower case, for as far as they belong together: at
+/// most two, with `^` for the start of the sentence.
+fn Suggest.context(s: Suggest, start: u64) -> Vec<str> {
+    let near: Vec<str> = []
+    let end = start
+    while near.len() < 2 {
+        while end > 0 && s.before.byte(end - 1) == ' ' { end -= 1 }
+        if end == 0 {
+            if s.whole { near.push("^") }
+            break
+        }
+        let last = s.before.byte(end - 1)
+        if last == '.' || last == '!' || last == '?' || last == '\n' {
+            near.push("^")
+            break
+        }
+        let at = end
+        while at > 0 && is_word(s.before.byte(at - 1)) { at -= 1 }
+        // A comma, a bracket, or a word that something else is stuck to.
+        if at == end || end == start { break }
+        let word: str = s.before[at..end].clone()
+        near.push(word.ascii_lower_str())
+        end = at
+    }
+    near.reverse()
+    near
+}
+
+/// The words that often follow `context`.
+fn followers(context: str) -> str {
+    let line = "\n$context:"
+    let start = (next.LIST.find(line) ?? return "") + line.len()
+    let end = next.LIST[start..].find("\n") ?? next.LIST.len() - start
+    next.LIST[start..start + end].clone()
+}
 
 /// Up to `limit` whole words, best first, in the case they were started in.
 pub fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
     let out: Vec<str> = []
-    if s.current.is_empty() { return out }
-    let prefix = s.current.ascii_lower_str()
+    if s.wordless || s.after { return out }
+    let start = s.word_start()
+    let typed: str = s.before[start..].clone()
+    let context = s.context(start)
+    let prefix = typed.ascii_lower_str()
     let letters: u64 = 0
-    for i in 0..s.current.len() { if is_letter(s.current.byte(i)) { letters += 1 } }
-    let capitals = letters > 1 && s.current.ascii_upper_str() == s.current
-    for word in s.list {
-        if out.len() >= limit { break }
-        if word.len() <= prefix.len() || !word.starts_with(prefix) { continue }
-        let rest: str = word[prefix.len()..].clone()
-        if capitals { rest = rest.ascii_upper_str() }
-        out.push("${s.current}$rest")
+    for i in 0..typed.len() { if is_letter(typed.byte(i)) { letters += 1 } }
+    let capitals = letters > 1 && typed.ascii_upper_str() == typed
+    // What follows both words fits best, then what follows the last one.
+    for i in 0..context.len() {
+        for word in followers(if i + 1 < context.len() { "${context[i]} ${context[i + 1]}" } else { context[i].clone() }).split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
     }
+    if typed.is_empty() {
+        if context.len() == 1 && context[0] == "^" { for word in mut out { word = capitalized(word) } }
+        return out
+    }
+    for word in s.list { offer(mut out, limit, word, typed, prefix, capitals) }
     out
+}
+
+fn capitalized(word: str) -> str {
+    let first: str = word[..1].clone()
+    "${first.ascii_upper_str()}${word[1..]}"
+}
+
+/// Adds `word` when it goes on from what is typed, and isn't there yet.
+fn offer(mut out: Vec<str>, limit: u64, word: str, typed: str, prefix: str, capitals: bool) {
+    if out.len() >= limit || word.len() <= prefix.len() || !word.ascii_lower_str().starts_with(prefix) { return }
+    let rest: str = word[prefix.len()..].clone()
+    if capitals { rest = rest.ascii_upper_str() }
+    let whole = "$typed$rest"
+    for other in out { if other == whole { return } }
+    out.push(whole)
 }
 
 /// Takes a suggestion: returns what is left to type, with a space after it.
 pub fn Suggest.accept(mut s: Suggest, word: str) -> str {
-    let rest = "${word[s.current.len()..]} "
-    s.reset()
+    let rest = "${word[s.before.len() - s.word_start()..]} "
+    s.before.push(rest)
     rest
 }

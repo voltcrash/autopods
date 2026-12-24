@@ -38,8 +38,12 @@ osk speak    # read the selected text aloud, or stop
   second click keeps it down (blue), a third lets go.
 - **fn** turns the function row into F1-F12, the arrows into Home, End, Page Up
   and Page Down, and delete into forward delete.
-- **Suggestions** above the keys finish the word you are typing. They come from
-  a fixed list of English words; nothing you type is learned or stored.
+- **Suggestions** above the keys finish the word you are typing and offer the
+  next one, going by the sentence. They come from fixed lists of English words;
+  nothing you type is learned or stored. There are none in password fields.
+- **Text fields** can open the keyboard: turn on *Open in text fields* in the
+  settings, and it comes when you enter one and goes when you leave. See
+  [Text fields](#text-fields).
 - **Dwell clicking** (the clock) clicks whatever the pointer rests on.
 - **The function row** controls brightness, media, volume and more. It asks
   Noctalia when that is running, and otherwise uses `brightnessctl`,
@@ -54,13 +58,32 @@ osk speak    # read the selected text aloud, or stop
 - **The hot corner** shows and hides the keyboard when you push the pointer into
   a corner of the screen. Pick the corner in the settings. Only a tiny helper
   runs for it while the keyboard is hidden. To have it after you log in, start
-  `osk corner` with your compositor.
+  `osk watch` with your compositor.
 - **The ⋯ button** opens the settings, right on the keyboard. They save as you
   change them.
 
 The keys follow the US Mac layout, whatever layout your system uses. On a
 touchscreen a key types when you lift the finger, or when the next finger lands;
 slide off the key to change your mind.
+
+## Text fields
+
+osk asks the compositor which text field you are in and what is in it, as an input
+method would. This is for the suggestions and for *Open in text fields*; the text
+only stays in memory. Not every app takes part:
+
+- GTK 4 apps and Chromium-based browsers report their fields. Chromium only
+  says what is in a field when you enter it, so osk follows your clicks from there.
+- GTK 3 apps and Firefox need GTK's Wayland input module, which some
+  distributions package separately (`gtk3-immodules` on Fedora).
+- Apps under XWayland report nothing.
+
+Everywhere else osk works by hand: open it with a key, the hot corner or the
+launcher, and the suggestions go by the keys you click.
+
+Only one input method can run at a time. With Fcitx or IBus running, osk works by hand
+too. It only takes the place of one while the keyboard shows, or all the time with
+*Open in text fields* on.
 
 ## Settings
 
@@ -71,8 +94,10 @@ you can also edit; osk reads it when it opens.
 | --- | --- | --- |
 | `size` | `"medium"` | `small`, `medium`, `large` or `extra_large`. It shrinks to fit a small screen. |
 | `position` | `"top_right"` | `top_left`, `top_center`, `top_right`, `middle_left`, `center`, `middle_right`, `bottom_left`, `bottom_center` or `bottom_right` |
-| `hot_corner` | `"off"` | `off`, `top_left`, `top_right`, `bottom_left` or `bottom_right`. After editing the file, run `osk corner`. |
+| `hot_corner` | `"off"` | `off`, `top_left`, `top_right`, `bottom_left` or `bottom_right`. After editing the file, run `osk watch`. |
 | `suggestions` | `true` | |
+| `read_fields` | `true` | Whether suggestions go by the text in the field. Otherwise they only go by the keys you click. |
+| `open_in_fields` | `false` | Whether the keyboard comes and goes with text fields. To have it after you log in, start `osk watch` with your compositor. |
 | `dwell` | `false` | Dwell clicking |
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
@@ -110,7 +135,9 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/main.blood` | The commands, and opening the window |
 | `app/src/view.blood` | What the keyboard shows, and what clicks, hovering and time do |
 | `app/src/settings.blood` | The settings page |
-| `app/src/corner.blood` | The hot corner, a process of its own |
+| `app/src/watch.blood` | The helper that waits for the hot corner and text fields, a process of its own |
+| `app/src/corner.blood` | The hot corner |
+| `app/src/field.blood` | The text field you are in, as its app describes it |
 | `app/src/controls.blood` | The controls that show while it speaks |
 | `app/src/player.blood` | Speak Selection, a process of its own |
 | `app/src/speech.blood` | Splitting text into sentences, and the engines' commands |
@@ -118,11 +145,12 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/instance.blood` | Keeps to one of each process, and finds them |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
-| `app/src/suggest.blood`, `words.blood` | Typing suggestions, and the words they come from |
+| `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words they come from, and which follow which |
+| `nextwords.py` | Makes `next.blood` from the sentences of [Tatoeba](https://tatoeba.org) (CC BY 2.0 France) |
 | `app/src/metrics.blood` | Sizes, from one key unit |
 | `app/src/config.blood` | The settings file |
 | `app/src/system.blood` | Volume, brightness, media and power commands |
 | `app/src/icons.blood`, `paint.blood` | The icons on the keys, as strokes, and drawing them |
 | `app/src/typist.blood` | Types keys through a Wayland virtual keyboard |
-| `app/src/wire.blood` | A small Wayland connection, for that and the hot corner |
+| `app/src/wire.blood` | A small Wayland connection, for that, the hot corner and text fields |
 | `app/src/sys.blood` | libc calls |

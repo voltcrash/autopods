@@ -6,6 +6,7 @@ test "settings are read, and bad ones keep their defaults" {
     assert c.speech_voice == "gmw/en-US" && c.speech_rate == -20
     assert c.dwell_ms == 200 && c.fade_seconds == 10
     assert parse("size = \"huge\"") == Config {}
+    assert parse("open_in_fields = true").open_in_fields && !parse("read_fields = false").read_fields
     assert parse("") == Config {}
 }
 

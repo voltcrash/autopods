@@ -1,0 +1,192 @@
+/// The text field that has the focus, as its app describes it through the compositor.
+///
+/// osk takes the place of an input method for this, and only listens. Apps that don't take part
+/// in the protocol look as if they had no text field.
+namespace field
+
+const ACTIVATE: u32 = 0
+const DEACTIVATE: u32 = 1
+const SURROUNDING_TEXT: u32 = 2
+const CONTENT_TYPE: u32 = 4
+const DONE: u32 = 5
+const UNAVAILABLE: u32 = 6
+
+/// The hint that the characters show as dots.
+const HIDDEN_TEXT: u32 = 0x40
+
+/// How much of the text before the cursor matters.
+const REACH: u64 = 200
+
+@derive(Eq, Show)
+pub enum Field {
+    /// None has the focus, or the app doesn't tell.
+    None
+    /// No place for words: a password, a number, a date.
+    Wordless
+    /// The app doesn't tell what is in it.
+    Silent
+    /// `before` is the text before the cursor, and `after` whether a word goes on after it.
+    Text { before: str, after: bool }
+}
+
+/// What the compositor has said so far. It counts from the next `DONE` on.
+pub struct Draft {
+    active: bool = false
+    hint: u32 = 0
+    purpose: u32 = 0
+    text: Field = .Silent
+}
+
+fn is_wordless(hint: u32, purpose: u32) -> bool {
+    if (hint & HIDDEN_TEXT) != 0 { return true }
+    match purpose {
+        // Digits, number, phone number, password, PIN, date, time, date and time.
+        2 | 3 | 4 | 8 | 9 | 10 | 11 | 12 => true
+        _ => false
+    }
+}
+
+/// Whether `text` can be cut at `at`: not inside a character.
+fn is_boundary(text: str, at: u64) -> bool { at == text.len() || at < text.len() && (text.byte(at) & 0xc0) != 0x80 }
+
+/// The text around a selection from `from` to `to`, which is the cursor when they are the same.
+pub fn around(text: str, from: u64, to: u64) -> Field {
+    if from > to || !is_boundary(text, from) || !is_boundary(text, to) { return .Silent }
+    let start = if from > REACH { from - REACH } else { 0 }
+    while !is_boundary(text, start) { start += 1 }
+    .Text { before: text[start..from].clone(), after: to < text.len() && suggest.is_word(text.byte(to)) }
+}
+
+/// Takes in one event. Returns the field when the event settles what it is.
+pub fn Draft.take(mut d: Draft, e: wire.Event) -> Option<Field> {
+    match e.opcode {
+        ACTIVATE => d = Draft { active: true }
+        DEACTIVATE => d.active = false
+        SURROUNDING_TEXT => {
+            d.text = .Silent
+            if wire.text_at(e.body.view_of(), 0) is .Some(text) {
+                // The numbers come after the text, its NUL and its padding.
+                let at = 1 + (e.word(0).to_u64() + 3) / 4
+                let cursor = e.word(at).to_u64()
+                let anchor = e.word(at + 1).to_u64()
+                d.text = around(text, std.num.min(cursor, anchor), std.num.max(cursor, anchor))
+            }
+        }
+        CONTENT_TYPE => {
+            d.hint = e.word(0)
+            d.purpose = e.word(1)
+        }
+        DONE => {
+            if !d.active { return .Some(.None) }
+            return .Some(if is_wordless(d.hint, d.purpose) { .Wordless } else { d.text.clone() })
+        }
+        _ => {}
+    }
+    .None
+}
+
+/// Follows the text fields of the session.
+pub struct Watcher {
+    wire: wire.Wire
+    method: u32
+    draft: Draft
+    pub now: Field
+    entering: bool
+    /// Another field was entered since this was last cleared, or the same one again.
+    pub entered: bool
+}
+
+/// Becomes the input method of the session. Only one can be.
+pub fn Watcher.open() -> Watcher needs { sys.C, std.sys.Env } fails { wire.Problem } {
+    let w = wire.Wire.open()?
+    errdefer w.close()
+    let seat = w.bind_first("wl_seat")?
+    let manager = w.bind_first("zwp_input_method_manager_v2")?
+    let method = w.id()
+    w.send(manager, 0, [seat, method])?
+    Watcher { wire: move w, method, draft: Draft {}, now: .None, entering: false, entered: false }
+}
+
+pub fn Watcher.close(w: Watcher) needs { sys.C } { w.wire.close() }
+
+/// What to wait on for more events.
+pub fn Watcher.source(w: Watcher) -> i32 { w.wire.source() }
+
+/// Brings `now` up to date. Fails `Refused` when another input method runs.
+pub fn Watcher.update(mut w: Watcher) needs { sys.C } fails { wire.Problem } {
+    w.wire.fill()?
+    while w.wire.next()? is .Some(e) {
+        if e.sender != w.method { continue }
+        if e.opcode == UNAVAILABLE { fail wire.Problem.Refused { why: "another input method is running" } }
+        if e.opcode == ACTIVATE { w.entering = true }
+        if w.draft.take(e) is .Some(settled) {
+            w.now = settled
+            if w.entering { w.entered = true }
+            w.entering = false
+        }
+    }
+}
+
+// ── From the helper that follows the fields to the keyboard ─────────────────
+
+/// The field as one message.
+pub fn Field.message(f: Field) -> str {
+    match f {
+        .None => "none"
+        .Wordless => "wordless"
+        .Silent => "silent"
+        .Text { before, after } => "${if after { "inside" } else { "text" }} $before"
+    }
+}
+
+pub fn read(message: str) -> Option<Field> {
+    match message {
+        "none" => return .Some(.None)
+        "wordless" => return .Some(.Wordless)
+        "silent" => return .Some(.Silent)
+        _ => {}
+    }
+    let at = message.find(" ") ?? return .None
+    let before = message[at + 1..].clone()
+    match message[..at] {
+        "text" => .Some(.Text { before, after: false })
+        "inside" => .Some(.Text { before, after: true })
+        _ => .None
+    }
+}
+
+/// Tells the keyboard. Only through the session's own folder, which nobody else can read.
+pub fn tell(f: Field) needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .None { return }
+    sys.send_datagram(instance.mailbox(.Keyboard), f.message())?
+}
+
+/// The newest message that has arrived for the keyboard.
+pub fn told(mailbox: i32) -> Option<Field> needs { sys.C } {
+    let newest: Option<Field> = .None
+    let buf: [u8; 256] = [0; 256]
+    loop {
+        let n = sys.recv_now(mailbox, mut buf) ?? break
+        let message = std.bytes.Bytes.new()
+        message.push_bytes(buf[..n])
+        let text = message.into_str() ?? continue
+        if read(text) is .Some(f) { newest = .Some(f) }
+    }
+    newest
+}
+
+/// Tells the helper that the keyboard has opened.
+pub fn greet() needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    sys.send_datagram(instance.mailbox(.Corner), "open")?
+}
+
+/// Whether the keyboard has opened since the last time.
+pub fn greeted(mailbox: i32) -> bool needs { sys.C } {
+    let buf: [u8; 16] = [0; 16]
+    let any = false
+    loop {
+        let _ = sys.recv_now(mailbox, mut buf) ?? break
+        any = true
+    }
+    any
+}

@@ -32,6 +32,10 @@ pub struct Config {
     pub position: Position = .TopRight
     pub hot_corner: Corner = .Off
     pub suggestions: bool = true
+    /// Whether the suggestions go by the text in the field, and not only by the keys clicked.
+    pub read_fields: bool = true
+    /// Whether the keyboard comes and goes with the text fields.
+    pub open_in_fields: bool = false
     pub dwell: bool = false
     pub dwell_ms: i64 = 1000
     /// 0 never fades.
@@ -75,6 +79,12 @@ pub fn Position.top(p: Position) -> bool { p == .TopLeft || p == .TopCenter || p
 pub fn Position.bottom(p: Position) -> bool { p == .BottomLeft || p == .BottomCenter || p == .BottomRight }
 pub fn Position.left(p: Position) -> bool { p == .TopLeft || p == .MiddleLeft || p == .BottomLeft }
 pub fn Position.right(p: Position) -> bool { p == .TopRight || p == .MiddleRight || p == .BottomRight }
+
+/// Whether the keyboard has a use for the text in the field.
+pub fn Config.reads(c: Config) -> bool { c.suggestions && c.read_fields }
+
+/// Whether something has to wait while the keyboard is hidden, or tell it about text fields.
+pub fn Config.needs_helper(c: Config) -> bool { c.hot_corner != .Off || c.open_in_fields || c.reads() }
 
 /// The settings that are numbers, which the keyboard changes step by step.
 @derive(Copy, Eq, Show)
@@ -130,6 +140,8 @@ pub fn parse(text: str) -> Config {
             "position" => for p in POSITIONS { if p.name() == value { c.position = p } }
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
             "suggestions" => c.suggestions = value != "false"
+            "read_fields" => c.read_fields = value != "false"
+            "open_in_fields" => c.open_in_fields = value == "true"
             "dwell" => c.dwell = value == "true"
             "dwell_ms" => c.dwell_ms = number(value, 200, 5000, c.dwell_ms)
             "fade_seconds" => c.fade_seconds = number(value, 0, 3600, c.fade_seconds)
@@ -178,6 +190,8 @@ pub fn save(c: Config) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError
     t = put(t, "position", "\"${c.position.name()}\"")
     t = put(t, "hot_corner", "\"${c.hot_corner.name()}\"")
     t = put(t, "suggestions", "${c.suggestions}")
+    t = put(t, "read_fields", "${c.read_fields}")
+    t = put(t, "open_in_fields", "${c.open_in_fields}")
     t = put(t, "dwell", "${c.dwell}")
     t = put(t, "dwell_ms", "${c.dwell_ms}")
     t = put(t, "fade_seconds", "${c.fade_seconds}")

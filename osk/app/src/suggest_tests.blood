@@ -6,6 +6,13 @@ fn after(text: str) -> Suggest {
     s
 }
 
+/// A text field that says what is before the cursor.
+fn inside(text: str) -> Suggest {
+    let s = Suggest.new()
+    s.look(.Text { before: text.clone(), after: false })
+    s
+}
+
 test "completions keep the case the word was started in" {
     assert after("Tha").completions(1)[0] == "That"
     assert after("THA").completions(1)[0] == "THAT"
@@ -13,23 +20,90 @@ test "completions keep the case the word was started in" {
 }
 
 test "a finished word starts over" {
-    assert after("tha ").completions(6).is_empty()
     assert after("x-tha").completions(1)[0] == "that"
     assert after("").completions(6).is_empty()
+    assert after("tha ").completions(6).is_empty()
 }
 
 test "accepting types the rest and a space" {
     let s = after("tha")
     assert s.accept("that") == "t "
-    assert s.completions(6).is_empty()
+    assert s.before == "that "
 }
 
 test "turned off, it forgets the word and ignores the next" {
     let s = after("tha")
     s.turn(false)
     s.typed('t')
+    s.look(.Text { before: "tha", after: false })
     s.turn(true)
     assert s.completions(6).is_empty()
 }
 
 test "at most as many as asked for" { assert after("t").completions(6).len() == 6 }
+
+test "the next word follows from the last two" {
+    assert after("how are ").completions(1)[0] == "you"
+    assert after("How  Are ").completions(1)[0] == "you"
+    assert after("we are looking forward ").completions(1)[0] == "to"
+    // Without a space the word isn't finished.
+    assert !after("how are").completions(6).contains("you")
+}
+
+test "the sentence ranks completions" {
+    assert after("t").completions(1)[0] == "the"
+    assert after("looking forward t").completions(1)[0] == "to"
+}
+
+test "a sentence starts with a capital, once it is known to start" {
+    assert inside("").completions(6).contains("The")
+    assert inside("Hello there. ").completions(6).contains("The")
+    assert after("Hello there.\n").completions(6).contains("The")
+    let s = after("tha")
+    s.reset()
+    assert s.completions(6).is_empty()
+}
+
+test "nothing carries over a comma or a bracket" {
+    assert after("how are, ").completions(6).is_empty()
+    assert after("are (").completions(6).is_empty()
+}
+
+test "no words in a password, nor in the middle of one" {
+    let s = inside("tha")
+    s.look(.Wordless)
+    s.typed('t')
+    assert s.completions(6).is_empty()
+    s.look(.None)
+    assert s.completions(6).is_empty()
+    s.typed('t')
+    assert s.completions(6).len() == 6
+    s.look(.Text { before: "tha", after: true })
+    assert s.completions(6).is_empty()
+}
+
+test "backspace takes whole characters" {
+    let s = inside("thé")
+    s.backspace()
+    assert s.before == "th"
+    for _ in 0..5 { s.backspace() }
+    assert s.before == "" && s.completions(6).is_empty()
+}
+
+test "long text drops its start" {
+    let s = after("word ".repeat(100))
+    assert s.before.len() <= REACH && !s.whole && s.before.starts_with("word")
+    let accents = inside("x${"é".repeat(99)}y")
+    accents.typed('a')
+    assert accents.before.len() <= REACH
+}
+
+test "typing goes on from what the field said" {
+    let s = inside("")
+    let typed = "how "
+    for i in 0..typed.len() {
+        s.typed(typed.byte(i))
+        assert s.before == typed[..i + 1]
+        assert !s.completions(6).is_empty()
+    }
+}

@@ -9,7 +9,7 @@ const DWELL_FRAME_MS: i64 = 33
 const SPEECH_CHECK_MS: i64 = 500
 
 @derive(Copy, Eq, Show)
-pub enum Menu { Closed, Power, Confirm(system.Session), Options, SpeechOptions }
+pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, SpeechOptions }
 
 /// Everything that can be clicked. `Panel` is the background, which only wakes the keyboard.
 @derive(Copy, Eq, Show)
@@ -23,6 +23,8 @@ pub enum Action {
     Open(Menu)
     Session(system.Session)
     Suggestions
+    ReadFields
+    OpenInFields
     Size(config.Size)
     Position(config.Position)
     HotCorner(config.Corner)
@@ -42,6 +44,9 @@ pub enum Msg {
     Fade(u64)
     /// Looks whether something is being read aloud. Goes on all the time: other commands start it too.
     SpeechCheck
+    /// Looks what the helper says about the text field, soon after opening. Later that happens
+    /// along with other messages, as each one draws the whole keyboard again.
+    FieldCheck
 }
 
 pub struct State {
@@ -50,6 +55,8 @@ pub struct State {
     pub config: config.Config
     pub typist: typist.Typist
     pub unit: f32
+    /// Where the helper tells about the text field, or -1.
+    pub mailbox: i32
     pub menu: Menu = .Closed
     hovered: Option<Action> = .None
     /// When the pointer came to rest on `hovered`, and whether that was a click already.
@@ -81,6 +88,11 @@ fn State.stroke(mut s: State, code: u32, mask: u32) needs { sys.C, std.sys.Clock
 
 fn run(command: str) needs { std.sys.Process, std.sys.Stdio } {
     try { system.run(command)? } catch { e => log("can't run a command: $e") }
+}
+
+/// Starts the helper over, with the settings as they are saved now.
+fn renew_helper() needs { std.sys.Process, std.sys.Stdio } {
+    try { system.osk("watch")? } catch { e => log("can't wait for the hot corner and text fields: $e") }
 }
 
 fn State.save(s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
@@ -140,7 +152,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         .HotCorner(where) => {
             s.config.hot_corner = where
             s.save()
-            try { system.osk("corner")? } catch { e => log("can't start the hot corner: $e") }
+            renew_helper()
         }
         .Step { number, up } => {
             s.config.step(number, up)
@@ -154,9 +166,22 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
             s.config.speech_controls = !s.config.speech_controls
             s.save()
         }
+        .ReadFields => {
+            s.config.read_fields = !s.config.read_fields
+            s.model.suggest.look(.None)
+            s.save()
+            renew_helper()
+        }
+        .OpenInFields => {
+            s.config.open_in_fields = !s.config.open_in_fields
+            s.save()
+            renew_helper()
+        }
         .Suggestions => {
             s.config.suggestions = !s.config.suggestions
             s.model.suggest.turn(s.config.suggestions)
+            s.save()
+            renew_helper()
             s.reopen = true
         }
     }
@@ -189,6 +214,11 @@ fn State.voice_label(s: State) -> str {
     let name: str = voice.clone()
     for part in voice.split("/") { name = part.clone() }
     name
+}
+
+/// Takes in what the helper has said about the text field.
+fn State.check_field(mut s: State) needs { sys.C } {
+    if field.told(s.mailbox) is .Some(f) { s.model.suggest.look(f) }
 }
 
 fn State.dwelling(s: State) -> bool {
@@ -231,6 +261,8 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             if s.hovered is .None { s.sleep_later(mut cmds) }
         }
         .Enter(action) => {
+            // Before a click on a suggestion.
+            s.check_field()
             s.hovered = .Some(action)
             s.faded = false
             s.fade_turn += 1
@@ -244,7 +276,11 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             s.dwell_turn += 1
             s.sleep_later(mut cmds)
         }
-        .Unlight(turn) => if turn == s.lit_turn { s.lit = .None }
+        .Unlight(turn) => {
+            // The app has had the time to take in the key.
+            s.check_field()
+            if turn == s.lit_turn { s.lit = .None }
+        }
         .DwellTick(turn) => {
             if turn != s.dwell_turn || !s.dwelling() { return }
             let .Some(action) = s.hovered else { return }
@@ -255,9 +291,11 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
                 cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
             }
         }
+        .FieldCheck => s.check_field()
         .SpeechCheck => {
             // Right after a click it may not have started or stopped yet.
             if s.asked { s.asked = false } else { s.speaking = instance.is_running(.Speech) }
+            s.check_field()
             cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck)
         }
         .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }
@@ -473,7 +511,7 @@ fn extra_row(mut v: ui.View<Msg>, s: State) {
                 text(mut v, "question", question, s.unit * 0.3, 0xffffff)
                 pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), danger)
             }
-            .Options | .SpeechOptions => {}
+            .Options | .TypingOptions | .SpeechOptions => {}
         }
         v.space()
         pill(mut v, s, "cancel", "Cancel", .Open(.Closed), Look {})
@@ -520,7 +558,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.col("panel", box) { mut v =>
-        if s.menu is .Options | .SpeechOptions { return settings(mut v, s) }
+        if s.menu is .Options | .TypingOptions | .SpeechOptions { return settings(mut v, s) }
         if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
         if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
         for row in 0..s.rows.len() { key_row(mut v, s, row) }

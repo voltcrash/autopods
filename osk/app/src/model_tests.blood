@@ -83,3 +83,13 @@ test "the word being typed follows the keys" {
     let _ = press_code(mut m, rows, 105)
     assert m.suggest.completions(1).is_empty()
 }
+
+test "the space bar goes on with the sentence, and the arrows leave it" {
+    let rows = layout.rows()
+    let m = Model.new()
+    for c in [104u8, 111, 119] { let _ = press_char(mut m, rows, c) }
+    let _ = press_code(mut m, rows, layout.SPACE)
+    assert m.suggest.completions(1)[0] == "to"
+    let _ = press_code(mut m, rows, 105)
+    assert m.suggest.completions(1).is_empty()
+}

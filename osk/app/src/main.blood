@@ -10,7 +10,7 @@ const HELP: str = """
       osk speak      read the selected text aloud, or stop
       osk speak pause | back | forward | speed
                      pause or go on, go a sentence back or forward, or change the speed
-      osk corner     show and hide it with the hot corner, from now on
+      osk watch      show and hide it with the hot corner and the text fields, from now on
 
     Settings are in ~/.config/osk/config.toml.
 
@@ -28,6 +28,7 @@ impl ui.App<view.Msg> for Starter {
     fn on(mut s: Starter, msg: view.Msg, mut cmds: ui.Cmds<view.Msg>) {
         if s.fade_seconds > 0 { cmds.after(std.time.seconds(s.fade_seconds), msg) }
         cmds.after(std.time.millis(0), .SpeechCheck)
+        cmds.after(std.time.millis(100), .FieldCheck)
     }
 }
 
@@ -60,30 +61,6 @@ fn open(mut s: view.State) -> Option<ui.Window> needs { sys.C, std.sys.Env, std.
         }
     }
     .Some(window)
-}
-
-/// Waits at the hot corner, in place of the osk that did so before. Returns an exit status.
-fn watch_corner() -> u8 needs { view.System, std.Unsafe } {
-    try { instance.replace(.Corner)? } catch { std.os.Errno { code } => {
-        std.sys.Stdio.eprintln("osk: can't tell whether the hot corner is running (error $code)")
-        return 1
-    } }
-    let where = config.load().hot_corner
-    if where == .Off { return 0 }
-    try {
-        let c = corner.Corner.open(where)?
-        c.start()?
-        while true {
-            c.wait()?
-            system.osk("toggle")?
-        }
-    } catch {
-        std.sys.IoError { path, kind } => std.sys.Stdio.eprintln("osk: can't run $path: $kind")
-        wire.Problem.Io { code } => std.sys.Stdio.eprintln("osk: the hot corner lost the compositor (error $code)")
-        wire.Problem.Missing { what } => std.sys.Stdio.eprintln("osk: no hot corner here: this compositor has no $what")
-        wire.Problem.Refused { why } => std.sys.Stdio.eprintln("osk: the hot corner was refused: $why")
-    }
-    1
 }
 
 /// Starts reading the selection aloud, or passes `order` to the osk that is doing so. Without one,
@@ -173,11 +150,11 @@ pub fn main() -> u8 {
             speak_unseen(mut s.player, orders)
             return s.player.finish()
         }
-        if command != "show" && command != "hide" && command != "toggle" && command != "corner" {
+        if command != "show" && command != "hide" && command != "toggle" && command != "watch" && command != "corner" {
             std.sys.Stdio.eprintln(HELP.trim_end())
             return if command == "help" || command == "--help" || command == "-h" { 0 } else { 2 }
         }
-        if command == "corner" { return watch_corner() }
+        if command == "watch" || command == "corner" { return watch.run() }
         let running = try { instance.claim(.Keyboard)? } catch { std.os.Errno { code } => {
             std.sys.Stdio.eprintln("osk: can't tell whether osk is running (error $code)")
             return 1
@@ -189,15 +166,21 @@ pub fn main() -> u8 {
         if command == "hide" { return 0 }
 
         let settings = config.load()
-        if settings.hot_corner != .Off && !instance.is_running(.Corner) {
-            try { system.osk("corner")? } catch { e => std.sys.Stdio.eprintln("osk: can't start the hot corner: $e") }
+        let mailbox = try { sys.listen_datagrams(instance.mailbox(.Keyboard))? } catch { std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("osk: can't hear about text fields (error $code)")
+            -1
+        } }
+        if instance.is_running(.Corner) {
+            field.greet() ?? ()
+        } else if settings.needs_helper() {
+            try { system.osk("watch")? } catch { e => std.sys.Stdio.eprintln("osk: can't wait for the hot corner and text fields: $e") }
         }
         let t = try { typist.Typist.open()? } catch { e => {
             std.sys.Stdio.eprintln("osk: can't type here: $e")
             return 1
         } }
         let state = view.State {
-            rows: layout.rows(), model: model.Model.new(), typist: move t
+            rows: layout.rows(), model: model.Model.new(), typist: move t, mailbox
             unit: settings.size.unit(), config: settings.clone()
         }
         state.model.suggest.turn(settings.suggestions)

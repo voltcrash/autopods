@@ -26,9 +26,9 @@ Exec="$prefix/lib/osk/osk" toggle
 Icon=input-keyboard
 Categories=Utility;Accessibility;
 EOF
-# A hot corner that runs from before can't start the new keyboard. This takes its place, and ends
-# at once when the hot corner is off.
-"$prefix/lib/osk/osk" corner >/dev/null 2>&1 </dev/null &
+# A helper that runs from before can't start the new keyboard. This takes its place, and ends at
+# once when the settings have no use for it.
+"$prefix/lib/osk/osk" watch >/dev/null 2>&1 </dev/null &
 echo "Installed osk in $prefix."
 case ":$PATH:" in
     *":$prefix/bin:"*) ;;

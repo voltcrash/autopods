@@ -65,6 +65,15 @@ pub fn wait(fd: i32, events: i16, timeout_ms: i32) needs { C } fails { std.os.Er
     }
 }
 
+/// Waits until one of `fds` has something to read, but no longer than `timeout_ms`; -1 is forever.
+pub fn wait_any(fds: [i32], timeout_ms: i32) needs { C } fails { std.os.Errno } {
+    let polled: Vec<PollFd> = [PollFd { fd, events: std.os.POLLIN, revents: 0 } for fd in fds]
+    let count = polled.len()
+    try { let _ = C.poll(mut polled, count, timeout_ms)? } catch {
+        std.os.Errno { code } => if code != std.os.EINTR { fail std.os.Errno { code } }
+    }
+}
+
 /// `struct sockaddr_un` for `path`.
 fn unix_address(path: str) -> std.bytes.Bytes fails { std.os.Errno } {
     if path.len() > 107 { fail std.os.Errno { code: std.os.EINVAL } }
@@ -85,13 +94,13 @@ pub fn listen_datagrams(path: str) -> i32 needs { C } fails { std.os.Errno } {
     fd
 }
 
-/// Sends one datagram to the socket at `path`.
+/// Sends one datagram to the socket at `path`, or fails `EAGAIN` when too many wait there already.
 pub fn send_datagram(path: str, text: str) needs { C } fails { std.os.Errno } {
     let addr = unix_address(path)?
     let fd = C.socket(std.os.AF_UNIX, SOCK_DGRAM | std.os.SOCK_CLOEXEC, 0)?
     defer close_fd(fd)
     C.connect(fd, addr.view_of(), addr.len().to_u32())?;
-    let _ = C.send(fd, text, std.os.MSG_NOSIGNAL)?
+    let _ = C.send(fd, text, std.os.MSG_NOSIGNAL | MSG_DONTWAIT)?
 }
 
 /// A stream connected to the Unix socket at `path`.
