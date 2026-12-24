@@ -26,6 +26,8 @@ const HELP: str = """
           release                disconnect the AirPods, so another device can have them
           locate [seconds]       listen for AirPods that aren't connected for 30
                                  seconds or less; what they do elsewhere shows up in the state
+          watch                  for 150 seconds, connect the AirPods as soon as they turn up,
+                                 for example when their case is opened
           audio                  print the Bluetooth audio link (profile, codec, mic)
           audio mic airpods|computer|headset
                                  what apps record from: airpods = the AirPods' mic,

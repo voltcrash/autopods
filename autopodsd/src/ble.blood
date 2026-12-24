@@ -44,6 +44,9 @@ pub struct Presence {
     pub worn: bool,
     /// How many devices they are connected to, as far as we know.
     pub hosts: u8,
+    /// Whether both AirPods are in the case, and whether its lid is closed too.
+    pub stowed: bool = false,
+    pub shut: bool = false,
 }
 
 /// `at` is when they said so, in seconds since 1970.
@@ -71,6 +74,10 @@ const PROXIMITY: u8 = 0x07
 const PROXIMITY_LEN: u8 = 25
 /// Status bits: the AirPod that sends is in an ear, and the other one is.
 const IN_EAR: u8 = 0x02 | 0x08
+/// Status bit: both AirPods are in the case.
+const BOTH_IN_CASE: u8 = 0x04
+/// Lid bit: the case is closed. Only an AirPod in the case knows.
+const LID_CLOSED: u8 = 0x08
 
 fn hex_digit(c: u8) -> Option<u8> {
     if c >= '0' && c <= '9' { return .Some(c - '0') }
@@ -164,7 +171,15 @@ pub fn presence(keys: Keys, address: str, data: [u8]) -> Option<Presence> {
             _ => .Ringing,
         }
     }
-    .Some(Presence { usage, worn: data[at - 6] & IN_EAR != 0, hosts: if usage is .Other { 0 } else { hosts } })
+    let status = data[at - 6]
+    let stowed = status & BOTH_IN_CASE != 0
+    .Some(Presence {
+        usage,
+        worn: status & IN_EAR != 0,
+        hosts: if usage is .Other { 0 } else { hosts },
+        stowed,
+        shut: stowed && data[at - 3] & LID_CLOSED != 0,
+    })
 }
 
 /// "/org/bluez/hci0/dev_6C_EF_A2_9B_B4_95" -> "6C:EF:A2:9B:B4:95".

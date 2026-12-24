@@ -665,6 +665,137 @@ test "locate tells what the AirPods do elsewhere" {
     }
 }
 
+/// The AirPods are heard as `p`, `ago` seconds ago.
+fn Stage.hear(mut s: Stage, p: ble.Presence, ago: u64) needs { System } {
+    s.d.scanner.heard = .Some(scan.Heard { presence: p, at: sys.now() - ago * sys.SEC })
+    s.d.work()
+}
+
+/// Watching for paired AirPods that aren't connected, next to a computer that is an Apple one or not.
+fn watching(apple: bool) -> Stage needs { System, std.sys.Env.TestControl } fails { std.sys.IoError, std.os.Errno, std.NotFound } {
+    let s = empty_stage()?
+    store.save_keys(audio.ADDR, ble.KEYS)
+    let own = bluez.adapter(true)
+    own.host = bluez.Host { address: "60:3E:5F:01:02:03", apple }
+    s.list([own, paired()])?
+    s.d.away = true
+    assert s.ask("watch") == "{\"ok\":true}"
+    s.d.work()
+    assert s.d.scanner.want is .Some(_) && s.d.scanner.sparing
+    s
+}
+
+fn free_pods() -> ble.Presence { ble.Presence { usage: .Nothing, worn: false, hosts: 0, stowed: true } }
+
+test "opening the case connects the AirPods" {
+    provide { Bench } {
+        let s = watching(true)?
+        let closed = free_pods()
+        closed.shut = true
+        s.hear(closed, 0)
+        assert !s.d.connecting && !s.d.scanner.sparing // it is being opened: listen closely
+        s.hear(free_pods(), 0)
+        assert s.d.connecting && shown("status")? == "\"connecting\""
+        // The first try fails while the lid still moves, so there is another.
+        s.list([bluez.adapter(true), paired()])?
+        s.answer_call("Connect", "br-connection-canceled")?
+        s.d.on_bluez()
+        assert !s.d.connecting && s.d.tries == ARRIVAL_TRIES - 1 && s.d.connect_error.is_empty()
+        s.hear(free_pods(), 0)
+        assert !s.d.connecting // not at once
+        for left in [1u64, 0u64] {
+            s.d.next_try = 0
+            s.hear(free_pods(), 0)
+            assert s.d.connecting && s.d.tries == left
+            s.d.finish_connect("no")
+        }
+        s.d.next_try = 0
+        s.hear(free_pods(), 0)
+        assert !s.d.connecting && s.d.connect_error == "no" // that was the last one
+        s.end()?
+    }
+}
+
+test "AirPods in use elsewhere are left alone" {
+    provide { Bench } {
+        for case in [
+            (true, ble.Use.Idle, 1u8, true),
+            (true, ble.Use.Music, 1u8, true),
+            (true, ble.Use.Call, 1u8, false),
+            (true, ble.Use.Ringing, 1u8, false),
+            (true, ble.Use.Other, 0u8, false),
+            (true, ble.Use.Idle, 2u8, false), // a third device would push one out
+            (false, ble.Use.Nothing, 0u8, true),
+            (false, ble.Use.Idle, 1u8, false),
+        ] {
+            let s = watching(case.0)?
+            s.hear(ble.Presence { usage: case.1, worn: true, hosts: case.2 }, 0)
+            assert s.d.connecting == case.3
+            s.d.connecting = false
+            s.end()?
+        }
+    }
+}
+
+test "only AirPods that were away turn up" {
+    provide { Bench } {
+        let s = watching(true)?
+        s.d.away = false
+        s.d.quiet_since = sys.now()
+        s.hear(free_pods(), 0)
+        assert !s.d.connecting && !s.d.away
+        // Silent for a while: put away.
+        s.d.quiet_since = sys.now() - QUIET - sys.SEC
+        s.hear(free_pods(), 0)
+        assert s.d.connecting
+        s.d.connecting = false
+        s.d.tries = 0
+        // Sent away on request, a short silence is not enough, but the case is.
+        s.d.released = true
+        s.d.quiet_since = sys.now() - QUIET - sys.SEC
+        let worn = ble.Presence { usage: .Nothing, worn: true, hosts: 0 }
+        s.hear(worn, 0)
+        assert !s.d.connecting && s.d.released
+        let closed = free_pods()
+        closed.shut = true
+        s.hear(closed, 0)
+        assert !s.d.released && s.d.away
+        // What was heard long ago doesn't count.
+        s.hear(free_pods(), 20)
+        assert !s.d.connecting
+        // Nobody asks to watch any more.
+        s.d.watch_until = 0
+        s.d.locate_until = sys.now() + sys.SEC
+        s.hear(free_pods(), 0)
+        assert !s.d.connecting
+        s.end()?
+    }
+}
+
+test "sleep counts as silence" {
+    provide { Bench } {
+        let s = watching(true)?
+        s.d.away = false
+        s.d.quiet_since = sys.now()
+        s.d.clock_gap -= 3600
+        s.hear(free_pods(), 0)
+        assert s.d.connecting
+        s.d.connecting = false
+        s.end()?
+        // A connection that broke in its sleep is noticed only after waking up.
+        let c = stage(audio.Graph.new())?
+        c.d.work()
+        assert !c.d.away
+        c.d.clock_gap -= 3600
+        c.d.work()
+        assert c.d.away
+        c.d.waking_until = 0
+        c.d.work()
+        assert !c.d.away
+        c.end()?
+    }
+}
+
 test "a client gets one answer to one line" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?

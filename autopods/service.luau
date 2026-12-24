@@ -127,6 +127,10 @@ local run -- defined below
 local TAKE_MS = 15000
 -- How long moving them may take before playback goes on without them.
 local MOVE_MS = 15000
+-- How long to leave them alone after they left or were asked to join.
+local JOIN_MS = 10000
+-- How often to ask the helper to watch. It stops after 150 seconds.
+local WATCH_MS = 60000
 local wasPlaying = nil -- nil until the first look
 local takeSince = nil -- when playback started, while looking for the AirPods
 local move = nil -- the move in progress: player, from, deadline, connecting
@@ -134,8 +138,9 @@ local silentSince = nil
 local wasAway = nil -- whether they last played for another device, nil until known
 local sentAway = false -- disconnected on request: don't join them again
 local joinAt = 0
-local joining = false -- listening for AirPods to join
+local locateAt = 0
 local heardAt = 0
+local watchAt = 0 -- when the helper was last asked to watch for the AirPods
 
 -- Connects the AirPods here. What plays waits for them, so it doesn't start on
 -- the speakers.
@@ -292,17 +297,23 @@ local function considerJoining(s)
 	end
 	heardAt = noctalia.nowMs()
 	-- They take two devices: a third would push one out.
-	if joining and mayJoin(s) and near.worn == true and near.hosts == 1 and not common.inCall(s) then
-		joining = false
+	if heardAt - joinAt >= JOIN_MS and mayJoin(s) and near.worn == true and near.hosts < 2 and near.use ~= "other" and not common.inCall(s) then
+		joinAt = heardAt
 		run({ "reconnect" })
 	end
 end
 
--- Listens for a moment every now and then, more often while they are around.
+-- The helper connects them as soon as they turn up, for example when their case
+-- is opened, for as long as it is asked to. Without that, listen for a moment
+-- every now and then, more often while they are around.
 local function watchShared(now)
-	if mayJoin(state) and now - joinAt >= (now - heardAt < 120000 and 10000 or 30000) then
-		joinAt = now
-		joining = true
+	if noctalia.getConfig("connect_on_open") ~= false then
+		if state.helper == "ok" and now - watchAt >= WATCH_MS then
+			watchAt = now
+			run({ "watch" })
+		end
+	elseif mayJoin(state) and now - locateAt >= (now - heardAt < 120000 and 10000 or 30000) then
+		locateAt = now
 		run({ "locate", "4" })
 	end
 end
@@ -325,6 +336,8 @@ local function onLine(line)
 	considerJoining(event)
 	if event.connected and not state.connected then
 		sentAway = false
+	elseif state.connected and not event.connected then
+		joinAt = lastLineMs
 	end
 	state = event
 	publish()
@@ -343,6 +356,7 @@ local function startHelper()
 		cmd ..= " --address " .. shellQuote(runningAddress)
 	end
 	lastLineMs = noctalia.nowMs()
+	watchAt = 0
 	if not noctalia.runStream(cmd, onLine) then
 		state = { status = "error", connected = false, helper = "failed" }
 		publish()

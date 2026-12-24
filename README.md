@@ -196,7 +196,7 @@ AirPods stay connected to a second device only next to a computer that says it i
 2. Remove the AirPods in your computer's Bluetooth menu. Your iPhone keeps them.
 3. Put them in the case with the lid open, start pairing (on AirPods Pro 3, double-tap the front of the case once; on older ones, hold the button on the back) and pair them with your computer again.
 
-From then on autopods joins them by itself, usually within 10 to 30 seconds of you wearing them with the iPhone. If you pick the AirPods on the iPhone while only your computer has them, they leave your computer for a moment until autopods joins again. **Disconnect** in the panel keeps them away until you play something here or press **Move here**.
+From then on autopods joins them by itself, as soon as you open the case or wear them with the iPhone. If you pick the AirPods on the iPhone while only your computer has them, they leave your computer for a moment until autopods joins again. **Disconnect** in the panel keeps them away until you play something here, press **Move here**, or put them back in the case and open it again.
 
 This makes your computer look like an Apple device to every Bluetooth device, not just to AirPods. To undo it, put the copy of `main.conf` back, restart Bluetooth and pair the AirPods again.
 
@@ -210,6 +210,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | **Pause when removed** | `On` | Automatically pause media when an AirPod is removed and resume when put back in |
 | **Low battery notification** | `On` | Send a desktop notification when an AirPod drops to 15% |
 | **Show mode changes on screen** | `On` | Display an on-screen popup (OSD) when cycling listening modes |
+| **Connect when you open the case** | `On` | Connect the AirPods as soon as they turn up near your computer, unless another device already has them; next to an iPhone they are [shared](#share-them-with-an-iphone) with, also then. Never during a call |
 | **Move the AirPods here when you play something** | `On` | Connect AirPods you wear on another device when playback starts here, and pause what plays there; never during a call |
 | **Let the AirPods go after silence (seconds)** | `30` | Disconnect the AirPods after this long without sound from your computer, so an iPhone can take them (`0` = never). Not used while they are [shared](#share-them-with-an-iphone) |
 | **Bar: Show battery** | `On` | Show the lowest AirPod battery percentage next to the bar icon |
@@ -222,6 +223,8 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
   Certain settings (such as press-and-hold actions, Allow Off mode, automatic ear detection, microphone choice, and case sounds) are not always reported back by AirPods when connecting. For supported models, the panel still lets you change them and remembers the last value you set (falling back to Apple's default).
 - **How does case battery reporting work?**
   The charging case battery updates automatically whenever at least one AirPod is inside the open case. Once the lid closes, the panel keeps displaying the last known battery level.
+- **How do the AirPods connect when I open the case?**
+  AirPods hardly ever connect to a computer by themselves. While they aren't connected, autopods listens for them for one second out of every three, and connects them when the case opens. If you would rather have your phone take them first, turn off **Connect when you open the case**.
 - **How often is my heart rate measured, and who sees it?**
   With **Heart rate sensing** on and an AirPod in your ear, the AirPods measure all the time while the panel is open, and for a few seconds every 5 minutes otherwise, because measuring uses their battery. A new measurement needs about 5 seconds to settle. The readings stay in the helper's memory: they are never written to disk or sent anywhere, and are gone when you turn sensing off or restart the shell.
 - **Where does the plugin store local state?**
