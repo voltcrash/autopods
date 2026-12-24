@@ -75,14 +75,3 @@ test "after a lost packet the sound fades" {
     d.lost(mut out)
     assert near(out[959], 0.0, 1.0e-9)
 }
-
-test "forgets the sound before a new start" {
-    let d = Decoder.new()
-    let first: [f64; 960] = [0.0; 960]
-    let again: [f64; 960] = [0.0; 960]
-    d.packet(std.text.from_hex(PACKETS[0])?, mut first)?
-    for packet in PACKETS { d.packet(std.text.from_hex(packet)?, mut again)? }
-    d.reset()
-    d.packet(std.text.from_hex(PACKETS[0])?, mut again)?
-    for i in 0..FRAME { assert first[i] == again[i] }
-}

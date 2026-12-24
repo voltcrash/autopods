@@ -1,0 +1,194 @@
+/// Sound between the helper and PipeWire: the microphone that apps record from, and silence for the
+/// AirPods.
+///
+/// Both go through a pipe, with PipeWire's own `pipe-tunnel` module at the other end. That runs in a
+/// second `pipewire` process, as filter chains do, and evens out the pace: the AirPods send 20 or 30
+/// ms at a time by a clock of their own.
+namespace tunnel
+
+/// The microphone's name in PipeWire.
+pub const NODE: str = "autopods.mic"
+
+/// How long the microphone may take to appear, and how long to wait after it failed.
+const APPEAR: u64 = 5 * sys.SEC
+const RETRY: u64 = 30 * sys.SEC
+
+/// The settings of each process, which runs in the directory they are in. PipeWire looks for shorter
+/// names in directories of its own.
+const MIC_CONFIG: std.ffi.CStr = c"/proc/self/cwd/mic.conf"
+const SILENCE_CONFIG: std.ffi.CStr = c"/proc/self/cwd/silence.conf"
+
+/// What each of our processes needs before its tunnel.
+const CONFIG: str = "context.properties = { log.level = 0 }
+context.spa-libs = {
+    audio.convert.* = audioconvert/libspa-audioconvert
+    support.* = support/libspa-support
+}
+context.modules = [
+    { name = libpipewire-module-rt flags = [ ifexists nofail ] }
+    { name = libpipewire-module-protocol-native }
+    { name = libpipewire-module-client-node }
+    { name = libpipewire-module-adapter }
+    { name = libpipewire-module-pipe-tunnel
+        args = {
+"
+/// The microphone, which reads the pipe beside it. It keeps its own time (`node.driver`): otherwise
+/// PipeWire may go by the AirPods' speakers, and every recording stops when their sound breaks off.
+const SOURCE: str = "            tunnel.mode = source
+            pipe.filename = mic.pipe
+            audio.format = S16LE
+            audio.rate = 64000
+            audio.channels = 1
+            audio.position = [ MONO ]
+            stream.props = { node.name = autopods.mic node.driver = true priority.session = 100 node.description = "
+/// Silence for the AirPods, from a pipe that nothing writes to. They lose a quarter of the
+/// microphone's sound when nothing is played to them for two seconds.
+const SILENCE_SINK: str = "            tunnel.mode = playback
+            tunnel.may-pause = false
+            pipe.filename = silence.pipe
+            audio.format = S16LE
+            audio.rate = 48000
+            audio.channels = 2
+            audio.position = [ FL FR ]
+            stream.props = { node.name = autopods.silence node.dont-fallback = true node.dont-move = true
+                state.restore-props = false state.restore-target = false target.object = "
+const CONFIG_END: str = " }
+        }
+    }
+]
+"
+
+/// Starts a process with the tunnel that `settings` describe. Its files are called `name`, and
+/// `config` is how it finds the first. Returns its number.
+fn launch(program: std.ffi.CStr, name: str, config: std.ffi.CStr, settings: str) -> i32 needs { sys.C, std.sys.Env, std.sys.Fs } fails { std.os.Errno } {
+    let dir = util.runtime_dir()
+    util.write_file("$dir/$name.conf", "$CONFIG$settings$CONFIG_END")?
+    sys.start(dir, program, [c"-c", config])?
+}
+
+/// Ends such a process and removes its files.
+fn finish(mut pid: i32, name: str) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    sys.stop(pid)
+    pid = 0
+    let dir = util.runtime_dir()
+    for ext in ["conf", "pipe"] { std.sys.Fs.remove("$dir/$name.$ext") ?? () }
+}
+
+/// `text` as PipeWire reads it in its settings.
+fn quoted(text: str) -> str {
+    let w = std.json.Writer.new()
+    w.str(text)
+    w.finish()
+}
+
+// ── The microphone ───────────────────────────────────────────────────────────
+
+pub struct Source {
+    /// What runs PipeWire's modules.
+    pub program: std.ffi.CStr,
+    /// The process, or 0, and the pipe to it, or -1.
+    pid: i32,
+    pipe: i32,
+    /// The name it shows.
+    name: str,
+    started: u64,
+    next_start: u64,
+    /// The microphone didn't appear.
+    pub broken: bool,
+}
+
+pub fn Source.new() -> Source {
+    Source { program: c"pipewire", pid: 0, pipe: -1, name: "", started: 0, next_start: 0, broken: false }
+}
+
+/// Keeps a microphone called `name`, or none. `seen` says whether PipeWire lists it, or nothing while
+/// PipeWire is away. A new name waits while it is `busy`.
+pub fn Source.keep(mut s: Source, name: Option<str>, seen: Option<bool>, busy: bool, now: u64) needs { daemon.System } {
+    if seen == Option.Some(true) { s.broken = false }
+    if s.pid > 0 {
+        let renamed = name != Option.Some(s.name.clone()) && (name is .None || !busy)
+        // Its process outlives a restart of PipeWire, but the microphone doesn't.
+        let missing = seen == Option.Some(false) && now >= s.started + APPEAR
+        if missing && !renamed {
+            util.log("PipeWire doesn't list the AirPods' microphone")
+            s.failed(now)
+        }
+        if renamed || missing { s.end() }
+    }
+    let .Some(wanted) = name else {
+        s.broken = false
+        s.next_start = 0
+        return
+    }
+    if s.pid > 0 || seen is .None || now < s.next_start { return }
+    s.started = now
+    s.name = wanted.clone()
+    try { s.begin()? } catch {
+        e => {
+            util.log("could not start the AirPods' microphone: ${util.error_text(e)}")
+            s.failed(now)
+            sys.close(mut s.pipe)
+        }
+    }
+}
+
+fn Source.failed(mut s: Source, now: u64) {
+    s.broken = true
+    s.next_start = now + RETRY
+}
+
+/// When `keep` next has something to do by itself, or `until` if that is sooner.
+pub fn Source.next_deadline(s: Source, until: u64) -> u64 {
+    if s.next_start > 0 && s.pid == 0 { std.num.min(until, s.next_start) } else { until }
+}
+
+fn Source.begin(mut s: Source) needs { sys.C, std.sys.Env, std.sys.Fs } fails { std.os.Errno } {
+    let path = sys.cpath("${util.runtime_dir()}/mic.pipe")
+    let _ = sys.C.unlink(path.view_of()) ?? 0
+    let _ = sys.C.mkfifo(path.view_of(), 0o600)?
+    s.pipe = sys.C.open(path.view_of(), std.os.O_RDWR | std.os.O_NONBLOCK | std.os.O_CLOEXEC, 0)?
+    s.pid = launch(s.program, "mic", MIC_CONFIG, "$SOURCE${quoted(s.name)}")?
+}
+
+fn Source.end(mut s: Source) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    finish(mut s.pid, "mic")
+    sys.close(mut s.pipe)
+}
+
+/// Passes sound on. A full pipe means that nothing reads it.
+pub fn Source.write(s: Source, pcm: [u8]) needs { sys.C } { if s.pipe >= 0 { let _ = sys.C.write(s.pipe, pcm) ?? 0 } }
+
+/// Forgets the sound that nobody has read: what is left of one recording isn't for the next.
+pub fn Source.drain(s: Source) needs { sys.C } {
+    let old: [u8; 4096] = [0; 4096]
+    if s.pipe >= 0 { while (sys.C.read(s.pipe, mut old) ?? 0) > 0 { } }
+}
+
+// ── Silence ──────────────────────────────────────────────────────────────────
+
+@derive(Copy)
+pub struct Silence {
+    /// The process, or 0.
+    pid: i32,
+    failed: bool,
+}
+
+pub fn Silence.new() -> Silence { Silence { pid: 0, failed: false } }
+
+/// Plays to PipeWire's `sink` until `stop`.
+pub fn Silence.play(mut s: Silence, program: std.ffi.CStr, sink: Option<str>) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    if s.pid > 0 || s.failed { return }
+    let .Some(speakers) = sink else { return }
+    try { s.pid = launch(program, "silence", SILENCE_CONFIG, "$SILENCE_SINK${quoted(speakers)}")? } catch {
+        // The microphone still works, only worse.
+        e => {
+            util.log("could not play silence to the AirPods: ${util.error_text(e)}")
+            s.failed = true
+        }
+    }
+}
+
+pub fn Silence.stop(mut s: Silence) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs } {
+    s.failed = false
+    if s.pid > 0 { finish(mut s.pid, "silence") }
+}

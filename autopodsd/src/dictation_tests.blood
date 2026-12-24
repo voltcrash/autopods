@@ -161,6 +161,9 @@ test "drops the sound from before the start" {
     assert dropped == 29
 }
 
+/// Whether it holds a decoder.
+pub fn Dictation.decodes(d: Dictation) -> bool { d.decoder is .Some(_) }
+
 /// Has it think that nobody speaks.
 pub fn Dictation.quiet(mut d: Dictation) {
     d.count = 1000
@@ -169,7 +172,7 @@ pub fn Dictation.quiet(mut d: Dictation) {
 
 test "finds the pauses" {
     let d = prepared(-1)
-    d.reset()
+    d.forget()
     // Loud, quiet, loud, then a pause that isn't as quiet as before.
     let seen: Vec<bool> = []
     for (frames, size) in [(100u64, 0.1f64), (50, 0.001), (100, 0.1), (30, 0.0012), (10, 0.1)] {

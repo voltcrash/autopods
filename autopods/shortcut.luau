@@ -4,7 +4,7 @@
 
 local common = require("./lib/common.luau")
 
-local state = noctalia.state.get(common.STATE_KEY) or {}
+local state
 
 local function render()
 	local connected = common.isConnected(state)
@@ -21,11 +21,9 @@ local function render()
 	shortcut.setEnabled(connected)
 end
 
-noctalia.state.watch(common.STATE_KEY, function(value)
-	if type(value) == "table" then
-		state = value
-		render()
-	end
+state = common.follow(function(new)
+	state = new
+	render()
 end)
 
 function onClick()

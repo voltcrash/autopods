@@ -3,18 +3,18 @@ namespace audio
 pub const ADDR: str = "70:11:22:AB:CD:EF"
 pub const DEVICE_ID: u32 = 9001
 
-fn node(state: str, pairs: [str]) -> Node {
-    let props = Props.new()
+fn node(state: State, pairs: [str]) -> Node {
+    let props = Props {}
     let i: u64 = 0
     while i + 1 < pairs.len() {
         props.put(pairs[i], pairs[i + 1])
         i += 2
     }
-    Node { props, state: state.clone() }
+    Node { props, state }
 }
 
 fn profile(index: i32, name: str, priority: i32) -> Profile {
-    Profile { index, name: name.clone(), priority, available: "yes" }
+    Profile { index, name: name.clone(), priority, usable: true }
 }
 
 /// An AirPods device in A2DP or headset mode, a built-in mic as the default source, and
@@ -22,22 +22,22 @@ fn profile(index: i32, name: str, priority: i32) -> Profile {
 pub fn fixture(mode: str, codec: str, autoswitch: str) -> Graph {
     let g = Graph.new()
     g.connected = true
-    g.nodes.put(50, node("idle", ["node.name", "alsa_input.j313", "node.description", "MacBook Air J313 Microphone", "media.class", "Audio/Source"]))
-    g.nodes.put(51, node("idle", ["node.name", "effect_output.j313-mic", "node.description", "MacBook Air J313 Microphone", "media.class", "Audio/Source", "node.link-group", "filter-chain-1"]))
+    g.nodes.put(50, node(.Idle, ["node.name", "alsa_input.j313", "node.description", "MacBook Air J313 Microphone", "media.class", "Audio/Source"]))
+    g.nodes.put(51, node(.Idle, ["node.name", "effect_output.j313-mic", "node.description", "MacBook Air J313 Microphone", "media.class", "Audio/Source", "node.link-group", "filter-chain-1"]))
     let profiles: Vec<Profile> = [
-        Profile { index: 0, name: "off", priority: 0, available: "yes" },
+        Profile { index: 0, name: "off", priority: 0, usable: true },
         profile(1, "a2dp-sink", 130),
         profile(2, "a2dp-sink-sbc", 129),
         profile(3, "headset-head-unit-cvsd", 2),
         profile(4, "headset-head-unit", 3),
     ]
     let current = profiles[if mode == "a2dp" { 1 } else { 4 }].clone()
-    let props = Props.new()
+    let props = Props {}
     props.put("api.bluez5.address", ADDR)
     g.devices.put(DEVICE_ID, Device { props, profiles, current: [current] })
     let classes: Vec<str> = if mode == "headset" { ["Audio/Sink", "Audio/Source"] } else { ["Audio/Sink"] }
     for i in 0..classes.len() {
-        g.nodes.put(DEVICE_ID + 1 + i.to_u32(), node("running", ["media.class", classes[i].clone(), "api.bluez5.address", ADDR, "api.bluez5.codec", codec.clone(), "node.name", "bluez.70_11_22_AB_CD_EF", "node.description", "AirPods Pro"]))
+        g.nodes.put(DEVICE_ID + 1 + i.to_u32(), node(.Running, ["media.class", classes[i].clone(), "api.bluez5.address", ADDR, "api.bluez5.codec", codec.clone(), "node.name", "bluez.70_11_22_AB_CD_EF", "node.description", "AirPods Pro"]))
     }
     let default = Metadata.new("default")
     default.set(SOURCE_KEY, "Spa:String:JSON", "{\"name\": \"effect_output.j313-mic\"}")
@@ -49,18 +49,18 @@ pub fn fixture(mode: str, codec: str, autoswitch: str) -> Graph {
 }
 
 /// An app recording from the built-in mic through the filter chain.
-pub fn add_recorder(mut g: Graph, app: str, state: str) {
+pub fn add_recorder(mut g: Graph, app: str, state: State) {
     g.nodes.put(300, node(state, ["media.class", "Stream/Input/Audio", "application.name", app.clone(), "node.name", "rec"]))
     g.links.put(400, Link { output: 51, input: 300 })
 }
 
 /// PipeWire's side of the AirPods' microphone (see `mic`).
 pub fn add_mic(mut g: Graph, id: u32) {
-    g.nodes.put(id, node("suspended", ["media.class", "Audio/Source", "node.name", mic.NODE, "node.description", "Pods"]))
+    g.nodes.put(id, node(.Suspended, ["media.class", "Audio/Source", "node.name", tunnel.NODE, "node.description", "Pods"]))
 }
 
 /// An app that has a microphone open.
-pub fn add_link(mut g: Graph, mic: u32, state: str) {
+pub fn add_link(mut g: Graph, mic: u32, state: State) {
     g.nodes.put(300, node(state, ["media.class", "Stream/Input/Audio", "application.name", "Helium", "node.name", "rec"]))
     g.links.put(400, Link { output: mic, input: 300 })
 }
@@ -68,11 +68,11 @@ pub fn add_link(mut g: Graph, mic: u32, state: str) {
 test "only running apps use a microphone, and level meters don't" {
     let g = fixture("a2dp", "aac", "false")
     add_mic(mut g, 700)
-    assert g.find(mic.NODE) == Option.Some(700u32) && g.find("other") is .None
+    assert g.find(tunnel.NODE) == Option.Some(700u32) && g.find("other") is .None
     assert !g.records_from(700)
-    add_link(mut g, 700, "idle")
+    add_link(mut g, 700, .Idle)
     assert !g.records_from(700)
-    add_link(mut g, 700, "running")
+    add_link(mut g, 700, .Running)
     assert g.records_from(700) && !g.records_from(51)
     if g.nodes.at(300) is .Some(i) { g.nodes.items[i].props.put("stream.monitor", "true") }
     assert !g.records_from(700)
@@ -81,16 +81,16 @@ test "only running apps use a microphone, and level meters don't" {
 test "the AirPods' speakers, until they are suspended" {
     let g = Graph.new()
     assert g.open_sink(ADDR) is .None && g.sink_name(ADDR) is .None
-    g.nodes.put(60, node("running", ["media.class", "Audio/Sink", "node.name", "laptop"]))
-    g.nodes.put(61, node("idle", ["media.class", "Audio/Sink", "node.name", "pods", "api.bluez5.address", ADDR]))
+    g.nodes.put(60, node(.Running, ["media.class", "Audio/Sink", "node.name", "laptop"]))
+    g.nodes.put(61, node(.Idle, ["media.class", "Audio/Sink", "node.name", "pods", "api.bluez5.address", ADDR]))
     assert g.open_sink(ADDR.lower()) == Option.Some(61u32) && g.sink_name(ADDR) == Option.Some("pods")
-    if g.nodes.at(61) is .Some(i) { g.nodes.items[i].state = "suspended" }
+    if g.nodes.at(61) is .Some(i) { g.nodes.items[i].state = .Suspended }
     assert g.open_sink(ADDR) is .None && g.sink_name(ADDR) == Option.Some("pods")
 }
 
 pub fn json(a: Option<Audio>) -> str {
     let w = std.json.Writer.new()
-    if a is .Some(a) { a.write(mut w) } else { w.null() }
+    if a is .Some(link) { link.write(mut w) } else { w.null() }
     w.finish()
 }
 
@@ -112,16 +112,16 @@ fn playing(g: Graph) -> bool { if g.audio_link(ADDR) is .Some(a) { a.playing } e
 test "the AirPods are in use while one of their nodes runs" {
     let g = fixture("headset", "msbc", "true")
     assert playing(g)
-    g.nodes.items[g.nodes.at(DEVICE_ID + 1) ?? 0].state = "suspended"
+    g.nodes.items[g.nodes.at(DEVICE_ID + 1) ?? 0].state = .Suspended
     assert playing(g) // their mic still runs
-    g.nodes.items[g.nodes.at(DEVICE_ID + 2) ?? 0].state = "idle"
-    add_recorder(mut g, "Helium", "running")
+    g.nodes.items[g.nodes.at(DEVICE_ID + 2) ?? 0].state = .Idle
+    add_recorder(mut g, "Helium", .Running)
     assert !playing(g) // an app on another mic
 }
 
 /// Changes the state of the AirPods' output (0) or of an app that plays to it (1, 2).
-pub fn set_state(mut g: Graph, which: u32, state: str) {
-    if g.nodes.at(DEVICE_ID + 1 + which) is .Some(i) { g.nodes.items[i].state = state.clone() }
+pub fn set_state(mut g: Graph, which: u32, state: State) {
+    if g.nodes.at(DEVICE_ID + 1 + which) is .Some(i) { g.nodes.items[i].state = state }
 }
 
 /// An app that kept playing while another device took the AirPods.
@@ -129,11 +129,11 @@ pub fn stuck() -> Graph {
     let g = fixture("a2dp", "aac", "true")
     let sink = DEVICE_ID + 1
     for i in 1u32..3 {
-        g.nodes.put(sink + i, node(if i == 1 { "running" } else { "idle" }, ["media.class", "Stream/Output/Audio"]))
+        g.nodes.put(sink + i, node(if i == 1 { .Running } else { .Idle }, ["media.class", "Stream/Output/Audio"]))
         g.links.put(410 + i, Link { output: sink + i, input: sink })
         g.links.put(420 + i, Link { output: sink + i, input: sink })
     }
-    set_state(mut g, 0, "error")
+    set_state(mut g, 0, .Error)
     g
 }
 
@@ -142,14 +142,14 @@ test "a stuck stream is started over after the AirPods' output" {
     let sink = DEVICE_ID + 1
     let first = g.revival(ADDR)
     assert first.nodes == [sink] && first.more
-    set_state(mut g, 0, "suspended")
+    set_state(mut g, 0, .Suspended)
     let second = g.revival(ADDR)
     assert second.nodes == [sink + 1] && !second.more
     assert g.revival("AA:BB:CC:DD:EE:FF").nodes.is_empty()
-    set_state(mut g, 1, "idle")
+    set_state(mut g, 1, .Idle)
     assert g.revival(ADDR).nodes.is_empty()
-    set_state(mut g, 1, "running")
-    set_state(mut g, 0, "running")
+    set_state(mut g, 1, .Running)
+    set_state(mut g, 0, .Running)
     assert g.revival(ADDR).nodes.is_empty()
 }
 
@@ -171,7 +171,7 @@ test "only WirePlumber's own boolean counts" {
 test "nothing known is null" {
     let g = Graph.new()
     g.connected = true
-    let props = Props.new()
+    let props = Props {}
     props.put("api.bluez5.address", ADDR)
     g.devices.put(3, Device { props, profiles: [], current: [] })
     assert json(g.audio_link(ADDR)) == "{\"profile\":null,\"codec\":null,\"mic\":null,\"keep_quality\":false,\"playing\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false,\"music\":null}}"
@@ -194,7 +194,7 @@ test "the best profile of a kind has the bare name" {
 
 test "unavailable profiles are not offered" {
     let g = fixture("headset", "msbc", "false")
-    for i in 3..5 { g.devices.items[0].profiles[i].available = "no" }
+    for i in 3..5 { g.devices.items[0].profiles[i].usable = false }
     let .Some(a) = g.audio_link(ADDR) else { fail std.NotFound {} }
     assert a.profiles.view_of() == ["a2dp"]
     assert target(g, "headset") == "none"
@@ -202,14 +202,14 @@ test "unavailable profiles are not offered" {
 
 test "recording apps are found and internals skipped" {
     let g = fixture("a2dp", "aac", "false")
-    add_recorder(mut g, "Helium", "running")
+    add_recorder(mut g, "Helium", .Running)
     // A paused recorder, a filter-chain capture and a sink monitor don't count.
     let class = "Stream/Input/Audio"
-    g.nodes.put(301, node("idle", ["media.class", class.clone(), "application.name", "Paused"]))
-    g.nodes.put(302, node("running", ["media.class", class.clone(), "node.link-group", "filter-chain-1"]))
-    g.nodes.put(303, node("running", ["media.class", class.clone(), "stream.capture.sink", "true", "application.name", "Mon"]))
+    g.nodes.put(301, node(.Idle, ["media.class", class.clone(), "application.name", "Paused"]))
+    g.nodes.put(302, node(.Running, ["media.class", class.clone(), "node.link-group", "filter-chain-1"]))
+    g.nodes.put(303, node(.Running, ["media.class", class.clone(), "stream.capture.sink", "true", "application.name", "Mon"]))
     // A recorder with no link and no app name.
-    g.nodes.put(304, node("running", ["media.class", class.clone(), "application.process.binary", "pw-record"]))
+    g.nodes.put(304, node(.Running, ["media.class", class.clone(), "application.process.binary", "pw-record"]))
     // The same app twice is listed once.
     g.nodes.put(305, g.nodes.items[g.nodes.at(300) ?? 0].clone())
     g.links.put(401, Link { output: 51, input: 305 })
@@ -218,11 +218,6 @@ test "recording apps are found and internals skipped" {
         Recording { app: "pw-record", mic: "" },
     ]
     assert g.recording_apps() == want
-}
-
-test "properties count as set the way pw-dump types them" {
-    for v in ["", "0", "false", "null", "0.0"] { assert !truthy(v) }
-    for v in ["1", "true", "group"] { assert truthy(v) }
 }
 
 test "a table keeps id order" {
@@ -234,13 +229,21 @@ test "a table keeps id order" {
     assert t.ids.view_of() == [1u32, 3, 9]
 }
 
+/// Why the command failed, or "".
+fn failure(program: str, args: [str]) -> str needs { std.sys.Process } {
+    try {
+        wpctl(program, args, "what")?
+        ""
+    } catch { e => e.why }
+}
+
 test "says why wpctl failed" {
     provide { std.sys.SystemProcess } {
-        assert wpctl("/bin/sh", ["-c", "exit 0"], "what") == ""
-        assert wpctl("/bin/sh", ["-c", "echo out; echo ' err ' >&2; exit 1"], "what") == "err"
-        assert wpctl("/bin/sh", ["-c", "echo out; exit 1"], "what") == "out"
-        assert wpctl("/bin/sh", ["-c", "exit 1"], "what") == "what"
-        assert wpctl("/nonexistent/wpctl", [], "what") == "wpctl failed: [Errno 2] No such file or directory"
+        assert failure("/bin/sh", ["-c", "exit 0"]) == ""
+        assert failure("/bin/sh", ["-c", "echo out; echo ' err ' >&2; exit 1"]) == "err"
+        assert failure("/bin/sh", ["-c", "echo out; exit 1"]) == "out"
+        assert failure("/bin/sh", ["-c", "exit 1"]) == "what"
+        assert failure("/nonexistent/wpctl", []) == "wpctl failed: [Errno 2] No such file or directory"
     }
 }
 
@@ -250,7 +253,7 @@ test "says why wpctl failed" {
 fn field(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? std.json.Value.Null }
 
 fn props_of(v: std.json.Value) -> Props {
-    let out = Props.new()
+    let out = Props {}
     if v is .Object { keys, values } {
         for i in 0..keys.len() { out.put(keys[i], values[i].as_str() ?? values[i].encode()) }
     }
@@ -265,17 +268,26 @@ fn number_of(v: std.json.Value, key: str) -> i64 {
     if v.get_view(key) is .Some(found) { found.as_i64() ?? 0 } else { 0 }
 }
 
+fn state_of(name: str) -> State {
+    match name {
+        "error" => .Error,
+        "suspended" => .Suspended,
+        "idle" => .Idle,
+        "running" => .Running,
+        _ => .Unknown,
+    }
+}
+
 fn profiles_of(params: std.json.Value, key: str) -> Vec<Profile> {
     let out: Vec<Profile> = []
     let .Some(list) = params.get_view(key) else { return out }
     for i in 0..list.len() {
         let .Some(e) = list.at_view(i) else { continue }
-        let available = text_of(e, "available")
         out.push(Profile {
             index: number_of(e, "index").to_i32(),
             name: text_of(e, "name"),
             priority: number_of(e, "priority").to_i32(),
-            available: if available.is_empty() { "unknown" } else { available },
+            usable: text_of(e, "available") != "no",
         })
     }
     out
@@ -291,7 +303,7 @@ pub fn from_pw_dump(text: str) -> Graph fails { std.json.Bad } {
         let id = number_of(o, "id").to_u32()
         let info = field(o, "info")
         match text_of(o, "type") {
-            "PipeWire:Interface:Node" => g.nodes.put(id, Node { props: props_of(field(info, "props")), state: text_of(info, "state") }),
+            "PipeWire:Interface:Node" => g.nodes.put(id, Node { props: props_of(field(info, "props")), state: state_of(text_of(info, "state")) }),
             "PipeWire:Interface:Device" => {
                 let params = field(info, "params")
                 let current = profiles_of(params, "Profile")

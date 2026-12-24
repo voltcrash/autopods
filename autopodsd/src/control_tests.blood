@@ -7,7 +7,7 @@ fn read(line: str) -> str {
     try {
         let r = parse(line)?
         "${r.cmd}(${std.text.join(r.args, ",")})"
-    } catch { Bad { text } => text }
+    } catch { util.Refused { why } => why }
 }
 
 test "requests are JSON objects with a list of arguments" {
@@ -30,7 +30,7 @@ test "a request and its answer cross a socket" {
     provide { Bench } {
         let p = sys.pair(sys.SOCK_STREAM)?
         sys.send_all(p.0, "{\"cmd\":\"status\"}\nmore", 1000)?
-        assert (try { read_request(p.1)?.cmd } catch { Bad { text } => text }) == "status"
+        assert (try { read_request(p.1)?.cmd } catch { util.Refused { why } => why }) == "status"
         answer(p.1, failed("x"))
         assert sys.read_line(p.0, 1000, 4096)?.into_str()? == "{\"ok\":false,\"error\":\"x\"}\n"
         assert sys.read_line(p.0, 1000, 4096)?.is_empty() // hung up
@@ -50,7 +50,7 @@ test "the socket is private, and only its owner removes it" {
         assert std.sys.Fs.read_text(util.owner_path())? == new.token
         let conn = old.accept()
         let .Some(conn) = conn else { fail std.NotFound {} }
-        assert (try { read_request(conn)?.cmd } catch { Bad { text } => text }) == "quit"
+        assert (try { read_request(conn)?.cmd } catch { util.Refused { why } => why }) == "quit"
         sys.close_fd(conn)
         old.close()
         assert std.sys.Fs.exists(path)? // still the new helper's

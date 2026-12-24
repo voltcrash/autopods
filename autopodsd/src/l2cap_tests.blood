@@ -18,12 +18,11 @@ test "packets keep their boundaries" {
         send_wait(p.0, b"\x04\x00\x04\x00", 1000)?
         sys.send_now(p.0, b"\x09\x00")?
         let buf: [u8; 16] = [0; 16]
-        assert sys.recv_now(p.1, mut buf)? == 4 && buf[0] == 4
-        assert sys.recv_now(p.1, mut buf)? == 2 && buf[0] == 9
-        let blocked = try { sys.recv_now(p.0, mut buf)?; false } catch { std.os.Errno { code } => code == std.os.EAGAIN }
-        assert blocked
+        assert sys.recv_now(p.1, mut buf)? == .Some(4) && buf[0] == 4
+        assert sys.recv_now(p.1, mut buf)? == .Some(2) && buf[0] == 9
+        assert sys.recv_now(p.0, mut buf)? is .None
         sys.close_fd(p.1)
-        assert sys.recv_now(p.0, mut buf)? == 0
+        assert sys.recv_now(p.0, mut buf)? == .Some(0)
         sys.close_fd(p.0)
     }
 }

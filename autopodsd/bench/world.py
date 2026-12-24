@@ -289,6 +289,20 @@ class FakeBlueZ:
         self.bus.add_match_string("type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged'")
         self.bus.add_message_filter(self.on_message)
 
+    def changed(self, path, interface, **properties):
+        """Tells whoever listens, as BlueZ does."""
+        msg = dbus.lowlevel.SignalMessage(path, PROPERTIES, "PropertiesChanged")
+        msg.append(interface, properties, dbus.Array([], signature="s"), signature="sa{sv}as")
+        self.bus.send_message(msg)
+
+    def power(self, on):
+        self.powered = on
+        self.changed(ADAPTER, "org.bluez.Adapter1", Powered=on)
+
+    def connect(self, on):
+        self.device["Connected"] = on
+        self.changed(DEVICE, "org.bluez.Device1", Connected=on)
+
     def objects(self):
         def typed(d):
             return dbus.Dictionary(d, signature="sv")
@@ -327,7 +341,7 @@ class FakeBlueZ:
             if self.connect_error:
                 self.refuse(msg, "org.bluez.Error.Failed", self.connect_error)
             else:
-                self.device["Connected"] = True
+                self.connect(True)
                 self.reply(msg)
         elif member == "Set":
             self.log("bluez", [member, msg.get_path(), plain(args)])

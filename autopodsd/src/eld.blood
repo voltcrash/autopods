@@ -90,7 +90,6 @@ fn Tree.read(t: Tree, mut b: Bits, data: [u8]) -> u32 fails { std.Malformed } {
 // ── Temporal noise shaping ───────────────────────────────────────────────────
 
 /// One filter along the spectrum.
-@derive(Copy)
 struct Filter {
     /// How many bands it covers, down from the last one's.
     bands: u64 = 0,
@@ -167,9 +166,6 @@ pub fn Decoder.new() -> Decoder {
 /// n^(4/3), which undoes how the values are rounded.
 fn power(n: u32) -> f64 { std.f64.pow(n.to_f64(), 4.0 / 3.0) }
 
-/// Forgets the sound so far, before one that doesn't follow on from it.
-pub fn Decoder.reset(mut d: Decoder) { for x in mut d.overlap { x = 0.0 } }
-
 /// Decodes the next unit into `out`, 480 samples between -1 and 1. A unit that makes no sense
 /// leaves the decoder as it was.
 pub fn Decoder.unit(mut d: Decoder, data: [u8], mut out: [f64]) fails { std.Malformed } {
@@ -231,7 +227,7 @@ fn Decoder.read(mut d: Decoder, data: [u8], mut spectrum: [f64]) fails { std.Mal
         }
     }
 
-    let filters: [Filter; 3] = [Filter {}; 3]
+    let filters: [Filter; 3] = [Filter {}, Filter {}, Filter {}]
     if b.bit(data)? {
         let count = b.take(data, 2)?.to_u64()
         let fine = if count > 0 { b.bit(data)? } else { false }

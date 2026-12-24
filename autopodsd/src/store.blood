@@ -13,10 +13,8 @@ fn log_failure(what: str, e: std.os.Errno) needs { std.sys.Stdio } {
 /// Writes `text` beside `path` and moves it into place, so a crash never leaves half a file.
 fn replace(path: str, text: str) needs { std.sys.Fs } fails { std.os.Errno } {
     let tmp = "$path.tmp"
-    try {
-        std.sys.Fs.write(tmp, std.bytes.of_str(text))?
-        std.sys.Fs.rename(tmp, path)?
-    } catch { std.sys.IoError { kind, .. } => fail util.errno_of(kind) }
+    util.write_file(tmp, text)?
+    try { std.sys.Fs.rename(tmp, path)? } catch { std.sys.IoError { kind, .. } => fail util.errno_of(kind) }
 }
 
 // ── Remembered settings ──────────────────────────────────────────────────────
@@ -29,7 +27,7 @@ pub fn load_settings(address: str) -> settings.Values needs { std.sys.Env, std.s
 pub fn save_settings(address: str, values: settings.Values) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let w = std.json.Writer.new()
     values.write(mut w)
-    try { replace(path(address, "json"), w.finish())? } catch { std.os.Errno { code } => log_failure("remembered settings", .{ code }) }
+    try { replace(path(address, "json"), w.finish())? } catch { e => log_failure("remembered settings", e) }
 }
 
 // ── Alias ────────────────────────────────────────────────────────────────────
@@ -41,9 +39,7 @@ pub fn load_alias(address: str) -> Option<str> needs { std.sys.Env, std.sys.Fs }
 }
 
 pub fn save_alias(address: str, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    try { std.sys.Fs.write(path(address, "alias"), std.bytes.of_str(name))? } catch {
-        std.sys.IoError { kind, .. } => log_failure("the AirPods' alias", util.errno_of(kind))
-    }
+    try { util.write_file(path(address, "alias"), name)? } catch { e => log_failure("the AirPods' alias", e) }
 }
 
 // ── Broadcast keys ───────────────────────────────────────────────────────────
@@ -75,7 +71,7 @@ fn hex(key: [u8; 16]) -> str {
 /// Saves the keys readable only by the user: they identify and decrypt the AirPods' broadcasts.
 pub fn save_keys(address: str, keys: ble.Keys) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try { write_private(path(address, "keys"), "{\"irk\":\"${hex(keys.irk)}\",\"enc\":\"${hex(keys.enc)}\"}")? } catch {
-        std.os.Errno { code } => log_failure("the AirPods' broadcast keys", .{ code })
+        e => log_failure("the AirPods' broadcast keys", e)
     }
 }
 

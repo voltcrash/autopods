@@ -33,7 +33,7 @@ fn stage(move graph: audio.Graph) -> Stage needs { System, std.sys.Env.TestContr
     let bus = requests.fake()?
     d.session = s.0
     d.bluez = bus.0
-    d.status = "connected"
+    d.status = .Connected
     d.pipewire = pw.offline(graph)
     d.wpctl = fake_wpctl(dir)?
     Stage { dir, d, pods: s.1, bluez: bus.1 }
@@ -148,7 +148,7 @@ test "a stuck app is started over once the AirPods' output is suspended" {
         let s = stage(audio.stuck())?
         assert s.ask("audio revive") == "{\"ok\":true,\"changed\":true}"
         assert s.d.reviving
-        audio.set_state(mut s.d.pipewire.graph, 0, "suspended")
+        audio.set_state(mut s.d.pipewire.graph, 0, .Suspended)
         s.d.next_audio = 0
         s.d.work()
         assert !s.d.reviving
@@ -177,9 +177,9 @@ test "the AirPods' microphone is on while an app records from it" {
         assert s.wpctl() == "set-default 700\n"
         assert proto.sent(s.pods).is_empty()
 
-        audio.add_link(mut s.d.pipewire.graph, 700, "running")
+        audio.add_link(mut s.d.pipewire.graph, 700, .Running)
         s.list([])?
-        assert proto.sent(s.pods).is_empty() && s.d.mic.silence > 0 // sound first
+        assert proto.sent(s.pods).is_empty() && s.d.mic.silence.pid > 0 // sound first
         sys.sleep_ms(100)
         let address = s.d.session.dev.address.clone()
         let pods = bluez.Object { path: "/pods", powered: false, device: .Some(bluez.device(address, true, true, "", "")) }
@@ -190,7 +190,7 @@ test "the AirPods' microphone is on while an app records from it" {
         s.d.next_audio = 0
         s.d.work()
         assert proto.sent(s.pods) == [mic.STOPS]
-        assert s.d.mic.pid == 0
+        assert s.d.mic.source.pid == 0
         assert s.ask("audio").contains("\"use\":\"computer\"")
         s.end()?
     }
@@ -264,7 +264,7 @@ fn Stage.report(mut s: Stage, name: str) needs { System } fails { std.os.Errno }
 fn Stage.reconnect(mut s: Stage, shown: str) needs { System } fails { std.os.Errno } {
     s.d.session.close()
     sys.close(mut s.pods)
-    let c = proto.connected(proto.Device { address: audio.ADDR, name: shown.clone(), product: 0x2027 })?
+    let c = proto.connected(proto.Device { path: "/org/bluez/hci0/dev_1", address: audio.ADDR, name: shown.clone(), product: 0x2027 })?
     s.d.session = c.0
     s.pods = c.1
 }
@@ -316,7 +316,7 @@ test "the loop publishes PipeWire changes and packets" {
         assert shown("audio.codec")? == "\"aac\""
         // WirePlumber switched because an app records.
         let g = audio.fixture("headset", "lc3_a127", "true")
-        audio.add_recorder(mut g, "Helium", "running")
+        audio.add_recorder(mut g, "Helium", .Running)
         s.d.pipewire = pw.offline(g)
         s.d.next_audio = sys.now() + AUDIO_SETTLE
         s.d.step()
@@ -395,7 +395,7 @@ test "the case battery comes from the broadcasts while a bud is in the case" {
         s.send("040004000600 02 00")?
         s.d.on_aap()
         s.d.work()
-        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
+        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, adapter: "/org/bluez/hci0" })
         let case = ble.CaseReading { level: 54, charging: true }
         s.d.scanner.seen = .Some(scan.Seen { case, at: sys.now() })
         s.d.work()
@@ -516,7 +516,7 @@ test "the state says what is missing" {
         assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"shared\":false,\"connected\":false,\"nearby\":null}"
         // It doesn't ask again before it is time.
         s.d.work()
-        assert s.d.finding == false && s.d.next_discover > sys.now()
+        assert s.d.step != .Finding && s.d.next_discover > sys.now()
         // Connected AirPods whose channel won't open.
         s.d.next_discover = 0
         let bad = bluez.device("not an address", true, true, "", "Pods")
@@ -533,6 +533,39 @@ fn paired() -> bluez.Object {
     let dev = bluez.device(audio.ADDR, false, true, "", "Pods")
     dev.paired = true
     bluez.Object { path: "/org/bluez/hci0/dev_1", powered: false, device: .Some(dev) }
+}
+
+/// BlueZ says that something about one of its objects changed.
+fn Stage.news(mut s: Stage, path: str, property: str) needs { System } fails { std.os.Errno } {
+    let body = dbus.Encoder.new()
+    body.text("org.bluez.Something1")
+    let changed = body.begin_array(8)
+    body.bool_entry(property, true)
+    body.end_array(changed)
+    body.end_array(body.begin_array(4))
+    let signal = dbus.Message { kind: dbus.SIGNAL, path: path.clone(), interface: dbus.PROPERTIES, member: "PropertiesChanged" }
+    let _ = s.bluez.send(signal.with("sa{sv}as", body))?
+    s.d.bluez.read()
+    s.d.on_bluez()
+}
+
+test "BlueZ tells when the paired AirPods connect" {
+    provide { Bench } {
+        let s = empty_stage()?
+        s.list([bluez.adapter(true)])?
+        assert s.d.next_discover <= sys.now() + DISCOVER // none to be told about
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), paired()])?
+        assert s.d.next_discover > sys.now() + DISCOVER
+        s.bluez.fill()?
+        let .Some(told) = s.bluez.next()? else { assert false; return }
+        assert told.member == "AddMatch" && told.args()?[0].as_text() == bluez.device_changed("/org/bluez/hci0/dev_1")
+        s.news("/org/bluez/hci0", "Discovering")?
+        assert s.d.next_discover > sys.now() + DISCOVER
+        s.news("/org/bluez/hci0/dev_1", "Connected")?
+        assert s.d.next_discover <= sys.now() + FRESH
+        s.end()?
+    }
 }
 
 test "reconnect connects the paired AirPods" {
@@ -589,14 +622,12 @@ fn Stage.answer_call(mut s: Stage, member: str, error: str) needs { System } fai
 test "release lets another device have the AirPods" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?
-        let held = bluez.Object { path: "/org/bluez/hci0/dev_1", powered: false, device: .Some(bluez.device(audio.ADDR, true, true, "", "Pods")) }
         assert s.ask("release") == "{\"ok\":true,\"changed\":true}"
         s.d.emit(false)
         assert shown("status")? == "\"no_device\"" && shown("connected")? == "false"
         s.d.next_discover = 0
-        s.list([bluez.adapter(true), held.clone()])?
         s.d.work()
-        assert !s.d.finding // BlueZ still lists them as connected until this is done
+        assert s.d.step != .Finding // BlueZ still lists them as connected until this is done
         s.answer_call("Disconnect", "")?
         s.list([bluez.adapter(true), paired()])?
         assert shown("status")? == "\"no_device\"" && shown("error")? == "\"\""
@@ -618,14 +649,9 @@ test "a refused release looks for the AirPods again" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?
         let _ = s.ask("release")
-        s.list([bluez.adapter(true)])?
-        assert !s.d.releasing // gone from BlueZ altogether
-        s.d.releasing = true
-        s.d.bluez.ask(bluez.get_objects(), .ReleaseObjects { address: audio.ADDR }, BLUEZ_TIMEOUT_MS)
-        s.list([bluez.adapter(true), paired()])?
         s.answer_call("Disconnect", "busy")?
         s.d.on_bluez()
-        assert !s.d.releasing && s.d.next_discover <= sys.now()
+        assert s.d.step != .Releasing && s.d.next_discover <= sys.now()
         assert std.sys.Stdio.Capture.stderr_text()?.ends_with("could not disconnect the AirPods: busy\n")
         s.end()?
     }
@@ -642,8 +668,8 @@ test "locate tells what the AirPods do elsewhere" {
         assert s.ask("locate 5") == "{\"ok\":true}" && s.d.locate_until <= sys.now() + 5 * sys.SEC
         assert s.ask("locate") == "{\"ok\":true}"
         s.d.work()
-        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, address: audio.ADDR })
-        assert s.d.deadline() <= sys.now() + LOCATE_S * sys.SEC
+        assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, adapter: "/org/bluez/hci0" })
+        assert s.d.deadline(sys.now()) <= sys.now() + LOCATE_S * sys.SEC
         s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true, hosts: 1 }, at: sys.now() })
         s.d.work()
         assert shown("nearby.use")? == "\"music\"" && shown("nearby.worn")? == "true"
@@ -657,7 +683,7 @@ test "locate tells what the AirPods do elsewhere" {
         s.d.work()
         assert s.d.scanner.want is .None && s.d.scanner.heard is .None
         // AirPods that never gave us their keys can't be told from others.
-        s.d.paired = "11:22:33:44:55:66"
+        s.d.paired = .Some(proto.Device { address: "11:22:33:44:55:66", ..proto.pods() })
         let _ = s.ask("locate")
         s.d.work()
         assert s.d.scanner.want is .None && shown("nearby")? == "null"
@@ -678,121 +704,38 @@ fn watching(apple: bool) -> Stage needs { System, std.sys.Env.TestControl } fail
     let own = bluez.adapter(true)
     own.host = bluez.Host { address: "60:3E:5F:01:02:03", apple }
     s.list([own, paired()])?
-    s.d.away = true
+    s.d.arrival.away = true
     assert s.ask("watch") == "{\"ok\":true}"
     s.d.work()
     assert s.d.scanner.want is .Some(_) && s.d.scanner.sparing
     s
 }
 
-fn free_pods() -> ble.Presence { ble.Presence { usage: .Nothing, worn: false, hosts: 0, stowed: true } }
-
 test "opening the case connects the AirPods" {
     provide { Bench } {
         let s = watching(true)?
-        let closed = free_pods()
-        closed.shut = true
-        s.hear(closed, 0)
-        assert !s.d.connecting && !s.d.scanner.sparing // it is being opened: listen closely
-        s.hear(free_pods(), 0)
-        assert s.d.connecting && shown("status")? == "\"connecting\""
+        s.hear(arrival.shut(), 0)
+        assert s.d.step != .Connecting && !s.d.scanner.sparing // it is being opened: listen closely
+        s.hear(arrival.free(), 0)
+        assert s.d.step == .Connecting && shown("status")? == "\"connecting\""
         // The first try fails while the lid still moves, so there is another.
         s.list([bluez.adapter(true), paired()])?
         s.answer_call("Connect", "br-connection-canceled")?
         s.d.on_bluez()
-        assert !s.d.connecting && s.d.tries == ARRIVAL_TRIES - 1 && s.d.connect_error.is_empty()
-        s.hear(free_pods(), 0)
-        assert !s.d.connecting // not at once
+        assert s.d.step != .Connecting && s.d.arrival.tries == arrival.TRIES - 1 && s.d.connect_error.is_empty()
+        s.hear(arrival.free(), 0)
+        assert s.d.step != .Connecting // not at once
+        assert s.d.deadline(sys.now()) <= s.d.arrival.next_try // but as soon as it is time
         for left in [1u64, 0u64] {
-            s.d.next_try = 0
-            s.hear(free_pods(), 0)
-            assert s.d.connecting && s.d.tries == left
+            s.d.arrival.next_try = 0
+            s.hear(arrival.free(), 0)
+            assert s.d.step == .Connecting && s.d.arrival.tries == left
             s.d.finish_connect("no")
         }
-        s.d.next_try = 0
-        s.hear(free_pods(), 0)
-        assert !s.d.connecting && s.d.connect_error == "no" // that was the last one
+        s.d.arrival.next_try = 0
+        s.hear(arrival.free(), 0)
+        assert s.d.step != .Connecting && s.d.connect_error == "no" // that was the last one
         s.end()?
-    }
-}
-
-test "AirPods in use elsewhere are left alone" {
-    provide { Bench } {
-        for case in [
-            (true, ble.Use.Idle, 1u8, true),
-            (true, ble.Use.Music, 1u8, true),
-            (true, ble.Use.Call, 1u8, false),
-            (true, ble.Use.Ringing, 1u8, false),
-            (true, ble.Use.Other, 0u8, false),
-            (true, ble.Use.Idle, 2u8, false), // a third device would push one out
-            (false, ble.Use.Nothing, 0u8, true),
-            (false, ble.Use.Idle, 1u8, false),
-        ] {
-            let s = watching(case.0)?
-            s.hear(ble.Presence { usage: case.1, worn: true, hosts: case.2 }, 0)
-            assert s.d.connecting == case.3
-            s.d.connecting = false
-            s.end()?
-        }
-    }
-}
-
-test "only AirPods that were away turn up" {
-    provide { Bench } {
-        let s = watching(true)?
-        s.d.away = false
-        s.d.quiet_since = sys.now()
-        s.hear(free_pods(), 0)
-        assert !s.d.connecting && !s.d.away
-        // Silent for a while: put away.
-        s.d.quiet_since = sys.now() - QUIET - sys.SEC
-        s.hear(free_pods(), 0)
-        assert s.d.connecting
-        s.d.connecting = false
-        s.d.tries = 0
-        // Sent away on request, a short silence is not enough, but the case is.
-        s.d.released = true
-        s.d.quiet_since = sys.now() - QUIET - sys.SEC
-        let worn = ble.Presence { usage: .Nothing, worn: true, hosts: 0 }
-        s.hear(worn, 0)
-        assert !s.d.connecting && s.d.released
-        let closed = free_pods()
-        closed.shut = true
-        s.hear(closed, 0)
-        assert !s.d.released && s.d.away
-        // What was heard long ago doesn't count.
-        s.hear(free_pods(), 20)
-        assert !s.d.connecting
-        // Nobody asks to watch any more.
-        s.d.watch_until = 0
-        s.d.locate_until = sys.now() + sys.SEC
-        s.hear(free_pods(), 0)
-        assert !s.d.connecting
-        s.end()?
-    }
-}
-
-test "sleep counts as silence" {
-    provide { Bench } {
-        let s = watching(true)?
-        s.d.away = false
-        s.d.quiet_since = sys.now()
-        s.d.clock_gap -= 3600
-        s.hear(free_pods(), 0)
-        assert s.d.connecting
-        s.d.connecting = false
-        s.end()?
-        // A connection that broke in its sleep is noticed only after waking up.
-        let c = stage(audio.Graph.new())?
-        c.d.work()
-        assert !c.d.away
-        c.d.clock_gap -= 3600
-        c.d.work()
-        assert c.d.away
-        c.d.waking_until = 0
-        c.d.work()
-        assert !c.d.away
-        c.end()?
     }
 }
 

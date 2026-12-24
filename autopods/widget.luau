@@ -5,7 +5,7 @@
 
 local common = require("./lib/common.luau")
 
-local state = noctalia.state.get(common.STATE_KEY) or {}
+local state
 
 local function glyphFor(s)
 	if s.family == "max" then
@@ -87,11 +87,9 @@ local function render()
 	barWidget.setTooltip({ { key = state.name or "AirPods", value = "" }, table.unpack(rows) })
 end
 
-noctalia.state.watch(common.STATE_KEY, function(value)
-	if type(value) == "table" then
-		state = value
-		render()
-	end
+state = common.follow(function(new)
+	state = new
+	render()
 end)
 
 render()

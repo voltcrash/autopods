@@ -23,7 +23,7 @@ pub fn adapter(powered: bool) -> Object { Object { path: "/org/bluez/hci0", powe
 fn address(found: Option<proto.Device>) -> str { if found is .Some(d) { d.address.clone() } else { "none" } }
 
 fn path_of(found: Option<Paired>) -> str {
-    if found is .Some(p) { if p.connected { "${p.path} connected" } else { p.path.clone() } } else { "none" }
+    if found is .Some(p) { if p.connected { "${p.device.path} connected" } else { p.device.path.clone() } } else { "none" }
 }
 
 /// The sound link of the device at `path`, with sound flowing.
@@ -100,8 +100,8 @@ test "finds AirPods by the AAP service or an Apple modalias" {
         on("/d/beats", device("33:33:33:33:33:33", true, true, "", "")),
     ]
     assert any_powered(o)
-    assert pick(o, "") == .Some(proto.Device { address: PODS, name: "Pods", product: 0x2027 })
-    assert pick(o, "33:33:33:33:33:33") == .Some(proto.Device { address: "33:33:33:33:33:33", name: "Name", product: 0 })
+    assert pick(o, "") == .Some(proto.Device { path: "/d/pods", address: PODS, name: "Pods", product: 0x2027 })
+    assert pick(o, "33:33:33:33:33:33") == .Some(proto.Device { path: "/d/beats", address: "33:33:33:33:33:33", name: "Name", product: 0 })
     assert pick(o, "99:99:99:99:99:99") == .None
     assert address(pick(o, std.text.ascii_lower_str(PODS))) == PODS
 }
@@ -122,8 +122,7 @@ test "picks the paired AirPods to connect" {
         on("/o", other.clone()),
     ]
     assert pick_paired(o, "") == .Some(Paired {
-        path: "/p",
-        device: proto.Device { address: PODS, name: "Pods", product: 0x2027 },
+        device: proto.Device { path: "/p", address: PODS, name: "Pods", product: 0x2027 },
         connected: false,
     })
     assert path_of(pick_paired(o, "33:33:33:33:33:33")) == "/o"
@@ -145,8 +144,6 @@ test "finds the device paths for an address" {
     ]
     assert device_paths(o, "70:11:22:ab:cd:ef") .view_of() == ["/org/bluez/hci0/dev_a", "/org/bluez/hci1/dev_a"]
     assert device_paths(o, "99:99:99:99:99:99").is_empty()
-    assert device_path(o, PODS) == .Some("/org/bluez/hci1/dev_a") // where they're connected
-    assert device_path(o, "99:99:99:99:99:99") == .None
     assert adapter_of("/org/bluez/hci1/dev_a") == .Some("/org/bluez/hci1")
     assert adapter_of("/org/bluez") == .None
 }

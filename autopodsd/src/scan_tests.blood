@@ -2,10 +2,9 @@ namespace scan
 
 pub bundle Bench = { requests.Bench, std.sys.Stdio.Capture }
 
-const PODS: str = "70:11:22:AB:CD:EF"
 const NOW: u64 = 1000 * sys.SEC
 
-fn target() -> Option<Target> { .Some(Target { keys: ble.KEYS, address: PODS }) }
+fn target() -> Option<Target> { .Some(Target { keys: ble.KEYS, adapter: "/org/bluez/hci0" }) }
 
 /// A scanner on a bus the test plays itself.
 fn scanner() -> (Scanner, bus.Bus) needs { sys.C } fails { std.os.Errno } {
@@ -62,15 +61,6 @@ fn level(s: Scanner) -> str {
     if seen.case.charging { "${seen.case.level}% charging" } else { "${seen.case.level}%" }
 }
 
-/// Lets the fake BlueZ list the AirPods on `adapter`.
-fn list(mut far: bus.Bus, adapter: str) needs { sys.C } fails { std.os.Errno, std.NotFound } {
-    let asked = requests.received(mut far)?
-    let device: Option<bluez.Remote> = .Some(bluez.device(PODS, true, true, "", "Pods"))
-    let m = bluez.answer([bluez.Object { path: "$adapter/dev_70_11_22_AB_CD_EF", powered: false, device }])
-    m.reply_to = asked.serial
-    let _ = far.send(m)?
-}
-
 test "reads the case from the AirPods' broadcasts only" {
     provide { Bench } {
         let f = scanner()?
@@ -111,8 +101,6 @@ test "asks BlueZ for a scan and repeats it" {
         let far = f.1
         s.sync(target(), NOW)
         s.sync(target(), NOW + RETRY) // still waiting
-        list(mut far, "/org/bluez/hci0")?
-        s.read(NOW)
         let filter = requests.received(mut far)?
         assert filter.path == "/org/bluez/hci0" && filter.member == "SetDiscoveryFilter"
         let entries = filter.args()?
@@ -126,19 +114,14 @@ test "asks BlueZ for a scan and repeats it" {
         assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: scanning for the AirPods' broadcasts\n"
         assert s.next_deadline(NOW + 99 * sys.SEC) == NOW + RESCAN
 
-        // Later the AirPods are on another adapter: the first one stops scanning.
+        // The same again later. Already scanning is fine.
         s.sync(target(), NOW + RESCAN)
-        list(mut far, "/org/bluez/hci1")?
-        s.read(NOW + RESCAN)
-        let stop = requests.received(mut far)?
-        assert stop.path == "/org/bluez/hci0" && stop.member == "StopDiscovery"
-        let again = requests.received(mut far)?
-        assert again.path == "/org/bluez/hci1" && again.member == "SetDiscoveryFilter"
-        let _ = far.send(requests.reply(again))?
+        let _ = far.send(requests.reply(requests.received(mut far)?))?
         s.read(NOW + RESCAN)
         let _ = far.send(requests.refusal(requests.received(mut far)?, "org.bluez.Error.InProgress", "busy"))?
         s.read(NOW + RESCAN)
-        assert std.sys.Stdio.Capture.stderr_text()?.count("\n") == 1 // already scanning is fine
+        assert std.sys.Stdio.Capture.stderr_text()?.count("
+") == 1
 
         // Not wanted any more: leaving the bus ends the scan.
         s.sync(.None, NOW)
@@ -149,8 +132,6 @@ test "asks BlueZ for a scan and repeats it" {
 
 /// Lets the fake BlueZ start the scan that `s` just asked for.
 fn begin(mut s: Scanner, mut far: bus.Bus, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } fails { std.os.Errno, std.NotFound } {
-    list(mut far, "/org/bluez/hci0")?
-    s.read(now)
     for _ in 0..2 {
         let _ = far.send(requests.reply(requests.received(mut far)?))?
         s.read(now)
@@ -193,8 +174,6 @@ test "a refused scan is tried again" {
         let s = f.0
         let far = f.1
         s.sync(target(), NOW)
-        list(mut far, "/org/bluez/hci0")?
-        s.read(NOW)
         let _ = far.send(requests.refusal(requests.received(mut far)?, "org.bluez.Error.NotReady", "Resource Not Ready"))?
         s.read(NOW)
         assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: could not scan for the AirPods' broadcasts: Resource Not Ready\n"

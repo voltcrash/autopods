@@ -50,7 +50,7 @@ pub fn begin(address: str, psm: u16, size: u16, encrypted: bool) -> i32 needs { 
     // Only the longest packets need it, so the channel still opens without.
     accept_packets(fd, size) ?? ()
     let _: i32 = try { sys.C.connect(fd, addr, addr.len().to_u32())? } catch {
-        std.os.Errno { code } => if code == std.os.EINPROGRESS { 0i32 } else { fail std.os.Errno { code } }
+        e => if e.code == std.os.EINPROGRESS { 0i32 } else { fail e }
     }
     fd
 }
@@ -79,7 +79,7 @@ pub fn connect(address: str, psm: u16, timeout_ms: u64) -> i32 needs { sys.C } f
 pub fn send_wait(fd: i32, packet: [u8], timeout_ms: u64) needs { sys.C } fails { std.os.Errno } {
     loop {
         let sent = try { sys.send_now(fd, packet)?; true } catch {
-            std.os.Errno { code } => if code == std.os.EAGAIN { false } else { fail std.os.Errno { code } }
+            e => if sys.would_block(e) { false } else { fail e }
         }
         if sent { return }
         sys.wait(fd, std.os.POLLOUT, timeout_ms)?

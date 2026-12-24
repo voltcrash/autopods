@@ -35,7 +35,7 @@ pub extern service C {
     fn flock(fd: i32, how: i32) -> i32 fails { std.os.Errno } = "flock";
     fn sigprocmask(how: i32, @ptr set: [u64], old: u64) -> i32 fails { std.os.Errno } = "sigprocmask";
     fn signalfd(fd: i32, @ptr set: [u64], flags: i32) -> i32 fails { std.os.Errno } = "signalfd";
-    fn prctl(option: i32, ...arg: u64) -> i32 = "prctl";
+    fn prctl(option: i32, ...a: u64, b: u64, c: u64, d: u64) -> i32 = "prctl";
     fn getpid() -> i32 = "getpid";
     fn getppid() -> i32 = "getppid";
     fn mkfifo(@ptr path: [u8], mode: u32) -> i32 fails { std.os.Errno } = "mkfifo";
@@ -58,6 +58,7 @@ pub const SOCK_STREAM: i32 = 1
 pub const SOCK_SEQPACKET: i32 = 5
 const MSG_DONTWAIT: i32 = 0x40
 const PR_SET_PDEATHSIG: i32 = 1
+const PR_SET_THP_DISABLE: i32 = 41
 const SIG_BLOCK: i32 = 0
 const SIG_SETMASK: i32 = 2
 const WNOHANG: i32 = 1
@@ -100,7 +101,7 @@ pub fn wait(fd: i32, events: i16, timeout_ms: u64) needs { C } fails { std.os.Er
     let fds: [PollFd; 1] = [PollFd { fd, events, revents: 0 }]
     loop {
         let ready = try { C.poll(mut fds, 1, timeout_ms.to_i32())? } catch {
-            std.os.Errno { code } => if code == std.os.EINTR { -1 } else { fail std.os.Errno { code } }
+            e => if interrupted(e) { -1 } else { fail e }
         }
         if ready > 0 { return }
         if ready == 0 { fail std.os.Errno { code: TIMED_OUT } }
@@ -146,18 +147,25 @@ pub fn send_all(fd: i32, data: [u8], timeout_ms: u64) needs { C } fails { std.os
     let at: u64 = 0
     while at < data.len() {
         at += try { send_now(fd, data[at..])? } catch {
-            std.os.Errno { code } => {
-                if code == std.os.EAGAIN { wait(fd, std.os.POLLOUT, timeout_ms)? }
-                else if code != std.os.EINTR { fail std.os.Errno { code } }
+            e => {
+                if would_block(e) { wait(fd, std.os.POLLOUT, timeout_ms)? }
+                else if !interrupted(e) { fail e }
                 0
             }
         }
     }
 }
 
-/// One `recv` that never blocks. 0 means the peer closed.
-pub fn recv_now(fd: i32, mut buf: [u8]) -> u64 needs { C } fails { std.os.Errno } {
-    C.recv(fd, mut buf, MSG_DONTWAIT)?.to_u64()
+/// One `recv` that never blocks: nothing while no data waits, and 0 once the peer has closed.
+pub fn recv_now(fd: i32, mut buf: [u8]) -> Option<u64> needs { C } fails { std.os.Errno } {
+    loop {
+        try { return .Some(C.recv(fd, mut buf, MSG_DONTWAIT)?.to_u64()) } catch {
+            e => {
+                if would_block(e) { return .None }
+                if !interrupted(e) { fail e }
+            }
+        }
+    }
 }
 
 /// Reads up to and including the first newline, or to the end of the stream, or `cap` bytes.
@@ -167,9 +175,7 @@ pub fn read_line(fd: i32, timeout_ms: u64, cap: u64) -> std.bytes.Bytes needs { 
     let buf: [u8; 4096] = [0; 4096]
     while out.len() < cap {
         wait(fd, std.os.POLLIN, timeout_ms)?
-        let n = try { recv_now(fd, mut buf)? } catch {
-            std.os.Errno { code } => if code == std.os.EAGAIN || code == std.os.EINTR { continue } else { fail std.os.Errno { code } }
-        }
+        let .Some(n) = recv_now(fd, mut buf)? else { continue }
         if n == 0 { break }
         let take = std.num.min(n, cap - out.len())
         for i in 0..take {
@@ -191,7 +197,13 @@ pub fn catch_signals() -> i32 needs { C } fails { std.os.Errno } {
 
 /// Get SIGTERM when the shell that started us dies.
 pub fn die_with_parent() needs { C } {
-    let _ = C.prctl(PR_SET_PDEATHSIG, std.os.SIGTERM.to_u64())
+    let _ = C.prctl(PR_SET_PDEATHSIG, std.os.SIGTERM.to_u64(), 0, 0, 0)
+}
+
+/// Keeps the kernel from backing our small heap with huge pages: a single one is 2 MB, several times
+/// what the helper uses. Also holds for the programs it starts.
+pub fn no_huge_pages() needs { C } {
+    let _ = C.prctl(PR_SET_THP_DISABLE, 1, 0, 0, 0)
 }
 
 /// Starts `program` with `args` in `dir`. Its log goes with ours, and it gets SIGTERM when we die,
@@ -199,7 +211,7 @@ pub fn die_with_parent() needs { C } {
 pub fn start(dir: str, program: std.ffi.CStr, args: [std.ffi.CStr; 2]) -> i32 needs { C } fails { std.os.Errno } {
     // Between fork and exec nothing may be allocated, so everything is ready before.
     let argv: [u64; 4] = [program.as_ptr(), args[0].as_ptr(), args[1].as_ptr(), 0]
-    let dir = cpath(dir)
+    let folder = cpath(dir)
     let null = cpath("/dev/null")
     let no_signals: [u64; 16] = [0; 16]
     let parent = C.getpid()
@@ -209,7 +221,7 @@ pub fn start(dir: str, program: std.ffi.CStr, args: [std.ffi.CStr; 2]) -> i32 ne
     // Our output is for the shell, which reads our states from it.
     let _ = C.dup2(C.open(null.view_of(), std.os.O_WRONLY, 0) ?? -1, 1)
     let _ = C.sigprocmask(SIG_SETMASK, no_signals, 0) ?? 0
-    let there = C.chdir(dir.view_of()) ?? -1
+    let there = C.chdir(folder.view_of()) ?? -1
     if there == 0 && C.getppid() == parent { let _ = C.execvp(program, argv) }
     C.exit_now(127)
     0

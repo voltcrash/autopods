@@ -1,0 +1,83 @@
+namespace arrival
+
+const NOW: u64 = 1000 * sys.SEC
+const WALL: i64 = 1_800_000_000
+
+/// Watching since `NOW` for AirPods that were heard just before.
+fn watching() -> Arrival {
+    let a = Arrival.new(NOW, WALL)
+    a.watch(NOW)
+    a.away = false
+    a
+}
+
+pub fn free() -> ble.Presence { ble.Presence { usage: .Nothing, worn: false, hosts: 0, stowed: true } }
+
+pub fn shut() -> ble.Presence { ble.Presence { shut: true, ..free() } }
+
+/// Whether to connect AirPods heard as `p` at `now`, next to a computer made by Apple.
+fn Arrival.heard(mut a: Arrival, p: ble.Presence, now: u64) -> bool needs { std.sys.Stdio } {
+    a.due(.Some(scan.Heard { presence: p, at: now }), true, now)
+}
+
+test "AirPods in use elsewhere are left alone" {
+    for case in [
+        (true, ble.Use.Idle, 1u8, true),
+        (true, ble.Use.Music, 1u8, true),
+        (true, ble.Use.Call, 1u8, false),
+        (true, ble.Use.Ringing, 1u8, false),
+        (true, ble.Use.Other, 0u8, false),
+        (true, ble.Use.Idle, 2u8, false), // a third device would push one out
+        (false, ble.Use.Nothing, 0u8, true),
+        (false, ble.Use.Idle, 1u8, false),
+    ] { assert joinable(ble.Presence { usage: case.1, worn: true, hosts: case.2 }, case.0) == case.3 }
+}
+
+test "only AirPods that were away turn up" {
+    provide { std.sys.Stdio.Capture } {
+        let a = watching()
+        assert !a.heard(free(), NOW + sys.SEC)
+        // Silent for a while: put away.
+        let later = NOW + 2 * sys.SEC + QUIET
+        assert a.heard(free(), later) && a.trying()
+        // Not at once again, and only so often.
+        assert !a.heard(free(), later) && a.heard(free(), later + RETRY) && a.heard(free(), later + 2 * RETRY)
+        assert !a.trying() && !a.heard(free(), later + 3 * RETRY)
+        // What was heard long ago doesn't count.
+        let old = scan.Heard { presence: free(), at: later }
+        assert !a.due(.Some(old), true, later + 2 * QUIET) && a.away
+        // Nobody asks to watch any more.
+        assert !a.heard(free(), NOW + WATCH)
+    }
+}
+
+test "AirPods that were sent away have to be gone for longer, or in the case" {
+    provide { std.sys.Stdio.Capture } {
+        let a = watching()
+        a.release()
+        let worn = ble.Presence { usage: .Nothing, worn: true, hosts: 0 }
+        assert !a.heard(worn, NOW + QUIET + sys.SEC)
+        assert !a.heard(shut(), NOW + QUIET + 2 * sys.SEC)
+        assert a.heard(free(), NOW + QUIET + 3 * sys.SEC)
+        let b = watching()
+        b.release()
+        assert b.heard(worn, NOW + QUIET_RELEASED)
+    }
+}
+
+test "sleep counts as silence" {
+    provide { std.sys.Stdio.Capture } {
+        let a = watching()
+        a.tick(NOW + sys.SEC, WALL + 3600)
+        assert a.heard(free(), NOW + sys.SEC)
+        // A connection that broke in its sleep is noticed only after waking up.
+        let b = watching()
+        b.connected(NOW)
+        assert !b.away
+        b.tick(NOW + sys.SEC, WALL + 3600)
+        b.connected(NOW + sys.SEC)
+        assert b.away
+        b.connected(NOW + sys.SEC + WAKING)
+        assert !b.away
+    }
+}

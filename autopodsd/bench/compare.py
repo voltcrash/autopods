@@ -107,7 +107,7 @@ def day(binary):
 
     try:
         cli("status")  # nobody there yet
-        w.bluez.powered = False
+        w.on_loop(w.bluez.power, False)
         w.on_loop(w.pipewire.pods_device, 1, "aac")
         w.start()
         state("Bluetooth off", lambda s: s.get("status") == "bluetooth_off")
@@ -115,7 +115,7 @@ def day(binary):
         cli("mode", "anc")
         cli("reconnect")
         state("why it can't connect", lambda s: s["error"] and s["status"] != "connecting")
-        w.bluez.powered = True
+        w.on_loop(w.bluez.power, True)
         w.bluez.connect_error = "br-connection-page-timeout"
         cli("reconnect")
         state("out of reach", lambda s: "close" in s["error"])
@@ -214,7 +214,7 @@ def day(binary):
         state("back", lambda s: s["connected"])
         w.wait("second handshake", lambda w: w.pods.received == before + 4)
         settled("back")
-        w.bluez.device["Connected"] = False
+        w.on_loop(w.bluez.connect, False)
         w.on_loop(w.pods.hang_up)
         state("disconnected", lambda s: s["status"] == "no_device")
         w.wait("battery withdrawn", lambda w: any(v[0] == "UnregisterBatteryProvider" for c, v in w.events if c == "battery"))

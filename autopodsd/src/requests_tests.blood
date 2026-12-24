@@ -6,20 +6,18 @@ pub bundle Bench = { sys.C, std.sys.Clock.Live, std.sys.Env.Test }
 /// Requests connected to a bus the test plays itself.
 pub fn fake() -> (Requests, bus.Bus) needs { sys.C } fails { std.os.Errno } {
     let p = sys.pair(sys.SOCK_STREAM)?
-    let r = Requests.new()
+    let r = Requests.new([])
     r.bus.fd = p.0
     let far = bus.Bus.closed()
     far.fd = p.1
     (r, far)
 }
 
-/// The next message the helper sent to the fake bus.
+/// The next message the helper sent to the fake bus, other than for a subscription.
 pub fn received(mut far: bus.Bus) -> dbus.Message needs { sys.C } fails { std.os.Errno, std.NotFound } {
     far.fill()?
-    match far.next()? {
-        .Some(m) => m,
-        .None => fail std.NotFound {},
-    }
+    while far.next()? is .Some(m) { if m.member != "AddMatch" { return m } }
+    fail std.NotFound {}
 }
 
 /// An empty reply to `m`.
@@ -59,7 +57,7 @@ test "answers find the call they belong to" {
         far.send(reply(first))?;
         far.send(reply(first))?; // a second answer means nothing
         far.send(dbus.Message { kind: dbus.SIGNAL, path: "/", interface: "a.B", member: "Hi" })?;
-        far.send(dbus.Message.call("", "/", "a.B", "Ask"))?;
+        far.send(bluez.call("/", "a.B", "Ask"))?;
         r.read()
         assert show(r.take()) == "other failed: org.bluez.Error.Failed no such luck"
         assert show(r.take()) == "find ok"
@@ -105,7 +103,7 @@ test "losing the bus answers everything" {
 test "no bus at all is an answer too" {
     provide { Bench } {
         std.sys.Env.Test.set("DBUS_SYSTEM_BUS_ADDRESS", "unix:path=/nonexistent/bus")
-        let r = Requests.new()
+        let r = Requests.new([])
         r.ask(bluez.get_objects(), .Find, 1000)
         assert show(r.take()) == "find failed:  No such file or directory"
     }

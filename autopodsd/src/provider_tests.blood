@@ -2,12 +2,11 @@ namespace provider
 
 pub bundle Bench = { requests.Bench, std.sys.Stdio.Capture }
 
-const PODS: str = "70:11:22:AB:CD:EF"
 const DEVICE: str = "/org/bluez/hci0/dev_70_11_22_AB_CD_EF"
 const OBJECT: str = "/org/noctalia/autopods/dev_70_11_22_AB_CD_EF"
 
 fn pods(level: u8) -> Option<Published> {
-    .Some(Published { adapter: "/org/bluez/hci0", device: DEVICE, address: PODS, level })
+    .Some(Published { adapter: "/org/bluez/hci0", device: DEVICE, level })
 }
 
 fn call(path: str, interface: str, member: str, args: [str]) -> dbus.Message {
@@ -17,7 +16,7 @@ fn call(path: str, interface: str, member: str, args: [str]) -> dbus.Message {
         body.text(a)
         signature.push("s")
     }
-    dbus.Message.call(":1.1", path, interface, member).with(signature, body)
+    bluez.call(path, interface, member).with(signature, body)
 }
 
 /// The first value of a message.
@@ -36,7 +35,7 @@ fn xml(path: str) -> str fails { std.Malformed } {
 }
 
 test "BlueZ reads the battery level" {
-    let read = call(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", [])
+    let read = call(ROOT, dbus.OBJECT_MANAGER, "GetManagedObjects", [])
     let objects = first(answer(read, pods(62)))?
     let .Some(object) = objects.get(OBJECT) else { fail std.NotFound {} }
     let .Some(props) = object.get(PROVIDER) else { fail std.NotFound {} }
@@ -45,19 +44,19 @@ test "BlueZ reads the battery level" {
     let none: dbus.Value = .Map { entries: [] }
     assert first(answer(read, .None))? == none
 
-    let level = first(answer(call(OBJECT, PROPERTIES, "Get", [PROVIDER, "Percentage"]), pods(62)))?
+    let level = first(answer(call(OBJECT, dbus.PROPERTIES, "Get", [PROVIDER, "Percentage"]), pods(62)))?
     assert level == dbus.Value.Num { n: 62 }
-    let all = first(answer(call(OBJECT, PROPERTIES, "GetAll", [PROVIDER]), pods(62)))?
+    let all = first(answer(call(OBJECT, dbus.PROPERTIES, "GetAll", [PROVIDER]), pods(62)))?
     assert all == props
-    assert first(answer(call(OBJECT, PROPERTIES, "GetAll", ["a.B"]), pods(62)))? == none
+    assert first(answer(call(OBJECT, dbus.PROPERTIES, "GetAll", ["a.B"]), pods(62)))? == none
 }
 
 test "unknown calls get errors" {
     assert answer(call(OBJECT, "org.example.Nope", "Frob", []), pods(50)).error.ends_with(".UnknownMethod")
-    assert answer(call(OBJECT, PROPERTIES, "Get", [PROVIDER, "Nope"]), pods(50)).error.ends_with(".UnknownProperty")
-    assert answer(call(OBJECT, PROPERTIES, "Get", ["a.B", "Percentage"]), pods(50)).error.ends_with(".UnknownInterface")
+    assert answer(call(OBJECT, dbus.PROPERTIES, "Get", [PROVIDER, "Nope"]), pods(50)).error.ends_with(".UnknownProperty")
+    assert answer(call(OBJECT, dbus.PROPERTIES, "Get", ["a.B", "Percentage"]), pods(50)).error.ends_with(".UnknownInterface")
     // Nothing published: the device object isn't there.
-    assert answer(call(OBJECT, PROPERTIES, "Get", [PROVIDER, "Percentage"]), .None).kind == dbus.ERROR
+    assert answer(call(OBJECT, dbus.PROPERTIES, "Get", [PROVIDER, "Percentage"]), .None).kind == dbus.ERROR
     assert answer(call("/elsewhere", "org.freedesktop.DBus.Introspectable", "Introspect", []), pods(50)).kind == dbus.ERROR
 }
 
@@ -68,20 +67,11 @@ test "introspection leads to the object" {
     assert xml(OBJECT)?.contains(PROVIDER)
 }
 
-/// Lets the fake BlueZ in `far` list the AirPods.
-fn list(mut far: bus.Bus) needs { sys.C } fails { std.os.Errno, std.NotFound } {
-    let asked = requests.received(mut far)?
-    let objects: Vec<bluez.Object> = [bluez.Object { path: DEVICE, powered: false, device: .Some(bluez.device(PODS, true, true, "", "Pods")) }]
-    let m = bluez.answer(objects)
-    m.reply_to = asked.serial
-    let _ = far.send(m)?
-}
-
-fn pump(mut p: Provider, mut r: requests.Requests, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+fn pump(mut p: Provider, mut r: requests.Requests, now: u64) needs { sys.C, std.sys.Stdio } {
     r.read()
     while r.take() is .Some(e) {
         match e {
-            .Answer { answer } => if answer.purpose is .BatteryObjects { p.on_objects(answer, mut r) } else { p.on_registered(answer, now, mut r) },
+            .Answer { answer } => p.on_registered(answer, now, mut r),
             .Call { message } => p.on_call(message, mut r),
             .Signal { message } => { let _ = message },
             .Lost { text } => {
@@ -100,14 +90,12 @@ test "publishes, updates and withdraws the level" {
         let p = Provider.new()
         let now: u64 = 100 * sys.SEC
         p.sync(.None, now, mut r)
-        p.sync(.Some(Wanted { address: PODS, level: 55 }), now, mut r)
-        list(mut far)?
-        pump(mut p, mut r, now)
+        p.sync(.Some(Wanted { device: DEVICE, level: 55 }), now, mut r)
         let register = requests.received(mut far)?
         assert register.path == "/org/bluez/hci0" && register.member == "RegisterBatteryProvider"
         assert register.args()?[0].as_text() == ROOT
         // BlueZ reads the object before it answers.
-        let read = call(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", [])
+        let read = call(ROOT, dbus.OBJECT_MANAGER, "GetManagedObjects", [])
         read.sender = ":1.7"
         let serial = far.send(read)?
         let _ = far.send(requests.reply(register))?
@@ -119,7 +107,7 @@ test "publishes, updates and withdraws the level" {
         assert added.path == ROOT && added.member == "InterfacesAdded" && added.args()?[0].as_text() == OBJECT
         assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: showing the AirPods' battery to the system\n"
 
-        p.sync(.Some(Wanted { address: PODS, level: 41 }), now, mut r)
+        p.sync(.Some(Wanted { device: DEVICE, level: 41 }), now, mut r)
         let changed = requests.received(mut far)?
         let args = changed.args()?
         assert changed.path == OBJECT && changed.member == "PropertiesChanged"
@@ -127,9 +115,7 @@ test "publishes, updates and withdraws the level" {
 
         // Registers again later, quietly.
         assert p.next_deadline(now + 90 * sys.SEC) == now + REFRESH
-        p.sync(.Some(Wanted { address: PODS, level: 41 }), now + REFRESH, mut r)
-        list(mut far)?
-        pump(mut p, mut r, now + REFRESH)
+        p.sync(.Some(Wanted { device: DEVICE, level: 41 }), now + REFRESH, mut r)
         let again = requests.received(mut far)?
         let _ = far.send(requests.refusal(again, "org.bluez.Error.AlreadyExists", "Already Exists"))?
         pump(mut p, mut r, now + REFRESH)
@@ -151,30 +137,28 @@ test "keeps trying, and says why it fails once" {
         let far = f.1
         let p = Provider.new()
         let now: u64 = 100 * sys.SEC
-        let unknown = Wanted { address: "99:99:99:99:99:99", level: 5 }
-        p.sync(.Some(unknown.clone()), now, mut r)
-        p.sync(.Some(unknown.clone()), now + RETRY, mut r) // still waiting for the first answer
-        list(mut far)?
-        pump(mut p, mut r, now)
-        p.sync(.Some(unknown.clone()), now + 1, mut r) // too soon
-        p.sync(.Some(unknown.clone()), now + RETRY, mut r)
-        list(mut far)?
-        pump(mut p, mut r, now)
-        assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: could not show the AirPods' battery to the system: the AirPods are not known to BlueZ\n"
+        let old = Wanted { device: "/org/bluez/hci1/dev_1", level: 5 }
+        for at in [now, now + RETRY] {
+            p.sync(.Some(old.clone()), at, mut r)
+            p.sync(.Some(old.clone()), at + 1, mut r) // still waiting for the answer, then too soon
+            let _ = far.send(requests.refusal(requests.received(mut far)?, "org.bluez.Error.Failed", "no"))?
+            pump(mut p, mut r, at)
+            p.sync(.Some(old.clone()), at + 1, mut r)
+        }
+        assert std.sys.Stdio.Capture.stderr_text()? == "autopodsd: could not show the AirPods' battery to the system: no
+"
 
         // Other AirPods don't wait.
-        p.sync(.Some(Wanted { address: PODS, level: 5 }), now + RETRY + 1, mut r)
-        list(mut far)?
-        pump(mut p, mut r, now)
+        p.sync(.Some(Wanted { device: DEVICE, level: 5 }), now + RETRY + 1, mut r)
+        assert requests.received(mut far)?.member == "UnregisterBatteryProvider"
         let register = requests.received(mut far)?
-        assert register.member == "RegisterBatteryProvider"
+        assert register.member == "RegisterBatteryProvider" && register.path == "/org/bluez/hci0"
         // The bus goes away: start over after a while.
         far.close()
         pump(mut p, mut r, now)
-        assert p.current is .None
-        assert p.next_deadline(now + 90 * sys.SEC) == now + RETRY
+        assert !p.asking && p.next_deadline(now + 90 * sys.SEC) == now + RETRY
     }
 }
 
-/// The level the provider was last asked to show.
-pub fn Provider.level(p: Provider) -> Option<u8> { if p.tried is .Some(w) { .Some(w.level) } else { .None } }
+/// The level the provider shows.
+pub fn Provider.level(p: Provider) -> Option<u8> { if p.current is .Some(shown) { .Some(shown.level) } else { .None } }

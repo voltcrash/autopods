@@ -10,15 +10,12 @@ pub enum Purpose {
     /// Looking for paired AirPods to connect.
     ConnectObjects,
     Connect { device: proto.Device },
-    /// Looking for the AirPods to disconnect.
-    ReleaseObjects { address: str },
+    /// Disconnecting them.
     Release,
     AliasObjects,
     AliasSet,
-    BatteryObjects,
     BatteryRegister,
     MicObjects,
-    ScanObjects,
     ScanFilter,
     ScanStart,
 }
@@ -50,11 +47,15 @@ struct Waiting {
 
 pub struct Requests {
     pub bus: bus.Bus,
+    /// Which signals to get, as D-Bus match rules.
+    rules: Vec<str>,
     waiting: Vec<Waiting>,
     events: Vec<Event>,
 }
 
-pub fn Requests.new() -> Requests { Requests { bus: bus.Bus.closed(), waiting: [], events: [] } }
+pub fn Requests.new(rules: [str]) -> Requests {
+    Requests { bus: bus.Bus.closed(), rules: [rule.clone() for rule in rules], waiting: [], events: [] }
+}
 
 fn Requests.fail_answer(mut r: Requests, move purpose: Purpose, text: str) {
     r.events.push(.Answer { answer: Answer { purpose, reply: .None, error: "", text: text.clone() } })
@@ -68,15 +69,25 @@ fn Requests.lose(mut r: Requests, e: std.os.Errno) needs { sys.C } {
 }
 
 /// Connects to the bus if that hasn't happened yet.
-pub fn Requests.open(mut r: Requests) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
-    if !r.bus.is_open() { r.bus = bus.Bus.open()? }
+fn Requests.open(mut r: Requests) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    if r.bus.is_open() { return }
+    r.bus = bus.Bus.open()?
+    errdefer r.bus.close()
+    for rule in r.rules { r.bus.subscribe(rule)? }
+}
+
+/// Gets the signals `rule` describes from now on.
+pub fn Requests.follow(mut r: Requests, rule: str) needs { sys.C } {
+    if r.rules.contains(rule) { return }
+    r.rules.push(rule.clone())
+    if r.bus.is_open() { try { r.bus.subscribe(rule)? } catch { e => r.lose(e) } }
 }
 
 /// Sends `m` and expects an answer within `timeout_ms`.
 pub fn Requests.ask(mut r: Requests, move m: dbus.Message, move purpose: Purpose, timeout_ms: u64) needs { sys.C, std.sys.Clock, std.sys.Env } {
     try { r.open()? } catch {
-        std.os.Errno { code } => {
-            r.fail_answer(purpose, util.strerror(std.os.Errno { code }))
+        e => {
+            r.fail_answer(purpose, util.strerror(e))
             return
         }
     }
@@ -84,9 +95,9 @@ pub fn Requests.ask(mut r: Requests, move m: dbus.Message, move purpose: Purpose
         let serial = r.bus.send(m)?
         r.waiting.push(Waiting { serial, deadline: sys.now() + timeout_ms * sys.MS, purpose })
     } catch {
-        std.os.Errno { code } => {
-            r.fail_answer(purpose, util.strerror(std.os.Errno { code }))
-            r.lose(std.os.Errno { code })
+        e => {
+            r.fail_answer(purpose, util.strerror(e))
+            r.lose(e)
         }
     }
 }
@@ -95,7 +106,7 @@ pub fn Requests.ask(mut r: Requests, move m: dbus.Message, move purpose: Purpose
 pub fn Requests.tell(mut r: Requests, move m: dbus.Message) needs { sys.C } {
     if !r.bus.is_open() { return }
     if m.kind == dbus.CALL { m.flags = dbus.NO_REPLY }
-    try { let _ = r.bus.send(m)? } catch { std.os.Errno { code } => r.lose(std.os.Errno { code }) }
+    try { let _ = r.bus.send(m)? } catch { e => r.lose(e) }
 }
 
 /// Disconnects and forgets everything in flight.
@@ -126,12 +137,12 @@ fn Requests.deliver(mut r: Requests, move m: dbus.Message) {
 /// Reads what the bus has sent and turns it into events.
 pub fn Requests.read(mut r: Requests) needs { sys.C } {
     if !r.bus.is_open() { return }
-    let broken: Option<std.os.Errno> = try { r.bus.fill()?; .None } catch { std.os.Errno { code } => .Some(std.os.Errno { code }) }
+    let broken: Option<std.os.Errno> = try { r.bus.fill()?; .None } catch { e => .Some(e) }
     // Messages that arrived before the connection broke still count.
     loop {
         let next = try { r.bus.next()? } catch {
-            std.os.Errno { code } => {
-                broken = .Some(std.os.Errno { code })
+            e => {
+                broken = .Some(e)
                 .None
             }
         }

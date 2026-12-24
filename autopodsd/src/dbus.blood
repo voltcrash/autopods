@@ -117,7 +117,65 @@ fn type_end(sig: [u8], from: u64) -> u64 fails { std.Malformed } {
     fail bad()
 }
 
-fn read(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails { std.Malformed } {
+/// Moves past `len` bytes.
+fn pass(mut c: Cursor, data: [u8], len: u64) fails { std.Malformed } {
+    if len > data.len() - c.at { fail bad() }
+    c.at += len
+}
+
+/// Moves past the next value without keeping anything of it.
+fn skip(mut c: Cursor, data: [u8], sig: [u8], depth: u64) fails { std.Malformed } {
+    if depth > MAX_DEPTH || c.sig >= sig.len() { fail bad() }
+    let code = sig[c.sig]
+    match code {
+        's' | 'o' => {
+            let len = read_int(mut c, data, 4)?
+            pass(mut c, data, len + 1)?
+        },
+        'g' => {
+            let len = read_int(mut c, data, 1)?
+            pass(mut c, data, len + 1)?
+        },
+        'v' => {
+            let len = read_int(mut c, data, 1)?
+            let from = c.at
+            pass(mut c, data, len + 1)?
+            let at = Cursor { at: c.at, sig: 0 }
+            skip(mut at, data, data[from..from + len], depth + 1)?
+            c.at = at.at
+        },
+        'a' => {
+            let after = type_end(sig, c.sig + 1)?
+            let len = read_int(mut c, data, 4)?
+            align(mut c, data, alignment(sig[c.sig + 1]))?
+            pass(mut c, data, len)?
+            c.sig = after
+            return
+        },
+        // Numbers and structs: too small to be worth a way of their own.
+        _ => {
+            let _ = read(mut c, data, sig, [], depth)?
+            return
+        },
+    }
+    c.sig += 1
+}
+
+fn same_bytes(a: [u8], b: [u8]) -> bool { a == b }
+
+/// Whether the text key at `c` is one of `only`.
+fn is_wanted(c: Cursor, data: [u8], only: [str]) -> bool fails { std.Malformed } {
+    let at = c
+    let len = read_int(mut at, data, 4)?
+    let from = at.at
+    pass(mut at, data, len)?
+    for key in only { if same_bytes(key, data[from..from + len]) { return true } }
+    false
+}
+
+/// The next value. Of dictionaries keyed by text it keeps the entries in `only`, or all if that is
+/// empty.
+fn read(mut c: Cursor, data: [u8], sig: [u8], only: [str], depth: u64) -> Value fails { std.Malformed } {
     if depth > MAX_DEPTH || c.sig >= sig.len() { fail bad() }
     let code = sig[c.sig]
     c.sig += 1
@@ -136,9 +194,10 @@ fn read(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails { std.M
         },
         'v' => {
             let len = read_int(mut c, data, 1)?
-            let inner = read_text(mut c, data, len)?
+            let from = c.at
+            pass(mut c, data, len + 1)?
             let at = Cursor { at: c.at, sig: 0 }
-            let value = read(mut at, data, inner, depth + 1)?
+            let value = read(mut at, data, data[from..from + len], only, depth + 1)?
             c.at = at.at
             value
         },
@@ -148,17 +207,17 @@ fn read(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails { std.M
             loop {
                 if c.sig >= sig.len() { fail bad() }
                 if sig[c.sig] == ')' { break }
-                items.push(read(mut c, data, sig, depth + 1)?)
+                items.push(read(mut c, data, sig, only, depth + 1)?)
             }
             c.sig += 1
             .List { items }
         },
-        'a' => read_array(mut c, data, sig, depth)?,
+        'a' => read_array(mut c, data, sig, only, depth)?,
         _ => fail bad(),
     }
 }
 
-fn read_array(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails { std.Malformed } {
+fn read_array(mut c: Cursor, data: [u8], sig: [u8], only: [str], depth: u64) -> Value fails { std.Malformed } {
     let after = type_end(sig, c.sig)?
     let element = sig[c.sig]
     let len = read_int(mut c, data, 4)?
@@ -176,9 +235,14 @@ fn read_array(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails {
             while c.at < end {
                 align(mut c, data, 8)?
                 let item = Cursor { at: c.at, sig: c.sig + 1 }
-                let key = read(mut item, data, sig, depth + 1)?
-                let value = read(mut item, data, sig, depth + 1)?
-                entries.push(Entry { key, value })
+                if !only.is_empty() && sig[item.sig] == 's' && !is_wanted(item, data, only)? {
+                    skip(mut item, data, sig, depth + 1)?
+                    skip(mut item, data, sig, depth + 1)?
+                } else {
+                    let key = read(mut item, data, sig, only, depth + 1)?
+                    let value = read(mut item, data, sig, only, depth + 1)?
+                    entries.push(Entry { key, value })
+                }
                 c.at = item.at
             }
             .Map { entries }
@@ -187,7 +251,7 @@ fn read_array(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails {
             let items: Vec<Value> = []
             while c.at < end {
                 let item = c
-                items.push(read(mut item, data, sig, depth + 1)?)
+                items.push(read(mut item, data, sig, only, depth + 1)?)
                 c.at = item.at
             }
             .List { items }
@@ -198,11 +262,11 @@ fn read_array(mut c: Cursor, data: [u8], sig: [u8], depth: u64) -> Value fails {
     out
 }
 
-/// The values `sig` describes at the start of `data`.
-pub fn decode(data: [u8], sig: str) -> Vec<Value> fails { std.Malformed } {
+/// The values `sig` describes at the start of `data`. `only` as in `read`.
+fn decode(data: [u8], sig: str, only: [str]) -> Vec<Value> fails { std.Malformed } {
     let c = Cursor { at: 0, sig: 0 }
     let out: Vec<Value> = []
-    while c.sig < sig.len() { out.push(read(mut c, data, sig, 0)?) }
+    while c.sig < sig.len() { out.push(read(mut c, data, sig, only, 0)?) }
     out
 }
 
@@ -288,6 +352,10 @@ pub const SIGNAL: u8 = 4
 
 pub const NO_REPLY: u8 = 1
 
+/// The interfaces that every service shares.
+pub const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+pub const OBJECT_MANAGER: str = "org.freedesktop.DBus.ObjectManager"
+
 /// One message. Header fields that don't apply are empty.
 pub struct Message {
     pub kind: u8,
@@ -305,16 +373,6 @@ pub struct Message {
     pub body: Vec<u8> = [],
 }
 
-pub fn Message.call(destination: str, path: str, interface: str, member: str) -> Message {
-    Message {
-        kind: CALL,
-        path: path.clone(),
-        interface: interface.clone(),
-        member: member.clone(),
-        destination: destination.clone(),
-    }
-}
-
 /// The same message carrying `body`, whose type is `signature`.
 pub fn Message.with(move m: Message, signature: str, move body: Encoder) -> Message {
     m.signature = signature.clone()
@@ -322,7 +380,11 @@ pub fn Message.with(move m: Message, signature: str, move body: Encoder) -> Mess
     m
 }
 
-pub fn Message.args(m: Message) -> Vec<Value> fails { std.Malformed } { decode(m.body, m.signature)? }
+pub fn Message.args(m: Message) -> Vec<Value> fails { std.Malformed } { decode(m.body, m.signature, [])? }
+
+/// The arguments, without the dictionary entries whose text key isn't in `keys`. BlueZ says a lot more
+/// about every device around than anyone here reads.
+pub fn Message.args_with(m: Message, keys: [str]) -> Vec<Value> fails { std.Malformed } { decode(m.body, m.signature, keys)? }
 
 /// Why a call failed, from its error reply: the message, or the error's name.
 pub fn Message.error_text(m: Message) -> str {
@@ -371,9 +433,7 @@ pub fn Message.encode(m: Message) -> std.bytes.Bytes {
 /// The longest message the D-Bus specification allows.
 const MAX_MESSAGE: u64 = 128 * 1024 * 1024
 
-fn u32_at(data: [u8], at: u64) -> u64 {
-    data[at].to_u64() | (data[at + 1].to_u64() << 8) | (data[at + 2].to_u64() << 16) | (data[at + 3].to_u64() << 24)
-}
+fn u32_at(data: [u8], at: u64) -> u64 { std.bytes.load_u32_le(data, at).to_u64() }
 
 /// The length of the message at the start of `data`, or nothing until enough of it has arrived.
 fn message_len(data: [u8]) -> Option<u64> fails { std.Malformed } {
@@ -391,7 +451,7 @@ fn parse(data: [u8]) -> Message fails { std.Malformed } {
     let body_at = (16 + fields + 7) / 8 * 8
     let m = Message { kind: data[1], flags: data[2], serial: u32_at(data, 8).to_u32(), body: data[body_at..].to_vec() }
     let c = Cursor { at: 12, sig: 0 }
-    let header = read(mut c, data[..16 + fields], "a(yv)", 0)?
+    let header = read(mut c, data[..16 + fields], "a(yv)", [], 0)?
     if header is .List { items } {
         for item in items {
             if item is .List { items: field } {

@@ -63,9 +63,15 @@ fn remote(props: dbus.Value) -> Remote {
     }
 }
 
+/// The interfaces and properties that `objects` reads.
+const READ: [str; 14] = [
+    ADAPTER, DEVICE, TRANSPORT,
+    "Powered", "Modalias", "Address", "Alias", "Name", "Adapter", "Connected", "Paired", "Bonded", "UUIDs", "State",
+]
+
 /// BlueZ's objects out of a `GetManagedObjects` answer, in BlueZ's order.
 pub fn objects(answer: dbus.Message) -> Vec<Object> {
-    let args = answer.args() ?? return []
+    let args = answer.args_with(READ) ?? return []
     if args.is_empty() { return [] }
     let out: Vec<Object> = []
     if args[0] is .Map { entries } {
@@ -94,12 +100,12 @@ fn modalias_product(modalias: str) -> u16 {
 
 /// The AirPods behind a device, or nothing for any other device: they offer the AAP service, or
 /// are an Apple product we know.
-fn airpods(dev: Remote) -> Option<proto.Device> {
+fn airpods(path: str, dev: Remote) -> Option<proto.Device> {
     let product = modalias_product(dev.modalias)
     let known = dev.modalias.contains(APPLE_VENDOR) && settings.known_product(product)
     if dev.address.is_empty() || !(dev.aap || known) { return .None }
     let name = if !dev.alias.is_empty() { dev.alias.clone() } else if !dev.name.is_empty() { dev.name.clone() } else { "AirPods" }
-    .Some(proto.Device { address: dev.address.clone(), name, product })
+    .Some(proto.Device { path: path.clone(), address: dev.address.clone(), name, product })
 }
 
 /// Whether `address` is the preferred one. "" prefers none.
@@ -124,7 +130,7 @@ pub fn pick(objects: Vec<Object>, prefer: str) -> Option<proto.Device> {
     for o in objects {
         let .Some(dev) = o.device else { continue }
         if !dev.connected || !wanted(dev.address, prefer) { continue }
-        if airpods(dev) is .Some(found) { return .Some(found) }
+        if airpods(o.path, dev) is .Some(found) { return .Some(found) }
     }
     .None
 }
@@ -132,8 +138,6 @@ pub fn pick(objects: Vec<Object>, prefer: str) -> Option<proto.Device> {
 /// Paired AirPods that BlueZ can connect.
 @derive(std.Eq)
 pub struct Paired {
-    /// The BlueZ object path, e.g. /org/bluez/hci0/dev_70_11_22_AB_CD_EF.
-    pub path: str,
     pub device: proto.Device,
     pub connected: bool,
 }
@@ -147,7 +151,7 @@ pub fn pick_paired(objects: Vec<Object>, prefer: str) -> Option<Paired> {
             let on = false
             for a in objects { if a.path == dev.adapter && a.powered { on = true } }
             if !on { continue }
-            if airpods(dev) is .Some(device) { return .Some(Paired { path: o.path.clone(), device, connected }) }
+            if airpods(o.path, dev) is .Some(device) { return .Some(Paired { device, connected }) }
         }
     }
     .None
@@ -163,18 +167,6 @@ pub fn device_paths(objects: Vec<Object>, address: str) -> Vec<str> {
     out
 }
 
-/// The AirPods' object. Pairs known to several adapters use the one they're connected on.
-pub fn device_path(objects: Vec<Object>, address: str) -> Option<str> {
-    let known: Option<str> = .None
-    for o in objects {
-        let .Some(dev) = o.device else { continue }
-        if !dev.address.eq_ignore_ascii_case(address) { continue }
-        if dev.connected { return .Some(o.path.clone()) }
-        if known is .None { known = .Some(o.path.clone()) }
-    }
-    known
-}
-
 /// Whether sound flows to the device with this address.
 pub fn sound_flows(objects: Vec<Object>, address: str) -> bool {
     for path in device_paths(objects, address) {
@@ -183,16 +175,52 @@ pub fn sound_flows(objects: Vec<Object>, address: str) -> bool {
     false
 }
 
+/// The paths of the paired AirPods to use, on any adapter.
+pub fn paired_paths(objects: Vec<Object>, prefer: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for o in objects {
+        let .Some(dev) = o.device else { continue }
+        if dev.paired && wanted(dev.address, prefer) && airpods(o.path, dev) is .Some(_) { out.push(o.path.clone()) }
+    }
+    out
+}
+
 /// The adapter a device object belongs to.
 pub fn adapter_of(device: str) -> Option<str> {
     let at = device.rfind("/dev_") ?? return .None
     .Some(device[..at].clone())
 }
 
-/// Asks BlueZ for all its objects.
-pub fn get_objects() -> dbus.Message {
-    dbus.Message.call(NAME, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+/// A call to one of BlueZ's objects.
+pub fn call(path: str, interface: str, member: str) -> dbus.Message {
+    dbus.Message { kind: dbus.CALL, destination: NAME, path: path.clone(), interface: interface.clone(), member: member.clone() }
 }
+
+/// Asks BlueZ for all its objects.
+pub fn get_objects() -> dbus.Message { call("/", dbus.OBJECT_MANAGER, "GetManagedObjects") }
+
+// ── Signals ──────────────────────────────────────────────────────────────────
+
+/// Tells when BlueZ starts or stops.
+pub const RESTARTED: str = "type='signal',sender='org.freedesktop.DBus',member='NameOwnerChanged',arg0='org.bluez'"
+/// Tells when an adapter goes on or off, and more.
+pub const ADAPTER_CHANGED: str = "type='signal',sender='org.bluez',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Adapter1'"
+
+/// The rule that tells when the device at `path` connects, and more. One for all devices would wake
+/// us for every broadcast of every device around while something scans.
+pub fn device_changed(path: str) -> str {
+    "type='signal',sender='org.bluez',path='$path',interface='org.freedesktop.DBus.Properties',member='PropertiesChanged',arg0='org.bluez.Device1'"
+}
+
+/// Whether one of these signals may change which AirPods are connected.
+pub fn is_news(signal: dbus.Message) -> bool {
+    if signal.member == "NameOwnerChanged" { return true }
+    let args = signal.args_with(["Connected", "Paired", "Powered"]) ?? return false
+    if args.len() < 2 { return false }
+    if args[1] is .Map { entries } { !entries.is_empty() } else { false }
+}
+
+// ── Words ────────────────────────────────────────────────────────────────────
 
 /// What to show for a failed `Device1.Connect`.
 pub fn connect_error(detail: str) -> str {

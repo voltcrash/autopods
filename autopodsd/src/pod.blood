@@ -12,10 +12,6 @@ const OBJECT: u32 = 15
 
 fn bad() -> std.Malformed { std.Malformed { at: 0 } }
 
-fn u32_at(data: [u8], at: u64) -> u32 {
-    data[at].to_u32() | (data[at + 1].to_u32() << 8) | (data[at + 2].to_u32() << 16) | (data[at + 3].to_u32() << 24)
-}
-
 // ── Reading ──────────────────────────────────────────────────────────────────
 
 /// Walks the values between two points of a message.
@@ -33,14 +29,14 @@ pub fn Cursor.done(c: Cursor) -> bool { c.at >= c.end }
 /// Steps over the next value, which has to be of type `kind`, and returns its body.
 fn Cursor.body(mut c: Cursor, data: [u8], kind: u32) -> Cursor fails { std.Malformed } {
     if c.end - c.at < 8 { fail bad() }
-    let len = u32_at(data, c.at).to_u64()
-    if u32_at(data, c.at + 4) != kind || len > c.end - c.at - 8 { fail bad() }
+    let len = std.bytes.load_u32_le(data, c.at).to_u64()
+    if std.bytes.load_u32_le(data, c.at + 4) != kind || len > c.end - c.at - 8 { fail bad() }
     let from = c.at + 8
     c.at = std.num.min(c.end, from + (len + 7) / 8 * 8)
     Cursor { at: from, end: from + len }
 }
 
-fn Cursor.kind(c: Cursor, data: [u8]) -> u32 { if c.end - c.at < 8 { 0 } else { u32_at(data, c.at + 4) } }
+fn Cursor.kind(c: Cursor, data: [u8]) -> u32 { if c.end - c.at < 8 { 0 } else { std.bytes.load_u32_le(data, c.at + 4) } }
 
 /// Steps over the next value, whatever it is.
 pub fn Cursor.skip(mut c: Cursor, data: [u8]) fails { std.Malformed } {
@@ -50,21 +46,21 @@ pub fn Cursor.skip(mut c: Cursor, data: [u8]) fails { std.Malformed } {
 pub fn Cursor.int(mut c: Cursor, data: [u8]) -> i32 fails { std.Malformed } {
     let b = c.body(data, INT)?
     if b.end - b.at < 4 { fail bad() }
-    u32_at(data, b.at).to_i32()
+    std.bytes.load_u32_le(data, b.at).to_i32()
 }
 
 /// An index into one of PipeWire's enumerations.
 pub fn Cursor.id(mut c: Cursor, data: [u8]) -> u32 fails { std.Malformed } {
     let b = c.body(data, ID)?
     if b.end - b.at < 4 { fail bad() }
-    u32_at(data, b.at)
+    std.bytes.load_u32_le(data, b.at)
 }
 
 /// The low half of a 64-bit value, which holds every flag the helper looks at.
 pub fn Cursor.long(mut c: Cursor, data: [u8]) -> u32 fails { std.Malformed } {
     let b = c.body(data, LONG)?
     if b.end - b.at < 8 { fail bad() }
-    u32_at(data, b.at)
+    std.bytes.load_u32_le(data, b.at)
 }
 
 /// A string, or nothing where PipeWire has a null.
@@ -93,7 +89,7 @@ pub fn Cursor.open_object(mut c: Cursor, data: [u8]) -> Cursor fails { std.Malfo
 /// The key of an object's next property. Its value comes next.
 pub fn Cursor.property(mut c: Cursor, data: [u8]) -> u32 fails { std.Malformed } {
     if c.end - c.at < 8 { fail bad() }
-    let key = u32_at(data, c.at)
+    let key = std.bytes.load_u32_le(data, c.at)
     c.at += 8 // and its flags
     key
 }
