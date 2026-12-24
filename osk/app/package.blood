@@ -3,9 +3,13 @@ Package {
     name: "osk"
     version: "0.1.0"
     src: "src"
+    entry: "osk.main"
     deps: [Dep { name: "ui", allow_ffi: true }]
     ffi: Ffi {
-        symbols: ["close", "connect", "free", "malloc", "memfd_create", "poll", "recv", "send", "sendmsg", "socket", "write"]
+        symbols: [
+            "close", "connect", "flock", "free", "ftruncate", "getpid", "kill", "malloc", "memfd_create", "open",
+            "poll", "read", "recv", "send", "sendmsg", "socket", "write",
+        ]
     }
     batches: [
         Batch { name: "osk", include: ["app/src/*.blood"], exclude: ["app/src/*_tests.blood"] }

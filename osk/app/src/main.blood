@@ -1,0 +1,106 @@
+/// osk: an on-screen keyboard for Wayland.
+namespace osk
+
+const HELP: str = """
+    osk - an on-screen keyboard for Wayland
+
+      osk [show]     show the keyboard
+      osk hide       hide it
+      osk toggle     show it, or hide it when it is showing
+
+    Settings are in ~/.config/osk/config.toml.
+
+    """
+
+/// Starts the clock for the first fade, before anything has been touched.
+@derive(Copy)
+struct Starter { fade_seconds: i64 }
+
+impl ui.App<view.Msg> for Starter {
+    fn draw(_: Starter, mut _v: ui.View<view.Msg>) {}
+    fn on(mut s: Starter, msg: view.Msg, mut cmds: ui.Cmds<view.Msg>) {
+        if s.fade_seconds > 0 { cmds.after(std.time.seconds(s.fade_seconds), msg) }
+    }
+}
+
+fn place(p: config.Position) -> ui.WaylandOptions {
+    ui.WaylandOptions {
+        keyboard: .None
+        top: if p.top() { .Some(metrics.EDGE) } else { .None }
+        bottom: if p.bottom() { .Some(metrics.EDGE) } else { .None }
+        left: if p.left() { .Some(metrics.EDGE) } else { .None }
+        right: if p.right() { .Some(metrics.EDGE) } else { .None }
+    }
+}
+
+/// Opens the keyboard's window, in the size and place the settings ask for.
+fn open(mut s: view.State) -> Option<ui.Window> needs { std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
+    let w = metrics.width(s.unit)
+    let h = metrics.height(s.rows, s.unit)
+    let window = ui.Window.open_layer(w, h, "osk", .Dark, .FloatingPanel { focus: .NoKey }, place(s.config.position))
+    if !window.is_open() {
+        std.sys.Stdio.eprintln("osk: can't open a window")
+        return .None
+    }
+    if !window.uses_layer_shell() {
+        window.close()
+        std.sys.Stdio.eprintln("osk: this compositor can't float a panel over other windows (it has no layer-shell)")
+        return .None
+    }
+    if window.window_display() is .Some(screen) {
+        let size = std.simd.f32x4.to_array(screen.frame)
+        let unit = metrics.fit(s.rows, s.unit, size[2], size[3])
+        if unit != s.unit {
+            s.unit = unit
+            window.set_logical_size(metrics.width(unit).to_u32(), metrics.height(s.rows, unit).to_u32())
+        }
+    }
+    .Some(window)
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio
+        std.Unsafe, sys.C, ui.WindowHost, ui.WaylandHost
+    } {
+        let args = std.os.args()
+        let command = if args.is_empty() { "show" } else { args[0].clone() }
+        if command != "show" && command != "hide" && command != "toggle" {
+            std.sys.Stdio.eprintln(HELP.trim_end())
+            return if command == "help" || command == "--help" || command == "-h" { 0 } else { 2 }
+        }
+        let running = try { instance.claim()? } catch { std.os.Errno { code } => {
+            std.sys.Stdio.eprintln("osk: can't tell whether osk is running (error $code)")
+            return 1
+        } }
+        if running is .Some(pid) {
+            if command != "show" { instance.stop(pid) }
+            return 0
+        }
+        if command == "hide" { return 0 }
+
+        let settings = config.load()
+        let t = try { typist.Typist.open()? } catch { e => {
+            std.sys.Stdio.eprintln("osk: can't type here: $e")
+            return 1
+        } }
+        let state = view.State {
+            rows: layout.rows(), model: model.Model.new(), typist: move t
+            unit: settings.size.unit(), config: settings
+        }
+        loop {
+            let window = open(mut state) ?? return 2
+            let scene = ui.Scene.new<view.Msg>(metrics.width(state.unit), metrics.height(state.rows, state.unit))
+            let starter = Starter { fade_seconds: state.config.fade_seconds }
+            ui.dispatch(mut scene, mut starter, .Fade(0))
+            scene.invalidate() // The starter drew nothing; draw the keyboard.
+            window.run_with(mut scene, mut state, 16, view.draw) { mut s, move msg, move cmds =>
+                s.update(msg, mut cmds)
+                move cmds
+            }
+            window.close()
+            if !state.reopen { return 0 }
+            state.renew()
+        }
+    }
+}
