@@ -6,8 +6,9 @@
 # pins, copies them here, and leaves out their tests, which need more packages.
 set -eu
 cd "$(dirname -- "$0")"
+# Older versions would be copied along with the pinned one.
+rm -rf pkg ui/.blood/pkgs
 (cd ui && blood pkg fetch)
-rm -rf pkg
 for from in ui/.blood/pkgs/*/; do
     name=$(sed -n 's/^ *name: "\([a-z_.]*\)".*/\1/p' "$from/package.blood" | head -n 1)
     to=pkg/$(printf %s "$name" | tr . /)
