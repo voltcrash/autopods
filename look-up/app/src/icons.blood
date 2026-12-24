@@ -1,0 +1,60 @@
+/// The icons, as strokes on a 24 by 24 grid, after Tabler Icons (MIT, Paweł Kuna).
+///
+/// A path is a list of commands: `M x y` moves, `L x y` draws a line, `Q cx cy x y` a curve, and
+/// `R cx cy r a b` an arc from `a` to `b` degrees.
+namespace icons
+
+pub const BOOK: str = "M 6 4 L 18 4 Q 19 4 19 5 L 19 17 L 7 17 Q 5 17 5 19 L 5 5 Q 5 4 6 4 M 5 19 Q 5 21 7 21 L 19 21 L 19 17 M 9.5 13 L 12 7 L 14.5 13 M 10.4 11 L 13.6 11"
+pub const GEAR: str = "R 12 12 3 0 360 R 12 12 7 0 360 M 12 2.6 L 12 5 M 12 19 L 12 21.4 M 2.6 12 L 5 12 M 19 12 L 21.4 12 M 5.4 5.4 L 7 7 M 17 17 L 18.6 18.6 M 5.4 18.6 L 7 17 M 17 7 L 18.6 5.4"
+pub const OPEN: str = "M 11 7 L 6 7 Q 4 7 4 9 L 4 18 Q 4 20 6 20 L 15 20 Q 17 20 17 18 L 17 13 M 10 14 L 20 4 M 15 4 L 20 4 L 20 9"
+pub const COPY: str = "M 8 10 Q 8 8 10 8 L 18 8 Q 20 8 20 10 L 20 18 Q 20 20 18 20 L 10 20 Q 8 20 8 18 L 8 10 M 16 8 L 16 6 Q 16 4 14 4 L 6 4 Q 4 4 4 6 L 4 14 Q 4 16 6 16 L 8 16"
+pub const CALENDAR: str = "M 4 7 Q 4 5 6 5 L 18 5 Q 20 5 20 7 L 20 19 Q 20 21 18 21 L 6 21 Q 4 21 4 19 L 4 7 M 16 3 L 16 7 M 8 3 L 8 7 M 4 11 L 20 11 M 12 14 L 12 18 M 10 16 L 14 16"
+pub const PHONE: str = "M 5 4 L 9 4 L 11 9 L 8.5 10.5 Q 10.2 13.8 13.5 15.5 L 15 13 L 20 15 L 20 19 Q 20 21 18 21 Q 4.6 19.4 3 6 Q 3 4 5 4"
+pub const MESSAGE: str = "M 4 21 L 4 8 Q 4 5 7 5 L 17 5 Q 20 5 20 8 L 20 14 Q 20 17 17 17 L 8 17 L 4 21"
+pub const MAIL: str = "M 3 7 Q 3 5 5 5 L 19 5 Q 21 5 21 7 L 21 17 Q 21 19 19 19 L 5 19 Q 3 19 3 17 L 3 7 M 3 7 L 12 13 L 21 7"
+pub const PIN: str = "R 12 11 3 0 360 M 17.7 16.7 L 13.4 20.9 Q 12 22 10.6 20.9 L 6.3 16.7 R 12 11 8 135 405"
+pub const PLANE: str = "M 16 10 L 20 10 Q 22 10 22 12 Q 22 14 20 14 L 16 14 L 12 21 L 9 21 L 11 14 L 7 14 L 5 16 L 2 16 L 4 12 L 2 8 L 5 8 L 7 10 L 11 10 L 9 3 L 12 3 L 16 10"
+pub const PARCEL: str = "M 12 3 L 20 7.5 L 20 16.5 L 12 21 L 4 16.5 L 4 7.5 L 12 3 M 12 12 L 20 7.5 M 12 12 L 12 21 M 12 12 L 4 7.5 M 16 5.25 L 8 9.75"
+pub const LINK: str = "M 9 15 L 15 9 M 11 6 L 11.5 5.5 R 15 9 4.95 -135 45 M 18.5 12.5 L 18 13 M 13 18 L 12.6 18.5 R 9 15 4.95 45 225 M 5.5 11.5 L 6 11"
+pub const SEARCH: str = "R 10 10 7 0 360 M 21 21 L 15 15"
+pub const BACK: str = "M 15 6 L 9 12 L 15 18"
+pub const CHECK: str = "M 5 12 L 10 17 L 20 7"
+
+/// The path as numbers: each command's letter, then its numbers. Empty when it can't be read.
+fn parse(path: str) -> Vec<f32> {
+    let out: Vec<f32> = []
+    for word in path.split(" ") {
+        let first = word.byte(0)
+        if first >= 'A' && first <= 'Z' { out.push(first.to_f32()) }
+        else { out.push(std.num.parse_f32(word) ?? return []) }
+    }
+    out
+}
+
+fn arguments(command: u8) -> u64 { match command { 'M' | 'L' => 2, 'Q' => 4, 'R' => 5, _ => 0 } }
+
+fn point(n: Vec<f32>, i: u64, k: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(n[i] * k, n[i + 1] * k) }
+
+/// Draws `path` in a square `size` points wide.
+pub fn draw(mut c: ui.canvas.Ctx, path: str, size: f32, ink: ui.Color) {
+    let n = parse(path)
+    let k = size / 24.0
+    let pen = ui.canvas.StrokeStyle { width: 1.7 * k, ink }
+    let at = ui.canvas.Pt.new(0.0, 0.0)
+    let i: u64 = 0
+    while i < n.len() {
+        let command = n[i].to_u8()
+        let count = arguments(command)
+        if count == 0 || i + count >= n.len() { return }
+        match command {
+            'M' => at = point(n, i + 1, k)
+            'L' => { let to = point(n, i + 1, k); c.line(at, to, pen); at = to }
+            'Q' => { let to = point(n, i + 3, k); c.quad_bezier(at, point(n, i + 1, k), to, pen); at = to }
+            _ => {
+                let turn: f32 = 0.017453292
+                c.arc(point(n, i + 1, k), n[i + 3] * k, n[i + 4] * turn, n[i + 5] * turn, pen)
+            }
+        }
+        i += count + 1
+    }
+}
