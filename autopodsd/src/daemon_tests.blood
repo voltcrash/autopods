@@ -772,6 +772,30 @@ test "only AirPods that were away turn up" {
     }
 }
 
+test "sleep counts as silence" {
+    provide { Bench } {
+        let s = watching(true)?
+        s.d.away = false
+        s.d.quiet_since = sys.now()
+        s.d.clock_gap -= 3600
+        s.hear(free_pods(), 0)
+        assert s.d.connecting
+        s.d.connecting = false
+        s.end()?
+        // A connection that broke in its sleep is noticed only after waking up.
+        let c = stage(audio.Graph.new())?
+        c.d.work()
+        assert !c.d.away
+        c.d.clock_gap -= 3600
+        c.d.work()
+        assert c.d.away
+        c.d.waking_until = 0
+        c.d.work()
+        assert !c.d.away
+        c.end()?
+    }
+}
+
 test "a client gets one answer to one line" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?

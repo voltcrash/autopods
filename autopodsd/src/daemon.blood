@@ -34,6 +34,7 @@ const QUIET_RELEASED: u64 = 60 * sys.SEC
 const ARRIVAL_TRIES: u64 = 3
 const ARRIVAL: u64 = 30 * sys.SEC
 const ARRIVAL_RETRY: u64 = sys.SEC
+const WAKING: u64 = 30 * sys.SEC
 /// The shortest wait of the loop, so nothing can make it spin.
 const MIN_WAIT_MS: u64 = 10
 const BLUEZ_TIMEOUT_MS: u64 = 5000
@@ -106,6 +107,10 @@ pub struct Daemon {
     arrival_ends: u64,
     tries: u64,
     next_try: u64,
+    /// How far the wall clock is ahead of ours, which stands still while the computer sleeps.
+    clock_gap: i64,
+    /// The computer just woke up, until then: a connection that breaks now broke in its sleep.
+    waking_until: u64,
     /// How they are used elsewhere, while someone asks.
     nearby: Option<Nearby>,
     aliases: alias.Aliases,
@@ -168,6 +173,8 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         arrival_ends: 0,
         tries: 0,
         next_try: 0,
+        clock_gap: wall() - (now / sys.SEC).to_i64(),
+        waking_until: 0,
         nearby: .None,
         aliases: alias.Aliases.new(),
         battery: provider.Provider.new(),
@@ -461,8 +468,14 @@ fn Daemon.joinable(d: Daemon, p: ble.Presence) -> bool {
 /// connect to a computer by themselves.
 fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let now = sys.now()
+    let gap = wall() - (now / sys.SEC).to_i64()
+    if gap >= d.clock_gap + (QUIET / sys.SEC).to_i64() {
+        d.away = true
+        d.waking_until = now + WAKING
+    }
+    d.clock_gap = gap
     if d.session.connected() {
-        d.away = false
+        d.away = now < d.waking_until
         d.released = false
         d.tries = 0
         d.quiet_since = now
