@@ -5,17 +5,19 @@
 namespace typist
 
 /// US ANSI, on the usual evdev keycodes. The compositor and the apps have these files; every
-/// xkeyboard-config install does.
+/// xkeyboard-config install does. The name tells osk its own keys from real ones; see
+/// ui/modifiers.patch.
 const KEYMAP: str = """
     xkb_keymap {
       xkb_keycodes { include "evdev+aliases(qwerty)" };
       xkb_types { include "complete" };
       xkb_compatibility { include "complete" };
-      xkb_symbols { include "pc+us+inet(evdev)" };
+      xkb_symbols "osk" { include "pc+us+inet(evdev)" };
     };
     """
 
 pub const SHIFT: u32 = 1
+pub const CAPS: u32 = 2
 pub const CONTROL: u32 = 4
 pub const ALT: u32 = 8
 pub const SUPER: u32 = 64
