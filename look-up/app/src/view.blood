@@ -120,13 +120,17 @@ struct Seen {
     inside: bool
 }
 
-/// Takes a picture around the pointer. Nothing when the window has to move to another screen first.
-fn State.see(mut s: State) -> Option<Seen> needs { System, ui.WindowHost } fails { wire.Problem } {
+/// Takes a picture around the pointer. Nothing when the window has to go away first, or to
+/// another screen.
+fn State.see(mut s: State, mut cmds: ui.Cmds<Msg>) -> Option<Seen> needs { System, ui.WindowHost } fails { wire.Problem } {
     let screens = screen.Screens.open()?
     defer screens.close()
     let spot = screens.pointer()?
     if spot.output != s.output {
         s.output = spot.output
+        s.pending.push("look")
+        s.reopen = true
+        cmds.quit()
         return .None
     }
     s.wide = spot.wide
@@ -135,6 +139,11 @@ fn State.see(mut s: State) -> Option<Seen> needs { System, ui.WindowHost } fails
     if s.phase != .Hidden && !inside {
         s.vanish()
         std.sys.Clock.sleep(std.time.millis(CLEAR_MS))
+        // The library has to go around once in between, or it shows nothing new afterwards. An order
+        // brings it back at once, unlike a timer, which it leaves waiting while the window is hidden.
+        s.pending.push("look")
+        let _ = instance.nudge() ?? ()
+        return .None
     }
     .Some(Seen { spot, picture: screens.picture(spot, READ_WIDE, READ_TALL)?, inside })
 }
@@ -143,7 +152,7 @@ fn State.see(mut s: State) -> Option<Seen> needs { System, ui.WindowHost } fails
 fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     s.config = config.load()
     let asked = ask_dark(s.config)
-    let seen = try { s.see()? } catch { p => {
+    let seen = try { s.see(mut cmds)? } catch { p => {
         log("can't see the screen. ${why(p)}")
         s.learn_dark(asked)
         s.tell("Can’t see the screen", "${why(p)}.", .None, mut cmds)
@@ -153,9 +162,6 @@ fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHos
         .Some(v) => move v
         .None => {
             if asked is .Some(j) { j.stop() }
-            s.pending.push("look")
-            s.reopen = true
-            cmds.quit()
             return
         }
     }
@@ -250,7 +256,7 @@ fn State.has_tabs(s: State) -> bool {
     s.shown.paging == .Card && s.online.article is .Some(_) && !s.shown.target.entries.is_empty()
 }
 
-fn State.height(s: State) -> f32 { s.card.page.y + (if s.has_tabs() { BAR + BAR_EDGE } else { 0.0 }) }
+fn State.height(s: State) -> f32 { s.card.page.y + (if s.has_tabs() { BAR + BAR_EDGE } else { 5.0 }) }
 
 /// Uploads a picture that has arrived, and says how large it is.
 fn State.upload(s: State, p: image.Image) -> Option<cards.Picture> needs { ui.WindowHost } {
@@ -321,8 +327,10 @@ fn State.check(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHo
 // ── Coming and going ────────────────────────────────────────────────────────
 
 fn State.appear(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
+    let is_hidden = s.phase == .Hidden
     s.phase = .Shown
-    if ui.WindowHost.set_visible(s.host, 1) == 0 { cmds.quit() }
+    // Without its screen a window can't show, and another one may.
+    if is_hidden && ui.WindowHost.set_visible(s.host, 1) == 0 { cmds.quit() }
 }
 
 fn State.dismiss(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
