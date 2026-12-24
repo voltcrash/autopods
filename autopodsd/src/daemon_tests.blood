@@ -669,7 +669,7 @@ test "locate tells what the AirPods do elsewhere" {
         assert s.ask("locate") == "{\"ok\":true}"
         s.d.work()
         assert s.d.scanner.want == Option.Some(scan.Target { keys: ble.KEYS, adapter: "/org/bluez/hci0" })
-        assert s.d.deadline() <= sys.now() + LOCATE_S * sys.SEC
+        assert s.d.deadline(sys.now()) <= sys.now() + LOCATE_S * sys.SEC
         s.d.scanner.heard = .Some(scan.Heard { presence: ble.Presence { usage: .Music, worn: true, hosts: 1 }, at: sys.now() })
         s.d.work()
         assert shown("nearby.use")? == "\"music\"" && shown("nearby.worn")? == "true"
@@ -725,6 +725,7 @@ test "opening the case connects the AirPods" {
         assert s.d.step != .Connecting && s.d.arrival.tries == arrival.TRIES - 1 && s.d.connect_error.is_empty()
         s.hear(arrival.free(), 0)
         assert s.d.step != .Connecting // not at once
+        assert s.d.deadline(sys.now()) <= s.d.arrival.next_try // but as soon as it is time
         for left in [1u64, 0u64] {
             s.d.arrival.next_try = 0
             s.hear(arrival.free(), 0)

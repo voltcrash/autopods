@@ -490,8 +490,8 @@ fn Daemon.work(mut d: Daemon) needs { System } {
     if sys.C.getppid() == 1 { d.running = false }
 }
 
-/// When there is next something to do.
-fn Daemon.deadline(d: Daemon) -> u64 {
+/// When there is next something to do, after `work` at `now`.
+fn Daemon.deadline(d: Daemon, now: u64) -> u64 {
     let at = d.last_emit + HEARTBEAT
     if d.session.connected() {
         at = std.num.min(at, std.num.min(d.next_audio, d.probe_due()))
@@ -499,6 +499,7 @@ fn Daemon.deadline(d: Daemon) -> u64 {
     } else {
         if d.step == .Idle { at = std.num.min(at, d.next_discover) }
         if d.locate_until != 0 { at = std.num.min(at, d.locate_until) }
+        at = d.arrival.next_deadline(now, at)
     }
     at = d.mic.next_deadline(at)
     at = d.pipewire.next_deadline(at)
@@ -509,9 +510,10 @@ fn Daemon.deadline(d: Daemon) -> u64 {
 
 /// One pass of the loop: due work, then a wait for something to happen or the next deadline.
 fn Daemon.step(mut d: Daemon) needs { System } {
+    let began = sys.now()
     d.work()
     if !d.running { return }
-    let deadline = d.deadline()
+    let deadline = d.deadline(began)
     let now = sys.now()
     let ms = if deadline <= now { 0 } else { (deadline - now) / sys.MS + 1 }
     let watched = [d.signals, d.pipewire.fd, d.socket.fd, d.session.fd, d.bluez.bus.fd, d.scanner.requests.bus.fd, d.mic.dictation.fd]
