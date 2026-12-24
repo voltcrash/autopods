@@ -1,0 +1,121 @@
+name: look-up
+
+on:
+  # Branches of this repo build on push (their PRs show those checks); pull
+  # requests only build here when they come from a fork.
+  push:
+    paths: ["look-up/**", "osk/setup.sh", "osk/cc.sh", "osk/ui/**", ".github/workflows/look-up.yml"]
+  pull_request:
+    paths: ["look-up/**", "osk/setup.sh", "osk/cc.sh", "osk/ui/**", ".github/workflows/look-up.yml"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Blood is pre-alpha and changes between releases: move this and the two
+  # checksums below together.
+  BLOOD: 0.0.22
+  # Draws the window. Its checksums are below too.
+  WGPU: 29.0.1.1
+
+jobs:
+  build:
+    name: look-up (${{ matrix.arch }})
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name != github.repository
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x86_64
+            runner: ubuntu-24.04
+            blood: linux-x86_64
+            sha256: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
+            wgpu_sha256: 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a
+          - arch: aarch64
+            runner: ubuntu-24.04-arm
+            blood: linux-arm64
+            sha256: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468
+            wgpu_sha256: 015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a
+    runs-on: ${{ matrix.runner }}
+    defaults:
+      run:
+        working-directory: look-up
+    steps:
+      - name: Check out
+        # This repository uses SHA-256 object ids, which actions/checkout
+        # can't fetch: it starts from a SHA-1 repository.
+        working-directory: .
+        run: |
+          git init -q --object-format=sha256 .
+          git fetch -q --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$GITHUB_SHA"
+          git checkout -q FETCH_HEAD
+          git log -1 --format='%H %s'
+
+      - name: Install Clang and the window libraries
+        working-directory: .
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 \
+            libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev
+          echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
+
+      - name: Install Blood
+        working-directory: .
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/blood.tar.gz" \
+            "https://github.com/anomalyco/blood/releases/download/v$BLOOD/blood-$BLOOD-${{ matrix.blood }}.tar.gz"
+          echo "${{ matrix.sha256 }}  $RUNNER_TEMP/blood.tar.gz" | sha256sum -c
+          mkdir "$RUNNER_TEMP/blood"
+          tar -xzf "$RUNNER_TEMP/blood.tar.gz" -C "$RUNNER_TEMP/blood"
+          echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
+          "$RUNNER_TEMP/blood/blood" --version
+
+      - name: Install wgpu-native
+        working-directory: .
+        run: |
+          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wgpu.zip" \
+            "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-${{ matrix.arch }}-release.zip"
+          echo "${{ matrix.wgpu_sha256 }}  $RUNNER_TEMP/wgpu.zip" | sha256sum -c
+          mkdir -p "$HOME/.local"
+          unzip -q "$RUNNER_TEMP/wgpu.zip" -d "$HOME/.local/wgpu-native"
+
+      - name: Fetch the libraries
+        run: ./setup.sh
+
+      - name: Check
+        run: blood check app/src
+
+      - name: Lint
+        run: blood lint app/src
+
+      - name: Test
+        run: BLOOD_CC="$PWD/../osk/cc.sh" blood test app/src
+
+      - name: Release build
+        run: |
+          ./build.sh
+          ./look-up help
+          ls -l look-up
+          echo "glibc symbols needed:"
+          objdump -T look-up | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
+          ldd look-up
+          cp "$HOME/.local/wgpu-native/lib/libwgpu_native.so" .
+
+      - name: Build the dictionary
+        run: |
+          python3 dictionary/build.py
+          test "$(wc -l < dictionary.txt)" -gt 150000
+          LC_ALL=C sort -c dictionary.txt
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: look-up-${{ matrix.arch }}
+          path: |
+            look-up/look-up
+            look-up/libwgpu_native.so
+            look-up/dictionary.txt
+            look-up/dictionary/NOTICE.txt
+            look-up/install.sh
+            look-up/README.md
+          if-no-files-found: error

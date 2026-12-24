@@ -1,0 +1,21 @@
+namespace calendar
+
+const DAY: std.time.Date = std.time.Date { year: 2027, month: 3, day: 31 }
+
+fn has(m: dates.Moment, wanted: str) -> bool { scan.index(event(m, "Lunch, with Sam", std.time.Timestamp { ns: 0 }), "$wanted\r\n") is .Some(_) }
+
+test "an event with a time takes an hour" {
+    let m = dates.Moment { date: DAY, start: .Some(930) }
+    assert has(m, "DTSTART:20270331T153000") && has(m, "DTEND:20270331T163000")
+    assert has(m, "SUMMARY:Lunch\\, with Sam")
+}
+
+test "an event may go past midnight" {
+    assert has(dates.Moment { date: DAY, start: .Some(1410) }, "DTEND:20270401T003000")
+    assert has(dates.Moment { date: DAY, start: .Some(1320), end: .Some(60) }, "DTEND:20270401T010000")
+}
+
+test "a day without a time is a whole day" {
+    let m = dates.Moment { date: DAY }
+    assert has(m, "DTSTART;VALUE=DATE:20270331") && has(m, "DTEND;VALUE=DATE:20270401")
+}

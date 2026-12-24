@@ -1,0 +1,63 @@
+/// The text that is selected, wherever it is. An app that isn't in use may read it through the
+/// data control protocol, as clipboard managers do.
+namespace selection
+
+/// Longer selections aren't something to look up.
+const LIMIT: u64 = 4096
+const WAIT_MS: i32 = 300
+/// What text may be called, the best first.
+const TEXT_TYPES: [str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT"]
+
+struct Offer { id: u32, types: Vec<str> }
+
+/// The selected text, or nothing when there is none or the compositor doesn't tell.
+pub fn read() -> Option<str> needs { sys.C, std.Unsafe, std.sys.Env } {
+    let w = wire.Wire.open() ?? return .None
+    defer w.close()
+    ask(mut w) ?? .None
+}
+
+fn ask(mut w: wire.Wire) -> Option<str> needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let manager = w.bind_first("ext_data_control_manager_v1") ?? w.bind_first("zwlr_data_control_manager_v1", 2)?
+    let seat = w.bind_first("wl_seat")?
+    let device = w.id()
+    w.send(manager, 1, [device, seat])?
+    let done = w.id()
+    w.send(1, 0, [done])?
+    let offers: Vec<Offer> = []
+    let chosen: u32 = 0
+    loop {
+        while w.next()? is .Some(e) {
+            if e.sender == done {
+                for o in offers { if o.id == chosen { return receive(w, o)? } }
+                return .None
+            }
+            if e.sender == device && e.opcode == 0 { offers.push(Offer { id: e.word(0), types: [] }) }
+            if e.sender == device && e.opcode == 3 { chosen = e.word(0) }
+            for o in mut offers {
+                if o.id == e.sender && e.opcode == 0 && wire.text_at(e.body.view_of(), 0) is .Some(kind) { o.types.push(kind) }
+            }
+        }
+        w.wait(1000)?
+    }
+}
+
+fn receive(w: wire.Wire, o: Offer) -> Option<str> needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    for wanted in TEXT_TYPES {
+        for kind in o.types {
+            if kind != wanted { continue }
+            let (from, to) = try { sys.pipe()? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+            defer sys.close_fd(from)
+            let body = std.bytes.Bytes.new()
+            wire.push_text(mut body, kind)
+            {
+                // With our end open it would never end.
+                defer sys.close_fd(to)
+                w.send_file(o.id, 0, body.view_of(), to)?
+            }
+            let bytes = try { sys.read_to_end(from, LIMIT, WAIT_MS)? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+            return .Some(std.text.from_utf8_lossy(bytes.view_of()))
+        }
+    }
+    .None
+}

@@ -1,0 +1,113 @@
+/// Reads the text in a picture of the screen, with Tesseract. Hardly any app tells others what it
+/// shows, and none have to for this.
+namespace ocr
+
+/// A word on the screen, in points.
+pub struct Word {
+    pub text: str
+    pub x: f32
+    pub y: f32
+    pub w: f32
+    pub h: f32
+    /// Words on the same line have the same number.
+    pub line: u64
+}
+
+@derive(Eq, Show)
+pub enum Problem {
+    /// Tesseract isn't installed.
+    Missing
+    /// It is, but without the language.
+    Language(str)
+    Failed
+}
+
+const LIMIT_MS: u64 = 5000
+/// Letters come out best about this many pixels per point.
+const WANTED_SCALE: f32 = 1.4
+
+/// Whether most of the picture around the pointer is dark, so that the text on it is light.
+fn is_dark(p: screen.Picture, px: f32, py: f32) -> bool {
+    let sum: u64 = 0
+    let count: u64 = 0
+    let across = 60.0 * p.scale
+    let down = 12.0 * p.scale
+    let cx = (px - p.x) * p.scale
+    let cy = (py - p.y) * p.scale
+    let y = std.num.max(0.0, cy - down).to_u64()
+    while y < p.h && y.to_f32() < cy + down {
+        let x = std.num.max(0.0, cx - across).to_u64()
+        while x < p.w && x.to_f32() < cx + across {
+            sum += p.light[y * p.w + x].to_u64()
+            count += 1
+            x += 2
+        }
+        y += 2
+    }
+    count > 0 && sum / count < 128
+}
+
+/// The picture as a PGM file with dark text on a light ground, `grow` times as large.
+fn file(p: screen.Picture, dark: bool, grow: u64) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.with_capacity(p.w * p.h * grow * grow + 32)
+    out.push_str("P5 ${p.w * grow} ${p.h * grow} 255\n")
+    for y in 0..p.h * grow {
+        for x in 0..p.w * grow {
+            let light = if grow == 1 { p.light[y * p.w + x] } else { between(p, x, y, grow) }
+            out.push_byte(if dark { 255 - light } else { light })
+        }
+    }
+    out
+}
+
+/// The brightness at a place in the enlarged picture, from the four pixels around it.
+fn between(p: screen.Picture, x: u64, y: u64, grow: u64) -> u8 {
+    let (x0, y0) = (x / grow, y / grow)
+    let x1 = std.num.min(x0 + 1, p.w - 1)
+    let y1 = std.num.min(y0 + 1, p.h - 1)
+    let (right, down) = (x % grow, y % grow)
+    let top = p.light[y0 * p.w + x0].to_u64() * (grow - right) + p.light[y0 * p.w + x1].to_u64() * right
+    let bottom = p.light[y1 * p.w + x0].to_u64() * (grow - right) + p.light[y1 * p.w + x1].to_u64() * right
+    ((top * (grow - down) + bottom * down) / (grow * grow)).to_u8()
+}
+
+/// The words in Tesseract's table. `scale` is how many of its pixels a point has.
+fn words(table: str, x: f32, y: f32, scale: f32) -> Vec<Word> {
+    let out: Vec<Word> = []
+    for row in table.split("\n") {
+        // level, page, block, paragraph, line, word, left, top, width, height, confidence, text
+        let c: Vec<str> = [part.clone() for part in row.split("\t")]
+        if c.len() < 12 || c[0] != "5" || c[11].trim().is_empty() { continue }
+        let at: Vec<f32> = [std.num.parse_f32(c[i]) ?? 0.0 for i in 6..10u64]
+        let line = (std.num.parse_u64(c[2]) ?? 0) * 1_000_000 + (std.num.parse_u64(c[3]) ?? 0) * 1000 + (std.num.parse_u64(c[4]) ?? 0)
+        out.push(Word { text: c[11].trim(), x: x + at[0] / scale, y: y + at[1] / scale, w: at[2] / scale, h: at[3] / scale, line })
+    }
+    out
+}
+
+/// Why Tesseract didn't work.
+fn diagnose(language: str) -> Problem needs { sys.C, std.sys.Clock } {
+    let command: Vec<str> = ["tesseract", "--list-langs"]
+    let list = job.start(command, []) ?? return .Failed
+    let said = list.finish(LIMIT_MS) ?? return .Missing
+    let known: str = std.text.from_utf8_lossy(said.view_of())
+    for wanted in language.split("+") {
+        let found = false
+        for line in known.split("\n") { if line == wanted { found = true } }
+        if !found { return .Language(wanted.clone()) }
+    }
+    .Failed
+}
+
+/// The words in the picture, which has the pointer at `px`, `py`.
+pub fn read(p: screen.Picture, px: f32, py: f32, language: str) -> Result<Vec<Word>, Problem> needs { sys.C, std.sys.Clock } {
+    let grow: u64 = if p.scale < WANTED_SCALE { 2 } else { 1 }
+    // One thread is faster for so little text than several that have to wait for each other.
+    let command: Vec<str> = [
+        "env", "OMP_THREAD_LIMIT=1", "tesseract", "-", "-", "-l", language.clone(), "--psm", "6", "-c", "tessedit_create_tsv=1",
+    ]
+    let picture = file(p, is_dark(p, px, py), grow)
+    let started = job.start(command, picture.view_of()) ?? return .Err(.Failed)
+    let table = started.finish(LIMIT_MS) ?? return .Err(diagnose(language))
+    .Ok(words(std.text.from_utf8_lossy(table.view_of()), p.x, p.y, p.scale * grow.to_f32()))
+}

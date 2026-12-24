@@ -1,0 +1,48 @@
+namespace flow
+
+/// Without a window every letter is half as wide as its size.
+fn page() -> Page { Page.new(Ruler { host: 0 }, 100.0) }
+
+fn plain(text: str) -> Span { Span { text: text.clone(), size: 10.0 } }
+
+test "a paragraph breaks between words" {
+    provide { ui.WindowHost } {
+        let p = page()
+        p.paragraph([plain("aaaa bbbb cccc dddd eeee")], 0.0, 0.0, 100.0, 12.0)
+        assert p.runs.len() == 2 && p.runs[1].text == "eeee" && p.runs[1].x == 0.0 && p.runs[1].y == 12.0
+        assert p.y == 24.0
+    }
+}
+
+test "punctuation in another font stays with its word" {
+    provide { ui.WindowHost } {
+        let p = page()
+        p.paragraph([plain("aaaa bbbb cccc dddd"), Span { text: ": eee", size: 10.0, ink: .Dim }], 0.0, 0.0, 97.0, 12.0)
+        assert p.runs[1].text == "dddd" && p.runs[1].y == 12.0
+        assert p.runs[2].text == ": eee" && p.runs[2].y == 12.0
+    }
+}
+
+test "a word that is too long doesn't loop" {
+    provide { ui.WindowHost } {
+        let p = page()
+        p.paragraph([plain("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa b")], 0.0, 0.0, 100.0, 12.0)
+        assert p.runs.len() == 2 && p.y == 24.0
+    }
+}
+
+test "a line is cut where the space ends" {
+    provide { ui.WindowHost } {
+        let r = Ruler { host: 0 }
+        assert r.fitted("short", 0, 10.0, 100.0) == "short"
+        assert r.fitted("quite a long line of text", 0, 10.0, 60.0) == "quite a lon…"
+    }
+}
+
+test "text with an action can be clicked where it is" {
+    provide { ui.WindowHost } {
+        let p = page()
+        p.paragraph([plain("aaaa "), Span { text: "more", size: 10.0, action: .Some(.More(.Dictionary)) }], 0.0, 0.0, 100.0, 12.0)
+        assert p.hits.len() == 1 && p.hits[0].at.x == 22.0 && p.hits[0].at.w == 26.0
+    }
+}

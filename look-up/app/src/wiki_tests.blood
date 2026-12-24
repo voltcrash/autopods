@@ -1,0 +1,17 @@
+namespace wiki
+
+test "an article is read from the answer" {
+    let a = read("{\"type\":\"standard\",\"title\":\"Hike\",\"description\":\"A walk\",\"extract\":\"Text \\u00e9\",\"thumbnail\":{\"source\":\"https://x/y.jpg\"},\"content_urls\":{\"desktop\":{\"page\":\"https://en.wikipedia.org/wiki/Hike\"}}}") ?? { assert false; return }
+    assert a.title == "Hike" && a.about == "A walk" && a.text == "Text é" && a.picture == "https://x/y.jpg" && a.url == "https://en.wikipedia.org/wiki/Hike"
+}
+
+test "lists of meanings and errors are not articles" {
+    assert read("{\"type\":\"disambiguation\",\"title\":\"X\",\"extract\":\"X may refer to\"}") is .None
+    assert read("{\"type\":\"https://mediawiki.org/wiki/HyperSwitch/errors/not_found\"}") is .None
+    assert read("") is .None
+}
+
+test "titles are safe in an address" {
+    let command = ask("AC/DC & co", "en")
+    assert command[command.len() - 1] == "https://en.wikipedia.org/api/rest_v1/page/summary/AC%2FDC_%26_co?redirect=true"
+}

@@ -1,0 +1,158 @@
+/// What comes from the internet, while the popover already shows the rest.
+namespace online
+
+/// What an answer is for.
+enum Want {
+    Article
+    Portrait
+    /// Where the site of a visit is, which is for a link's picture or the link itself.
+    Host { visit: visit.Visit, cover: bool }
+    Site { visit: visit.Visit }
+    Cover { visit: visit.Visit }
+    Address { address: str }
+    Tiles { map: web.Map }
+}
+
+struct Errand { want: Want, job: job.Job }
+
+pub struct Online {
+    errands: Vec<Errand> = []
+    /// Pixels per point, for pictures as sharp as the screen.
+    pub scale: f32 = 2.0
+    pub article: Option<wiki.Article> = .None
+    pub portrait: Option<image.Image> = .None
+    pub site: Option<web.Page> = .None
+    /// The link's picture, or the address's map.
+    pub cover: Option<image.Image> = .None
+}
+
+const LARGEST_PICTURE: u64 = 8_000_000
+const MOST_PIXELS: u64 = 24_000_000
+/// How large pictures get, in points.
+const COVER_HEIGHT: f32 = 202.0
+const PORTRAIT: f32 = 116.0
+const MAP_HEIGHT: f32 = 170.0
+
+fn Online.send(mut o: Online, move want: Want, command: Vec<str>) needs { sys.C } {
+    if job.start(command, []) is .Some(j) { o.errands.push(Errand { want: move want, job: j }) }
+}
+
+/// Asks Wikipedia for the article about something.
+pub fn Online.ask_article(mut o: Online, about: str, language: str) needs { sys.C } { o.send(.Article, wiki.ask(about, language)) }
+
+pub fn Online.ask_site(mut o: Online, url: str) needs { sys.C } {
+    o.visit(visit.Visit { url: url.clone(), limit: LARGEST_PICTURE }, false)
+}
+
+fn Online.visit(mut o: Online, move to: visit.Visit, cover: bool) needs { sys.C } {
+    let command = to.names() ?? return
+    o.send(.Host { visit: move to, cover }, command)
+}
+
+pub fn Online.ask_address(mut o: Online, address: str) needs { sys.C } { o.send(.Address { address: address.clone() }, web.ask_place(address)) }
+
+pub fn Online.is_busy(o: Online) -> bool { !o.errands.is_empty() }
+
+/// Whether the answer from Wikipedia is still to come.
+pub fn Online.asks_wikipedia(o: Online) -> bool {
+    for e in o.errands { if e.want is .Article { return true } }
+    false
+}
+
+/// Takes in what has arrived. Returns whether there was anything, even bad news.
+pub fn Online.check(mut o: Online) -> bool needs { sys.C } {
+    let left: Vec<Errand> = []
+    let all: Vec<Errand> = std.mem.replace(mut o.errands, [])
+    let news = false
+    for e in move all {
+        match move e.job.look() {
+            .Working => left.push(move e)
+            .Failed => news = true
+            .Done { output } => {
+                news = true
+                o.take(move e.want, output.view_of())
+            }
+        }
+    }
+    o.errands.append_move(move left)
+    news
+}
+
+fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
+    match move want {
+        .Article => {
+            let a = wiki.read(answer) ?? return
+            if !a.picture.is_empty() { o.send(.Portrait, wiki.fetch(a.picture, LARGEST_PICTURE)) }
+            o.article = .Some(move a)
+        }
+        .Portrait => o.portrait = within(answer, PORTRAIT * o.scale)
+        .Host { visit, cover } => {
+            let command = visit.ask(answer) ?? return
+            o.send(if cover { .Cover { visit: move visit } } else { .Site { visit: move visit } }, command)
+        }
+        .Site { visit } => {
+            let (size, next) = visit.read(answer)
+            if next is .Some(to) {
+                o.visit(move to, false)
+                return
+            }
+            let content = answer[..size]
+            // A link to a picture.
+            if picture(content) is .Some(p) {
+                o.cover = cover(p, o.scale)
+                return
+            }
+            let page = web.read(content, visit.url)
+            o.visit(visit.Visit { url: page.picture.clone(), limit: LARGEST_PICTURE }, true)
+            o.site = .Some(move page)
+        }
+        .Cover { visit } => {
+            let (size, next) = visit.read(answer)
+            if next is .Some(to) {
+                o.visit(move to, true)
+            } else if picture(answer[..size]) is .Some(p) { o.cover = cover(p, o.scale) }
+        }
+        .Address { address } => {
+            // At this size its writing is as large as the map means it to be, or a little smaller.
+            let spot = web.place(answer, address, if o.scale >= 1.5 { 17 } else { 16 }) ?? return
+            let map = spot.map((cards.WIDTH * o.scale).to_u64(), (MAP_HEIGHT * o.scale).to_u64())
+            o.send(.Tiles { map }, map.ask())
+        }
+        .Tiles { map } => {
+            let (w, h) = map.size()
+            if map.draw(answer) is .Some(pixels) { o.cover = .Some(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move pixels }) }
+        }
+    }
+}
+
+fn picture(file: [u8]) -> Option<image.Image> { .Some(image.decode(file, image.Caps { max_pixels: MOST_PIXELS }) ?? return .None) }
+
+/// The picture, no larger than a square of `side` pixels.
+fn within(file: [u8], side: f32) -> Option<image.Image> {
+    let p = picture(file) ?? return .None
+    let k = side / std.num.max(p.w, p.h).to_f32()
+    if k >= 1.0 { return .Some(move p) }
+    .Some(image.resize(p, std.num.max(1, (p.w.to_f32() * k).to_u32()), std.num.max(1, (p.h.to_f32() * k).to_u32())) ?? return .None)
+}
+
+/// The picture as wide as the popover, without the top and bottom of a tall one. Small ones are
+/// left out, as they are only the site's sign.
+fn cover(p: image.Image, scale: f32) -> Option<image.Image> {
+    if p.w < 200 || p.h < 80 { return .None }
+    let w = std.num.min(p.w, (cards.WIDTH * scale).to_u32())
+    let h = (p.h.to_f32() * w.to_f32() / p.w.to_f32()).to_u32()
+    let sized = image.resize(p, w, std.num.max(1, h)) ?? return .None
+    let most = (COVER_HEIGHT * w.to_f32() / cards.WIDTH).to_u32()
+    if h <= most { return .Some(move sized) }
+    // Faces are above the middle.
+    let from = ((h - most) / 3).to_u64() * w.to_u64() * 4
+    let pixels: Vec<u8> = Vec.with_capacity(most.to_u64() * w.to_u64() * 4)
+    for i in from..from + most.to_u64() * w.to_u64() * 4 { pixels.push(sized.pixels[i]) }
+    .Some(image.Image { w, h: most, pixels: move pixels })
+}
+
+/// Gives up on what hasn't arrived.
+pub fn Online.stop(mut o: Online) needs { sys.C } {
+    for e in o.errands { e.job.stop() }
+    o.errands = []
+}

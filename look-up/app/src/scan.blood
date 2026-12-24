@@ -1,0 +1,54 @@
+/// Text cut into numbers, words and signs, for finding dates, addresses and so on in it.
+namespace scan
+
+pub struct Part {
+    pub from: u64
+    pub to: u64
+    /// In lower case.
+    pub text: str
+    pub kind: Kind
+    /// Starts with a capital letter.
+    pub capital: bool
+    /// Follows the part before without a space.
+    pub joined: bool
+}
+
+@derive(Copy, Eq, Show)
+pub enum Kind { Number, Word, Sign }
+
+fn kind(c: u32) -> Kind { if letters.is_digit(c) { .Number } else if letters.is_letter(c) { .Word } else { .Sign } }
+
+pub fn parts(text: str) -> Vec<Part> {
+    let out: Vec<Part> = []
+    let p = letters.points(text)
+    let i: u64 = 0
+    let spaced = true
+    while i < p.len() {
+        if p[i].0 == ' ' { spaced = true; i += 1; continue }
+        let k = kind(p[i].0)
+        let start = i
+        i += 1
+        if k != .Sign { while i < p.len() && kind(p[i].0) == k { i += 1 } }
+        let (from, to) = (p[start].1, if i < p.len() { p[i].1 } else { text.len() })
+        out.push(Part { from, to, text: letters.fold(text[from..to]), kind: k, capital: letters.is_upper(p[start].0), joined: !spaced })
+        spaced = false
+    }
+    out
+}
+
+/// The number in a part, or nothing when it isn't one or has too many digits to be a small one.
+pub fn Part.number(p: Part) -> Option<i64> {
+    if p.kind != .Number || p.text.len() > 9 { return .None }
+    .Some(std.num.parse_i64(p.text) ?? return .None)
+}
+
+pub fn Part.is(p: Part, text: str) -> bool { p.text == text }
+
+/// Whether `text` is one of the words in `list`, which are separated by single spaces.
+pub fn one_of(text: str, list: str) -> bool {
+    for w in list.split(" ") { if w == text { return true } }
+    false
+}
+
+/// Where `needle` starts in `text`.
+pub fn index(text: str, needle: str) -> Option<u64> { .Some(text.find(needle) ?? return .None) }

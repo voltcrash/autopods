@@ -1,0 +1,33 @@
+/// Events as calendar programs take them (RFC 5545).
+namespace calendar
+
+/// Text for a calendar file, where some signs mean something.
+fn escaped(text: str) -> str { text.replace("\\", "\\\\").replace(";", "\\;").replace(",", "\\,").replace("\n", " ") }
+
+fn two(n: u32) -> str { if n < 10 { "0$n" } else { "$n" } }
+
+/// "20270314T153000", in the time of wherever the calendar is.
+fn at(d: std.time.Date, minutes: u32) -> str { "${dates.compact(d)}T${two(minutes / 60)}${two(minutes % 60)}00" }
+
+/// An event of an hour, unless its end is known, or of the whole day when it has no time.
+pub fn event(m: dates.Moment, title: str, now: std.time.Timestamp) -> str {
+    let u = std.time.utc(now)
+    let stamp = "${dates.compact(u.date)}T${two(u.time.hour.to_u32())}${two(u.time.minute.to_u32())}${two(u.time.second.to_u32())}Z"
+    let lines: Vec<str> = ["BEGIN:VCALENDAR", "VERSION:2.0", "PRODID:-//look-up//look-up//EN", "BEGIN:VEVENT", "UID:$stamp@look-up", "DTSTAMP:$stamp"]
+    let next = std.time.add_days(m.date, 1)
+    if m.start is .Some(start) {
+        lines.push("DTSTART:${at(m.date, start)}")
+        let end = m.end ?? start + 60
+        // Past midnight, or "10 PM to 1 AM".
+        let later = end <= start || end >= 1440
+        lines.push("DTEND:${at(if later { next } else { m.date }, end % 1440)}")
+    } else {
+        lines.push("DTSTART;VALUE=DATE:${dates.compact(m.date)}")
+        lines.push("DTEND;VALUE=DATE:${dates.compact(next)}")
+    }
+    lines.push("SUMMARY:${escaped(title)}")
+    lines.push("END:VEVENT")
+    lines.push("END:VCALENDAR")
+    lines.push("")
+    std.text.join(lines, "\r\n")
+}

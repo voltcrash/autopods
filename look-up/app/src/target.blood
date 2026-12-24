@@ -1,0 +1,132 @@
+/// Decides what is meant: the selection, a link or date, a term such as "New York", or a word.
+namespace target
+
+/// What to look up, and where it is on the screen.
+pub struct Target {
+    pub text: str
+    /// Where the text is, when it is on the screen.
+    pub place: Option<line.Box>
+    pub entries: Vec<dictionary.Entry> = []
+    /// What it is when it isn't a word, and the text around it.
+    pub thing: Option<detect.Thing> = .None
+    pub around: str = ""
+}
+
+/// The most words of a selection that are looked up together.
+const MOST_WORDS: u64 = 12
+
+fn same(a: str, b: str) -> bool { letters.fold(a) == letters.fold(b) }
+
+/// Where the selected text is in the line, when the pointer is on it. What is selected may be
+/// somewhere else entirely, so the words around the pointer have to be the same.
+fn selected(l: line.Line, selection: str) -> Option<(u64, u64)> {
+    let wanted = line.tokens(selection)
+    let there = line.tokens(l.text)
+    if wanted.is_empty() || wanted.len() > MOST_WORDS || wanted.len() > there.len() { return .None }
+    for first in 0..there.len() - wanted.len() + 1 {
+        let last = first + wanted.len() - 1
+        if l.at < there[first].0 || l.at >= there[last].1 { continue }
+        let fits = for i in 0..wanted.len() {
+            if !same(selection[wanted[i].0..wanted[i].1], l.text[there[first + i].0..there[first + i].1]) { break false }
+        } else { true }
+        if fits { return .Some((there[first].0, there[last].1)) }
+    }
+    .None
+}
+
+/// The pieces of a word with hyphens or apostrophes, for when the whole isn't in the dictionary.
+fn piece(word: str, at: u64) -> (u64, u64) {
+    let from: u64 = 0
+    let to = word.len()
+    for p in letters.points(word) {
+        if letters.is_letter(p.0) || letters.is_digit(p.0) { continue }
+        if p.1 <= at { from = p.1 + 1 } else { to = p.1; break }
+    }
+    while from < word.len() && !word.is_char_boundary(from) { from += 1 }
+    if from < to { (from, to) } else { (0, word.len()) }
+}
+
+/// What the pointer means on this line.
+pub fn on(l: line.Line, around: line.Around, selection: Option<str>, d: dictionary.Dictionary, now: dates.Now) -> Option<Target> needs { std.sys.Fs } {
+    if selection is .Some(s) && selected(l, s) is .Some(span) {
+        let text = l.text[span.0..span.1].clone()
+        // A selected link or date is still one, with the signs around its words.
+        let words = line.tokens(s)
+        let (before, after) = (s[..words[0].0].trim(), s[words[words.len() - 1].1..].trim())
+        let from = if l.text[..span.0].ends_with(before) { span.0 - before.len() } else { span.0 }
+        let to = if l.text[span.1..].starts_with(after) { span.1 + after.len() } else { span.1 }
+        if detect.find(l.text, l.at, now) is .Some(t) && t.from >= from && t.to <= to { return .Some(found(l, move t)) }
+        return .Some(Target { entries: d.look(text), place: .Some(l.place(span.0, span.1)), text })
+    }
+    let thing = detect.find(l.text, l.at, now)
+    if (thing is .None || thing is .Some(t) && t.kind is .Address) && address(l, around) is .Some(whole) { return .Some(move whole) }
+    if thing is .Some(t) { return .Some(found(l, move t)) }
+    let words = line.tokens(l.text)
+    for i in 0..words.len() {
+        if l.at < words[i].0 || l.at >= words[i].1 { continue }
+        return .Some(word(l, words, i, d))
+    }
+    .None
+}
+
+/// An address that takes more than one line. Only the part under the pointer is highlighted.
+fn address(l: line.Line, around: line.Around) -> Option<Target> {
+    let best: Option<Target> = .None
+    for joint in [" ", ", "] {
+        let before = if around.above.is_empty() { "" } else { "${around.above}$joint" }
+        let after = if around.below.is_empty() { "" } else { "$joint${around.below}" }
+        let text = "$before${l.text}$after"
+        let (from, to) = addresses.find(text, before.len() + l.at) ?? continue
+        let start = before.len()
+        let end = start + l.text.len()
+        if from >= start && to <= end { continue }
+        if best is .Some(b) && b.text.len() >= to - from { continue }
+        let place = l.place(std.num.max(from, start) - start, std.num.min(to, end) - start)
+        let whole = text[from..to].clone()
+        let thing = detect.Thing { from: 0, to: whole.len(), kind: .Address }
+        best = .Some(Target { text: whole.clone(), place: .Some(place), thing: .Some(move thing), around: whole })
+    }
+    best
+}
+
+pub fn found(l: line.Line, move t: detect.Thing) -> Target {
+    Target { text: l.text[t.from..t.to].clone(), place: .Some(l.place(t.from, t.to)), thing: .Some(move t), around: l.text.clone() }
+}
+
+fn word(l: line.Line, words: Vec<(u64, u64)>, i: u64, d: dictionary.Dictionary) -> Target needs { std.sys.Fs } {
+    let (from, to) = words[i]
+    let text = l.text[from..to].clone()
+    let near: Vec<str> = []
+    // Terms don't go across punctuation.
+    let first = i
+    while first > 0 && l.text[words[first - 1].1..words[first].0] == " " { first -= 1 }
+    let last = i
+    while last + 1 < words.len() && l.text[words[last].1..words[last + 1].0] == " " { last += 1 }
+    for k in first..last + 1 { near.push(l.text[words[k].0..words[k].1].clone()) }
+    let own = d.look(text)
+    if d.term(near, i - first) is .Some(t) {
+        let parts: Vec<str> = [near[k].clone() for k in t.from..t.to]
+        let entries = d.look_term(parts)
+        if t.weak {
+            own.append_move(move entries)
+        } else {
+            let (a, b) = (words[first + t.from].0, words[first + t.to - 1].1)
+            return Target { text: l.text[a..b].clone(), place: .Some(l.place(a, b)), entries: move entries }
+        }
+    }
+    if own.is_empty() {
+        let (a, b) = piece(text, l.at - from)
+        let entries = d.look(text[a..b].clone())
+        if !entries.is_empty() { return Target { text: text[a..b].clone(), place: .Some(l.place(from + a, from + b)), entries: move entries } }
+    }
+    Target { text, place: .Some(l.place(from, to)), entries: move own }
+}
+
+/// What a text means that didn't come from the screen.
+pub fn given(text: str, d: dictionary.Dictionary, now: dates.Now) -> Target needs { std.sys.Fs } {
+    let clean = text.trim().replace("\n", " ").replace("\t", " ")
+    if detect.find(clean, 0, now) is .Some(t) && t.from == 0 && t.to == clean.len() {
+        return Target { text: clean.clone(), place: .None, thing: .Some(move t), around: clean }
+    }
+    Target { entries: d.look(clean), place: .None, text: clean }
+}

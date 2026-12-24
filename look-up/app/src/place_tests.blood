@@ -1,0 +1,31 @@
+namespace place
+
+fn word(x: f32, y: f32) -> line.Box { line.Box { x, y, w: 40.0, h: 14.0 } }
+
+test "it goes below the word, with the arrow at its middle" {
+    let p = beside(word(600.0, 100.0), 385.0, 500.0, 1463.0, 914.0)
+    assert p.side == .Top
+    assert p.at.h == TALLEST
+    assert p.at.y == 127.0
+    assert p.at.x + p.tip == 620.0
+}
+
+test "low on the screen it goes above" {
+    let p = beside(word(600.0, 800.0), 385.0, 200.0, 1463.0, 914.0)
+    assert p.side == .Bottom
+    assert p.at.bottom() == 787.0
+    // Taller, but on the same side.
+    assert beside(word(600.0, 800.0), 385.0, 400.0, 1463.0, 914.0).side == .Bottom
+}
+
+test "at the edges it stays on the screen" {
+    let left = beside(word(0.0, 100.0), 385.0, 200.0, 1463.0, 914.0)
+    assert left.at.x == EDGE && left.tip == CORNER
+    let right = beside(word(1420.0, 100.0), 385.0, 200.0, 1463.0, 914.0)
+    assert right.at.right() == 1453.0 && right.tip == 385.0 - CORNER
+}
+
+test "a low screen makes it lower" {
+    let p = beside(word(600.0, 200.0), 385.0, 400.0, 1280.0, 400.0)
+    assert p.at.y >= 0.0 && p.at.bottom() <= 400.0
+}

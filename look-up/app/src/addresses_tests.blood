@@ -1,0 +1,29 @@
+namespace addresses
+
+/// The address at the place marked with "^".
+fn at(marked: str) -> str {
+    let place = marked.find("^") ?? return "no mark"
+    let text = "${marked[..place]}${marked[place + 1..]}"
+    let (from, to) = find(text, place) ?? return "none"
+    text[from..to].clone()
+}
+
+test "American addresses" {
+    assert at("Send it to 1600 ^Pennsylvania Avenue NW, Washington, DC 20500 today") == "1600 Pennsylvania Avenue NW, Washington, DC 20500"
+    assert at("1 Infinite Loop, ^Cupertino, CA 95014") == "1 Infinite Loop, Cupertino, CA 95014"
+    assert at("350 ^5th Ave, Suite 3300, New York, NY 10118.") == "350 5th Ave, Suite 3300, New York, NY 10118"
+    assert at("Meet at 12 ^Elm St. and eat") == "12 Elm St."
+}
+
+test "British and other European addresses" {
+    assert at("at 10 ^Downing Street, London SW1A 2AA, United Kingdom.") == "10 Downing Street, London SW1A 2AA, United Kingdom"
+    assert at("221B ^Baker Street, London") == "221B Baker Street"
+    assert at("in der ^Hauptstraße 5, 10115 Berlin") == "Hauptstraße 5, 10115 Berlin"
+    assert at("12 ^rue de Rivoli, 75001 Paris, France") == "12 rue de Rivoli, 75001 Paris, France"
+    assert at("^Via Roma 15, 50123 Firenze") == "Via Roma 15, 50123 Firenze"
+}
+
+test "sentences with numbers are not addresses" {
+    for text in ["we saw 5 ^Things on the way", "in ^2027 They moved", "version 3 ^Drive it", "The ^Street was empty", "^12 people walk", "on ^May 14 Close the door"] { assert at(text) == "none" }
+    assert at("^We live at 12 Elm Street") == "none"
+}

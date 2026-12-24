@@ -1,0 +1,34 @@
+namespace visit
+
+fn asked(url: str, found: str) -> str {
+    let command = Visit { url: url.clone(), limit: 10 }.ask(std.bytes.of_str(found)) ?? return "nobody"
+    for i in 0..command.len() - 1 { if command[i] == "--resolve" { return command[i + 1].clone() } }
+    "anybody"
+}
+
+test "a site is only asked at its public addresses" {
+    assert asked("https://en.wikipedia.org/wiki/Linux", "103.102.166.224 STREAM dyna\n103.102.166.224 DGRAM\n2a02:ec80:700::1 STREAM\n")
+        == "en.wikipedia.org:443:103.102.166.224,[2a02:ec80:700::1]"
+    assert asked("http://Example.org:8080?a=b", "10.0.0.1 STREAM\n93.184.216.34 STREAM\n") == "example.org:8080:93.184.216.34"
+    for address in ["127.0.0.1", "0.0.0.0", "10.1.2.3", "100.64.0.1", "169.254.169.254", "172.16.0.1", "192.168.1.1", "224.0.0.1", "::1", "fe80::1", "fd00::1", "::ffff:192.168.1.1", "64:ff9b::a00:1", "", "x"] {
+        assert asked("http://home.example.org/", "$address STREAM\n") == "nobody"
+    }
+}
+
+test "names that can't be public aren't looked up" {
+    for url in ["http://localhost:3000/", "http://192.168.1.1/reboot", "http://[::1]/", "http://nas/", "http://nas.local/", "https://a@b.org/", "http://a.org\\@b.org/",
+        "http://%6c.org/", "http://ä.org/", "http://a‐b.org/", "http://a‑b.org/", "http://a.org:80:81/", "http://a.org:/", "http://a.org./", "http://-a.org/", "ftp://example.org/", ""] {
+        assert Visit { url: url.clone(), limit: 10 }.names() is .None
+    }
+}
+
+test "being sent on ends at some point" {
+    let v = Visit { url: "http://a.org/", limit: 10, hops: 1 }
+    let (size, next) = v.read(std.bytes.of_str("moved\n\nhttps://a.org/b"))
+    assert size == 6
+    if next is .Some(n) {
+        assert n.url == "https://a.org/b" && n.hops == 0
+        assert n.read(std.bytes.of_str("\nhttp://a.org/")).1 is .None
+    } else { assert false }
+    assert v.read(std.bytes.of_str("page\n")).0 == 4 && v.read(std.bytes.of_str("page\n")).1 is .None
+}

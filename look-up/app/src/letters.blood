@@ -1,0 +1,58 @@
+/// What kinds of letters there are, and how text is told apart from what surrounds it.
+namespace letters
+
+/// The code points of `s`, each with where it starts.
+pub fn points(s: str) -> Vec<(u32, u64)> {
+    let out: Vec<(u32, u64)> = []
+    let at: u64 = 0
+    while at < s.len() {
+        let first = s.byte(at).to_u32()
+        let (size, top): (u64, u32) = if first < 128 { (1, first) } else if first < 224 { (2, first & 31) } else if first < 240 { (3, first & 15) } else { (4, first & 7) }
+        let c = top
+        for i in 1..size { c = c << 6 | (if at + i < s.len() { s.byte(at + i).to_u32() & 63 } else { 0 }) }
+        out.push((c, at))
+        at += size
+    }
+    out
+}
+
+pub fn is_digit(c: u32) -> bool { c >= '0' && c <= '9' }
+
+/// A letter of any alphabet, as far as it matters here: not a space, digit or punctuation.
+pub fn is_letter(c: u32) -> bool {
+    c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c == 0xaa || c == 0xb5 || c == 0xba
+        || c >= 0xc0 && c < 0x2000 && c != 0xd7 && c != 0xf7 || c >= 0x2c00 && c < 0x3000 || c >= 0x3040 && c < 0xe000 || c >= 0xf900 && c < 0xfe00
+}
+
+pub fn is_upper(c: u32) -> bool { c >= 'A' && c <= 'Z' || c >= 0xc0 && c <= 0xde && c != 0xd7 }
+
+/// In lower case, with straight apostrophes and hyphens, as the dictionary is sorted.
+pub fn fold(s: str) -> str {
+    let out = std.text.Builder.with_capacity(s.len())
+    for p in points(s) {
+        let c = p.0
+        out.push_scalar(if is_upper(c) { c + 32 } else if c == 0x2018 || c == 0x2019 { '\'' } else if c == 0x2010 || c == 0x2011 { '-' } else { c })
+    }
+    out.finish()
+}
+
+/// How wide a character is next to an ordinary one. Good enough to find a place within a word.
+fn width(c: u32) -> f32 {
+    if c == 'i' || c == 'j' || c == 'l' || c == '.' || c == ',' || c == ':' || c == ';' || c == '\'' || c == '!' || c == '|' || c == 0x2018 || c == 0x2019 { return 0.48 }
+    if c == 'f' || c == 't' || c == 'r' || c == '(' || c == ')' || c == '[' || c == ']' || c == '-' || c == '/' || c == 'I' || c == ' ' { return 0.68 }
+    if c == 'm' || c == 'w' || c == 'M' || c == 'W' || c == '@' || c == 0x2014 || c == 0x2026 { return 1.55 }
+    if is_upper(c) { 1.2 } else { 1.0 }
+}
+
+/// Which part of the width of `s` the bytes from `from` to `to` take up, from 0 to 1.
+pub fn share(s: str, from: u64, to: u64) -> (f32, f32) {
+    let all: f32 = 0.0
+    let start: f32 = 0.0
+    let end: f32 = 0.0
+    for p in points(s) {
+        if p.1 < from { start += width(p.0) }
+        if p.1 < to { end += width(p.0) }
+        all += width(p.0)
+    }
+    if all > 0.0 { (start / all, end / all) } else { (0.0, 1.0) }
+}

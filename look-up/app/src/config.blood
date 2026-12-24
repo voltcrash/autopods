@@ -1,0 +1,120 @@
+/// The settings, in `~/.config/look-up/config.toml`: one `key = value` per line.
+namespace config
+
+@derive(Copy, Eq, Show)
+pub enum Appearance { Auto, Light, Dark }
+
+pub fn Appearance.name(a: Appearance) -> str { match a { .Auto => "auto", .Light => "light", .Dark => "dark" } }
+pub fn Appearance.label(a: Appearance) -> str { match a { .Auto => "Auto", .Light => "Light", .Dark => "Dark" } }
+
+@derive(Eq, Show)
+pub struct Config {
+    pub appearance: Appearance = .Auto
+    /// Whether words are also looked up on Wikipedia, and in which language.
+    pub wikipedia: bool = true
+    pub wikipedia_language: str = "en"
+    /// Whether links and addresses are looked at online to show more than their text.
+    pub previews: bool = true
+    pub thesaurus: bool = true
+    pub british: bool = false
+    /// The languages Tesseract reads, as it calls them: "eng", or "eng+deu".
+    pub reads: str = "eng"
+}
+
+/// What the popover can change.
+@derive(Copy, Eq, Show)
+pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Appearance }
+
+pub fn Config.change(mut c: Config, s: Setting) {
+    match s {
+        .Thesaurus => c.thesaurus = !c.thesaurus
+        .Pronunciation => c.british = !c.british
+        .Wikipedia => c.wikipedia = !c.wikipedia
+        .Previews => c.previews = !c.previews
+        .Appearance => c.appearance = match c.appearance { .Auto => .Light, .Light => .Dark, .Dark => .Auto }
+    }
+}
+
+/// The key and value of a line, without quotes, or nothing for blank lines and comments.
+fn setting(line: str) -> Option<(str, str)> {
+    let text = line.trim()
+    if text.starts_with("#") { return .None }
+    let at = text.find("=") ?? return .None
+    let value = text[at + 1..]
+    let end = value.find("#") ?? value.len()
+    .Some((text[..at].trim().clone(), value[..end].trim().trim_matches("\"").clone()))
+}
+
+/// Whether this can be part of a host name or a command without meaning anything else there.
+fn is_plain(text: str) -> bool {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '+' || c == '/') { return false }
+    }
+    !text.is_empty() && !text.starts_with("-")
+}
+
+/// Reads the settings in `text`. Anything missing or unreadable keeps its default.
+pub fn parse(text: str) -> Config {
+    let c = Config {}
+    for line in text.split("\n") {
+        let (key, value) = setting(line) ?? continue
+        match key {
+            "appearance" => c.appearance = match value { "light" => .Light, "dark" => .Dark, _ => .Auto }
+            "wikipedia" => c.wikipedia = value != "false"
+            "wikipedia_language" => if is_plain(value) && !value.contains("/") { c.wikipedia_language = value.clone() }
+            "previews" => c.previews = value != "false"
+            "thesaurus" => c.thesaurus = value != "false"
+            "pronunciation" => c.british = value == "uk"
+            "reads" => if is_plain(value) { c.reads = value.clone() }
+            _ => {}
+        }
+    }
+    c
+}
+
+/// `text` with `key` set to `value`: its line replaced, or a new one at the end.
+fn put(text: str, key: str, value: str) -> str {
+    let out: Vec<str> = []
+    let found = false
+    for line in text.trim_end().split("\n") {
+        if setting(line) is .Some(pair) && pair.0 == key {
+            out.push("$key = $value")
+            found = true
+        } else if !(line.is_empty() && out.is_empty()) {
+            out.push(line.clone())
+        }
+    }
+    if !found { out.push("$key = $value") }
+    "${std.text.join(out, "\n")}\n"
+}
+
+fn folder() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_CONFIG_HOME") is .Some(dir) { return "$dir/look-up" }
+    "${std.sys.Env.var_non_empty("HOME") ?? ""}/.config/look-up"
+}
+
+fn text() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "${folder()}/config.toml"
+    if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { "" }
+}
+
+pub fn load() -> Config needs { std.sys.Env, std.sys.Fs } { parse(text() ?? "") }
+
+/// `text` with these settings, and the rest of it left alone.
+fn written(c: Config, text: str) -> str {
+    let t = put(text, "thesaurus", "${c.thesaurus}")
+    t = put(t, "pronunciation", if c.british { "\"uk\"" } else { "\"us\"" })
+    t = put(t, "wikipedia", "${c.wikipedia}")
+    t = put(t, "wikipedia_language", "\"${c.wikipedia_language}\"")
+    t = put(t, "previews", "${c.previews}")
+    t = put(t, "appearance", "\"${c.appearance.name()}\"")
+    put(t, "reads", "\"${c.reads}\"")
+}
+
+/// Saves the settings. A file that can't be read stays as it is.
+pub fn save(c: Config) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let t = written(c, text()?)
+    std.sys.Fs.make_dir_all(folder())?
+    std.sys.Fs.write_atomic("${folder()}/config.toml", std.bytes.of_str(t))?
+}

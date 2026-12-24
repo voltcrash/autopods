@@ -1,0 +1,75 @@
+namespace dictionary
+
+fn small(part: str) -> str { "$part\x1e\x1e\x1e\x1e\x1esomething\x1f\x1f" }
+
+/// A dictionary with these words, which have to be in order.
+fn made(words: Vec<(str, str)>) -> std.bytes.Bytes {
+    let out = std.bytes.Bytes.new()
+    for (word, part) in words {
+        out.push_str(if part.starts_with(">") { "${letters.fold(word)}\t>\t${part[1..]}\n" } else { "${letters.fold(word)}\t$word\t\t${small(part)}\n" })
+    }
+    out
+}
+
+fn sample() -> std.bytes.Bytes {
+    made([
+        ("big", "adjective"), ("box", "noun"), ("hike", "verb"), ("kick", "verb"), ("kick the bucket", "verb"), ("large", "adjective"), ("New York", "proper noun")
+        ("ran", ">run"), ("run", "verb"), ("run in", "verb"), ("stop", "verb"), ("story", "noun"), ("The Hague", "proper noun"), ("thing", "noun"), ("traffic light", "noun")
+    ])
+}
+
+fn found(text: str) -> str {
+    let data = sample()
+    std.text.join([e.word.clone() for e in look(data.view_of(), text)], ",")
+}
+
+test "every word is found, and no others" {
+    for word in ["big", "traffic light", "NEW YORK", "stop", "run"] { assert !found(word).is_empty() }
+    for word in ["", "a", "zebra", "sto", "stops here", "bigg"] { assert found(word).is_empty() }
+}
+
+test "forms lead to their word" {
+    assert found("ran") == "run"
+    assert found("hikes") == "hike" && found("hiking") == "hike" && found("hiked") == "hike"
+    assert found("Boxes") == "box" && found("stories") == "story" && found("story's") == "story"
+    assert found("stopped") == "stop" && found("running") == "run"
+    assert found("bigger") == "big" && found("largest") == "large" && found("larger") == "large"
+}
+
+test "a form has to be of the right part of speech" {
+    // Not "th" with -ing, and nobody "bigs".
+    assert found("thing") == "thing"
+    assert found("bigs").is_empty() && found("storying").is_empty()
+}
+
+test "terms are found from any of their words" {
+    let data = sample()
+    let words: Vec<str> = ["He", "kicked", "the", "bucket", "in", "New", "York"]
+    for at in 1..4u64 { assert term(data.view_of(), words, at) == .Some(Term { from: 1, to: 4, weak: false }) }
+    assert term(data.view_of(), words, 5) == .Some(Term { from: 5, to: 7, weak: false })
+    assert term(data.view_of(), words, 0) is .None
+    assert term(data.view_of(), ["Traffic", "lights"], 1) == .Some(Term { from: 0, to: 2, weak: false })
+}
+
+test "words that only happen to be next to each other don't count as much" {
+    let data = sample()
+    assert term(data.view_of(), ["I", "run", "in", "parks"], 1) == .Some(Term { from: 1, to: 3, weak: true })
+    assert term(data.view_of(), ["The", "Hague"], 1) == .Some(Term { from: 0, to: 2, weak: false })
+    assert term(data.view_of(), ["a", "new", "york"], 1) is .None
+}
+
+test "an entry has everything the file says" {
+    let line = "Polish\tPol·ish\tnoun\x1eˈpoʊlɪʃ\x1eˈpəʊlɪʃ\x1eone\x1ctwo\x1ebad\x1ea language\x1fshe speaks Polish\x1fPolish language\x1ctongue\x1ea people\x1f\x1f"
+    let e = entry(line) ?? { assert false; return }
+    assert e.word == "Polish" && e.syllables == "Pol·ish" && e.blocks.len() == 1
+    assert e.blocks[0].us == "ˈpoʊlɪʃ" && e.blocks[0].gb == "ˈpəʊlɪʃ"
+    assert e.blocks[0].forms == ["one", "two"] && e.blocks[0].opposites == ["bad"]
+    assert e.blocks[0].senses.len() == 2
+    assert e.blocks[0].senses[0].examples == ["she speaks Polish"] && e.blocks[0].senses[0].synonyms == ["Polish language", "tongue"]
+    assert e.blocks[0].senses[1].examples.is_empty()
+}
+
+test "a damaged line is left out" {
+    assert entry("word") is .None
+    assert block("noun\x1e") is .None
+}

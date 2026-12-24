@@ -1,0 +1,77 @@
+/// One look-up runs per session and stays ready. It holds a lock on a file, which goes when it
+/// ends, and later ones send it their orders.
+namespace instance
+
+// fcntl commands, and the lock type.
+const GET_LOCK: i32 = 5
+const SET_LOCK: i32 = 6
+const WRITE_LOCK: u64 = 1
+
+/// Longer orders aren't sent.
+pub const LONGEST: u64 = 4096
+
+fn path(ending: str) -> str needs { std.sys.Env } {
+    let display = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0"
+    "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp"}/look-up-${display.replace("/", "_")}.$ending"
+}
+
+fn file() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    let name = std.bytes.Bytes.new()
+    name.push_str(path("lock"))
+    name.push_byte(0)
+    sys.C.open(name.view_of(), std.os.O_RDWR | std.os.O_CREAT | std.os.O_CLOEXEC, 384)?
+}
+
+/// struct flock: the type, the range (0 and 0 are the whole file), and the holder's id.
+const WHOLE_FILE: [u64; 4] = [WRITE_LOCK, 0, 0, 0]
+
+/// The process id of the running one, unless that is this process.
+fn holder(fd: i32) -> Option<i32> needs { sys.C } fails { std.os.Errno } {
+    let lock = WHOLE_FILE
+    sys.C.fcntl(fd, GET_LOCK, mut lock)?;
+    if lock[3] == 0 { .None } else { .Some(lock[3].to_u32().to_i32()) }
+}
+
+/// Becomes the running one, until this process ends. Returns whether it did. The file stays open,
+/// as closing it would let go of the lock.
+pub fn claim() -> bool needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    let fd = file()?
+    let lock = WHOLE_FILE
+    try { sys.C.fcntl(fd, SET_LOCK, mut lock)?; true } catch {
+        std.os.Errno { code } => {
+            sys.close_fd(fd)
+            if code == std.os.EAGAIN || code == std.os.EACCES { false } else { fail std.os.Errno { code } }
+        }
+    }
+}
+
+/// Where orders arrive.
+pub fn orders() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.listen_datagrams(path("sock"))? }
+
+/// Gives the running one an order. Returns whether there is one, which may only just have started
+/// and not listen yet.
+pub fn order(what: str) -> bool needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    let fd = file()?
+    defer sys.close_fd(fd)
+    for _ in 0..200u64 {
+        if holder(fd)? is .None { return false }
+        if try { sys.send_datagram(path("sock"), what)?; true } catch { std.os.Errno { .. } => false } { return true }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+    fail std.os.Errno { code: std.os.EAGAIN }
+}
+
+/// Ends the running one, and waits until it has gone.
+pub fn end() needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    let fd = file()?
+    defer sys.close_fd(fd)
+    let pid = holder(fd)? ?? return
+    let _ = sys.C.kill(pid, std.os.SIGTERM)
+    for _ in 0..200u64 {
+        if holder(fd)? != .Some(pid) { return }
+        std.sys.Clock.sleep(std.time.millis(5))
+    }
+}
+
+/// Wakes this process up as an order would, for what is pending.
+pub fn nudge() needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.send_datagram(path("sock"), "")? }

@@ -1,0 +1,168 @@
+/// The text around the pointer: which word it is on, and the line that word is part of.
+namespace line
+
+/// A place on the screen, in points.
+@derive(Copy, Eq, Show)
+pub struct Box { pub x: f32, pub y: f32, pub w: f32, pub h: f32 }
+
+pub fn Box.right(b: Box) -> f32 { b.x + b.w }
+pub fn Box.bottom(b: Box) -> f32 { b.y + b.h }
+
+pub fn Box.around(a: Box, b: Box) -> Box {
+    let x = std.num.min(a.x, b.x)
+    let y = std.num.min(a.y, b.y)
+    Box { x, y, w: std.num.max(a.right(), b.right()) - x, h: std.num.max(a.bottom(), b.bottom()) - y }
+}
+
+fn Box.of(w: ocr.Word) -> Box { Box { x: w.x, y: w.y, w: w.w, h: w.h } }
+
+/// A line of text, with the pointer on it.
+pub struct Line {
+    pub words: Vec<ocr.Word>
+    /// Its words with spaces in between, and where each starts in that.
+    pub text: str
+    pub starts: Vec<u64>
+    /// The byte of the text that the pointer is on.
+    pub at: u64
+}
+
+/// How far next to a word the pointer still counts as on it.
+const BESIDE: f32 = 3.0
+
+/// How far the pointer is from a word, or nothing when it isn't on it.
+fn miss(w: ocr.Word, x: f32, y: f32) -> Option<f32> {
+    let b = Box.of(w)
+    let dx = std.num.max(0.0, std.num.max(b.x - x, x - b.right()))
+    // Above and below there is more room, as the box only fits around the letters.
+    let dy = std.num.max(0.0, std.num.max(b.y - b.h * 0.35 - y, y - b.bottom() - b.h * 0.35))
+    if dx > BESIDE || dy > BESIDE { .None } else { .Some(dx + dy) }
+}
+
+/// The words of one line, from left to right, without what is too far away to be part of it.
+fn together(words: Vec<ocr.Word>, at: u64) -> (Vec<ocr.Word>, u64) {
+    let mine = words[at]
+    let row: Vec<u64> = []
+    for i in 0..words.len() {
+        if words[i].line != mine.line { continue }
+        let to = row.len()
+        while to > 0 && words[row[to - 1]].x > words[i].x { to -= 1 }
+        row.insert(to, i) ?? ()
+    }
+    let place: u64 = 0
+    for i in 0..row.len() { if row[i] == at { place = i } }
+    // Columns and buttons next to each other are read as one line, but have large gaps between them.
+    let gap = 1.6 * mine.h + 6.0
+    let from = place
+    while from > 0 && words[row[from]].x - Box.of(words[row[from - 1]]).right() < gap { from -= 1 }
+    let to = place + 1
+    while to < row.len() && words[row[to]].x - Box.of(words[row[to - 1]]).right() < gap { to += 1 }
+    let out: Vec<ocr.Word> = []
+    for i in from..to {
+        let w = words[row[i]]
+        out.push(ocr.Word { text: w.text.clone(), x: w.x, y: w.y, w: w.w, h: w.h, line: w.line })
+    }
+    (move out, place - from)
+}
+
+fn joined(move words: Vec<ocr.Word>, place: u64, within: u64) -> Line {
+    let text = ""
+    let starts: Vec<u64> = []
+    for w in words {
+        if !text.is_empty() { text.push(" ") }
+        starts.push(text.len())
+        text.push(w.text)
+    }
+    let at = starts[place] + within
+    Line { words: move words, text, starts: move starts, at }
+}
+
+/// The byte of the word that is at `share` of its width.
+fn byte_at(word: str, share: f32) -> u64 {
+    for p in letters.points(word) {
+        let (_, end) = letters.share(word, 0, p.1 + 1)
+        if share < end { return p.1 }
+    }
+    if word.is_empty() { 0 } else { letters.points(word)[letters.points(word).len() - 1].1 }
+}
+
+/// The line with the pointer on one of its words, or nothing when it is on none.
+pub fn find(words: Vec<ocr.Word>, x: f32, y: f32) -> Option<Line> {
+    let best: Option<(u64, f32)> = .None
+    for i in 0..words.len() {
+        if miss(words[i], x, y) is .Some(far) && (best is .None || best is .Some(b) && far < b.1) { best = .Some((i, far)) }
+    }
+    let (found, _) = best ?? return .None
+    let w = words[found]
+    let within = byte_at(w.text, if w.w > 0.0 { (x - w.x) / w.w } else { 0.0 })
+    let (mine, place) = together(words, found)
+    .Some(joined(move mine, place, within))
+}
+
+/// The lines above and below another one, which may go on there.
+pub struct Around { pub above: str = "", pub below: str = "" }
+
+/// The text right above and below the line. Lists and paragraphs start further away.
+pub fn around(words: Vec<ocr.Word>, l: Line) -> Around {
+    let b = l.place(0, l.text.len())
+    let nearest: [Option<(u64, f32)>; 2] = [.None, .None]
+    for i in 0..words.len() {
+        let w = Box.of(words[i])
+        if words[i].line == l.words[0].line || w.right() < b.x || w.x > b.right() { continue }
+        let side: u64 = if w.y < b.y { 0 } else { 1 }
+        let gap = if side == 0 { b.y - w.bottom() } else { w.y - b.bottom() }
+        if gap > 1.2 * b.h { continue }
+        if nearest[side] is .None || nearest[side] is .Some(n) && gap < n.1 { nearest[side] = .Some((i, gap)) }
+    }
+    Around { above: row(words, nearest[0]), below: row(words, nearest[1]) }
+}
+
+/// The text of the line that a word is in.
+fn row(words: Vec<ocr.Word>, at: Option<(u64, f32)>) -> str {
+    let (i, _) = at ?? return ""
+    let (all, _) = together(words, i)
+    std.text.join([w.text.clone() for w in all], " ")
+}
+
+/// Which word the byte at `at` belongs to.
+pub fn Line.word_at(l: Line, at: u64) -> u64 {
+    let found: u64 = 0
+    for i in 0..l.starts.len() { if l.starts[i] <= at { found = i } }
+    found
+}
+
+/// Where a part of the text is on the screen.
+pub fn Line.place(l: Line, from: u64, to: u64) -> Box {
+    let first = l.word_at(from)
+    let last = l.word_at(if to > from { to - 1 } else { from })
+    let out = l.part(first, from, to)
+    for i in first + 1..last + 1 { out = out.around(l.part(i, from, to)) }
+    out
+}
+
+/// The part of word `i` that is between `from` and `to` in the line.
+fn Line.part(l: Line, i: u64, from: u64, to: u64) -> Box {
+    let w = l.words[i]
+    let start = l.starts[i]
+    let a = if from > start { from - start } else { 0 }
+    let b = std.num.min(to - start, w.text.len())
+    let (left, right) = letters.share(w.text, a, b)
+    Box { x: w.x + left * w.w, y: w.y, w: (right - left) * w.w, h: w.h }
+}
+
+fn is_joint(c: u32) -> bool { c == '\'' || c == 0x2019 || c == '-' || c == 0x2010 || c == 0x2011 }
+
+/// The words in the text and where they are, without the punctuation around them. "well-known" and
+/// "don't" are one word.
+pub fn tokens(text: str) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let p = letters.points(text)
+    let i: u64 = 0
+    while i < p.len() {
+        if !letters.is_letter(p[i].0) && !letters.is_digit(p[i].0) { i += 1; continue }
+        let from = p[i].1
+        while i < p.len() && (letters.is_letter(p[i].0) || letters.is_digit(p[i].0)
+            || is_joint(p[i].0) && i + 1 < p.len() && (letters.is_letter(p[i + 1].0) || letters.is_digit(p[i + 1].0))) { i += 1 }
+        out.push((from, if i < p.len() { p[i].1 } else { text.len() }))
+    }
+    out
+}

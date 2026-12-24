@@ -1,0 +1,23 @@
+namespace letters
+
+test "folding makes words comparable" {
+    assert fold("O’Neill’s Café") == "o'neill's café"
+    assert fold("ÉCOLE‑Straße") == "école-straße"
+    assert fold("") == ""
+}
+
+test "letters of other alphabets are letters, and signs are not" {
+    for c in points("aZéßжあ中") { assert is_letter(c.0) }
+    for c in points("1 .,-–“”’×→") { assert !is_letter(c.0) }
+}
+
+test "code points know where they start" {
+    assert points("aé中") == [(97, 0), (0xe9, 1), (0x4e2d, 3)]
+}
+
+test "narrow letters take less of a word" {
+    let (a, b) = share("will", 0, 1)
+    assert a == 0.0 && b > 0.4
+    let (all, end) = share("word", 0, 4)
+    assert all == 0.0 && end == 1.0
+}

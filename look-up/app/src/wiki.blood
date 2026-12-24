@@ -1,0 +1,50 @@
+/// Articles on Wikipedia.
+namespace wiki
+
+pub struct Article {
+    pub title: str
+    /// "City in the United States"
+    pub about: str
+    pub text: str
+    pub url: str
+    /// Where its picture is, or empty.
+    pub picture: str
+}
+
+/// How a command starts that asks for something without telling who we are, and gives up early.
+/// Settings of the user's own could change what it does, so they are left out.
+pub fn curl(limit: u64) -> Vec<str> {
+    [
+        "curl", "--disable", "--globoff", "--silent", "--fail", "--proto", "=http,https"
+        "--connect-timeout", "4", "--max-time", "8", "--max-filesize", "$limit", "--compressed", "--user-agent", "look-up/0.1"
+    ]
+}
+
+/// The command that asks one of the few sites look-up knows for `url`.
+pub fn fetch(url: str, limit: u64) -> Vec<str> {
+    let out = curl(limit)
+    out.append_move(["--location", "--max-redirs", "5", "--proto-redir", "=https", "--", url.clone()])
+    out
+}
+
+/// The command that asks for the summary of the article called `text`.
+pub fn ask(text: str, language: str) -> Vec<str> {
+    fetch("https://$language.wikipedia.org/api/rest_v1/page/summary/${cards.escaped(text.replace(" ", "_"))}?redirect=true", 1_000_000)
+}
+
+fn field(n: std.json.DocNode, key: str) -> str {
+    let found = n.get(key) ?? return ""
+    found.as_str() ?? ""
+}
+
+/// The article in the answer. Pages that only list what a name may mean say nothing.
+pub fn read(answer: [u8]) -> Option<Article> {
+    let doc = std.json.Doc.parse_bytes(answer) ?? return .None
+    let root = doc.root()
+    if field(root, "type") != "standard" || field(root, "extract").is_empty() { return .None }
+    let picture = if root.get("thumbnail") is .Some(t) { field(t, "source") } else { "" }
+    let url = ""
+    if root.get("content_urls") is .Some(urls) && urls.get("desktop") is .Some(desktop) { url = field(desktop, "page") }
+    if !url.starts_with("https://") { return .None }
+    .Some(Article { title: field(root, "title"), about: field(root, "description"), text: field(root, "extract"), url, picture })
+}
