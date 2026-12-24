@@ -31,18 +31,24 @@ impl ui.App<view.Msg> for Starter {
     }
 }
 
+/// Why there is no panel. Without one, `ui` tries an ordinary window, and doesn't say what went wrong.
+fn no_panel() -> str needs { sys.C, std.sys.Env } {
+    let w = wire.Wire.open() ?? return "can't reach a Wayland compositor"
+    defer w.close()
+    for g in w.globals {
+        if g.interface == "zwlr_layer_shell_v1" { return "can't open the keyboard. Is the screen off?" }
+    }
+    "this compositor can't float a panel over other windows (it has no layer-shell)"
+}
+
 /// Opens the keyboard's window, in the size and place the settings ask for.
-fn open(mut s: view.State) -> Option<ui.Window> needs { std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
+fn open(mut s: view.State) -> Option<ui.Window> needs { sys.C, std.sys.Env, std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
     let w = metrics.width(s.unit)
     let h = s.height()
     let window = ui.Window.open_layer(w, h, "osk", .Dark, .FloatingPanel { focus: .NoKey }, place.at(s.config.position))
-    if !window.is_open() {
-        std.sys.Stdio.eprintln("osk: can't open a window")
-        return .None
-    }
-    if !window.uses_layer_shell() {
+    if !window.is_open() || !window.uses_layer_shell() {
         window.close()
-        std.sys.Stdio.eprintln("osk: this compositor can't float a panel over other windows (it has no layer-shell)")
+        std.sys.Stdio.eprintln("osk: ${no_panel()}")
         return .None
     }
     if window.window_display() is .Some(screen) {
