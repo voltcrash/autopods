@@ -12,6 +12,8 @@ pub struct Held { pub hold: Hold = .Off, pub right: bool = false }
 pub struct Model {
     mods: [Held; 5],
     pub caps: bool,
+    /// What is held on a real keyboard, in the bits of the virtual keyboard's mask.
+    pub real: u32,
     pub suggest: suggest.Suggest,
 }
 
@@ -24,10 +26,14 @@ pub enum Outcome {
     PowerMenu
 }
 
-pub fn Model.new() -> Model { Model { mods: [Held {}; 5], caps: false, suggest: suggest.Suggest.new() } }
+pub fn Model.new() -> Model { Model { mods: [Held {}; 5], caps: false, real: 0, suggest: suggest.Suggest.new() } }
 
 pub fn Model.held(m: Model, which: layout.Modifier) -> Held { m.mods[which.index()] }
-pub fn Model.active(m: Model, which: layout.Modifier) -> bool { m.held(which).hold != .Off }
+/// Whether it is held on a real keyboard.
+pub fn Model.pressed(m: Model, which: layout.Modifier) -> bool { m.real & which.mask() != 0 }
+pub fn Model.active(m: Model, which: layout.Modifier) -> bool { m.held(which).hold != .Off || m.pressed(which) }
+/// Caps lock here and on a real keyboard undo each other, so that a click always changes it.
+pub fn Model.capital(m: Model) -> bool { m.caps != (m.real & typist.CAPS != 0) }
 
 fn Model.shortcut(m: Model) -> bool { m.active(.Control) || m.active(.Option) || m.active(.Command) }
 
@@ -43,7 +49,7 @@ pub fn is_letter(key: layout.Key) -> bool { key.kind == .Char && key.base >= 'a'
 
 /// Whether `key` types its shifted character now. Caps lock only reaches letters.
 pub fn Model.shifted(m: Model, key: layout.Key) -> bool {
-    m.active(.Shift) != (m.caps && is_letter(key))
+    m.active(.Shift) != (m.capital() && is_letter(key))
 }
 
 /// The other side's key moves the modifier there without changing it.
