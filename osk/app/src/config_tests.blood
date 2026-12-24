@@ -7,6 +7,7 @@ test "settings are read, and bad ones keep their defaults" {
     assert c.dwell_ms == 200 && c.fade_seconds == 10
     assert parse("size = \"huge\"") == Config {}
     assert parse("open_in_fields = true").open_in_fields && !parse("read_fields = false").read_fields
+    assert parse("repeat_ms = 0").repeat_ms == 0 && parse("repeat_ms = 9999").repeat_ms == 1000
     assert parse("") == Config {}
 }
 
@@ -28,9 +29,12 @@ test "numbers go in even steps and stop at their limits" {
     c.step(.DwellTime, true)
     c.step(.FadeAfter, false)
     assert c.dwell_ms == 1100 && c.fade_seconds == 5
+    c.step(.RepeatTime, true)
+    assert c.repeat_ms == 150 && c.shown(.RepeatTime) == "150 ms"
     c.step(.SpeechRate, false)
     c.step(.SpeechRate, false)
     assert c.speech_rate == -20
-    for _ in 0..200 { c.step(.FadeAfter, false); c.step(.DwellTime, true); c.step(.FadedOpacity, true) }
+    for _ in 0..200 { c.step(.FadeAfter, false); c.step(.RepeatTime, false); c.step(.DwellTime, true); c.step(.FadedOpacity, true) }
+    assert c.repeat_ms == 0 && c.shown(.RepeatTime) == "Off"
     assert c.shown(.FadeAfter) == "Never" && c.shown(.DwellTime) == "5.0 s" && c.shown(.FadedOpacity) == "100%"
 }
