@@ -121,6 +121,9 @@ pub fn finish(move w: std.json.Writer, changed: bool) -> Reply {
     Reply { json: w.finish(), changed }
 }
 
+/// A command that worked and changed nothing.
+pub fn ok() -> Reply { finish(ok_writer(false), false) }
+
 /// A command that worked and changed something.
 pub fn done() -> Reply { finish(ok_writer(true), true) }
 

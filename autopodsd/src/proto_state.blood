@@ -1,0 +1,174 @@
+/// What a session shows of the AirPods: the fields it adds to the state line, and the settings on
+/// offer.
+namespace proto
+
+// ── Settings ─────────────────────────────────────────────────────────────────
+
+/// Apple's cycle: noise control modes only, with adaptive where the AirPods have it.
+fn default_cycle(s: Session) -> Vec<str> {
+    if s.reported.contains("adaptive_strength") { ["transparency", "adaptive", "anc"] } else { ["transparency", "anc"] }
+}
+
+/// Whether these AirPods have an always-offered setting, as Apple's settings show it. Nothing is
+/// offered until they report their settings.
+fn offers(s: Session, name: str) -> bool {
+    if s.reported.is_empty() { return false }
+    let family = settings.product(s.dev.product).family
+    match name {
+        "listening_cycle" | "allow_off" => s.reported.contains("listening_mode"),
+        "ear_detection" => true,
+        "mic_mode" => family != "max",
+        "in_case_tone" => settings.case_has_speaker(s.dev.product),
+        "hold_right" | "hold_left" => family == "pro" || family == "buds-anc",
+        _ => false,
+    }
+}
+
+/// Apple's default for an always-offered setting.
+fn default_value(s: Session, name: str) -> settings.Value {
+    match name {
+        "allow_off" => .Bool { on: false },
+        "ear_detection" | "in_case_tone" => .Bool { on: true },
+        "mic_mode" => settings.text("automatic"),
+        "hold_right" | "hold_left" => settings.text("noise_control"),
+        _ => .List { items: default_cycle(s) },
+    }
+}
+
+/// The value shown for a setting: reported or set here, else remembered, else Apple's default.
+fn Session.shown_value(s: Session, name: str) -> settings.Value {
+    if s.values.get(name) is .Some(v) { return v.to_owned() }
+    if s.remembered.get(name) is .Some(v) { return v.to_owned() }
+    default_value(s, name)
+}
+
+/// The settings to show, and the names of the supported and of the assumed ones.
+pub struct Shown {
+    pub values: settings.Values,
+    pub supported: Vec<str>,
+    pub assumed: Vec<str>,
+}
+
+pub fn Session.shown(s: Session) -> Shown {
+    let out = Shown { values: s.values.clone(), supported: s.reported.clone(), assumed: [] }
+    for name in settings.ALWAYS_OFFERED {
+        if s.reported.contains(name) || !offers(s, name) { continue }
+        out.supported.push(name.clone())
+        // Assumed until the AirPods report it, even after we set it here: they may not have
+        // applied the write.
+        out.values.put(name, s.shown_value(name))
+        out.assumed.push(name.clone())
+    }
+    out.supported.sort()
+    out.assumed.sort()
+    out
+}
+
+// ── Battery and ears ─────────────────────────────────────────────────────────
+
+fn Part.name(p: Part) -> str {
+    match p {
+        .Single => "single",
+        .Right => "right",
+        .Left => "left",
+        .Case => "case",
+    }
+}
+
+fn Ear.write(e: Ear, mut w: std.json.Writer) {
+    match e {
+        .Unknown => w.null(),
+        .In => w.str("in"),
+        .Out => w.str("out"),
+        .Case => w.str("case"),
+    }
+}
+
+/// A case reading from the broadcasts, to show in place of a missing one.
+@derive(Copy, std.Eq)
+pub struct CaseShown {
+    pub level: u8,
+    pub charging: bool,
+    /// Too old to trust: shown as the last known level.
+    pub stale: bool,
+}
+
+/// Writes one part. `stale` is only known for a level from the broadcasts.
+fn write_part(mut w: std.json.Writer, b: Battery, stale: Option<bool>) {
+    let old = stale == Option.Some(true)
+    w.key(b.part.name())
+    w.begin_object()
+    if b.level is .Some(n) { w.field_u64("level", n.to_u64()) } else { w.field_null("level") }
+    w.field_bool("charging", b.charging && !old)
+    w.field_bool("available", b.level is .Some(_) && !old)
+    if stale is .Some(last_known) { w.field_bool("last_known", last_known) }
+    w.end_object()
+}
+
+fn write_case(mut w: std.json.Writer, case: CaseShown) {
+    write_part(mut w, Battery { part: .Case, level: .Some(case.level), charging: case.charging }, .Some(case.stale))
+}
+
+/// The battery report, with `case` filling in for the case when the report lacks it (it always
+/// does on some AirPods).
+fn write_battery(mut w: std.json.Writer, battery: Vec<Battery>, case: Option<CaseShown>) {
+    w.begin_object()
+    let listed = false
+    for b in battery {
+        if b.part == .Case {
+            listed = true
+            if b.level is .None && case is .Some(shown) {
+                write_case(mut w, shown)
+                continue
+            }
+        }
+        write_part(mut w, b, .None)
+    }
+    if !listed && case is .Some(shown) { write_case(mut w, shown) }
+    w.end_object()
+}
+
+// ── The state ────────────────────────────────────────────────────────────────
+
+/// Writes the session's fields into the state object that is open in `w`.
+pub fn Session.write(s: Session, mut w: std.json.Writer, case: Option<CaseShown>) {
+    let product = settings.product(s.dev.product)
+    let shown = s.shown()
+    let name = s.reported_name() ?? s.dev.name.clone()
+    w.field_bool("connected", s.connected())
+    w.field_str("address", s.dev.address)
+    w.field_str("name", if name.is_empty() { "AirPods" } else { name })
+    w.field_str("product", product.name)
+    w.field_str("family", product.family)
+    w.field_str("model", s.meta.model)
+    w.field_str("firmware", s.meta.firmware)
+    w.field_str("serial", s.meta.serial)
+    w.key("battery")
+    write_battery(mut w, s.battery, case)
+    w.key("ear")
+    w.begin_object()
+    if s.primary is .Some(primary) {
+        w.key(primary.name())
+        s.ears.0.write(mut w)
+        w.key(if primary == .Right { "left" } else { "right" })
+        s.ears.1.write(mut w)
+    }
+    w.end_object()
+    w.field_bool("speaking", s.speaking)
+    w.field_u64("hosts", s.hosts.to_u64())
+    w.key("source")
+    if s.source is .Some(source) {
+        w.begin_object()
+        w.field_bool("here", source.here)
+        w.field_str("use", if source.call { "call" } else { "music" })
+        w.end_object()
+    } else {
+        w.null()
+    }
+    w.key("settings")
+    shown.values.write(mut w)
+    w.key("supported")
+    settings.write_list(mut w, shown.supported)
+    w.key("assumed")
+    settings.write_list(mut w, shown.assumed)
+}

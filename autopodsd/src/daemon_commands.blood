@@ -9,7 +9,7 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
     match request.cmd {
         "quit" => {
             d.running = false
-            return control.finish(control.ok_writer(false), false)
+            return control.ok()
         },
         "status" => {
             let w = control.ok_writer(false)
@@ -33,12 +33,12 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
                 d.located = wall()
                 d.scanner.restart()
             }
-            return control.finish(control.ok_writer(false), false)
+            return control.ok()
         },
         "watch" => {
             // Also while they are connected, for when they no longer are.
             d.arrival.watch(sys.now())
-            return control.finish(control.ok_writer(false), false)
+            return control.ok()
         },
         _ => (),
     }
@@ -116,7 +116,7 @@ fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails {
 }
 
 /// Picks the microphone that apps get.
-fn Daemon.pick_mic(mut d: Daemon, use: audio.Choice) needs { System } fails { util.Refused, std.os.Errno } {
+fn Daemon.pick_mic(mut d: Daemon, use: audio.Choice) needs { System } fails { util.Refused } {
     if use == .Airpods && !mic.offered(d.session.dev.product) {
         fail util.refuse("These AirPods only have a microphone in headset mode")
     }

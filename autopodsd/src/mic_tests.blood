@@ -241,7 +241,7 @@ test "PipeWire's side starts, gets the sound and goes away" {
         assert std.sys.Fs.read_text("$dir/autopods/silence.conf")?.contains("target.object = \"pods\" }")
         m.stop(p.0, t)
         m.keep_awake(.Some("pods"))
-        assert !m.silence.playing() && !(std.sys.Fs.exists("$dir/autopods/silence.conf")?)
+        assert m.silence.pid == 0 && !(std.sys.Fs.exists("$dir/autopods/silence.conf")?)
 
         // A new name needs a new process, and so does a restarted PipeWire.
         let first = m.source.pid

@@ -166,6 +166,7 @@ pub fn Source.drain(s: Source) needs { sys.C } {
 
 // ── Silence ──────────────────────────────────────────────────────────────────
 
+@derive(Copy)
 pub struct Silence {
     /// The process, or 0.
     pid: i32,
@@ -173,8 +174,6 @@ pub struct Silence {
 }
 
 pub fn Silence.new() -> Silence { Silence { pid: 0, failed: false } }
-
-pub fn Silence.playing(s: Silence) -> bool { s.pid > 0 }
 
 /// Plays to PipeWire's `sink` until `stop`.
 pub fn Silence.play(mut s: Silence, program: std.ffi.CStr, sink: Option<str>) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
