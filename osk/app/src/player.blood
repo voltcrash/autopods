@@ -107,7 +107,11 @@ pub fn Player.hush(mut p: Player) needs { sys.C } {
     p.child = 0
 }
 
+pub fn Player.is_busy(p: Player) -> bool { p.status == .Speaking || p.status == .Paused }
+
 pub fn Player.obey(mut p: Player, o: Order) needs { sys.C } {
+    // An order can arrive right after another one ended it.
+    if !p.is_busy() { return }
     match o {
         .Stop => {
             p.hush()
