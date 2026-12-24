@@ -7,8 +7,6 @@ pub bundle Bench = {
 pub const STARTS: str = "04000400580000000900000182000000049600"
 pub const STOPS: str = "040004005800000002000301"
 
-const NEVER: u64 = 0xffff_ffff_ffff_ffff
-
 /// A tone (see `eld`).
 const TONE: str = "b4044250"
 const SILENCE: str = "0000"
@@ -25,6 +23,14 @@ pub fn fake(dir: str) -> Microphone needs { sys.C, std.sys.Fs } fails { std.sys.
     let m = Microphone.new()
     m.program = c"./fake"
     m
+}
+
+/// An app records, and sound flows to the AirPods at once: any restart is long over.
+fn Microphone.record(mut m: Microphone, fd: i32, source: Option<proto.Source>, now: u64) needs { sys.C, std.sys.Stdio } {
+    m.restart = 0
+    m.rested = 0
+    m.sync(fd, true, source, now)
+    if m.look_due(now) { m.flows(fd, true, now) }
 }
 
 /// A sound packet: units with their time stamps.
@@ -84,6 +90,45 @@ test "packets become sound, and what got lost fades" {
     assert m.decode(cut.view_range(0, cut.len() - 1)).len() == 2 * eld.UNIT
 }
 
+test "turns on only once sound flows to the AirPods" {
+    provide { Bench } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        let m = Microphone.new()
+        let t = 100 * sys.SEC
+        m.sync(p.0, true, HERE, t)
+        assert m.next_deadline(NEVER) == t && m.look_due(t) && !m.look_due(t)
+        m.flows(p.0, false, t)
+        assert !m.look_due(t) && m.next_deadline(NEVER) == t + LOOK && m.look_due(t + LOOK)
+        assert proto.sent(p.1).is_empty()
+        m.flows(p.0, true, t + LOOK)
+        m.flows(p.0, true, t + LOOK) // an answer too many
+        assert proto.sent(p.1) == [STARTS]
+        m.stop(p.0, t + LOOK)
+        assert proto.sent(p.1) == [STOPS]
+
+        // Not while the sound to them starts over.
+        m.sync(p.0, true, HERE, t + LOOK)
+        assert m.phase == .Off
+        let again = t + LOOK + RESTART
+        assert m.restart_due(again)
+        m.sync(p.0, true, HERE, again)
+        assert !m.look_due(again) && m.look_due(again + RESTART)
+
+        // An app that gives up first leaves nothing to turn off.
+        m.sync(p.0, false, HERE, again + RESTART)
+        m.flows(p.0, true, again + RESTART)
+        assert m.phase == .Off && !m.restarting() && proto.sent(p.1).is_empty()
+
+        // BlueZ never says that sound flows.
+        let last = t + sys.SEC * 60
+        m.sync(p.0, true, HERE, last)
+        m.sync(p.0, true, HERE, last + WAKE)
+        assert proto.sent(p.1) == [STARTS]
+        sys.close_fd(p.0)
+        sys.close_fd(p.1)
+    }
+}
+
 test "on for a recording, and a little longer" {
     provide { Bench } {
         let p = sys.pair(sys.SOCK_SEQPACKET)?
@@ -91,14 +136,14 @@ test "on for a recording, and a little longer" {
         let t = 100 * sys.SEC
         m.sync(p.0, false, HERE, t)
         assert proto.sent(p.1).is_empty()
-        m.sync(p.0, true, HERE, t)
+        m.record(p.0, HERE, t)
         assert proto.sent(p.1) == [STARTS] && m.next_deadline(NEVER) == t + ANSWER
         m.hear(sound([(0, TONE)])?.view_of(), t + 200 * sys.MS)
         assert m.phase == .On
         // The app stops, and another starts soon after.
         m.sync(p.0, false, HERE, t + 300 * sys.MS)
         m.hear(sound([(STAMP, TONE)])?.view_of(), t + 4 * sys.SEC)
-        m.sync(p.0, true, HERE, t + 4 * sys.SEC)
+        m.record(p.0, HERE, t + 4 * sys.SEC)
         let last = t + 4 * sys.SEC + LINGER
         m.hear(sound([(2 * STAMP, TONE)])?.view_of(), last)
         assert proto.sent(p.1).is_empty() && !m.restarting()
@@ -120,16 +165,16 @@ test "AirPods that don't answer are asked three times per recording" {
         let p = sys.pair(sys.SOCK_SEQPACKET)?
         let m = Microphone.new()
         let t = 100 * sys.SEC
-        for i in 0u64..4 { m.sync(p.0, true, HERE, t + i * ANSWER) }
+        for i in 0u64..4 { m.record(p.0, HERE, t + i * ANSWER) }
         assert proto.sent(p.1) == [STARTS, STARTS, STARTS, STOPS] && m.failed()
-        m.sync(p.0, true, HERE, t + sys.SEC * 60)
+        m.record(p.0, HERE, t + sys.SEC * 60)
         assert proto.sent(p.1).is_empty()
         m.sync(p.0, false, HERE, t + sys.SEC * 60)
-        m.sync(p.0, true, HERE, t + sys.SEC * 61)
+        m.record(p.0, HERE, t + sys.SEC * 61)
         assert proto.sent(p.1) == [STARTS] && !m.failed()
         // Sound that stops coming is asked for again.
         m.hear(sound([(0, TONE)])?.view_of(), t + sys.SEC * 61)
-        m.sync(p.0, true, HERE, t + sys.SEC * 61 + STALL)
+        m.record(p.0, HERE, t + sys.SEC * 61 + STALL)
         assert proto.sent(p.1) == [STARTS]
         sys.close_fd(p.0)
         sys.close_fd(p.1)
@@ -141,20 +186,20 @@ test "gives way to another device" {
         let p = sys.pair(sys.SOCK_SEQPACKET)?
         let m = Microphone.new()
         let t = 100 * sys.SEC
-        m.sync(p.0, true, PHONE_CALL, t)
+        m.record(p.0, PHONE_CALL, t)
         assert proto.sent(p.1).is_empty() // never takes them from a call
-        m.sync(p.0, true, PHONE_MUSIC, t)
+        m.record(p.0, PHONE_MUSIC, t)
         assert proto.sent(p.1) == [STARTS]
         // They still name the phone for a moment.
         m.hear(sound([(0, TONE)])?.view_of(), t)
-        m.sync(p.0, true, PHONE_MUSIC, t + 100 * sys.MS)
+        m.record(p.0, PHONE_MUSIC, t + 100 * sys.MS)
         assert proto.sent(p.1).is_empty()
         m.hear(sound([(STAMP, TONE)])?.view_of(), t + SETTLE)
-        m.sync(p.0, true, PHONE_MUSIC, t + SETTLE)
+        m.record(p.0, PHONE_MUSIC, t + SETTLE)
         assert proto.sent(p.1) == [STOPS]
-        m.sync(p.0, true, PHONE_MUSIC, t + 60 * sys.SEC)
+        m.record(p.0, PHONE_MUSIC, t + 60 * sys.SEC)
         assert proto.sent(p.1).is_empty()
-        m.sync(p.0, true, .None, t + 61 * sys.SEC) // the phone is done
+        m.record(p.0, .None, t + 61 * sys.SEC) // the phone is done
         assert proto.sent(p.1) == [STARTS]
         sys.close_fd(p.0)
         sys.close_fd(p.1)
@@ -175,7 +220,7 @@ test "PipeWire's side starts, gets the sound and goes away" {
         // Only a recording gets sound.
         let pcm: [u8; 4096] = [0; 4096]
         let p = sys.pair(sys.SOCK_SEQPACKET)?
-        m.sync(p.0, true, HERE, t)
+        m.record(p.0, HERE, t)
         m.hear(sound([(0, TONE)])?.view_of(), t)
         assert sys.C.read(m.pipe, mut pcm)? == 960
         m.sync(p.0, false, HERE, t)
@@ -184,7 +229,7 @@ test "PipeWire's side starts, gets the sound and goes away" {
         m.stop(p.0, t)
 
         // Silence keeps the AirPods awake for as long as the microphone is on.
-        m.sync(p.0, true, HERE, t)
+        m.record(p.0, HERE, t)
         m.keep_awake(.Some("pods"))
         let silence = m.silence
         assert silence > 0 && !sys.ended(silence)

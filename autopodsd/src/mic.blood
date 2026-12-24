@@ -33,6 +33,10 @@ const MAX_LOST: u32 = 40
 /// How long the AirPods may take to answer. They usually need 0.2 seconds.
 const ANSWER: u64 = 1500 * sys.MS
 const TRIES: u64 = 3
+/// How long the sound to the AirPods may take to flow before their microphone goes on anyway, and
+/// how often to look. It usually needs 0.3 seconds.
+const WAKE: u64 = 3 * sys.SEC
+const LOOK: u64 = 100 * sys.MS
 /// Sound comes every 30 ms. After this long without, ask again.
 const STALL: u64 = sys.SEC
 /// How long to keep the microphone on for the next recording.
@@ -45,6 +49,7 @@ const SETTLE: u64 = sys.SEC
 /// How long PipeWire's microphone may take to appear, and how long to wait after it failed.
 const APPEAR: u64 = 5 * sys.SEC
 const RETRY: u64 = 30 * sys.SEC
+const NEVER: u64 = 0xffff_ffff_ffff_ffff
 
 /// AirPods send speech at about -47 dB, too quiet for most apps. This adds 14 dB.
 const GAIN: f64 = 5.012
@@ -105,6 +110,9 @@ pub fn is_sound(packet: [u8]) -> bool { packet.len() >= UNITS_AT && packet[..8] 
 @derive(Copy, std.Eq)
 enum Phase {
     Off,
+    /// Silence starts to play. AirPods whose microphone goes on at that moment may refuse the sound,
+    /// and then play nothing at all until Bluetooth connects their sound again.
+    Waking { until: u64 },
     /// Asked this many times, without sound so far.
     Starting { tried: u64 },
     On,
@@ -144,6 +152,9 @@ pub struct Microphone {
     silence: i32,
     /// When to start the sound to the AirPods over, or 0.
     restart: u64,
+    /// While waking them, when to look next whether sound flows. Not before a restart is over.
+    look: u64,
+    rested: u64,
 }
 
 pub fn Microphone.new() -> Microphone {
@@ -166,6 +177,8 @@ pub fn Microphone.new() -> Microphone {
         broken: false,
         silence: 0,
         restart: 0,
+        look: 0,
+        rested: 0,
     }
 }
 
@@ -234,7 +247,7 @@ fn Microphone.end(mut m: Microphone) needs { daemon.System } {
 
 /// Plays silence to the AirPods, PipeWire's `sink`, while their microphone is on.
 pub fn Microphone.keep_awake(mut m: Microphone, sink: Option<str>) needs { daemon.System } {
-    let on = m.phase is .Starting { .. } | .On
+    let on = m.phase is .Waking { .. } | .Starting { .. } | .On
     let dir = util.runtime_dir()
     if !on && m.silence > 0 {
         sys.stop(m.silence)
@@ -264,6 +277,7 @@ pub fn Microphone.restarting(m: Microphone) -> bool { m.restart > 0 }
 pub fn Microphone.restart_due(mut m: Microphone, now: u64) -> bool {
     if m.restart == 0 || now < m.restart { return false }
     m.restart = 0
+    m.rested = now + RESTART
     true
 }
 
@@ -271,6 +285,26 @@ pub fn Microphone.restart_due(mut m: Microphone, now: u64) -> bool {
 
 /// Whether another device plays to the AirPods.
 fn elsewhere(source: Option<proto.Source>) -> bool { if source is .Some(s) { !s.here } else { false } }
+
+/// Gets the AirPods ready for `ask`.
+fn Microphone.wake(mut m: Microphone, now: u64) {
+    if m.restart > 0 { return }
+    m.look = std.num.max(now, m.rested)
+    m.phase = .Waking { until: m.look + WAKE }
+}
+
+/// Whether to find out now if sound flows to the AirPods, for `flows`.
+pub fn Microphone.look_due(mut m: Microphone, now: u64) -> bool {
+    if !(m.phase is .Waking { .. }) || now < m.look { return false }
+    m.look = NEVER
+    true
+}
+
+/// Whether sound flows to the AirPods. Their microphone goes on once it does.
+pub fn Microphone.flows(mut m: Microphone, fd: i32, yes: bool, now: u64) needs { sys.C } {
+    if !(m.phase is .Waking { .. }) || m.look != NEVER { return }
+    if yes { m.ask(fd, now, 1) } else { m.look = now + LOOK }
+}
 
 fn Microphone.ask(mut m: Microphone, fd: i32, now: u64, tried: u64) needs { sys.C } {
     // What is left of an earlier recording isn't for this one.
@@ -303,7 +337,13 @@ pub fn Microphone.sync(mut m: Microphone, fd: i32, used: bool, source: Option<pr
         .Off => {
             // Recording takes the AirPods from another device's music, but not from its call.
             let call = if source is .Some(s) { !s.here && s.call } else { false }
-            if used && !call { m.ask(fd, now, 1) }
+            if used && !call { m.wake(now) }
+        },
+        .Waking { until } => {
+            if !used { m.stop(fd, now) } else if now >= until {
+                util.log("no sound flows to the AirPods; turning their microphone on anyway")
+                m.ask(fd, now, 1)
+            }
         },
         .Starting { tried } => {
             if !used {
@@ -327,7 +367,7 @@ pub fn Microphone.sync(mut m: Microphone, fd: i32, used: bool, source: Option<pr
                 m.ask(fd, now, 1)
             }
         },
-        .Elsewhere => if !used { m.phase = .Off } else if !elsewhere(source) { m.ask(fd, now, 1) },
+        .Elsewhere => if !used { m.phase = .Off } else if !elsewhere(source) { m.wake(now) },
         .Failed => if !used { m.phase = .Off },
     }
 }
@@ -337,6 +377,7 @@ pub fn Microphone.next_deadline(m: Microphone, at: u64) -> u64 {
     let at = if m.next_start > 0 && m.pid == 0 { std.num.min(at, m.next_start) } else { at }
     let at = if m.restart > 0 { std.num.min(at, m.restart) } else { at }
     match m.phase {
+        .Waking { until } => std.num.min(at, std.num.min(m.look, until)),
         .Starting { .. } => std.num.min(at, m.due),
         .On => std.num.min(at, if m.used { m.due } else { std.num.min(m.due, m.until) }),
         _ => at,

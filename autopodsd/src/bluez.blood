@@ -4,6 +4,7 @@ namespace bluez
 pub const NAME: str = "org.bluez"
 pub const DEVICE: str = "org.bluez.Device1"
 pub const ADAPTER: str = "org.bluez.Adapter1"
+pub const TRANSPORT: str = "org.bluez.MediaTransport1"
 const APPLE_VENDOR: str = "v004c"
 
 /// What the helper reads of a `Device1`.
@@ -30,6 +31,8 @@ pub struct Object {
     pub device: Option<Remote>,
     /// What this computer looks like to other devices, if it is an adapter.
     pub host: Host = Host {},
+    /// Whether it is a sound link that carries sound.
+    pub flowing: bool = false,
 }
 
 /// This computer, as the AirPods see it.
@@ -75,7 +78,8 @@ pub fn objects(answer: dbus.Message) -> Vec<Object> {
                 host = Host { address: props.text_at("Address"), apple: modalias.contains(APPLE_VENDOR) }
             }
             let device: Option<Remote> = if e.value.get(DEVICE) is .Some(props) { .Some(remote(props)) } else { .None }
-            out.push(Object { path: e.key.as_text(), powered: adapter, device, host })
+            let flowing = if e.value.get(TRANSPORT) is .Some(props) { props.text_at("State") == "active" } else { false }
+            out.push(Object { path: e.key.as_text(), powered: adapter, device, host, flowing })
         }
     }
     out
@@ -169,6 +173,14 @@ pub fn device_path(objects: Vec<Object>, address: str) -> Option<str> {
         if known is .None { known = .Some(o.path.clone()) }
     }
     known
+}
+
+/// Whether sound flows to the device with this address.
+pub fn sound_flows(objects: Vec<Object>, address: str) -> bool {
+    for path in device_paths(objects, address) {
+        for o in objects { if o.flowing && o.path.starts_with("$path/") { return true } }
+    }
+    false
 }
 
 /// The adapter a device object belongs to.
