@@ -114,8 +114,8 @@ noctalia msg plugin voltcrash/autopods:service all mode anc
 # Change one of the AirPods' settings
 noctalia msg plugin voltcrash/autopods:service all set conversation_awareness on
 
-# Keep high quality with the mic on, or switch the audio profile (a2dp | headset)
-noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
+# Pick the mic for apps (airpods | computer | headset), or switch the audio profile (a2dp | headset)
+noctalia msg plugin voltcrash/autopods:service all audio mic airpods
 noctalia msg plugin voltcrash/autopods:service all audio profile headset
 
 # Connect the paired AirPods and reopen the control channel
