@@ -183,6 +183,16 @@ test "PipeWire's side starts, gets the sound and goes away" {
         assert (sys.C.read(m.pipe, mut pcm) ?? 0) == 0
         m.stop(p.0, t)
 
+        // Silence keeps the AirPods awake for as long as the microphone is on.
+        m.sync(p.0, true, HERE, t)
+        m.keep_awake(.Some("pods"))
+        let silence = m.silence
+        assert silence > 0 && !sys.ended(silence)
+        assert std.sys.Fs.read_text("$dir/autopods/silence.conf")?.contains("target.object = \"pods\" }")
+        m.stop(p.0, t)
+        m.keep_awake(.Some("pods"))
+        assert m.silence == 0 && !(std.sys.Fs.exists("$dir/autopods/silence.conf")?)
+
         // A new name needs a new process, and so does a restarted PipeWire.
         let first = m.pid
         m.keep(.Some("Pods"), .Some(true), t)

@@ -74,6 +74,17 @@ const SOURCE: str = "            tunnel.mode = source
             audio.channels = 1
             audio.position = [ MONO ]
             stream.props = { node.name = autopods.mic priority.session = 100 node.description = "
+/// Silence for the AirPods, from a pipe that nothing writes to. They lose a quarter of the
+/// microphone's sound when nothing is played to them for two seconds.
+const SILENCE_SINK: str = "            tunnel.mode = playback
+            tunnel.may-pause = false
+            pipe.filename = silence.pipe
+            audio.format = S16LE
+            audio.rate = 48000
+            audio.channels = 2
+            audio.position = [ FL FR ]
+            stream.props = { node.name = autopods.silence node.dont-fallback = true node.dont-move = true
+                state.restore-props = false state.restore-target = false target.object = "
 const CONFIG_END: str = " }
         }
     }
@@ -129,6 +140,8 @@ pub struct Microphone {
     next_start: u64,
     /// PipeWire's microphone didn't appear.
     broken: bool,
+    /// The process that plays silence, or 0.
+    silence: i32,
     /// When to start the sound to the AirPods over, or 0.
     restart: u64,
 }
@@ -151,6 +164,7 @@ pub fn Microphone.new() -> Microphone {
         started: 0,
         next_start: 0,
         broken: false,
+        silence: 0,
         restart: 0,
     }
 }
@@ -218,6 +232,31 @@ fn Microphone.end(mut m: Microphone) needs { daemon.System } {
     for name in ["mic.conf", "mic.pipe"] { std.sys.Fs.remove("$dir/$name") ?? () }
 }
 
+/// Plays silence to the AirPods, PipeWire's `sink`, while their microphone is on.
+pub fn Microphone.keep_awake(mut m: Microphone, sink: Option<str>) needs { daemon.System } {
+    let on = m.phase is .Starting { .. } | .On
+    let dir = util.runtime_dir()
+    if !on && m.silence > 0 {
+        sys.stop(m.silence)
+        m.silence = 0
+        for name in ["silence.conf", "silence.pipe"] { std.sys.Fs.remove("$dir/$name") ?? () }
+    }
+    if !on || m.silence != 0 { return }
+    let .Some(sink) = sink else { return }
+    try {
+        let w = std.json.Writer.new()
+        w.str(sink)
+        write_config("$dir/silence.conf", "$SILENCE_SINK${w.finish()}")?
+        m.silence = sys.start(dir, m.program, [c"-c", c"/proc/self/cwd/silence.conf"])?
+    } catch {
+        // The microphone still works, only worse.
+        std.os.Errno { code } => {
+            util.log("could not play silence to the AirPods: ${util.error_text(std.os.Errno { code })}")
+            m.silence = -1
+        }
+    }
+}
+
 /// Whether the sound to the AirPods has yet to start over.
 pub fn Microphone.restarting(m: Microphone) -> bool { m.restart > 0 }
 
@@ -249,6 +288,7 @@ pub fn Microphone.stop(mut m: Microphone, fd: i32, now: u64) needs { sys.C, std.
         let _ = sys.send_now(fd, STOP) ?? 0
         m.restart = now + RESTART
     }
+    if m.silence < 0 { m.silence = 0 }
     if m.lost > 0 { util.log("${m.lost * 15 / 2} ms of ${(m.heard + m.lost) * 15 / 2000} s from the microphone got lost") }
     m.heard = 0
     m.lost = 0

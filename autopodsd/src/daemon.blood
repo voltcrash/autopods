@@ -437,6 +437,7 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
     d.mic.keep(name, if graph.connected { .Some(node is .Some(_)) } else { .None }, now)
     let used = if node is .Some(id) { own && d.session.worn() && graph.records_from(id) } else { false }
     d.mic.sync(d.session.fd, used, d.session.source, now)
+    d.mic.keep_awake(graph.sink_name(d.session.dev.address))
     if d.mic.restart_due(now) { d.restart_sound() }
     if d.mic_picked && own {
         if node is .Some(id) {
@@ -801,6 +802,7 @@ pub fn Daemon.run(mut d: Daemon) needs { System } {
     // The AirPods would go on measuring.
     if d.session.connected() { d.heart.stop(d.session.fd) }
     d.mic.stop(d.session.fd, sys.now())
+    d.mic.keep_awake(.None)
     d.mic.keep(.None, .None, sys.now())
     // Nobody else would bring the sound in both ears back.
     if d.mic.restarting() {
