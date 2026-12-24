@@ -74,13 +74,15 @@ pub fn is_running(kind: Kind) -> bool needs { sys.C, std.sys.Env } {
 /// Where the running one takes messages.
 pub fn mailbox(kind: Kind) -> str needs { std.sys.Env } { path(kind).replace(".lock", ".sock") }
 
-/// Ends the running one and waits until it has gone, so that another can start.
+/// Ends the running one and waits until it has gone, so that another can start. One that takes its
+/// place in the meantime stays.
 pub fn end(kind: Kind) needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
     let fd = file(kind)?
     defer sys.close_fd(fd)
+    let pid = holder(fd)? ?? return
+    stop(pid)
     for _ in 0..100u64 {
-        let pid = holder(fd)? ?? return
-        stop(pid)
+        if holder(fd)? != .Some(pid) { return }
         std.sys.Clock.sleep(std.time.millis(10))
     }
 }
