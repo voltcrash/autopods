@@ -1,0 +1,6 @@
+/// Pins the interface library osk is built with. `../setup.sh` fetches it from here, checked
+/// against `package.lock`. Update with `blood pkg lock` after changing the compiler version.
+Package {
+    name: "osk.ui.pin"
+    deps: [Dep { name: "ui", source: .Blood, allow_ffi: true, allow_callbacks: ["blood_ui_live_relayout_cb"] }]
+}
