@@ -492,6 +492,13 @@ local function microphoneRow(mic)
 		end
 	end
 	local failed = mic.failed == true
+	-- While an app records from the AirPods, `music` says how they play meanwhile.
+	local effect = "link.effect." .. tostring(mic.use)
+	if failed then
+		effect = "link.microphone_failed"
+	elseif mic.music == "full" or mic.music == "dull" then
+		effect = "link.recording_" .. mic.music
+	end
 	return ui.column({ key = "row-microphone", gap = 6, tooltip = noctalia.tr("link.microphone_caption") }, {
 		ui.row({ align = "center", gap = 12 }, {
 			badge("microphone", mic.use == "airpods" and not failed),
@@ -511,7 +518,7 @@ local function microphoneRow(mic)
 			}),
 		}),
 		ui.label({
-			text = noctalia.tr(failed and "link.microphone_failed" or "link.effect." .. tostring(mic.use)),
+			text = noctalia.tr(effect),
 			fontSize = 12,
 			color = failed and "error" or QUIET,
 			maxLines = 2,
