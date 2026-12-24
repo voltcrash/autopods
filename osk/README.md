@@ -22,7 +22,7 @@ The same command works in a build downloaded from this repository's osk workflow
 
 This puts osk and its graphics library in `~/.local/lib/osk`, the command in
 `~/.local/bin`, and osk in your app launcher. Bind `osk toggle` to a key in your
-compositor. To uninstall, delete `~/.local/lib/osk`, `~/.local/bin/osk` and
+compositor. To uninstall, run `osk quit`, then delete `~/.local/lib/osk`, `~/.local/bin/osk` and
 `~/.local/share/applications/osk.desktop`.
 
 ## Using it
@@ -31,9 +31,14 @@ compositor. To uninstall, delete `~/.local/lib/osk`, `~/.local/bin/osk` and
 osk          # show the keyboard
 osk hide     # hide it
 osk toggle   # either; bind this one to a key
+osk quit     # end it, instead of only hiding it
 osk speak    # read the selected text aloud, or stop
 ```
 
+- **It is there at once.** Hidden, the keyboard keeps running, so that it shows within a
+  frame or two of asking. That takes memory, but no processor time. The first time after you
+  log in is as quick when the helper runs (`osk watch`, see below). With more than one screen
+  it takes a moment longer, to open on the one in use.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
@@ -60,8 +65,8 @@ osk speak    # read the selected text aloud, or stop
   `wl-paste` (wl-clipboard) and `espeak-ng`, or `piper` and `aplay` for a Piper
   voice. The text only passes through memory, never a file or a command line.
 - **The hot corner** shows and hides the keyboard when you push the pointer into
-  a corner of the screen. Pick the corner in the settings. Only a tiny helper
-  runs for it while the keyboard is hidden. To have it after you log in, start
+  a corner of the screen. Pick the corner in the settings. A tiny helper waits for it,
+  and gets the keyboard ready to show. To have it after you log in, start
   `osk watch` with your compositor.
 - **The ⋯ button** opens the settings, right on the keyboard. They save as you
   change them.
@@ -92,7 +97,7 @@ too. It only takes the place of one while the keyboard shows, or all the time wi
 ## Settings
 
 Everything is in the ⋯ menu, except Piper voices, which are set in the file. It is kept in `~/.config/osk/config.toml`, which
-you can also edit; osk reads it when it opens.
+you can also edit; osk reads it each time it shows.
 
 | Setting | Default | |
 | --- | --- | --- |
@@ -129,9 +134,10 @@ BLOOD_CC=$PWD/cc.sh blood test app/src
 `setup.sh` fetches Blood's `ui` library into `pkg/`, pinned by
 `ui/package.lock`. It exists because Blood can't build `ui` on Linux as an
 ordinary dependency yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)).
-It also applies three patches to that library: `ui/touch.patch` adds touchscreens,
-`ui/repeats.patch` ignores a press that arrives twice, and `ui/modifiers.patch` tells
-which modifiers are held on a real keyboard.
+It also applies four patches to that library: `ui/touch.patch` adds touchscreens,
+`ui/repeats.patch` ignores a press that arrives twice, `ui/modifiers.patch` tells
+which modifiers are held on a real keyboard, and `ui/hidden.patch` lets a hidden window
+sleep.
 
 Each file has its tests next to it in `<name>_tests.blood`.
 
@@ -149,7 +155,7 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/player.blood` | Speak Selection, a process of its own |
 | `app/src/speech.blood` | Splitting text into sentences, and the engines' commands |
 | `app/src/place.blood` | Where the windows go on the screen |
-| `app/src/instance.blood` | Keeps to one of each process, and finds them |
+| `app/src/instance.blood` | Keeps to one of each process, finds them, and gives the keyboard orders |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words they come from, and which follow which |

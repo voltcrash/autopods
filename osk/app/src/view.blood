@@ -7,6 +7,10 @@ const MAX_SUGGESTIONS: u64 = 6
 const FLASH_MS: i64 = 60
 const DWELL_FRAME_MS: i64 = 33
 const SPEECH_CHECK_MS: i64 = 500
+/// How long the keyboard takes to go. It has faded away by then.
+const LEAVE_MS: i64 = 110
+/// By this time all keys have come in.
+const ARRIVE_MS: u64 = 500
 
 @derive(Copy, Eq, Show)
 pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, SpeechOptions }
@@ -42,14 +46,23 @@ pub enum Msg {
     Unlight(u64)
     DwellTick(u64)
     Fade(u64)
-    /// Looks whether something is being read aloud. Goes on all the time: other commands start it too.
-    SpeechCheck
+    /// Looks whether something is being read aloud. Goes on while the keyboard shows: other commands
+    /// start it too.
+    SpeechCheck(u64)
+    /// Other osk commands have sent orders.
+    Orders
+    /// The keyboard has faded away.
+    Gone(u64)
     /// A modifier went down or up on a real keyboard.
     RealModifiers
     /// Looks what the helper says about the text field, soon after opening. Later that happens
     /// along with other messages, as each one draws the whole keyboard again.
     FieldCheck
 }
+
+/// A hidden keyboard keeps its window, without anything in it, so that it can show at once.
+@derive(Copy, Eq, Show)
+enum Phase { Hidden, Shown, Leaving }
 
 pub struct State {
     pub rows: Vec<layout.Row>
@@ -59,6 +72,19 @@ pub struct State {
     pub unit: f32
     /// Where the helper tells about the text field, or -1.
     pub mailbox: i32
+    /// Where orders arrive, what wakes us up for them, and how others know that the keyboard shows.
+    pub orders: i32
+    pub wake: Option<ui.FdWake> = .None
+    pub mark: instance.Mark
+    /// The library's handle of the window.
+    pub host: u64 = 0
+    phase: Phase = .Hidden
+    /// Show as soon as there is a window.
+    pub wanted: bool
+    /// Counts how often the keyboard came or went.
+    turn: u64 = 0
+    /// The keys are only just coming in: until then, by the clock.
+    arriving_until: u64 = 0
     pub menu: Menu = .Closed
     hovered: Option<Action> = .None
     /// When the pointer came to rest on `hovered`, and whether that was a click already.
@@ -124,7 +150,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
                 }
             }
         }
-        .Close => cmds.quit()
+        .Close => s.hide(mut cmds)
         .Dwell => {
             s.config.dwell = !s.config.dwell
             s.save()
@@ -237,12 +263,99 @@ fn State.dwell_progress(s: State, action: Action, now: u64) -> f32 {
 /// Makes the keyboard ready to open again with the settings it has now. The timers and the pointer
 /// went away with the old window.
 pub fn State.renew(mut s: State) {
+    s.wanted = s.wanted || s.phase != .Hidden
     s.reopen = false
+    s.phase = .Hidden
     s.unit = s.config.size.unit()
     s.hovered = .None
     s.lit = .None
+}
+
+/// The key unit with which the keyboard fits on the screen it is on.
+pub fn State.fitting(s: State) -> f32 needs { ui.WindowHost } {
+    let unit = s.config.size.unit()
+    let screen: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+    if ui.WindowHost.window_display(s.host, mut screen) != 1 { return unit }
+    let size = std.simd.f32x4.to_array(screen[0].frame)
+    metrics.fit(s.rows, unit, size[2], size[3])
+}
+
+/// Whether the window that was made ready is no longer the right one.
+fn State.outdated(mut s: State) -> bool needs { System, ui.WindowHost } {
+    let now = config.load()
+    let moved = now.position != s.config.position || now.size != s.config.size || now.suggestions != s.config.suggestions
+    s.config = move now
+    // A window stays on its screen, and only a new one goes to the screen in use.
+    moved || s.fitting() != s.unit || system.screens() > 1
+}
+
+fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    if s.phase == .Shown { return }
+    if s.phase == .Hidden {
+        if !s.wanted && s.outdated() {
+            s.wanted = true
+            s.reopen = true
+            cmds.quit()
+            return
+        }
+        s.wanted = false
+        let _ = ui.WindowHost.set_visible(s.host, 1)
+    }
+    s.arriving_until = std.sys.Clock.now() + ARRIVE_MS * 1_000_000
+    s.model.suggest.turn(s.config.suggestions)
+    sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
+    s.asked = false
+    cmds.after(std.time.millis(100), .FieldCheck)
+    s.phase = .Shown
+    s.turn += 1
+    cmds.after(std.time.millis(0), .SpeechCheck(s.turn))
     s.faded = false
-    s.fade_turn = 0
+    if s.hovered is .None { s.sleep_later(mut cmds) }
+    s.mark.set(true)
+    if instance.is_running(.Corner) { field.greet() ?? () } else if s.config.needs_helper() { renew_helper() }
+}
+
+/// Lets the keyboard fade away. Until it has, it can still come back.
+fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
+    if s.phase != .Shown { return }
+    s.phase = .Leaving
+    s.turn += 1
+    s.mark.set(false)
+    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
+}
+
+/// Draws the keyboard once without anyone seeing it. The first time takes much longer than the
+/// others, as the graphics driver and the letters have to be made ready.
+fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
+    if s.phase != .Hidden { return }
+    let _ = ui.WindowHost.set_visible(s.host, 1)
+    s.phase = .Leaving
+    s.turn += 1
+    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
+}
+
+/// Takes the window off the screen, and forgets what was going on.
+fn State.gone(mut s: State) needs { ui.WindowHost } {
+    let _ = ui.WindowHost.set_visible(s.host, 0)
+    s.phase = .Hidden
+    s.model = model.Model.new()
+    s.menu = .Closed
+    s.hovered = .None
+    s.lit = .None
+    s.dwell_turn += 1
+}
+
+fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    let buf: [u8; 16] = [0; 16]
+    // The rest is for the next window, when this one has to go.
+    while !s.reopen {
+        let n = sys.recv_now(s.orders, mut buf) ?? break
+        let order = buf[..n]
+        if order == b"show" || order == b"toggle" && s.phase != .Shown { s.show(mut cmds) }
+        else if order == b"hide" || order == b"toggle" { s.hide(mut cmds) }
+        else if order == b"rehearse" { s.rehearse(mut cmds) }
+    }
+    if s.wake is .Some(wake) { let _ = wake.rearm() }
 }
 
 /// How tall the window is: the row above the keys is only there for suggestions.
@@ -253,9 +366,12 @@ fn State.sleep_later(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.config.fade_seconds > 0 { cmds.after(std.time.seconds(s.config.fade_seconds), .Fade(s.fade_turn)) }
 }
 
-pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { System } {
+pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     match msg {
+        .Orders => s.obey(mut cmds)
+        .Gone(turn) => if turn == s.turn { s.gone() }
         .Act(action) => {
+            if s.phase != .Shown { return }
             // A click counts as the dwell, so the dwell doesn't click again.
             s.dwelt = true
             s.faded = false
@@ -285,7 +401,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             if turn == s.lit_turn { s.lit = .None }
         }
         .DwellTick(turn) => {
-            if turn != s.dwell_turn || !s.dwelling() { return }
+            if turn != s.dwell_turn || !s.dwelling() || s.phase != .Shown { return }
             let .Some(action) = s.hovered else { return }
             if s.dwell_progress(action, std.sys.Clock.now()) >= 1.0 {
                 s.dwelt = true
@@ -296,11 +412,12 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
         }
         .RealModifiers => s.model.real = sys.C.real_mods()
         .FieldCheck => s.check_field()
-        .SpeechCheck => {
+        .SpeechCheck(turn) => {
+            if turn != s.turn { return }
             // Right after a click it may not have started or stopped yet.
             if s.asked { s.asked = false } else { s.speaking = instance.is_running(.Speech) }
             s.check_field()
-            cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck)
+            cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck(turn))
         }
         .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }
     }
@@ -455,10 +572,28 @@ fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
     control(mut v, s, "key$at", .Key { row, key: at }, w, h, key_look(s, k), true, key_face(s, k, h))
 }
 
+/// How a key at `x`, `y` (0 to 1 across the keys) comes in: it slides from the edge of the screen
+/// that the keyboard sits at, and settles the later the further away it is, so that a wave runs
+/// over the keys. They work from the start.
+fn State.entrance(s: State, now: u64, x: f32, y: f32) -> ui.Style {
+    if now >= s.arriving_until { return ui.Style {} }
+    let p = s.config.position
+    let dx = if p.left() { x } else if p.right() { 1.0 - x } else { 2.0 * (x - 0.5).abs() }
+    let dy = if p.top() { y } else if p.bottom() { 1.0 - y } else { 2.0 * (y - 0.5).abs() }
+    let from = s.unit * 0.45
+    ui.Style {
+        enter_dy: if p.top() { -from } else { from }
+        transition: .Curve(ui.motion.Spring { duration: 0.14 + 0.14 * (dx + dy), bounce: 0.25 })
+    }
+}
+
 fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
     let h = metrics.row_height(s.rows[row].height, s.unit)
     let half = std.f32.floor((h - 2.0) / 2.0)
+    let y = (row + 1).to_f32() / s.rows.len().to_f32()
     v.row("row$row", ui.Box { h: .Fixed(h), gap: metrics.gap(s.unit) }) { mut v =>
+        // The rows stay, for the keys to come into.
+        if s.phase == .Hidden { return }
         let start: f32 = 0.0
         for at in 0..s.rows[row].keys.len() {
             let place = s.rows[row].keys[at].place
@@ -467,15 +602,16 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
             let units = s.rows[row].keys[at].width
             let w = metrics.span(start, units, s.unit)
             start += units
-            match place {
-                .Low => v.col("cell$at", ui.Box { w: .Fixed(w), h: .Fixed(h), justify: .End }) { mut v =>
-                    key(mut v, s, row, at, w, half)
+            let style = v.style(s.entrance(v.now_ns, (start - units / 2.0) / layout.ROW_UNITS, y))
+            v.col("cell$at", ui.Box { style, w: .Fixed(w), h: .Fixed(h), gap: 2.0, justify: .End }) { mut v =>
+                match place {
+                    .Low => key(mut v, s, row, at, w, half)
+                    .Upper => {
+                        key(mut v, s, row, at, w, h - 2.0 - half)
+                        key(mut v, s, row, at + 1, w, half)
+                    }
+                    _ => key(mut v, s, row, at, w, h)
                 }
-                .Upper => v.col("cell$at", ui.Box { w: .Fixed(w), h: .Fixed(h), gap: 2.0 }) { mut v =>
-                    key(mut v, s, row, at, w, h - 2.0 - half)
-                    key(mut v, s, row, at + 1, w, half)
-                }
-                _ => key(mut v, s, row, at, w, h)
             }
         }
     }
@@ -548,23 +684,32 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let u = s.unit
+    let (opacity, seconds): (f32, f32) = match s.phase {
+        .Hidden => (0.0, 0.0)
+        // Not quite nothing, which wouldn't be drawn at all.
+        .Leaving => (0.002, 0.1)
+        .Shown => if v.now_ns < s.arriving_until { (1.0, 0.08) } else if s.faded { (s.config.faded_percent.to_f32() / 100.0, 0.3) } else { (1.0, 0.3) }
+    }
     let panel = v.style(ui.Style {
         bg: .Some(rgb(PANEL))
         border: .Some(rgb(0x48484b))
         border_w: 1.0
         radius: u * 0.15 + metrics.padding_h(u) * 0.6
-        opacity: if s.faded { s.config.faded_percent.to_f32() / 100.0 } else { 1.0 }
-        transition: .Curve(ui.motion.Spring { duration: 0.3, bounce: 0.0 })
+        opacity
+        transition: if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) }
     })
     let box = ui.Box {
         style: panel, w: .Fill, h: .Fill, gap: metrics.gap(u)
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
+    v.key(.Hotkey { id: s.orders.to_u32() }, ui.Mods {}, .Orders)
     v.col("panel", box) { mut v =>
         if s.menu is .Options | .TypingOptions | .SpeechOptions { return settings(mut v, s) }
-        if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
-        if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
+        if s.phase != .Hidden {
+            if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
+            if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
+        }
         for row in 0..s.rows.len() { key_row(mut v, s, row) }
     }
     watch(mut v, s, .Panel)

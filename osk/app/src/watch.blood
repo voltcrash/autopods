@@ -1,7 +1,8 @@
 /// The helper that waits for the hot corner and for text fields.
 ///
-/// This is a process of its own, so that the keyboard itself needn't run while it is hidden. It
-/// sleeps until something happens. It ends by itself when the settings leave it nothing to do.
+/// This is a process of its own, so that it works before the keyboard has been opened, and gets a
+/// keyboard ready to show. It sleeps until something happens. It ends by itself when the settings
+/// leave it nothing to do.
 namespace watch
 
 /// Going from one text field to the next leaves none for a moment. The keyboard stays until then.
@@ -38,6 +39,15 @@ fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
 fn osk(command: str) needs { std.sys.Process, std.sys.Stdio } {
     try { system.osk(command)? } catch { e => log("can't run osk $command: $e") }
+}
+
+/// Gives the keyboard an order, and starts one when there is none.
+fn order(what: str) needs { view.System } {
+    let taken = try { instance.order(what)? } catch { std.os.Errno { code } => {
+        log("can't reach the keyboard (error $code)")
+        false
+    } }
+    if !taken { osk(what) }
 }
 
 fn Watch.unfollow(mut w: Watch) needs { sys.C } {
@@ -83,14 +93,14 @@ fn Watch.tell(mut w: Watch) -> bool needs { view.System } {
 /// Opens the keyboard on entering a field, and closes it a moment after leaving.
 fn Watch.pop_up(mut w: Watch) needs { view.System } {
     if !w.config.open_in_fields { return }
-    // Even when it was left at once: a compositor moves the focus around while the keyboard before
-    // this one closes, and may only give it back when the next one opens.
+    // Even when it was left at once: a compositor may move the focus around while the keyboard goes,
+    // and only give it back when it comes again.
     if !w.fields.is_empty() && w.fields[0].entered {
         // The time since the field before this one was left doesn't count.
         w.left_at = .None
-        if !instance.is_running(.Keyboard) {
+        if !instance.is_running(.Shown) {
             w.popup = .Asked
-            osk("show")
+            order("show")
         }
     }
     if w.now() != .None || w.popup == .No || w.fields.is_empty() {
@@ -102,8 +112,8 @@ fn Watch.pop_up(mut w: Watch) needs { view.System } {
     if now_ms() >= since + LEAVE_MS {
         w.popup = .No
         w.left_at = .None
-        // Gone for sure, or the next field would find it still there and not open another.
-        try { instance.end(.Keyboard)? } catch { std.os.Errno { code } => log("can't close the keyboard (error $code)") }
+        // Gone for sure, or the next field would find it still there and not ask for it.
+        try { instance.hide()? } catch { std.os.Errno { code } => log("can't hide the keyboard (error $code)") }
     }
 }
 
@@ -132,7 +142,9 @@ pub fn run() -> u8 needs { view.System, std.Unsafe } {
             opened.start()?
             corners.push(move opened)
         }
-        let w = Watch { config: c, corners: move corners, mailbox, keyboard: instance.is_running(.Keyboard) }
+        let w = Watch { config: c, corners: move corners, mailbox, keyboard: instance.is_running(.Shown) }
+        // The first time it shows should be as quick as the others.
+        if w.config.hot_corner != .Off || w.config.open_in_fields { osk("ready") }
         loop {
             if field.greeted(w.mailbox) {
                 w.popup = if w.popup == .Asked { .Shown } else { .No }
@@ -140,11 +152,11 @@ pub fn run() -> u8 needs { view.System, std.Unsafe } {
                 w.told = .None
                 w.failures = 0
             } else if w.keyboard && !w.config.open_in_fields {
-                w.keyboard = instance.is_running(.Keyboard)
+                w.keyboard = instance.is_running(.Shown)
             }
             if !w.corners.is_empty() && w.corners[0].pointed()? {
                 w.popup = .No
-                osk("toggle")
+                order("toggle")
             }
             w.follow()
             w.pop_up()
