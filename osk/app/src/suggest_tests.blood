@@ -93,7 +93,7 @@ test "backspace takes whole characters" {
 test "long text drops its start" {
     let s = after("word ".repeat(100))
     assert s.before.len() <= REACH && !s.whole && s.before.starts_with("word")
-    let accents = inside("x${"é".repeat(100)}")
+    let accents = inside("x${"é".repeat(99)}y")
     accents.typed('a')
     assert accents.before.len() <= REACH
 }
