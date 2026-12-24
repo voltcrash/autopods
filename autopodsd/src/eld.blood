@@ -7,7 +7,6 @@ namespace eld
 
 /// Samples per unit.
 pub const UNIT: u64 = 480
-const HALF: u64 = 240
 
 /// The scale factor bands (Table 4.183): each starts where the last one ends.
 const BANDS: u64 = 35
@@ -31,9 +30,6 @@ const MAX_SCALE: i32 = 255
 
 const TNS_BANDS: u64 = 31
 const TNS_ORDER: u64 = 12
-
-/// How the 240-point transform is split.
-const RADIXES: [u64; 4] = [4, 4, 3, 5]
 
 fn bad(b: Bits) -> std.Malformed { std.Malformed { at: b.at / 8 } }
 
@@ -143,10 +139,7 @@ pub struct Decoder {
     codes: Vec<Tree>,
     /// n^(4/3) for the values that codes hold themselves.
     powers: [f64; 17],
-    /// The 240th roots of 1.
-    roots: Vec<(f64, f64)>,
-    /// The turns before and after the transform.
-    turns: Vec<(f64, f64)>,
+    transform: dct.Transform,
     /// What the last units add to the next three.
     overlap: Vec<f64>,
     noise: u32,
@@ -155,14 +148,6 @@ pub struct Decoder {
 pub fn Decoder.new() -> Decoder {
     let powers: [f64; 17] = [0.0; 17]
     for n in 0..17 { powers[n] = power(n.to_u32()) }
-    let roots: Vec<(f64, f64)> = []
-    let turns: Vec<(f64, f64)> = []
-    for i in 0..HALF {
-        let (s, c) = std.f64.sin_cos(std.f64.PI / 120.0 * i.to_f64())
-        roots.push((c, s))
-        let (s, c) = std.f64.sin_cos(std.f64.PI / 480.0 * (i.to_f64() + 0.125))
-        turns.push((c, s))
-    }
     let overlap: Vec<f64> = []
     for _ in 0..3 * UNIT { overlap.push(0.0) }
     Decoder {
@@ -173,8 +158,7 @@ pub fn Decoder.new() -> Decoder {
             Tree.new(CODES_11),
         ],
         powers,
-        roots,
-        turns,
+        transform: dct.Transform.new([4, 4, 3, 5]),
         overlap,
         noise: 0x1f2e_3d4c,
     }
@@ -349,7 +333,8 @@ fn fill_noise(mut band: [f64], level: i32, mut seed: u32) {
 /// Turns a spectrum into the next 480 samples.
 fn Decoder.synthesize(mut d: Decoder, spectrum: [f64], mut out: [f64]) {
     let wave: [f64; 480] = [0.0; 480]
-    d.transform(spectrum, mut wave)
+    d.transform.run(spectrum, mut wave)
+    for x in mut wave { x /= 480.0 }
     // The transform's 1920 samples are the wave mirrored and repeated, under the window. They
     // overlap the ones of the three units before.
     for i in 0..UNIT {
@@ -363,52 +348,3 @@ fn Decoder.synthesize(mut d: Decoder, spectrum: [f64], mut out: [f64]) {
 }
 
 fn window(i: u64) -> f64 { if i < 1800 { WINDOW[i].to_f64() } else { 0.0 } }
-
-/// The type 4 cosine transform: out[m] is the sum of x[k] cos(pi/480 (m + 1/2) (k + 1/2)), over 480.
-/// Done as a complex transform of half the size.
-fn Decoder.transform(d: Decoder, x: [f64], mut out: [f64]) {
-    let re: [f64; 240] = [0.0; 240]
-    let im: [f64; 240] = [0.0; 240]
-    for i in 0..HALF {
-        let (c, s) = d.turns[i]
-        let even = x[2 * i]
-        let odd = x[UNIT - 1 - 2 * i]
-        re[i] = even * c + odd * s
-        im[i] = even * s - odd * c
-    }
-    let stride: u64 = 1
-    for radix in RADIXES {
-        d.butterflies(mut re, mut im, radix, stride)
-        stride *= radix
-    }
-    for i in 0..HALF {
-        let (c, s) = d.turns[i]
-        out[2 * i] = (re[i] * c - im[i] * s) / 480.0
-        out[UNIT - 1 - 2 * i] = (re[i] * s + im[i] * c) / 480.0
-    }
-}
-
-/// One pass of the 240-point transform (Stockham's, so nothing needs reordering).
-fn Decoder.butterflies(d: Decoder, mut re: [f64; 240], mut im: [f64; 240], radix: u64, stride: u64) {
-    let from_re = re
-    let from_im = im
-    let groups = HALF / stride / radix
-    for k in 0..groups {
-        for u in 0..radix {
-            let (turn_re, turn_im) = d.roots[k * u * stride % HALF]
-            for j in 0..stride {
-                let sum_re = 0.0
-                let sum_im = 0.0
-                for t in 0..radix {
-                    let (c, s) = d.roots[u * t % radix * (HALF / radix)]
-                    let i = stride * (k + groups * t) + j
-                    sum_re += from_re[i] * c - from_im[i] * s
-                    sum_im += from_re[i] * s + from_im[i] * c
-                }
-                let to = stride * (radix * k + u) + j
-                re[to] = sum_re * turn_re - sum_im * turn_im
-                im[to] = sum_re * turn_im + sum_im * turn_re
-            }
-        }
-    }
-}

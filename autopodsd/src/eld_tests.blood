@@ -30,20 +30,6 @@ test "sounds the same as from another decoder" {
     }
 }
 
-test "the transform is the sum that defines it" {
-    let x: [f64; 480] = [0.0; 480]
-    let seed: u32 = 1
-    fill_noise(mut x, 60, mut seed)
-    let d = Decoder.new()
-    let out: [f64; 480] = [0.0; 480]
-    d.transform(x, mut out)
-    for m in 0..UNIT {
-        let sum = 0.0
-        for k in 0..UNIT { sum += x[k] * std.f64.cos(std.f64.PI / 480.0 * (m.to_f64() + 0.5) * (k.to_f64() + 0.5)) }
-        assert near(out[m], sum / 480.0, 1.0e-12)
-    }
-}
-
 test "a damaged unit is refused, and doesn't spoil the next ones" {
     let good = Decoder.new()
     let hurt = Decoder.new()

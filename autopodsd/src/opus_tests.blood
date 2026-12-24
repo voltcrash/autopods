@@ -1,0 +1,88 @@
+namespace opus
+
+/// Tones, a click, noise, a buzz and silence, as libopus encodes them.
+const PACKETS: [str; 10] = [
+    "b8ca7570767d21c4b451f9885a78f09c09b424f8cd4d3e79815c1114c4ee51f2bcc8c9c616c25d36dbf38b66ce580511e89bb9f0f942e298bbfc111d7bf1ece0e90dc9d83da5879a841c2797c1cef0e4e74fffb2907a9efe52562af7dfa2db",
+    "b8c2d18b0241e8bef0cab5d69ea44fd950dced46924c4e5a1ebdc26e29f5afd95cc959c05b206ebefecaa90a316928273cf99feb2c5fc8c42e294a1ceb5b",
+    "b8c49dba6d472ffdb8d1b1052f881ef94758a518dc33e9af0f542aa55d811a9c9108c321e50834cadfe4a28e111a8d1509b6539e62ff790c90c15f99e08b16c5035b",
+    "b87f089b7e4fbcdf4ed1fec14c94783cb02313132a5da4239e5369e1bd2716221978428696d4c2eda73dd4c4f785733fd6b6fecc6d3dccbdae9d06f716ba9658220e78fcc2364cea6f4c1802f551d81996f30c9651c01c401908f07da93c25",
+    "b8715eb51ad8a46f35476476bf426b6481f6c9637664afcb33926211765fd834e0a657f58b153d45d125b04bbebb174e55c555da9fcf988513c092d1e41d726f8894e2902d6c8fd6d8",
+    "b821df18161e77f69d3258346c081bfa1aa4af7a0fe08146f9fb5010496d132b8653e61be5583900cb7104b9aa62f2282bb9bb02945d62079e06d39ee4646780df8921e1c4e3",
+    "b87d600f524b4b238a98bb9237f552ee7ee29cc7cbae07d476e79603ccbe93c95d5e4a6cd050a58dbc6322f07295031163d4cd8eb22210d0b09fcdbee217ebad08c3",
+    "b87f048f7fe895ec7c8d0873b7c7d2bdfa6d5c3dfc94f32f97f5e4c8e1e6e4965c927389d4ae802e3358b4b1262074d16d5cf204c6c803c0e3ff000020033a98dc3c",
+    "b8b51594276fbfa6479f7fea6ff2fcee3b51469398c724a3e76a8e9a4dadbd4d9b2a5434fbb1cacafd306ddec8a4df72f20d5eff34aa95f7cf6ac59e000000018981",
+    "b89faa545358e892c6e6249654035cfc8c787f0c7ea50005d01496f5941b1ccc8efb5b41709c6ca98de4c254a5c0055084ce39343853e0055004c3c26cc5a7d8fede",
+]
+
+/// Every 96th sample that libopus decodes from them, from the 40th of each on.
+const SAMPLES: [i32; 100] = [
+    285, 9939, -3019, -8867, 11655, -9018, 3758, -4056, 8825, -11322, 5586, 4666, -12627, 10208,
+    -5121, 3575, -7557, 12096, -8687, -1073, 9883, -11469, 6724, -3401, 5757, -10787, 10876,
+    -2615, -7603, 11700, -8660, -91, -265, 133, 26, 80, 18, -103, -84, 34, -105, -2726, 168,
+    2857, -1495, 156, -1189, -394, 1708, 887, -3972, 1502, 2422, -935, -1433, 33, -5370, 1785,
+    1833, 1554, -1020, 1877, 5474, -5145, -212, 3866, 5871, -4964, -2327, 2663, 6916, -207, 197,
+    -276, 10, -228, -80, -54, 130, -77, -153, -33, -30, -28, -31, -33, -26, -23, -20, -19, -18,
+    -19, -19, -20, -20, -20, -18, -16, -15, -14,
+]
+
+fn near(x: f64, y: f64, off: f64) -> bool { x - y < off && y - x < off }
+
+test "sounds the same as from another decoder" {
+    let d = Decoder.new()
+    let out: [f64; 960] = [0.0; 960]
+    for i in 0..PACKETS.len() {
+        d.packet(std.text.from_hex(PACKETS[i])?, mut out)?
+        for j in 0..10 { assert near(out[40 + 96 * j] * 32768.0, SAMPLES[10 * i + j].to_f64(), 3.0) }
+    }
+}
+
+test "takes only the packets that the AirPods send" {
+    let d = Decoder.new()
+    let out: [f64; 960] = [0.0; 960]
+    let packet = std.text.from_hex(PACKETS[0])?
+    let stereo = packet.clone()
+    stereo[0] |= 4
+    for bad in [stereo, []] {
+        let refused = try { d.packet(bad.view_of(), mut out)?; false } catch { std.Malformed { .. } => true }
+        assert refused
+    }
+    d.packet(packet, mut out)?
+    assert near(out[40] * 32768.0, SAMPLES[0].to_f64(), 3.0)
+}
+
+test "random packets are never fatal" {
+    let d = Decoder.new()
+    let out: [f64; 960] = [0.0; 960]
+    let seed: u32 = 5
+    for round in 0u64..1000 {
+        let data: [u8; 100] = [KIND; 100]
+        for i in 1u64..100 { data[i] = (dice(mut seed) >> 24).to_u8() }
+        d.packet(data[..1 + round % 100], mut out)?
+        for x in out { assert x - x == 0.0 }
+    }
+}
+
+test "after a lost packet the sound fades" {
+    let d = Decoder.new()
+    let out: [f64; 960] = [0.0; 960]
+    for i in 0..3 { d.packet(std.text.from_hex(PACKETS[i])?, mut out)? }
+    let last = out[959]
+    d.lost(mut out)
+    assert near(out[0], last, 0.05)
+    let peak = 0.0
+    for i in 500..960 { peak = std.num.max(peak, if out[i] < 0.0 { -out[i] } else { out[i] }) }
+    assert peak < 0.001
+    d.lost(mut out)
+    assert near(out[959], 0.0, 1.0e-9)
+}
+
+test "forgets the sound before a new start" {
+    let d = Decoder.new()
+    let first: [f64; 960] = [0.0; 960]
+    let again: [f64; 960] = [0.0; 960]
+    d.packet(std.text.from_hex(PACKETS[0])?, mut first)?
+    for packet in PACKETS { d.packet(std.text.from_hex(packet)?, mut again)? }
+    d.reset()
+    d.packet(std.text.from_hex(PACKETS[0])?, mut again)?
+    for i in 0..FRAME { assert first[i] == again[i] }
+}

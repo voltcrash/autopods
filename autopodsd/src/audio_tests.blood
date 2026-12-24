@@ -95,7 +95,7 @@ pub fn json(a: Option<Audio>) -> str {
 }
 
 test "an A2DP link" {
-    assert json(fixture("a2dp", "aac", "true").audio_link(ADDR.lower())) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"MacBook Air J313 Microphone\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false}}"
+    assert json(fixture("a2dp", "aac", "true").audio_link(ADDR.lower())) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"MacBook Air J313 Microphone\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\",\"headset\"],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false,\"music\":null}}"
 }
 
 test "a headset link" {
@@ -174,7 +174,7 @@ test "nothing known is null" {
     let props = Props.new()
     props.put("api.bluez5.address", ADDR)
     g.devices.put(3, Device { props, profiles: [], current: [] })
-    assert json(g.audio_link(ADDR)) == "{\"profile\":null,\"codec\":null,\"mic\":null,\"keep_quality\":false,\"playing\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false}}"
+    assert json(g.audio_link(ADDR)) == "{\"profile\":null,\"codec\":null,\"mic\":null,\"keep_quality\":false,\"playing\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false,\"music\":null}}"
 }
 
 fn target(g: Graph, kind: str) -> str {
@@ -330,5 +330,5 @@ test "reads what pw-dump prints" {
            "api.bluez5.codec": "aac", "media.class": "Audio/Sink", "node.name": "out"}}}
         ]
         """
-    assert json(from_pw_dump(dump)?.audio_link(ADDR)) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"Mic\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\"],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false}}"
+    assert json(from_pw_dump(dump)?.audio_link(ADDR)) == "{\"profile\":\"a2dp\",\"codec\":\"aac\",\"mic\":\"Mic\",\"keep_quality\":false,\"playing\":true,\"recording\":[],\"wireplumber\":true,\"profiles\":[\"a2dp\"],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false,\"music\":null}}"
 }

@@ -1,0 +1,390 @@
+/// The AirPods' dictation microphone. It is made for Siri: unlike with the one in `mic`, everything
+/// they play keeps its full quality meanwhile.
+///
+/// It is a service on Bluetooth's attribute channel (ATT, Core Specification Vol 3, Part F and G),
+/// next to the AAP channel. The AirPods open that channel only once per Bluetooth connection, so it
+/// stays open until they disconnect. On some connections they refuse every start. They also end
+/// each recording after 90 seconds, and accept a new one right away. A recording begins with about a
+/// second of sound from before it, all at once.
+///
+/// The service's layout is from Superwhisper Pods (https://github.com/superultrainc/pods,
+/// crates/proto), Copyright (c) 2026 SuperUltra, Inc., MIT License: see autopods/NOTICE.md.
+namespace dictation
+
+const PSM: u16 = 0x1f
+const MAX_PACKET: u16 = 2048
+
+/// What the service consists of, by its UUIDs (last byte first).
+const PARTS: [[u8; 16]; 6] = [
+    b"\xa8\x28\x69\xa0\x87\x2f\x8b\x85\x01\x44\xe2\xa9\xfb\xb8\x95\xf1",
+    b"\x7e\x8f\x4b\x57\x8e\xc6\x94\xaf\x3d\x41\x47\x7e\x35\xb8\xf9\xe1",
+    b"\x45\x38\x0b\xc0\x3a\x7f\x80\xb9\xa2\x42\x8a\x69\xef\xe5\x8c\xa0",
+    b"\x58\xfc\x3c\xbf\xa6\x9f\x0b\x89\xad\x47\x89\x7b\x2d\xea\x88\x62",
+    b"\xc6\x80\x07\x61\x27\x6d\xf5\x91\x46\x47\x73\x64\x1d\x16\x1c\x3f",
+    b"\x31\xb5\x6c\x89\x28\xb3\xaf\x8e\xcb\x4b\x65\x31\x7d\x94\xc6\xc7",
+]
+const CODECS: u64 = 0
+const SELECT: u64 = 1
+const START: u64 = 2
+const STOP: u64 = 3
+const DATA: u64 = 4
+const EVENT: u64 = 5
+
+/// How long the AirPods may take to open the channel and to show the service. They usually need 0.5
+/// seconds.
+const PREPARE: u64 = 4 * sys.SEC
+
+// What starts ATT packets.
+const FAILED: u8 = 0x01
+const LIST: u8 = 0x08
+const LISTED: u8 = 0x09
+const READ: u8 = 0x0a
+const READ_DONE: u8 = 0x0b
+const WRITE: u8 = 0x12
+const WRITTEN: u8 = 0x13
+const NEWS: u8 = 0x1b
+const TELL: u8 = 0x52
+
+/// Where the frames of a sound packet start, and what each one starts with: a flag, a level, its
+/// number (16 bits) and its length.
+const FRAMES_AT: u64 = 8
+const FRAME_HEAD: u64 = 5
+/// The most lost frames to fill in. After more, the sound starts over.
+const MAX_LOST: u16 = 15
+
+/// The sound has caught up once it hasn't come faster than it lasts for this long.
+const CAUGHT_UP: u64 = 40 * sys.MS
+/// How many frames a pause has to last, and how fast what counts as one gets louder per frame: twice
+/// as loud after seven seconds.
+const PAUSE: u64 = 15
+const RISE: f64 = 1.002
+/// Below -80 dB everything is a pause.
+const HUSH: f64 = 0.000144
+
+/// How long a frame lasts, in milliseconds, and how many samples it has at 64 kHz, the rate of the
+/// other microphone.
+pub const FRAME_MS: u64 = 20
+pub const FRAME: u64 = 1280
+
+/// How far preparing it has got.
+@derive(Copy, std.Eq)
+enum Stage {
+    /// Not tried on this connection.
+    New,
+    Opening,
+    /// Looking for the service's parts from this handle on.
+    Finding { from: u16 },
+    /// Asking to be told about this part.
+    Subscribing { part: u64 },
+    Choosing,
+    Ready,
+    /// Not to be had until the AirPods connect again.
+    Gone,
+}
+
+/// What a packet says.
+@derive(Copy, std.Eq)
+pub enum News {
+    Nothing,
+    Started,
+    Refused,
+    Ended,
+    Sound,
+}
+
+pub struct Dictation {
+    /// The channel, or -1.
+    pub fd: i32,
+    stage: Stage,
+    due: u64,
+    /// The handle of each part, or 0.
+    handles: [u16; 6],
+    decoder: opus.Decoder,
+    /// The number the next frame should have.
+    next: Option<u16>,
+    /// How many frames came since the start, and when the first one was due if the last one came on
+    /// time. That gets earlier until the sound has caught up, at `live`.
+    count: u64,
+    due_first: u64,
+    live: u64,
+    /// How loud the last frames were, and the quietest moment.
+    levels: [f64; 15],
+    floor: f64,
+    /// The last samples at 48 kHz, for the next ones at 64 kHz, and what those are made with.
+    past: [f64; 7],
+    taps: [[f64; 8]; 4],
+}
+
+pub fn Dictation.new() -> Dictation {
+    Dictation {
+        fd: -1,
+        stage: .New,
+        due: 0,
+        handles: [0; 6],
+        decoder: opus.Decoder.new(),
+        next: .None,
+        count: 0,
+        due_first: 0,
+        live: 0,
+        levels: [0.0; 15],
+        floor: 0.0,
+        past: [0.0; 7],
+        taps: taps(),
+    }
+}
+
+// ── Getting it ready ─────────────────────────────────────────────────────────
+
+/// Whether it may be used soon, and whether it can be now.
+pub fn Dictation.preparing(d: Dictation) -> bool {
+    match d.stage {
+        .New | .Ready | .Gone => false,
+        _ => true,
+    }
+}
+pub fn Dictation.ready(d: Dictation) -> bool { d.stage == .Ready }
+
+/// What to wait for on the channel.
+pub fn Dictation.awaited(d: Dictation) -> i16 { if d.stage == .Opening { std.os.POLLOUT } else { std.os.POLLIN } }
+
+/// Opens the channel to the AirPods that just connected, unless that was tried before.
+pub fn Dictation.open(mut d: Dictation, address: str, now: u64) needs { sys.C, std.sys.Stdio } {
+    if d.stage != .New { return }
+    d.stage = .Opening
+    d.due = now + PREPARE
+    d.handles = [0; 6]
+    try { d.fd = l2cap.begin(address, PSM, MAX_PACKET, true)? } catch {
+        std.os.Errno { code } => d.give_up(util.strerror(std.os.Errno { code }))
+    }
+}
+
+/// The AirPods disconnected.
+pub fn Dictation.close(mut d: Dictation) needs { sys.C } {
+    sys.close(mut d.fd)
+    d.stage = .New
+}
+
+/// Does without it until the AirPods connect again.
+pub fn Dictation.give_up(mut d: Dictation, why: str) needs { sys.C, std.sys.Stdio } {
+    util.log("not using the AirPods' dictation microphone: $why")
+    sys.close(mut d.fd)
+    d.stage = .Gone
+}
+
+/// Gives up on AirPods that take too long.
+pub fn Dictation.check(mut d: Dictation, now: u64) needs { sys.C, std.sys.Stdio } {
+    if d.preparing() && now >= d.due { d.give_up("they don't answer") }
+}
+
+pub fn Dictation.next_deadline(d: Dictation, at: u64) -> u64 { if d.preparing() { std.num.min(at, d.due) } else { at } }
+
+/// Reads the next packet into `packet`, and says what it is. Nothing when there is none.
+pub fn Dictation.take(mut d: Dictation, mut packet: std.bytes.Bytes) -> Option<News> needs { sys.C, std.sys.Stdio } {
+    if d.fd < 0 { return .None }
+    let buf: [u8; 2048] = [0; 2048]
+    try {
+        if d.stage == .Opening {
+            if !l2cap.opened(d.fd)? { return .None }
+            d.find(1)?
+        }
+        let n = sys.recv_now(d.fd, mut buf)?
+        if n == 0 { fail std.os.Errno { code: std.os.ECONNRESET } }
+        packet.clear()
+        packet.push_bytes(buf[..n])
+        if d.stage != .Ready {
+            d.prepare(buf[..n])?
+            return .Some(.Nothing)
+        }
+        .Some(d.read(buf[..n]))
+    } catch {
+        std.os.Errno { code } => {
+            if code == std.os.EAGAIN { return .None }
+            if code == std.os.EINTR { return .Some(.Nothing) }
+            let refused = d.stage == .Opening && code == std.os.ECONNREFUSED
+            d.give_up(if refused { "they open it only once per connection" } else { util.strerror(std.os.Errno { code }) })
+            .None
+        }
+    }
+}
+
+/// Sends a packet: a kind, a handle and what follows.
+fn Dictation.send(d: Dictation, kind: u8, handle: u16, rest: [u8]) needs { sys.C } fails { std.os.Errno } {
+    let out = std.bytes.Bytes.new()
+    out.push_byte(kind)
+    out.push_u16_le(handle)
+    out.push_bytes(rest)
+    let _ = sys.send_now(d.fd, out.view_of())?
+}
+
+/// Asks what there is from a handle on.
+fn Dictation.find(mut d: Dictation, from: u16) needs { sys.C } fails { std.os.Errno } {
+    d.stage = .Finding { from }
+    d.send(LIST, from, b"\xff\xff\x03\x28")?
+}
+
+/// Asks to be told about a part. The setting for that comes right after it.
+fn Dictation.subscribe(mut d: Dictation, part: u64) needs { sys.C } fails { std.os.Errno } {
+    d.stage = .Subscribing { part }
+    d.send(WRITE, d.handles[part] + 1, b"\x01\x00")?
+}
+
+/// Takes the next step after an answer.
+fn Dictation.prepare(mut d: Dictation, packet: [u8]) needs { sys.C, std.sys.Stdio } fails { std.os.Errno } {
+    match d.stage {
+        .Finding { from } => {
+            let more = packet[0] == LISTED && packet.len() > 2
+            if more {
+                let last = from
+                // Each entry has its handle, one byte, the part's handle and the UUID.
+                let size = std.num.max(packet[1].to_u64(), 2)
+                let at: u64 = 2
+                while at + size <= packet.len() {
+                    last = std.num.max(last, std.bytes.load_u16_le(packet, at))
+                    if size == 21 {
+                        for part in 0..PARTS.len() {
+                            if packet[at + 5..at + 21] == PARTS[part][..] { d.handles[part] = std.bytes.load_u16_le(packet, at + 3) }
+                        }
+                    }
+                    at += size
+                }
+                if last < 0xffff { return d.find(last + 1)? }
+            } else if packet[0] != FAILED { return }
+            let found = true
+            for handle in d.handles { found = found && handle != 0 && handle != 0xffff }
+            if found { d.subscribe(START)? } else { d.give_up("these AirPods don't have one") }
+        },
+        .Subscribing { part } => {
+            if packet[0] == FAILED { d.give_up("they refuse to use it") } else if packet[0] != WRITTEN { return } else if part < EVENT { d.subscribe(part + 1)? } else {
+                d.stage = .Choosing
+                d.send(READ, d.handles[CODECS], [])?
+            }
+        },
+        .Choosing => {
+            if packet[0] != READ_DONE && packet[0] != FAILED { return }
+            // Opus, the only one they have.
+            d.send(TELL, d.handles[SELECT], b"\x01\x01\x00\x07")?
+            d.stage = .Ready
+        },
+        _ => (),
+    }
+}
+
+// ── Recording ────────────────────────────────────────────────────────────────
+
+pub fn Dictation.start(mut d: Dictation) needs { sys.C } {
+    d.next = .None
+    d.count = 0
+    d.send(TELL, d.handles[START], b"\x01\x00") ?? () // a lost connection shows on the next read
+}
+
+pub fn Dictation.stop(d: Dictation) needs { sys.C } { d.send(TELL, d.handles[STOP], b"\x01\x00\x00") ?? () }
+
+/// What a packet says once everything is ready.
+fn Dictation.read(d: Dictation, packet: [u8]) -> News {
+    if packet.len() < 6 || packet[0] != NEWS { return .Nothing }
+    let from = std.bytes.load_u16_le(packet, 1)
+    if from == d.handles[DATA] { return .Sound }
+    if from == d.handles[STOP] { return if packet[5] == 6 { .Refused } else { .Ended } }
+    if from != d.handles[EVENT] { return .Nothing }
+    match packet[5] {
+        2 => .Started,
+        3 => .Ended,
+        _ => .Nothing,
+    }
+}
+
+/// Notes when frames came. Returns whether they are from now, not from before the start.
+fn Dictation.on_time(mut d: Dictation, frames: u64, now: u64) -> bool {
+    let first = d.count == 0
+    d.count += frames
+    let due_first = now - std.num.min(now, d.count * FRAME_MS * sys.MS)
+    if first || due_first + FRAME_MS * sys.MS / 2 < d.due_first { d.live = now + CAUGHT_UP }
+    d.due_first = if first { due_first } else { std.num.min(d.due_first, due_first) }
+    now >= d.live
+}
+
+/// Whether nobody seems to speak: the last moments were about as quiet as it gets.
+pub fn Dictation.pause(d: Dictation) -> bool { d.count > 2 * PAUSE && d.level() <= 2.0 * d.floor }
+
+fn Dictation.level(d: Dictation) -> f64 {
+    let sum = 0.0
+    for x in d.levels { sum += x }
+    sum
+}
+
+fn Dictation.measure(mut d: Dictation, samples: [f64; 960]) {
+    let energy = 0.0
+    for x in samples { energy += x * x }
+    for i in 1..PAUSE { d.levels[i - 1] = d.levels[i] }
+    d.levels[PAUSE - 1] = energy
+    d.floor = std.num.max(std.num.min(d.floor * RISE, d.level()), HUSH)
+}
+
+/// Adds the samples of a sound packet to `out`, at 64 kHz, unless they are from before the start.
+/// Returns how many frames it had, and how many got lost before them.
+pub fn Dictation.decode(mut d: Dictation, packet: [u8], mut out: Vec<f64>, now: u64) -> (u64, u64) {
+    let samples: [f64; 960] = [0.0; 960]
+    let heard: u64 = 0
+    let gone: u64 = 0
+    let at = FRAMES_AT
+    while at + FRAME_HEAD <= packet.len() {
+        let number = std.bytes.load_u16_le(packet, at + 2)
+        let from = at + FRAME_HEAD
+        at = from + packet[at + 4].to_u64()
+        if at > packet.len() { break }
+        let lost: u16 = 0
+        if d.next is .Some(next) { lost = number.wrapping_sub(next) } else { d.reset() }
+        if lost >= 1 << 15 { continue } // it came before
+        gone += lost.to_u64()
+        if lost > MAX_LOST { d.reset() } else {
+            for _ in 0..lost {
+                d.decoder.lost(mut samples)
+                d.push(samples, mut out)
+            }
+        }
+        d.next = .Some(number.wrapping_add(1))
+        heard += 1
+        d.decoder.packet(packet[from..at], mut samples) ?? d.decoder.lost(mut samples)
+        d.measure(samples)
+        d.push(samples, mut out)
+    }
+    if !d.on_time(heard + gone, now) { out.clear() }
+    (heard, gone)
+}
+
+fn Dictation.reset(mut d: Dictation) {
+    d.decoder.reset()
+    d.past = [0.0; 7]
+    d.levels = [1.0e9; 15]
+    d.floor = 1.0e9
+}
+
+/// What turns three samples into four: sinc functions for each of the four places between two
+/// samples, over eight of them. The sound ends at 8 kHz, so that is plenty.
+fn taps() -> [[f64; 8]; 4] {
+    let out: [[f64; 8]; 4] = [[0.0; 8]; 4]
+    for place in 0..4 {
+        let sum = 0.0
+        for i in 0..8 {
+            let x = std.f64.PI * (i.to_f64() - 3.0 - place.to_f64() / 4.0)
+            let fade = std.f64.cos(x / 8.0)
+            out[place][i] = (if x == 0.0 { 1.0 } else { std.f64.sin(x) / x }) * fade * fade
+            sum += out[place][i]
+        }
+        for i in 0..8 { out[place][i] /= sum }
+    }
+    out
+}
+
+fn Dictation.push(mut d: Dictation, samples: [f64; 960], mut out: Vec<f64>) {
+    for i in 0..FRAME {
+        let from = i * 3 / 4
+        let sum = 0.0
+        for j in 0..8 {
+            let x = if from + j < 7 { d.past[from + j] } else { samples[from + j - 7] }
+            sum += x * d.taps[i * 3 % 4][j]
+        }
+        out.push(sum)
+    }
+    for i in 0..7 { d.past[i] = samples[953 + i] }
+}

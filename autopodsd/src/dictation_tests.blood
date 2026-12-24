@@ -1,0 +1,200 @@
+namespace dictation
+
+pub const STARTS: str = "5207000100"
+pub const STOPS: str = "520a00010000"
+/// What the AirPods say when it starts, when it ends, and instead of starting.
+pub const STARTED: str = "1b10000100 0208 000080bf 00000000"
+pub const ENDED: str = "1b10000100 0300"
+pub const REFUSED: str = "1b0a000100 06"
+/// Two frames of a tone (see `opus`), as numbers 3 and 4.
+pub const SOUND: str = "1b0d0001000100ab ff2003005fb8ca7570767d21c4b451f9885a78f09c09b424f8cd4d3e79815c1114c4ee51f2bcc8c9c616c25d36dbf38b66ce580511e89bb9f0f942e298bbfc111d7bf1ece0e90dc9d83da5879a841c2797c1cef0e4e74fffb2907a9efe52562af7dfa2db ff2004003eb8c2d18b0241e8bef0cab5d69ea44fd950dced46924c4e5a1ebdc26e29f5afd95cc959c05b206ebefecaa90a316928273cf99feb2c5fc8c42e294a1ceb5b"
+
+/// The channel once everything is ready.
+pub fn prepared(fd: i32) -> Dictation {
+    let d = Dictation.new()
+    d.fd = fd
+    d.stage = .Ready
+    d.handles = [3, 5, 7, 0xa, 0xd, 0x10]
+    d
+}
+
+/// The AirPods send a packet.
+pub fn say(fd: i32, hex: str) needs { sys.C } fails { std.Malformed, std.os.Errno } {
+    let _ = sys.send_now(fd, proto.packet(hex)?.view_of())?
+}
+
+/// An entry of the list of parts.
+fn entry(handle: u16, part: u64) -> str {
+    let out = std.bytes.Bytes.new()
+    out.push_u16_le(handle)
+    out.push_byte(0x10)
+    out.push_u16_le(handle + 1)
+    out.push_bytes(PARTS[part])
+    std.text.to_hex(out.into_vec())
+}
+
+test "finds the service and asks to be told about it" {
+    provide { sys.C, std.sys.Stdio.Capture } {
+        let p = sys.pair(sys.SOCK_SEQPACKET)?
+        let d = Dictation.new()
+        d.fd = p.0
+        d.stage = .Opening // the pair is
+        let packet = std.bytes.Bytes.new()
+        assert !d.ready() && d.preparing() && d.awaited() == std.os.POLLOUT
+        assert d.take(mut packet) is .None
+        assert proto.sent(p.1) == ["080100ffff0328"] && d.awaited() == std.os.POLLIN
+        say(p.1, "0915 ${entry(2, CODECS)} ${entry(4, SELECT)} ${entry(6, START)}")?
+        assert d.take(mut packet) == Option.Some(News.Nothing)
+        assert proto.sent(p.1) == ["080700ffff0328"]
+        say(p.1, "0907 0800 10 0900 0a18")? // something else
+        say(p.1, "0915 ${entry(9, STOP)} ${entry(12, DATA)} ${entry(15, EVENT)}")?
+        say(p.1, "010810000a")? // no more
+        for _ in 0..3 { assert d.take(mut packet) == Option.Some(News.Nothing) }
+        assert proto.sent(p.1) == ["080900ffff0328", "081000ffff0328", "1208000100"]
+        assert d.handles == [3, 5, 7, 0xa, 0xd, 0x10]
+        for _ in 0..4 {
+            say(p.1, "13")?
+            let _ = d.take(mut packet)
+        }
+        assert proto.sent(p.1) == ["120b000100", "120e000100", "1211000100", "0a0300"] && !d.ready()
+        say(p.1, "0b0101000407020101")?
+        let _ = d.take(mut packet)
+        assert proto.sent(p.1) == ["52050001010007"] && d.ready()
+        d.close()
+        assert d.fd == -1 && d.stage == .New
+        sys.close_fd(p.1)
+    }
+}
+
+test "does without it when anything goes wrong" {
+    provide { sys.C, std.sys.Stdio.Capture } {
+        for case in 0..4 {
+            let p = sys.pair(sys.SOCK_SEQPACKET)?
+            let d = Dictation.new()
+            d.fd = p.0
+            d.due = 100
+            d.find(1)?
+            let packet = std.bytes.Bytes.new()
+            match case {
+                0 => say(p.1, "010801000a")?, // no such service
+                1 => {
+                    d.handles = [3, 5, 7, 0xa, 0xd, 0x10]
+                    d.subscribe(START)?
+                    say(p.1, "0112080005")?
+                },
+                2 => {
+                    d.check(99)
+                    assert d.preparing() && d.next_deadline(200) == 100
+                    d.check(100)
+                },
+                _ => sys.close_fd(p.1),
+            }
+            let _ = d.take(mut packet)
+            assert d.stage == .Gone && d.fd == -1 && !d.ready() && !d.preparing()
+            if case < 3 { sys.close_fd(p.1) }
+        }
+    }
+}
+
+test "tells what the AirPods say" {
+    let d = prepared(-1)
+    for (hex, news) in [
+        (STARTED, News.Started), (ENDED, News.Ended), (REFUSED, News.Refused), (SOUND, News.Sound),
+        ("1b0a000100 05", News.Ended), ("1b10000100 0500", News.Nothing), ("1b99000100 0300", News.Nothing), ("1b", News.Nothing),
+    ] {
+        assert d.read(proto.packet(hex)?.view_of()) == news
+    }
+}
+
+/// The loudest sample of each frame.
+fn peaks(samples: Vec<f64>) -> Vec<f64> {
+    let out: Vec<f64> = []
+    for i in 0..samples.len() {
+        if i % FRAME == 0 { out.push(0.0) }
+        let last = out.len() - 1
+        out[last] = std.num.max(out[last], if samples[i] < 0.0 { -samples[i] } else { samples[i] })
+    }
+    out
+}
+
+test "packets become sound, and what got lost fades" {
+    let d = prepared(-1)
+    let out: Vec<f64> = []
+    let packet = proto.packet(SOUND)?
+    // The first sound is from before the start.
+    assert d.decode(packet.view_of(), mut out, 0) == (2, 0) && out.is_empty()
+    d.next = .None
+    d.live = 0
+    assert d.decode(packet.view_of(), mut out, 0) == (2, 0)
+    let first = peaks(out)
+    assert first.len() == 2 && first[0] > 0.1 && first[1] > 0.1
+    // The same frames again say nothing new.
+    assert d.decode(packet.view_of(), mut out, 0) == (0, 0) && out.len() == 2 * FRAME
+    // Three are missing.
+    out.clear()
+    d.next = .Some(0)
+    assert d.decode(packet.view_of(), mut out, 0) == (2, 3)
+    let next = peaks(out)
+    assert next.len() == 5 && next[0] > 0.0 && next[2] < 0.001 && next[4] > 0.1
+    // After too many it starts over.
+    out.clear()
+    d.next = .Some(65523)
+    assert d.decode(packet.view_of(), mut out, 0) == (2, 16) && out.len() == 2 * FRAME
+    // A frame cut short ends the packet.
+    out.clear()
+    d.next = .None
+    assert d.decode(packet.view_range(0, packet.len() - 1), mut out, 0) == (1, 0)
+}
+
+test "drops the sound from before the start" {
+    let d = prepared(-1)
+    // 58 frames within 0.3 seconds, two at a time, then as they are spoken.
+    let now: u64 = 100 * sys.SEC
+    let dropped: u64 = 0
+    for i in 0u64..60 {
+        now += (if i < 29 { 8 } else { 40 }) * sys.MS
+        if !d.on_time(2, now) {
+            assert dropped == i
+            dropped += 1
+        }
+    }
+    assert dropped == 29
+}
+
+/// Has it think that nobody speaks.
+pub fn Dictation.quiet(mut d: Dictation) {
+    d.count = 1000
+    d.floor = 1.0e12
+}
+
+test "finds the pauses" {
+    let d = prepared(-1)
+    d.reset()
+    // Loud, quiet, loud, then a pause that isn't as quiet as before.
+    let seen: Vec<bool> = []
+    for (frames, size) in [(100u64, 0.1f64), (50, 0.001), (100, 0.1), (30, 0.0012), (10, 0.1)] {
+        for _ in 0..frames {
+            d.count += 1
+            d.measure([size; 960])
+        }
+        seen.push(d.pause())
+    }
+    assert seen == [true, true, false, true, false]
+}
+
+test "the sound keeps its shape at 64 kHz" {
+    let d = Dictation.new()
+    for hz in [100.0f64, 3000.0, 7900.0] {
+        let out: Vec<f64> = []
+        for frame in 0..2 {
+            let samples: [f64; 960] = [0.0; 960]
+            for i in 0..960 { samples[i] = std.f64.sin(2.0 * std.f64.PI * hz * (960 * frame + i).to_f64() / 48000.0) }
+            d.push(samples, mut out)
+        }
+        for i in 100..2 * FRAME {
+            // Four samples late, for those that come after.
+            let want = std.f64.sin(2.0 * std.f64.PI * hz * (i.to_f64() / 64000.0 - 4.0 / 48000.0))
+            assert out[i] - want < 0.01 && want - out[i] < 0.01
+        }
+    }
+}

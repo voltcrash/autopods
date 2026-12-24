@@ -67,7 +67,7 @@
   "link": {
     "a2dp": "High quality",
     "effect": {
-      "airpods": "Your AirPods' mic. They play in stereo, a little duller while an app records.",
+      "airpods": "Your AirPods' mic. They keep playing in high quality, or a little duller if they have to.",
       "computer": "Your computer's mic. The AirPods keep playing in high quality.",
       "headset": "Your AirPods' mic, but they play in call quality while an app records."
     },
@@ -78,6 +78,8 @@
     "microphone_failed": "Your AirPods don't send their mic. Reconnect them, or pick another one.",
     "off": "No audio",
     "recording": "{app} is using {mic}",
+    "recording_dull": "Your AirPods' mic is on, so they play a little duller. Reconnecting them may avoid that.",
+    "recording_full": "Your AirPods' mic is on, and they keep playing in high quality.",
     "recording_short": "Mic in use",
     "recording_unknown_mic": "{app} is using the mic",
     "use": {

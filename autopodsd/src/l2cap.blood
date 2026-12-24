@@ -1,4 +1,4 @@
-/// The AAP channel: a Bluetooth L2CAP SEQPACKET socket on PSM 0x1001.
+/// Channels to the AirPods: Bluetooth L2CAP SEQPACKET sockets, for AAP on PSM 0x1001.
 namespace l2cap
 
 const AF_BLUETOOTH: i32 = 31
@@ -7,6 +7,9 @@ const SOL_SOCKET: i32 = 1
 const SO_ERROR: i32 = 4
 const SOL_L2CAP: i32 = 6
 const L2CAP_OPTIONS: i32 = 1
+const SOL_BLUETOOTH: i32 = 274
+const BT_SECURITY: i32 = 4
+const BT_SECURITY_MEDIUM: i32 = 2
 
 /// The largest packet to accept.
 pub const MAX_PACKET: u16 = 4096
@@ -35,24 +38,40 @@ fn accept_packets(fd: i32, size: u16) needs { sys.C } fails { std.os.Errno } {
     let _ = sys.C.setsockopt(fd, SOL_L2CAP, L2CAP_OPTIONS, options, len[0])?
 }
 
-/// Connects to `address` on `psm`, giving up after `timeout_ms`. The socket is non-blocking.
-pub fn connect(address: str, psm: u16, timeout_ms: u64) -> i32 needs { sys.C } fails { std.os.Errno } {
+/// Starts to connect to `address` on `psm`, for packets of up to `size` bytes. `encrypted` asks for a
+/// channel that nobody can listen in on. The socket is non-blocking; it becomes writable once
+/// `opened` knows more.
+pub fn begin(address: str, psm: u16, size: u16, encrypted: bool) -> i32 needs { sys.C } fails { std.os.Errno } {
     let addr = socket_address(address, psm)?
     let kind = sys.SOCK_SEQPACKET | std.os.SOCK_CLOEXEC | std.os.SOCK_NONBLOCK
     let fd = sys.C.socket(AF_BLUETOOTH, kind, BTPROTO_L2CAP)?
     errdefer sys.close_fd(fd)
-    // Only the heart rate needs it, so the channel still opens without.
-    accept_packets(fd, MAX_PACKET) ?? ()
-    let pending = try { sys.C.connect(fd, addr, addr.len().to_u32())?; false } catch {
-        std.os.Errno { code } => if code == std.os.EINPROGRESS { true } else { fail std.os.Errno { code } }
+    if encrypted { let _ = sys.C.setsockopt(fd, SOL_BLUETOOTH, BT_SECURITY, [BT_SECURITY_MEDIUM], 2)? }
+    // Only the longest packets need it, so the channel still opens without.
+    accept_packets(fd, size) ?? ()
+    let _: i32 = try { sys.C.connect(fd, addr, addr.len().to_u32())? } catch {
+        std.os.Errno { code } => if code == std.os.EINPROGRESS { 0i32 } else { fail std.os.Errno { code } }
     }
-    if pending {
-        sys.wait(fd, std.os.POLLOUT, timeout_ms)?
-        let error: [i32; 1] = [0]
-        let len: [u32; 1] = [4]
-        sys.C.getsockopt(fd, SOL_SOCKET, SO_ERROR, mut error, mut len)?;
-        if error[0] != 0 { fail std.os.Errno { code: error[0] } }
-    }
+    fd
+}
+
+/// Whether the channel is open by now.
+pub fn opened(fd: i32) -> bool needs { sys.C } fails { std.os.Errno } {
+    let fds: [sys.PollFd; 1] = [sys.PollFd { fd, events: std.os.POLLOUT, revents: 0 }]
+    if sys.C.poll(mut fds, 1, 0)? == 0 { return false }
+    let error: [i32; 1] = [0]
+    let len: [u32; 1] = [4]
+    sys.C.getsockopt(fd, SOL_SOCKET, SO_ERROR, mut error, mut len)?;
+    if error[0] != 0 { fail std.os.Errno { code: error[0] } }
+    true
+}
+
+/// Connects to `address` on `psm`, giving up after `timeout_ms`. The socket is non-blocking.
+pub fn connect(address: str, psm: u16, timeout_ms: u64) -> i32 needs { sys.C } fails { std.os.Errno } {
+    let fd = begin(address, psm, MAX_PACKET, false)?
+    errdefer sys.close_fd(fd)
+    sys.wait(fd, std.os.POLLOUT, timeout_ms)?
+    let _ = opened(fd)?
     fd
 }
 
