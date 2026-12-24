@@ -50,8 +50,12 @@ fn piece(word: str, at: u64) -> (u64, u64) {
 pub fn on(l: line.Line, around: line.Around, selection: Option<str>, d: dictionary.Dictionary, now: dates.Now) -> Option<Target> needs { std.sys.Fs } {
     if selection is .Some(s) && selected(l, s) is .Some(span) {
         let text = l.text[span.0..span.1].clone()
-        // A selected link or date is still one.
-        if detect.find(l.text, l.at, now) is .Some(t) && t.from >= span.0 && t.to <= span.1 { return .Some(found(l, move t)) }
+        // A selected link or date is still one, with the signs around its words.
+        let words = line.tokens(s)
+        let (before, after) = (s[..words[0].0].trim(), s[words[words.len() - 1].1..].trim())
+        let from = if l.text[..span.0].ends_with(before) { span.0 - before.len() } else { span.0 }
+        let to = if l.text[span.1..].starts_with(after) { span.1 + after.len() } else { span.1 }
+        if detect.find(l.text, l.at, now) is .Some(t) && t.from >= from && t.to <= to { return .Some(found(l, move t)) }
         return .Some(Target { entries: d.look(text), place: .Some(l.place(span.0, span.1)), text })
     }
     let thing = detect.find(l.text, l.at, now)
