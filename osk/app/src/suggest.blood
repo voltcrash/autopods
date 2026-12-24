@@ -44,7 +44,7 @@ pub fn Suggest.typed(mut s: Suggest, c: u8) {
 
 /// Drops the oldest text, up to a space.
 fn Suggest.forget_start(mut s: Suggest) {
-    let half = s.before.len() / 2
+    let half = s.before.floor_char_boundary(s.before.len() / 2)
     let at = half + (s.before[half..].find(" ") ?? s.before.len() - half - 1) + 1
     s.before = s.before[at..].clone()
     s.whole = false

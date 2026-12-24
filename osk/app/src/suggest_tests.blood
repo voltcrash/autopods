@@ -93,6 +93,9 @@ test "backspace takes whole characters" {
 test "long text drops its start" {
     let s = after("word ".repeat(100))
     assert s.before.len() <= REACH && !s.whole && s.before.starts_with("word")
+    let accents = inside("x${"é".repeat(100)}")
+    accents.typed('a')
+    assert accents.before.len() <= REACH
 }
 
 test "typing goes on from what the field said" {
