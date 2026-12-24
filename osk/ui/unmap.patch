@@ -1,0 +1,32 @@
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -38,6 +38,7 @@
+     LayerRequest request;
+     uint32_t requested_w, requested_h;
+     bool closed;
++    bool unmapping;
+     char app_id[256]; // from the opening title: later titles do not rename the app
+ } WaylandRegistry;
+ 
+@@ -970,6 +971,7 @@
+ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface,
+                             uint32_t serial, uint32_t width, uint32_t height) {
+     LinuxShell *s = data;
++    if (wayland_registry(s)->unmapping) return;
+     zwlr_layer_surface_v1_ack_configure(surface, serial);
+     s->configured = true;
+     // Each zero dimension independently leaves the size up to the client.
+@@ -1380,6 +1382,13 @@
+         destroy_toplevel(s);
+         wl_surface_attach(s->wl_surf, NULL, 0, 0);
+         wl_surface_commit(s->wl_surf);
++        if (reg && reg->surface) {
++            // The same goes for a layer surface, but it stays: wait until none can be on its way.
++            reg->unmapping = true;
++            bool gone = wl_display_roundtrip(s->wl_dpy) < 0;
++            reg->unmapping = false;
++            if (gone || s->dead) { shell_die(s); return 0; }
++        }
+         if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) { shell_die(s); return 0; }
+         s->configured = false;
+     } else if (!s->configured) {
