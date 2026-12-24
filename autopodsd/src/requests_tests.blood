@@ -59,7 +59,7 @@ test "answers find the call they belong to" {
         far.send(reply(first))?;
         far.send(reply(first))?; // a second answer means nothing
         far.send(dbus.Message { kind: dbus.SIGNAL, path: "/", interface: "a.B", member: "Hi" })?;
-        far.send(dbus.Message.call("", "/", "a.B", "Ask"))?;
+        far.send(bluez.call("/", "a.B", "Ask"))?;
         r.read()
         assert show(r.take()) == "other failed: org.bluez.Error.Failed no such luck"
         assert show(r.take()) == "find ok"

@@ -9,7 +9,7 @@ namespace provider
 const ROOT: str = "/org/noctalia/autopods"
 const PROVIDER: str = "org.bluez.BatteryProvider1"
 const MANAGER: str = "org.bluez.BatteryProviderManager1"
-const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+
 const SOURCE: str = "autopods"
 const TIMEOUT_MS: u64 = 5000
 const RETRY: u64 = 5 * sys.SEC
@@ -116,7 +116,7 @@ fn answer(call: dbus.Message, current: Option<Published>) -> dbus.Message {
     if call.interface == "org.freedesktop.DBus.Introspectable" && call.member == "Introspect" {
         return introspect(call.path, current)
     }
-    if call.interface == "org.freedesktop.DBus.ObjectManager" && call.member == "GetManagedObjects" && call.path == ROOT {
+    if call.interface == dbus.OBJECT_MANAGER && call.member == "GetManagedObjects" && call.path == ROOT {
         let body = dbus.Encoder.new()
         let objects = body.begin_array(8)
         if current is .Some(p) {
@@ -127,7 +127,7 @@ fn answer(call: dbus.Message, current: Option<Published>) -> dbus.Message {
         body.end_array(objects)
         return returned("a{oa{sa{sv}}}", body)
     }
-    if call.interface == PROPERTIES {
+    if call.interface == dbus.PROPERTIES {
         if current is .Some(p) {
             let args = call.args() ?? []
             let interface = if args.is_empty() { "" } else { args[0].as_text() }
@@ -155,7 +155,7 @@ fn answer(call: dbus.Message, current: Option<Published>) -> dbus.Message {
 fn manager(adapter: str, method: str) -> dbus.Message {
     let body = dbus.Encoder.new()
     body.text(ROOT)
-    dbus.Message.call(bluez.NAME, adapter, MANAGER, method).with("o", body)
+    bluez.call(adapter, MANAGER, method).with("o", body)
 }
 
 fn level_changed(p: Published) -> dbus.Message {
@@ -166,7 +166,7 @@ fn level_changed(p: Published) -> dbus.Message {
     body.end_array(changed)
     let gone = body.begin_array(4)
     body.end_array(gone)
-    let m = dbus.Message { kind: dbus.SIGNAL, path: p.object(), interface: PROPERTIES, member: "PropertiesChanged" }
+    let m = dbus.Message { kind: dbus.SIGNAL, path: p.object(), interface: dbus.PROPERTIES, member: "PropertiesChanged" }
     m.with("sa{sv}as", body)
 }
 
@@ -179,7 +179,7 @@ fn object_added(p: Published) -> dbus.Message {
     let m = dbus.Message {
         kind: dbus.SIGNAL,
         path: ROOT,
-        interface: "org.freedesktop.DBus.ObjectManager",
+        interface: dbus.OBJECT_MANAGER,
         member: "InterfacesAdded",
     }
     m.with("oa{sa{sv}}", body)

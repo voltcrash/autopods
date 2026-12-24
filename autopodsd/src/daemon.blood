@@ -314,7 +314,7 @@ fn Daemon.on_paired(mut d: Daemon, answer: requests.Answer) needs { sys.C, std.s
         return
     }
     util.log("asking BlueZ to connect ${paired.device.name} ${paired.device.address}")
-    let call = dbus.Message.call(bluez.NAME, paired.device.path, bluez.DEVICE, "Connect")
+    let call = bluez.call(paired.device.path, bluez.DEVICE, "Connect")
     d.bluez.ask(call, .Connect { device: paired.device.clone() }, CONNECT_TIMEOUT_MS)
 }
 
@@ -332,7 +332,7 @@ fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
     d.error = ""
     d.step = .Releasing
     d.arrival.release()
-    d.bluez.ask(dbus.Message.call(bluez.NAME, d.session.dev.path, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
+    d.bluez.ask(bluez.call(d.session.dev.path, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
     control.done()
 }
 

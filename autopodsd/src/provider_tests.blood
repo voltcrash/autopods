@@ -16,7 +16,7 @@ fn call(path: str, interface: str, member: str, args: [str]) -> dbus.Message {
         body.text(a)
         signature.push("s")
     }
-    dbus.Message.call(":1.1", path, interface, member).with(signature, body)
+    bluez.call(path, interface, member).with(signature, body)
 }
 
 /// The first value of a message.
@@ -35,7 +35,7 @@ fn xml(path: str) -> str fails { std.Malformed } {
 }
 
 test "BlueZ reads the battery level" {
-    let read = call(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", [])
+    let read = call(ROOT, dbus.OBJECT_MANAGER, "GetManagedObjects", [])
     let objects = first(answer(read, pods(62)))?
     let .Some(object) = objects.get(OBJECT) else { fail std.NotFound {} }
     let .Some(props) = object.get(PROVIDER) else { fail std.NotFound {} }
@@ -44,19 +44,19 @@ test "BlueZ reads the battery level" {
     let none: dbus.Value = .Map { entries: [] }
     assert first(answer(read, .None))? == none
 
-    let level = first(answer(call(OBJECT, PROPERTIES, "Get", [PROVIDER, "Percentage"]), pods(62)))?
+    let level = first(answer(call(OBJECT, dbus.PROPERTIES, "Get", [PROVIDER, "Percentage"]), pods(62)))?
     assert level == dbus.Value.Num { n: 62 }
-    let all = first(answer(call(OBJECT, PROPERTIES, "GetAll", [PROVIDER]), pods(62)))?
+    let all = first(answer(call(OBJECT, dbus.PROPERTIES, "GetAll", [PROVIDER]), pods(62)))?
     assert all == props
-    assert first(answer(call(OBJECT, PROPERTIES, "GetAll", ["a.B"]), pods(62)))? == none
+    assert first(answer(call(OBJECT, dbus.PROPERTIES, "GetAll", ["a.B"]), pods(62)))? == none
 }
 
 test "unknown calls get errors" {
     assert answer(call(OBJECT, "org.example.Nope", "Frob", []), pods(50)).error.ends_with(".UnknownMethod")
-    assert answer(call(OBJECT, PROPERTIES, "Get", [PROVIDER, "Nope"]), pods(50)).error.ends_with(".UnknownProperty")
-    assert answer(call(OBJECT, PROPERTIES, "Get", ["a.B", "Percentage"]), pods(50)).error.ends_with(".UnknownInterface")
+    assert answer(call(OBJECT, dbus.PROPERTIES, "Get", [PROVIDER, "Nope"]), pods(50)).error.ends_with(".UnknownProperty")
+    assert answer(call(OBJECT, dbus.PROPERTIES, "Get", ["a.B", "Percentage"]), pods(50)).error.ends_with(".UnknownInterface")
     // Nothing published: the device object isn't there.
-    assert answer(call(OBJECT, PROPERTIES, "Get", [PROVIDER, "Percentage"]), .None).kind == dbus.ERROR
+    assert answer(call(OBJECT, dbus.PROPERTIES, "Get", [PROVIDER, "Percentage"]), .None).kind == dbus.ERROR
     assert answer(call("/elsewhere", "org.freedesktop.DBus.Introspectable", "Introspect", []), pods(50)).kind == dbus.ERROR
 }
 
@@ -95,7 +95,7 @@ test "publishes, updates and withdraws the level" {
         assert register.path == "/org/bluez/hci0" && register.member == "RegisterBatteryProvider"
         assert register.args()?[0].as_text() == ROOT
         // BlueZ reads the object before it answers.
-        let read = call(ROOT, "org.freedesktop.DBus.ObjectManager", "GetManagedObjects", [])
+        let read = call(ROOT, dbus.OBJECT_MANAGER, "GetManagedObjects", [])
         read.sender = ":1.7"
         let serial = far.send(read)?
         let _ = far.send(requests.reply(register))?

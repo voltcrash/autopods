@@ -45,7 +45,7 @@ fn set_alias(path: str, name: str) -> dbus.Message {
     body.text("Alias")
     body.signature("s")
     body.text(name)
-    dbus.Message.call(bluez.NAME, path, "org.freedesktop.DBus.Properties", "Set").with("ssv", body)
+    bluez.call(path, dbus.PROPERTIES, "Set").with("ssv", body)
 }
 
 /// BlueZ listed its objects: set the alias on each that is these AirPods, one per adapter.

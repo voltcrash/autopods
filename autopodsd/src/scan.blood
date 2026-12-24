@@ -153,8 +153,7 @@ fn Scanner.failed(mut s: Scanner, text: str) needs { std.sys.Stdio } {
     s.failure = text.clone()
 }
 
-fn call(adapter: str, member: str) -> dbus.Message { dbus.Message.call(bluez.NAME, adapter, bluez.ADAPTER, member) }
-
+fn call(adapter: str, member: str) -> dbus.Message { bluez.call(adapter, bluez.ADAPTER, member) }
 
 fn Scanner.on_answer(mut s: Scanner, a: requests.Answer, now: u64) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let already = a.purpose is .ScanStart && a.error == "org.bluez.Error.InProgress"

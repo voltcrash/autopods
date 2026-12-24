@@ -52,7 +52,7 @@ test "a message survives a round trip, and waits for its last byte" {
     let body = Encoder.new()
     body.text("’")
     body.u32(42)
-    let m = Message.call(":1.9", "/a/b", "x.Y", "Z").with("su", body)
+    let m = bluez.call("/a/b", "x.Y", "Z").with("su", body)
     m.serial = 12
     m.reply_to = 5
     m.error = "x.E"

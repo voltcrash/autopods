@@ -288,6 +288,10 @@ pub const SIGNAL: u8 = 4
 
 pub const NO_REPLY: u8 = 1
 
+/// The interfaces that every service shares.
+pub const PROPERTIES: str = "org.freedesktop.DBus.Properties"
+pub const OBJECT_MANAGER: str = "org.freedesktop.DBus.ObjectManager"
+
 /// One message. Header fields that don't apply are empty.
 pub struct Message {
     pub kind: u8,
@@ -303,16 +307,6 @@ pub struct Message {
     pub sender: str = "",
     pub signature: str = "",
     pub body: Vec<u8> = [],
-}
-
-pub fn Message.call(destination: str, path: str, interface: str, member: str) -> Message {
-    Message {
-        kind: CALL,
-        path: path.clone(),
-        interface: interface.clone(),
-        member: member.clone(),
-        destination: destination.clone(),
-    }
 }
 
 /// The same message carrying `body`, whose type is `signature`.

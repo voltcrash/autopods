@@ -175,10 +175,13 @@ pub fn adapter_of(device: str) -> Option<str> {
     .Some(device[..at].clone())
 }
 
-/// Asks BlueZ for all its objects.
-pub fn get_objects() -> dbus.Message {
-    dbus.Message.call(NAME, "/", "org.freedesktop.DBus.ObjectManager", "GetManagedObjects")
+/// A call to one of BlueZ's objects.
+pub fn call(path: str, interface: str, member: str) -> dbus.Message {
+    dbus.Message { kind: dbus.CALL, destination: NAME, path: path.clone(), interface: interface.clone(), member: member.clone() }
 }
+
+/// Asks BlueZ for all its objects.
+pub fn get_objects() -> dbus.Message { call("/", dbus.OBJECT_MANAGER, "GetManagedObjects") }
 
 /// What to show for a failed `Device1.Connect`.
 pub fn connect_error(detail: str) -> str {

@@ -30,6 +30,11 @@ fn socket_path() -> str needs { std.sys.Env } {
 
 fn gone() -> std.os.Errno { std.os.Errno { code: std.os.ECONNRESET } }
 
+/// A call to the bus itself.
+fn call(member: str) -> dbus.Message {
+    dbus.Message { kind: dbus.CALL, destination: "org.freedesktop.DBus", path: "/org/freedesktop/DBus", interface: "org.freedesktop.DBus", member: member.clone() }
+}
+
 /// Connects, authenticates as this user and says hello.
 pub fn Bus.open() -> Bus needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
     let b = Bus.closed()
@@ -43,7 +48,7 @@ pub fn Bus.open() -> Bus needs { sys.C, std.sys.Clock, std.sys.Env } fails { std
     let answer = sys.read_line(b.fd, TIMEOUT_MS, 4096)?
     if !(answer.to_str() ?? "").starts_with("OK ") { fail std.os.Errno { code: std.os.EACCES } }
     sys.send_all(b.fd, "BEGIN\r\n", TIMEOUT_MS)?
-    let hello = b.send(dbus.Message.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "Hello"))?
+    let hello = b.send(call("Hello"))?
     let deadline = sys.now() + TIMEOUT_MS * sys.MS
     loop {
         while b.next()? is .Some(m) {
@@ -75,7 +80,7 @@ pub fn Bus.send(mut b: Bus, move m: dbus.Message) -> u32 needs { sys.C } fails {
 
 /// Asks the bus to deliver the signals `rule` describes.
 pub fn Bus.subscribe(mut b: Bus, rule: str) needs { sys.C } fails { std.os.Errno } {
-    let m = dbus.Message.call("org.freedesktop.DBus", "/org/freedesktop/DBus", "org.freedesktop.DBus", "AddMatch")
+    let m = call("AddMatch")
     m.flags = dbus.NO_REPLY
     let body = dbus.Encoder.new()
     body.text(rule)
