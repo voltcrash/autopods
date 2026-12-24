@@ -1,0 +1,39 @@
+namespace line
+
+fn word(text: str, x: f32, y: f32, line: u64) -> ocr.Word {
+    ocr.Word { text: text.clone(), x, y, w: 8.0 * text.len().to_f32(), h: 12.0, line }
+}
+
+fn sample() -> Vec<ocr.Word> {
+    [word("Settings", 0.0, 100.0, 1), word("fresh", 200.0, 100.0, 1), word("our", 244.0, 100.0, 1), word("hike,", 272.0, 100.0, 1), word("below", 200.0, 120.0, 2)]
+}
+
+test "the line around the pointer leaves out other columns" {
+    let l = find(sample(), 280.0, 104.0) ?? return
+    assert l.text == "fresh our hike,"
+    assert l.at >= 10 && l.at < 14
+    assert l.word_at(l.at) == 2
+}
+
+test "between lines and far from words there is nothing" {
+    assert find(sample(), 100.0, 104.0) is .None
+    assert find(sample(), 280.0, 60.0) is .None
+    assert find([], 1.0, 1.0) is .None
+    let below = find(sample(), 210.0, 125.0) ?? return
+    assert below.text == "below"
+}
+
+test "words are cut out of what surrounds them" {
+    let text = "(the “well-known” Mr. O’Neill, and/or C3PO's"
+    let found: Vec<str> = [text[t.0..t.1].clone() for t in tokens(text)]
+    assert found == ["the", "well-known", "Mr", "O’Neill", "and", "or", "C3PO's"]
+    assert tokens("... !").is_empty()
+}
+
+test "a part of a word takes its part of the place" {
+    let l = find(sample(), 280.0, 104.0) ?? return
+    let whole = l.place(0, 9)
+    assert whole.x == 200.0 && whole.right() == 268.0 && whole.h == 12.0
+    let hike = l.place(10, 14)
+    assert hike.x == 272.0 && hike.right() < 312.0 && hike.right() > 300.0
+}
