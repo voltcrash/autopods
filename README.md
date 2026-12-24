@@ -109,8 +109,8 @@ noctalia msg plugin voltcrash/autopods:service all reconnect
 # Disconnect the AirPods, so your iPhone or another device can take them
 noctalia msg plugin voltcrash/autopods:service all release
 
-# Toggle high-quality audio with mic, or switch audio profile (a2dp | headset)
-noctalia msg plugin voltcrash/autopods:service all audio keep_quality on
+# Pick the mic for apps (airpods | computer | headset), or switch audio profile (a2dp | headset)
+noctalia msg plugin voltcrash/autopods:service all audio mic airpods
 noctalia msg plugin voltcrash/autopods:service all audio profile headset
 
 # Rename your AirPods (up to 32 bytes)
@@ -130,7 +130,7 @@ autopods/bin/autopodsd set listening_cycle transparency,adaptive,anc
 autopods/bin/autopodsd heart_rate            # measure for 20 seconds, show the last two hours
 autopods/bin/autopodsd locate                # listen for AirPods that are elsewhere; "nearby" in the status
 autopods/bin/autopodsd audio                 # show profile, codec, and mic
-autopods/bin/autopodsd audio keep_quality on
+autopods/bin/autopodsd audio mic airpods
 autopods/bin/autopodsd audio profile a2dp
 ```
 
