@@ -21,10 +21,7 @@ pub extern service C {
     fn poll(@ptr mut fds: [PollFd], count: u64, timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll";
     fn close(fd: i32) -> i32 = "close";
     fn open(@ptr path: [u8], flags: i32, ...mode: u32) -> i32 fails { std.os.Errno } = "open";
-    fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read";
-    fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate";
-    fn flock(fd: i32, how: i32) -> i32 fails { std.os.Errno } = "flock";
-    fn getpid() -> i32 = "getpid";
+    fn fcntl(fd: i32, command: i32, @ptr mut lock: [u64]) -> i32 fails { std.os.Errno } = "fcntl";
     fn kill(pid: i32, signal: i32) -> i32 = "kill";
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
     fn free(block: std.ffi.MutPtr<u8>) = "free";

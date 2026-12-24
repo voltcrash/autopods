@@ -7,8 +7,8 @@ Package {
     deps: [Dep { name: "ui", allow_ffi: true }]
     ffi: Ffi {
         symbols: [
-            "close", "connect", "flock", "free", "ftruncate", "getpid", "kill", "malloc", "memfd_create", "open",
-            "poll", "read", "recv", "send", "sendmsg", "socket", "write",
+            "close", "connect", "fcntl", "free", "kill", "malloc", "memfd_create", "open",
+            "poll", "recv", "send", "sendmsg", "socket", "write",
         ]
     }
     batches: [
