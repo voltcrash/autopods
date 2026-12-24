@@ -750,10 +750,16 @@ test "only AirPods that were away turn up" {
         assert s.d.connecting
         s.d.connecting = false
         s.d.tries = 0
+        // Sent away on request, a short silence is not enough, but the case is.
+        s.d.released = true
+        s.d.quiet_since = sys.now() - QUIET - sys.SEC
+        let worn = ble.Presence { usage: .Nothing, worn: true, hosts: 0 }
+        s.hear(worn, 0)
+        assert !s.d.connecting && s.d.released
         let closed = free_pods()
         closed.shut = true
         s.hear(closed, 0)
-        assert !s.d.connecting && s.d.away
+        assert !s.d.released && s.d.away
         // What was heard long ago doesn't count.
         s.hear(free_pods(), 20)
         assert !s.d.connecting

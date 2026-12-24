@@ -25,8 +25,10 @@ const HEARD_FRESH: u64 = 25 * sys.SEC
 /// Being told to watch for the AirPods holds this long, so it ends by itself when the shell stops
 /// asking.
 const WATCH: u64 = 150 * sys.SEC
-/// AirPods not heard for this long were put away.
+/// AirPods not heard for this long were put away. After they were sent away on request it takes
+/// longer, so that a short walk doesn't bring them back.
 const QUIET: u64 = 15 * sys.SEC
+const QUIET_RELEASED: u64 = 60 * sys.SEC
 /// How often and for how long to try to connect AirPods that just turned up. The first try often
 /// fails while the lid is still moving.
 const ARRIVAL_TRIES: u64 = 3
@@ -96,6 +98,8 @@ pub struct Daemon {
     watch_until: u64,
     /// Put away since they were last connected: when heard again, they turn up.
     away: bool,
+    /// Sent away on request, and not in the case since.
+    released: bool,
     /// Nothing was heard since then.
     quiet_since: u64,
     /// Turned up, and to be connected until then, with this many tries left.
@@ -159,6 +163,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         located: 0,
         watch_until: 0,
         away: true,
+        released: false,
         quiet_since: now,
         arrival_ends: 0,
         tries: 0,
@@ -340,6 +345,7 @@ fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
     d.status = "no_device"
     d.error = ""
     d.releasing = true
+    d.released = true
     d.bluez.ask(bluez.get_objects(), .ReleaseObjects { address }, BLUEZ_TIMEOUT_MS)
     control.done()
 }
@@ -457,6 +463,7 @@ fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env,
     let now = sys.now()
     if d.session.connected() {
         d.away = false
+        d.released = false
         d.tries = 0
         d.quiet_since = now
         return
@@ -464,12 +471,14 @@ fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env,
     if now >= d.arrival_ends { d.tries = 0 }
     if d.connecting || d.releasing { return }
     let last = if d.scanner.heard is .Some(heard) { heard.at } else { 0 }
+    let quiet = if d.released { QUIET_RELEASED } else { QUIET }
     // Silent before the last broadcast, or since.
-    if last >= d.quiet_since + QUIET { d.away = true }
+    if last >= d.quiet_since + quiet { d.away = true }
     d.quiet_since = std.num.max(last, d.quiet_since)
-    if now >= d.quiet_since + QUIET { d.away = true }
+    if now >= d.quiet_since + quiet { d.away = true }
     let .Some(heard) = d.scanner.heard else { return }
     if now >= heard.at + QUIET { return } // too old to act on
+    if heard.presence.stowed { d.released = false }
     if heard.presence.shut {
         d.away = true
         d.tries = 0
@@ -477,6 +486,7 @@ fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env,
     }
     if d.away {
         d.away = false
+        d.released = false
         d.tries = ARRIVAL_TRIES
         d.arrival_ends = now + ARRIVAL
         d.next_try = now
