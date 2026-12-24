@@ -1,0 +1,58 @@
+/// The system controls on the function row and in the power menu.
+///
+/// Each asks Noctalia first, when it is running, for its on-screen display, and otherwise the
+/// usual command line tools.
+namespace system
+
+@derive(Copy, Eq, Show)
+pub enum Control {
+    BrightnessDown, BrightnessUp, Windows, Launcher, KeyLightDown, KeyLightUp
+    Previous, PlayPause, Next, Mute, VolumeDown, VolumeUp
+}
+
+@derive(Copy, Eq, Show)
+pub enum Session { Lock, Sleep, Restart, ShutDown }
+
+pub fn Control.icon(c: Control) -> str {
+    match c {
+        .BrightnessDown => icons.BRIGHTNESS_DOWN, .BrightnessUp => icons.BRIGHTNESS_UP
+        .Windows => icons.WINDOWS, .Launcher => icons.LAUNCHER
+        .KeyLightDown => icons.KEY_LIGHT_DOWN, .KeyLightUp => icons.KEY_LIGHT_UP
+        .Previous => icons.PREVIOUS, .PlayPause => icons.PLAY, .Next => icons.NEXT
+        .Mute => icons.MUTE, .VolumeDown => icons.VOLUME_DOWN, .VolumeUp => icons.VOLUME_UP
+    }
+}
+
+pub fn Control.command(c: Control) -> str {
+    match c {
+        .BrightnessDown => "noctalia msg brightness-down || brightnessctl set 5%-"
+        .BrightnessUp => "noctalia msg brightness-up || brightnessctl set +5%"
+        .Windows => "noctalia msg window-switcher || niri msg action toggle-overview"
+        .Launcher => "noctalia msg panel-toggle launcher || fuzzel || wofi --show drun || rofi -show drun"
+        .KeyLightDown => "noctalia msg keyboard-backlight-down || brightnessctl --class=leds --device='*kbd_backlight*' set 10%-"
+        .KeyLightUp => "noctalia msg keyboard-backlight-up || brightnessctl --class=leds --device='*kbd_backlight*' set +10%"
+        .Previous => "noctalia msg media previous || playerctl previous"
+        .PlayPause => "noctalia msg media toggle || playerctl play-pause"
+        .Next => "noctalia msg media next || playerctl next"
+        .Mute => "noctalia msg volume-mute || wpctl set-mute @DEFAULT_AUDIO_SINK@ toggle"
+        .VolumeDown => "noctalia msg volume-down || wpctl set-volume @DEFAULT_AUDIO_SINK@ 5%-"
+        .VolumeUp => "noctalia msg volume-up || wpctl set-volume -l 1 @DEFAULT_AUDIO_SINK@ 5%+"
+    }
+}
+
+pub fn Session.command(s: Session) -> str {
+    match s {
+        .Lock => "noctalia msg session lock || loginctl lock-session"
+        .Sleep => "noctalia msg session suspend || systemctl suspend"
+        .Restart => "noctalia msg session reboot || systemctl reboot"
+        .ShutDown => "noctalia msg session shutdown || systemctl poweroff"
+    }
+}
+
+/// Starts `command` in the background, without waiting for it.
+pub fn run(command: str) needs { std.sys.Process } fails { std.sys.IoError } {
+    let shell = std.sys.command("/bin/sh")
+    std.sys.arg(mut shell, "-c")
+    std.sys.arg(mut shell, "($command) >/dev/null 2>&1 </dev/null &")
+    let _ = std.sys.Process.run_status(shell)?
+}
