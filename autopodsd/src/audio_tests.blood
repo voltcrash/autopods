@@ -90,7 +90,7 @@ test "the AirPods' speakers, until they are suspended" {
 
 pub fn json(a: Option<Audio>) -> str {
     let w = std.json.Writer.new()
-    if a is .Some(a) { a.write(mut w) } else { w.null() }
+    if a is .Some(link) { link.write(mut w) } else { w.null() }
     w.finish()
 }
 

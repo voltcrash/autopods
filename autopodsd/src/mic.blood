@@ -238,10 +238,10 @@ pub fn Microphone.keep(mut m: Microphone, name: Option<str>, seen: Option<bool>,
         m.broken = false
         m.next_start = 0
     }
-    let .Some(name) = name else { return }
+    let .Some(wanted) = name else { return }
     if m.pid > 0 || seen is .None || now < m.next_start { return }
     m.started = now
-    m.name = name.clone()
+    m.name = wanted.clone()
     try { m.begin()? } catch {
         e => {
             util.log("could not start the AirPods' microphone: ${util.error_text(e)}")
@@ -287,10 +287,10 @@ pub fn Microphone.keep_awake(mut m: Microphone, sink: Option<str>) needs { daemo
         for name in ["silence.conf", "silence.pipe"] { std.sys.Fs.remove("$dir/$name") ?? () }
     }
     if !on || m.silence != 0 { return }
-    let .Some(sink) = sink else { return }
+    let .Some(speakers) = sink else { return }
     try {
         let w = std.json.Writer.new()
-        w.str(sink)
+        w.str(speakers)
         write_config("$dir/silence.conf", "$SILENCE_SINK${w.finish()}")?
         m.silence = sys.start(dir, m.program, [c"-c", c"/proc/self/cwd/silence.conf"])?
     } catch {
@@ -488,18 +488,19 @@ pub fn Microphone.on_dictation(mut m: Microphone, fd: i32, now: u64) needs { sys
 }
 
 /// When `keep` or `sync` next has something to do.
-pub fn Microphone.next_deadline(m: Microphone, at: u64) -> u64 {
-    let at = if m.next_start > 0 && m.pid == 0 { std.num.min(at, m.next_start) } else { at }
-    let at = if m.restart > 0 { std.num.min(at, m.restart) } else { at }
-    let at = if m.ending > 0 { std.num.min(at, m.ending) } else { at }
-    let at = m.dictation.next_deadline(at)
-    match m.phase {
-        .Settling { until, tried: _ } => std.num.min(at, until),
-        .Waking { until } => std.num.min(at, std.num.min(m.look, until)),
-        .Starting { .. } => std.num.min(at, m.due),
-        .On => std.num.min(at, if m.used { m.due } else { std.num.min(m.due, m.until) }),
-        _ => at,
+pub fn Microphone.next_deadline(m: Microphone, until: u64) -> u64 {
+    let soonest = m.dictation.next_deadline(until)
+    if m.next_start > 0 && m.pid == 0 { soonest = std.num.min(soonest, m.next_start) }
+    if m.restart > 0 { soonest = std.num.min(soonest, m.restart) }
+    if m.ending > 0 { soonest = std.num.min(soonest, m.ending) }
+    let due = match m.phase {
+        .Settling { until, tried: _ } => until,
+        .Waking { until } => std.num.min(m.look, until),
+        .Starting { .. } => m.due,
+        .On => if m.used { m.due } else { std.num.min(m.due, m.until) },
+        _ => NEVER,
     }
+    std.num.min(soonest, due)
 }
 
 /// Notes that sound came. Returns false for sound that was on its way before the AirPods stopped.

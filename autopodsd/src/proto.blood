@@ -526,9 +526,9 @@ pub fn Session.set(mut s: Session, name: str, typed: str) needs { sys.C, std.sys
             settings.Value.Bool { on }
         },
         .Int { max } => {
-            let typed = std.num.parse_f64(raw) ?? std.f64.NAN
-            if !typed.is_finite() { fail usage("$name takes a number 0-$max") }
-            let n = std.num.clamp(typed.to_i64(), 0, max)
+            let number = std.num.parse_f64(raw) ?? std.f64.NAN
+            if !number.is_finite() { fail usage("$name takes a number 0-$max") }
+            let n = std.num.clamp(number.to_i64(), 0, max)
             send_control(s, id, n.to_u8())?
             settings.Value.Num { n }
         },

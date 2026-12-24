@@ -136,10 +136,10 @@ fn Server.metadata(s: Server, object: u32, subject: i32, key: Option<str>, value
     let b = pod.Builder.new()
     let all = b.open()
     b.int(subject)
-    if key is .Some(key) { b.text(key) } else { b.none() }
-    if value is .Some(value) {
+    if key is .Some(name) { b.text(name) } else { b.none() }
+    if value is .Some(json) {
         b.text("Spa:String:JSON")
-        b.text(value)
+        b.text(json)
     } else {
         b.none()
         b.none()

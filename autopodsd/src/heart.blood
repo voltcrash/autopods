@@ -126,6 +126,7 @@ const SPAN: i64 = 300
 const SPANS: i64 = 24
 
 /// The lowest and the highest reading of one span. Spans count from 1970.
+@derive(Copy)
 struct Entry {
     span: i64,
     low: u8,

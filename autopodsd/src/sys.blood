@@ -204,7 +204,7 @@ pub fn die_with_parent() needs { C } {
 pub fn start(dir: str, program: std.ffi.CStr, args: [std.ffi.CStr; 2]) -> i32 needs { C } fails { std.os.Errno } {
     // Between fork and exec nothing may be allocated, so everything is ready before.
     let argv: [u64; 4] = [program.as_ptr(), args[0].as_ptr(), args[1].as_ptr(), 0]
-    let dir = cpath(dir)
+    let folder = cpath(dir)
     let null = cpath("/dev/null")
     let no_signals: [u64; 16] = [0; 16]
     let parent = C.getpid()
@@ -214,7 +214,7 @@ pub fn start(dir: str, program: std.ffi.CStr, args: [std.ffi.CStr; 2]) -> i32 ne
     // Our output is for the shell, which reads our states from it.
     let _ = C.dup2(C.open(null.view_of(), std.os.O_WRONLY, 0) ?? -1, 1)
     let _ = C.sigprocmask(SIG_SETMASK, no_signals, 0) ?? 0
-    let there = C.chdir(dir.view_of()) ?? -1
+    let there = C.chdir(folder.view_of()) ?? -1
     if there == 0 && C.getppid() == parent { let _ = C.execvp(program, argv) }
     C.exit_now(127)
     0
