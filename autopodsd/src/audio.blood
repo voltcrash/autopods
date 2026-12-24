@@ -42,58 +42,81 @@ pub struct Audio {
     pub microphone: Microphone = Microphone {},
 }
 
-/// The microphone that apps get while the AirPods are connected.
-@derive(std.Eq)
-pub struct Microphone {
-    /// "airpods" for theirs with playback in high quality, "computer" for another one, or "headset"
-    /// for theirs in headset mode.
-    pub use: str = "headset",
-    /// Whether "airpods" is on offer.
-    pub offered: bool = false,
-    /// Whether "airpods" was picked but doesn't work.
-    pub failed: bool = false,
-    /// While an app records from "airpods": what that does to the music, "full" or "dull".
-    pub music: str = "",
+/// The microphone apps can get while the AirPods are connected.
+@derive(Copy, std.Eq)
+pub enum Choice {
+    /// Theirs, with playback in high quality.
+    Airpods,
+    Computer,
+    /// Theirs in headset mode.
+    Headset,
 }
 
-fn write_or_null(mut w: std.json.Writer, text: str) {
-    if text.is_empty() { w.null() } else { w.str(text) }
+const CHOICES: [Choice; 3] = [.Airpods, .Computer, .Headset]
+
+pub fn Choice.name(c: Choice) -> str {
+    match c {
+        .Airpods => "airpods",
+        .Computer => "computer",
+        .Headset => "headset",
+    }
+}
+
+pub fn choice(name: str) -> Option<Choice> {
+    for c in CHOICES { if c.name() == name { return .Some(c) } }
+    .None
+}
+
+/// How the music sounds while an app records from the AirPods.
+@derive(Copy, std.Eq)
+pub enum Music { Full, Dull }
+
+/// The microphone that apps get.
+@derive(Copy, std.Eq)
+pub struct Microphone {
+    pub use: Choice = .Headset,
+    /// Whether these AirPods have `.Airpods`.
+    pub offered: bool = false,
+    /// Whether that was picked but doesn't work.
+    pub failed: bool = false,
+    /// Nothing while no app records from it.
+    pub music: Option<Music> = .None,
+}
+
+fn Microphone.write(m: Microphone, mut w: std.json.Writer) {
+    w.begin_object()
+    w.field_str("use", m.use.name())
+    w.field_bool("offered", m.offered)
+    w.field_bool("failed", m.failed)
+    if m.music is .Some(music) { w.field_str("music", if music is .Full { "full" } else { "dull" }) } else { w.field_null("music") }
+    w.end_object()
+}
+
+fn text_or_null(mut w: std.json.Writer, key: str, text: str) {
+    if text.is_empty() { w.field_null(key) } else { w.field_str(key, text) }
 }
 
 pub fn Audio.write(a: Audio, mut w: std.json.Writer) {
     w.begin_object()
-    w.key("profile")
-    write_or_null(mut w, a.profile)
-    w.key("codec")
-    write_or_null(mut w, a.codec)
-    w.key("mic")
-    write_or_null(mut w, a.mic)
-    w.key("keep_quality")
-    w.bool(a.keep_quality)
+    text_or_null(mut w, "profile", a.profile)
+    text_or_null(mut w, "codec", a.codec)
+    text_or_null(mut w, "mic", a.mic)
+    w.field_bool("keep_quality", a.keep_quality)
     w.field_bool("playing", a.playing)
     w.key("recording")
     w.begin_array()
     for r in a.recording {
         w.begin_object()
-        w.key("app")
-        w.str(r.app)
-        w.key("mic")
-        write_or_null(mut w, r.mic)
+        w.field_str("app", r.app)
+        text_or_null(mut w, "mic", r.mic)
         w.end_object()
     }
     w.end_array()
-    w.key("wireplumber")
-    w.bool(a.wireplumber)
+    w.field_bool("wireplumber", a.wireplumber)
     w.key("profiles")
     settings.write_list(mut w, a.profiles)
     w.key("microphone")
-    w.begin_object()
-    w.field_str("use", a.microphone.use)
-    w.field_bool("offered", a.microphone.offered)
-    w.field_bool("failed", a.microphone.failed)
-    w.key("music")
-    write_or_null(mut w, a.microphone.music)
-    w.end_object()
+    a.microphone.write(mut w)
     w.end_object()
 }
 

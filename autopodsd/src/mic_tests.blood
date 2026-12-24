@@ -273,10 +273,10 @@ test "prefers dictation, which leaves the music as it is" {
         m.record(p.0, HERE, t)
         assert proto.sent(p.1) == [DICTATE_BEGINS] && proto.sent(q.1).is_empty() && m.next_deadline(NEVER) == t + SETTLE_IN
         m.sync(p.0, true, HERE, t + SETTLE_IN)
-        assert proto.sent(q.1) == [dictation.STARTS] && m.music() == ""
+        assert proto.sent(q.1) == [dictation.STARTS] && m.music() is .None
         dictation.say(q.1, dictation.STARTED)?
         m.on_dictation(p.0, t + SETTLE_IN)
-        assert m.phase == .On && m.music() == "full"
+        assert m.phase == .On && m.music() == .Some(.Full)
         dictation.say(q.1, dictation.SOUND)?
         m.on_dictation(p.0, t + sys.SEC)
         assert m.heard == 80 && m.due == t + sys.SEC + STALL
@@ -334,7 +334,7 @@ test "AirPods that refuse dictation send their other microphone" {
             }
             assert proto.sent(p.1) == [DICTATE_BEGINS, DICTATE_BEGINS, DICTATE_ENDS, STARTS]
             m.hear(sound([(0, TONE)])?.view_of(), t + 6 * sys.SEC)
-            assert m.phase == .On && m.music() == "dull"
+            assert m.phase == .On && m.music() == .Some(.Dull)
             // Not tried again until they reconnect.
             m.stop(p.0, t + 7 * sys.SEC)
             assert proto.sent(p.1) == [STOPS] && !m.dictation.ready()

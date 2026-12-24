@@ -213,9 +213,11 @@ pub fn Microphone.new() -> Microphone {
 /// Whether it doesn't work, for the panel.
 pub fn Microphone.failed(m: Microphone) -> bool { m.broken || m.phase == .Failed }
 
-/// What recording from it does to the music right now, for the panel: nothing ("full"), or it sounds
-/// duller ("dull"). Otherwise "".
-pub fn Microphone.music(m: Microphone) -> str { if m.phase != .On { "" } else if m.dictating { "full" } else { "dull" } }
+/// What recording from it does to the music right now, for the panel.
+pub fn Microphone.music(m: Microphone) -> Option<audio.Music> {
+    if m.phase != .On { return .None }
+    .Some(if m.dictating { .Full } else { .Dull })
+}
 
 // ── PipeWire's side ──────────────────────────────────────────────────────────
 
