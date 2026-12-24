@@ -90,6 +90,8 @@ pub struct Daemon {
     case_for: str,
     heart: heart.Monitor,
     mic: mic.Microphone,
+    /// The AirPods' microphone was just picked, so it becomes the default once PipeWire has it.
+    mic_picked: bool,
 }
 
 /// Everything the daemon touches.
@@ -140,6 +142,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         case_for: "",
         heart: heart.Monitor.new(),
         mic: mic.Microphone.new(),
+        mic_picked: false,
     }
 }
 
@@ -434,6 +437,13 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
     d.mic.keep(name, if graph.connected { .Some(node is .Some(_)) } else { .None }, now)
     let used = if node is .Some(id) { own && d.session.worn() && graph.records_from(id) } else { false }
     d.mic.sync(d.session.fd, used, d.session.source, now)
+    if d.mic_picked && own {
+        if node is .Some(id) {
+            d.mic_picked = false
+            let error = audio.set_default(d.wpctl, id)
+            if !error.is_empty() { util.log(error) }
+        }
+    }
     let shown = if d.audio is .Some(a) { a.microphone.failed } else { false }
     own && shown != d.mic.failed() && d.refresh_audio()
 }
@@ -654,6 +664,22 @@ fn Daemon.switch_profile(d: Daemon, kind: str) needs { std.sys.Process } fails {
     if !error.is_empty() { fail proto.usage(error) }
 }
 
+/// Picks the microphone that apps get.
+fn Daemon.pick_mic(mut d: Daemon, use: str) needs { System } fails { proto.Error } {
+    if use == "airpods" && !mic.offered(d.session.dev.product) {
+        fail proto.usage("These AirPods only have a microphone in headset mode")
+    }
+    let error = audio.set_keep_quality(d.wpctl, use != "headset")
+    if !error.is_empty() { fail proto.usage(error) }
+    d.session.use_own_mic(use == "airpods")
+    d.mic_picked = use == "airpods"
+    // With the switch off, WirePlumber no longer moves the AirPods back from headset mode by itself,
+    // so do it now.
+    let _ = d.refresh_audio()
+    let headset = if d.audio is .Some(a) { a.profile == "headset" } else { false }
+    if use != "headset" && headset { d.switch_profile("a2dp")? }
+}
+
 /// Gets an app's sound to the AirPods going again when it is stuck.
 fn Daemon.revive(mut d: Daemon) needs { sys.C } {
     let step = d.pipewire.graph.revival(d.session.dev.address)
@@ -675,22 +701,21 @@ fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { 
     if args.len() == 1 && args[0] == "revive" { what = "revive" }
     match what {
         "revive" => d.revive(),
+        "mic" => {
+            if args[1] != "airpods" && args[1] != "computer" && args[1] != "headset" { fail proto.usage("mic takes airpods, computer or headset") }
+            d.pick_mic(args[1])?
+        },
+        // From before the AirPods' own microphone worked in high quality.
         "keep_quality" => {
             let value = args[1].lower()
             if value != "on" && value != "off" { fail proto.usage("keep_quality takes on/off") }
-            let error = audio.set_keep_quality(d.wpctl, value == "on")
-            if !error.is_empty() { fail proto.usage(error) }
-            // With the switch off, WirePlumber no longer moves the AirPods back from headset mode by
-            // itself, so do it now.
-            let _ = d.refresh_audio()
-            let headset = if d.audio is .Some(a) { a.profile == "headset" } else { false }
-            if value == "on" && headset { d.switch_profile("a2dp")? }
+            d.pick_mic(if value == "on" { "computer" } else { "headset" })?
         },
         "profile" => {
             if args[1] != "a2dp" && args[1] != "headset" { fail proto.usage("profile takes a2dp or headset") }
             d.switch_profile(args[1])?
         },
-        _ => fail proto.usage("usage: audio [keep_quality on|off | profile a2dp|headset | revive]"),
+        _ => fail proto.usage("usage: audio [mic airpods|computer|headset | profile a2dp|headset | revive]"),
     }
     let _ = d.refresh_audio()
     control.done()

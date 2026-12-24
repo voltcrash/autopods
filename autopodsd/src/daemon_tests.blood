@@ -124,8 +124,9 @@ test "profile commands" {
         assert s.wpctl() == "set-profile 9001 4\n"
         assert s.error("audio profile bogus") == "profile takes a2dp or headset"
         assert s.error("audio keep_quality maybe") == "keep_quality takes on/off"
+        assert s.error("audio mic maybe") == "mic takes airpods, computer or headset"
         for line in ["audio volume", "audio profile", "audio profile a2dp now"] {
-            assert s.error(line) == "usage: audio [keep_quality on|off | profile a2dp|headset | revive]"
+            assert s.error(line) == "usage: audio [mic airpods|computer|headset | profile a2dp|headset | revive]"
         }
         assert s.wpctl() == ""
         std.sys.Fs.write("${s.dir}/wpctl.fail", [])?
@@ -151,6 +152,52 @@ test "a stuck app is started over once the AirPods' output is suspended" {
         s.d.next_audio = 0
         s.d.work()
         assert !s.d.reviving
+        s.end()?
+    }
+}
+
+test "the AirPods' microphone is on while an app records from it" {
+    provide { Bench } {
+        let s = stage(audio.fixture("a2dp", "aac", "true"))?
+        s.d.mic = mic.fake("${s.dir}/autopods")?
+        s.send("040004000600 0000")? // both in an ear
+        s.d.on_aap()
+        assert s.ask("audio mic airpods") == "{\"ok\":true,\"changed\":true}"
+        let _ = s.wpctl()
+        s.d.pipewire = pw.offline(audio.fixture("a2dp", "aac", "false"))
+        s.d.next_audio = 0
+        s.d.work()
+        assert shown("audio.microphone")? == "{\"use\":\"airpods\",\"offered\":true,\"failed\":false}"
+        let _ = proto.sent(s.pods)
+
+        // Once PipeWire has it, it becomes the default.
+        audio.add_mic(mut s.d.pipewire.graph, 700)
+        s.d.work()
+        s.d.work()
+        assert s.wpctl() == "set-default 700\n"
+        assert proto.sent(s.pods).is_empty()
+
+        audio.add_link(mut s.d.pipewire.graph, 700, "running")
+        s.d.work()
+        assert proto.sent(s.pods) == [mic.STARTS]
+        // The other choices take it away again.
+        assert s.error("audio mic computer") == ""
+        s.d.next_audio = 0
+        s.d.work()
+        assert proto.sent(s.pods) == [mic.STOPS]
+        assert s.d.mic.pid == 0
+        assert s.ask("audio").contains("\"use\":\"computer\"")
+        s.end()?
+    }
+}
+
+test "AirPods without an H2 chip only have their microphone in headset mode" {
+    provide { Bench } {
+        let s = stage(audio.fixture("a2dp", "aac", "true"))?
+        s.d.session.dev.product = 0x200e
+        assert s.error("audio mic airpods") == "These AirPods only have a microphone in headset mode"
+        assert s.wpctl() == ""
+        assert s.ask("audio").contains("\"offered\":false")
         s.end()?
     }
 }
