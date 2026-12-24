@@ -25,6 +25,8 @@ const EV_HOTKEY: u32 = 11
 
 /// How often a keyboard that is to be ready looks for a screen, while there is none.
 const SCREEN_MS: i32 = 10_000
+/// How long it waits before that when its screen has gone.
+const LOST_MS: i32 = 1000
 const NO_SCREEN: str = "can't open the keyboard. Is the screen off?"
 
 /// Why there is no panel. Without one, `ui` tries an ordinary window, and doesn't say what went wrong.
@@ -208,7 +210,11 @@ pub fn main() -> u8 {
                 old.close()
             }
             window.close()
-            if !state.reopen { return 0 }
+            if !state.reopen {
+                if !state.typist.connected() { return 0 }
+                state.lose()
+                sys.wait(orders, std.os.POLLIN, LOST_MS) ?? ()
+            }
             state.renew()
         }
     }
