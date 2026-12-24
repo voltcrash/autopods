@@ -3,7 +3,7 @@
 ///
 /// While an app records from a Bluetooth headset, WirePlumber switches it from A2DP (stereo
 /// playback, no mic) to the HFP headset profile (mic, but mono voice-band audio). That is the
-/// "audio quality dies when the mic is on" drop.
+/// "audio quality dies when the mic is on" drop. `mic` is the way around it.
 namespace audio
 
 const AUTOSWITCH_KEY: str = "bluetooth.autoswitch-to-headset-profile"
@@ -254,6 +254,22 @@ fn Graph.source_of(g: Graph, node: u32) -> str {
         return first(g.nodes.items[i].props, ["node.description", "node.nick", "node.name"])
     }
     ""
+}
+
+/// The node with this name.
+pub fn Graph.find(g: Graph, name: str) -> Option<u32> {
+    for i in 0..g.nodes.ids.len() { if g.nodes.items[i].props.get("node.name") == name { return .Some(g.nodes.ids[i]) } }
+    .None
+}
+
+/// Whether something records from this node. Level meters don't count.
+pub fn Graph.records_from(g: Graph, node: u32) -> bool {
+    for link in g.links.items {
+        if link.output != node { continue }
+        let .Some(i) = g.nodes.at(link.input) else { continue }
+        if g.nodes.items[i].state == "running" && g.nodes.items[i].props.get("stream.monitor") != "true" { return true }
+    }
+    false
 }
 
 /// The description of the node with this name, or "".

@@ -54,6 +54,30 @@ pub fn add_recorder(mut g: Graph, app: str, state: str) {
     g.links.put(400, Link { output: 51, input: 300 })
 }
 
+/// PipeWire's side of the AirPods' microphone (see `mic`).
+pub fn add_mic(mut g: Graph, id: u32) {
+    g.nodes.put(id, node("suspended", ["media.class", "Audio/Source", "node.name", mic.NODE, "node.description", "Pods"]))
+}
+
+/// An app that has a microphone open.
+pub fn add_link(mut g: Graph, mic: u32, state: str) {
+    g.nodes.put(300, node(state, ["media.class", "Stream/Input/Audio", "application.name", "Helium", "node.name", "rec"]))
+    g.links.put(400, Link { output: mic, input: 300 })
+}
+
+test "only running apps use a microphone, and level meters don't" {
+    let g = fixture("a2dp", "aac", "false")
+    add_mic(mut g, 700)
+    assert g.find(mic.NODE) == Option.Some(700u32) && g.find("other") is .None
+    assert !g.records_from(700)
+    add_link(mut g, 700, "idle")
+    assert !g.records_from(700)
+    add_link(mut g, 700, "running")
+    assert g.records_from(700) && !g.records_from(51)
+    if g.nodes.at(300) is .Some(i) { g.nodes.items[i].props.put("stream.monitor", "true") }
+    assert !g.records_from(700)
+}
+
 pub fn json(a: Option<Audio>) -> str {
     let w = std.json.Writer.new()
     if a is .Some(a) { a.write(mut w) } else { w.null() }
