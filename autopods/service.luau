@@ -162,6 +162,8 @@ function onConfigChanged()
 	if configuredAddress() ~= runningAddress then
 		startHelper()
 	end
+	-- The warning may just have been turned on.
+	lowBattery(state)
 end
 
 noctalia.setUpdateInterval(1000)
