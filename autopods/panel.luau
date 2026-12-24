@@ -177,6 +177,18 @@ local function batteryRing(labelKey, glyph, p, where)
 	local shown = charging and "bolt" or glyph
 	-- Half a pair looks small next to a whole icon.
 	local size = string.find(shown, "^airpod%-") and 34 or 26
+	local texts = {
+		ui.label({
+			text = known and (tostring(level) .. "%") or "–",
+			fontSize = 18,
+			fontWeight = "bold",
+			color = low and "error" or ((stale or not known) and QUIET or "on_surface"),
+		}),
+		ui.label({ text = noctalia.tr(labelKey), fontSize = 12, color = "on_surface" }),
+	}
+	if status ~= nil then
+		table.insert(texts, ui.label({ text = status, fontSize = 11, color = QUIET }))
+	end
 	return ui.column({ flexGrow = 1, gap = 8, align = "center" }, {
 		-- The glyph follows the ring in the column and is drawn up into its middle.
 		ui.column({ width = RING, height = RING, align = "center", gap = 0 }, {
@@ -185,16 +197,7 @@ local function batteryRing(labelKey, glyph, p, where)
 				icon(shown, size, low and "error" or (charging and "primary" or (known and "on_surface" or QUIET))),
 			}),
 		}),
-		ui.column({ gap = 1, align = "center" }, {
-			ui.label({
-				text = known and (tostring(level) .. "%") or "–",
-				fontSize = 18,
-				fontWeight = "bold",
-				color = low and "error" or ((stale or not known) and QUIET or "on_surface"),
-			}),
-			ui.label({ text = noctalia.tr(labelKey), fontSize = 12, color = "on_surface" }),
-			status ~= nil and ui.label({ text = status, fontSize = 11, color = QUIET }) or nil,
-		}),
+		ui.column({ gap = 1, align = "center" }, texts),
 	})
 end
 
@@ -781,23 +784,27 @@ function render()
 	if connected and type(state.source) == "table" and state.source.here == false then
 		subtitle ..= " · " .. noctalia.tr(state.source.use == "call" and "status.elsewhere_call" or "status.elsewhere_music")
 	end
-	local content = ui.column({ width = CONTENT_WIDTH, gap = 16, padding = 12 }, {
-		ui.row({ align = "center", gap = 12, paddingH = 4 }, {
-			ui.column({ flexGrow = 1, gap = 1 }, {
-				ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
-				ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
-			}),
-			connected and ui.button({
-				text = noctalia.tr("panel.release"),
-				tooltip = noctalia.tr("panel.release_caption"),
-				glyph = "bluetooth-off",
-				controlSize = "sm",
-				onClick = function()
-					common.send("release")
-				end,
-			}) or nil,
-			ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }),
+	local header = {
+		ui.column({ flexGrow = 1, gap = 1 }, {
+			ui.label({ text = connected and (state.name or "AirPods") or noctalia.tr("panel.title"), fontSize = 19, fontWeight = "bold", color = "on_surface", maxLines = 1 }),
+			ui.label({ text = subtitle, fontSize = 13, color = QUIET, maxLines = 1 }),
 		}),
+	}
+	-- A nil among the children would be an error in the shell's log.
+	if connected then
+		table.insert(header, ui.button({
+			text = noctalia.tr("panel.release"),
+			tooltip = noctalia.tr("panel.release_caption"),
+			glyph = "bluetooth-off",
+			controlSize = "sm",
+			onClick = function()
+				common.send("release")
+			end,
+		}))
+	end
+	table.insert(header, ui.button({ glyph = "x", variant = "ghost", controlSize = "sm", onClick = function() panel.close() end }))
+	local content = ui.column({ width = CONTENT_WIDTH, gap = 16, padding = 12 }, {
+		ui.row({ align = "center", gap = 12, paddingH = 4 }, header),
 		ui.column({ gap = 18 }, body),
 	})
 	-- ui.scroll can't hide its scroll bar, so it is wider than the panel and the
