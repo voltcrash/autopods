@@ -315,7 +315,8 @@ fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env
 fn Daemon.finish_connect(mut d: Daemon, error: str) needs { std.sys.Clock, std.sys.Stdio } {
     d.connecting = false
     if !error.is_empty() { util.log(error) }
-    d.connect_error = error.clone()
+    // Not worth showing while there is another try to come.
+    d.connect_error = if d.tries == 0 { error.clone() } else { "" }
     d.next_discover = sys.now()
 }
 

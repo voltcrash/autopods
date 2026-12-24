@@ -700,7 +700,7 @@ test "opening the case connects the AirPods" {
         s.list([bluez.adapter(true), paired()])?
         s.answer_call("Connect", "br-connection-canceled")?
         s.d.on_bluez()
-        assert !s.d.connecting && s.d.tries == ARRIVAL_TRIES - 1
+        assert !s.d.connecting && s.d.tries == ARRIVAL_TRIES - 1 && s.d.connect_error.is_empty()
         s.hear(free_pods(), 0)
         assert !s.d.connecting // not at once
         for left in [1u64, 0u64] {
@@ -711,7 +711,7 @@ test "opening the case connects the AirPods" {
         }
         s.d.next_try = 0
         s.hear(free_pods(), 0)
-        assert !s.d.connecting // that was the last one
+        assert !s.d.connecting && s.d.connect_error == "no" // that was the last one
         s.end()?
     }
 }
