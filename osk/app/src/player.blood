@@ -1,0 +1,167 @@
+/// Reads the selected text aloud, one sentence at a time, so that it can pause, go to another
+/// sentence and change its speed.
+///
+/// This is a process of its own, so that it works while the keyboard is hidden. Later `osk speak`
+/// commands reach it through a socket.
+namespace player
+
+@derive(Copy, Eq, Show)
+pub enum Order { Stop, Pause, Back, Forward, Speed }
+
+const ORDERS: [Order; 5] = [.Stop, .Pause, .Back, .Forward, .Speed]
+
+pub fn Order.name(o: Order) -> str {
+    match o { .Stop => "stop", .Pause => "pause", .Back => "back", .Forward => "forward", .Speed => "speed" }
+}
+
+pub fn order(name: str) -> Option<Order> {
+    for o in ORDERS { if o.name() == name { return .Some(o) } }
+    .None
+}
+
+@derive(Copy, Eq, Show)
+pub enum Status { Speaking, Paused, Done, Failed }
+
+pub struct Player {
+    sentences: Vec<str>
+    at: u64 = 0
+    engine: speech.Engine
+    voice: str
+    /// The Piper voice's sample rate.
+    sample_rate: i64
+    /// The rate setting; the controls' factor goes on top.
+    rate: i64
+    factor: u64 = 0
+    pub status: Status = .Speaking
+    /// The process speaking the sentence, or 0.
+    child: i32 = 0
+}
+
+pub bundle System = { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+/// Tells the user something, as a notification and in the log.
+pub fn tell(what: str) needs { std.sys.Process, std.sys.Stdio } {
+    std.sys.Stdio.eprintln("osk: $what")
+    let note = std.sys.command("notify-send")
+    for a in ["--app-name=osk", "Speak Selection", what.clone()] { std.sys.arg(mut note, a) }
+    note.timeout_ns = 2_000_000_000
+    // The log has it when there is nothing to show notifications.
+    let _ = std.sys.Process.run_status(note) ?? return
+}
+
+fn output(program: str, args: [str]) -> str needs { std.sys.Process } {
+    let command = std.sys.command(program)
+    for a in args { std.sys.arg(mut command, a) }
+    command.timeout_ns = 2_000_000_000
+    let out = std.sys.Process.run_status(command) ?? return ""
+    if out.status is .Code { code } && code == 0 { out.stdout } else { "" }
+}
+
+/// The text selected last, or the clipboard when nothing is selected.
+fn selection() -> str needs { std.sys.Process } {
+    let text = output("wl-paste", ["--primary", "--no-newline", "--type", "text"])
+    if text.trim().is_empty() { output("wl-paste", ["--no-newline", "--type", "text"]) } else { text }
+}
+
+fn installed(program: str) -> bool needs { std.sys.Process } {
+    !output("/bin/sh", ["-c", "command -v \"$$1\"", "sh", program.clone()]).is_empty()
+}
+
+fn pick_engine(voice: str) -> Option<speech.Engine> needs { std.sys.Fs, std.sys.Process } {
+    let piper = speech.is_piper(voice) && (std.sys.Fs.exists(voice) ?? false)
+    if piper && installed("piper") && installed("aplay") { return .Some(.Piper) }
+    if installed("espeak-ng") { .Some(.Espeak) } else { .None }
+}
+
+/// Starts reading the selection, or tells why it can't.
+pub fn Player.start(c: config.Config) -> Option<Player> needs { System } {
+    let engine = pick_engine(c.speech_voice) ?? {
+        tell("No speech engine found. Install espeak-ng to have text read aloud.")
+        return .None
+    }
+    let sentences = speech.split(selection())
+    if sentences.is_empty() {
+        tell("Nothing to speak. Select some text first.")
+        return .None
+    }
+    let settings = if engine == .Piper { std.sys.Fs.read_text("${c.speech_voice}.json") ?? "" } else { "" }
+    let p = Player {
+        sentences: move sentences, engine, voice: c.speech_voice.clone(), rate: c.speech_rate
+        sample_rate: speech.sample_rate(settings)
+    }
+    p.speak()
+    .Some(p)
+}
+
+fn Player.speak(mut p: Player) needs { sys.C } {
+    p.hush()
+    let speed = speech.speed(p.rate, speech.FACTORS[p.factor])
+    let command = speech.command(p.engine, p.voice, speed, p.sample_rate)
+    p.child = sys.start_fed(command, p.sentences[p.at]) ?? 0
+    p.status = if p.child == 0 { .Failed } else { .Speaking }
+}
+
+/// Stops the sentence being spoken.
+pub fn Player.hush(mut p: Player) needs { sys.C } {
+    if p.child != 0 { sys.stop_group(p.child) }
+    p.child = 0
+}
+
+pub fn Player.obey(mut p: Player, o: Order) needs { sys.C } {
+    match o {
+        .Stop => {
+            p.hush()
+            p.status = .Done
+        }
+        .Pause => if p.status == .Speaking {
+            p.hush()
+            p.status = .Paused
+        } else {
+            // From the start of the sentence.
+            p.speak()
+        }
+        .Back => p.jump(if p.at == 0 { 0 } else { p.at - 1 })
+        .Forward => p.jump(p.at + 1)
+        .Speed => {
+            p.factor = (p.factor + 1) % speech.FACTORS.len()
+            if p.status == .Speaking { p.speak() }
+        }
+    }
+}
+
+fn Player.jump(mut p: Player, to: u64) needs { sys.C } {
+    if to >= p.sentences.len() { return p.obey(.Stop) }
+    p.at = to
+    if p.status == .Speaking { p.speak() }
+}
+
+/// Goes on when the sentence has ended.
+pub fn Player.tick(mut p: Player) needs { sys.C } {
+    if p.child == 0 { return }
+    let status = sys.ended(p.child) ?? return
+    p.child = 0
+    if status != 0 { p.status = .Failed }
+    else if p.at + 1 >= p.sentences.len() { p.status = .Done }
+    else {
+        p.at += 1
+        p.speak()
+    }
+}
+
+// ── Orders from other osk commands ──────────────────────────────────────────
+
+fn address() -> str needs { std.sys.Env } { instance.path(.Speech).replace(".lock", ".sock") }
+
+/// Listens for orders. Only the running one may call it.
+pub fn listen() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.listen_datagrams(address())? }
+
+/// The next order that has arrived.
+pub fn next_order(socket: i32) -> Option<Order> needs { sys.C } {
+    let buf: [u8; 16] = [0; 16]
+    let n = sys.recv_now(socket, mut buf) ?? return .None
+    let name = std.bytes.Bytes.new()
+    name.push_bytes(buf[..n])
+    order(name.into_str() ?? return .None)
+}
+
+pub fn send(o: Order) needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.send_datagram(address(), o.name())? }
