@@ -516,7 +516,7 @@ test "the state says what is missing" {
         assert printed()?.encode() == "{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"shared\":false,\"connected\":false,\"nearby\":null}"
         // It doesn't ask again before it is time.
         s.d.work()
-        assert s.d.finding == false && s.d.next_discover > sys.now()
+        assert s.d.step != .Finding && s.d.next_discover > sys.now()
         // Connected AirPods whose channel won't open.
         s.d.next_discover = 0
         let bad = bluez.device("not an address", true, true, "", "Pods")
@@ -596,7 +596,7 @@ test "release lets another device have the AirPods" {
         s.d.next_discover = 0
         s.list([bluez.adapter(true), held.clone()])?
         s.d.work()
-        assert !s.d.finding // BlueZ still lists them as connected until this is done
+        assert s.d.step != .Finding // BlueZ still lists them as connected until this is done
         s.answer_call("Disconnect", "")?
         s.list([bluez.adapter(true), paired()])?
         assert shown("status")? == "\"no_device\"" && shown("error")? == "\"\""
@@ -619,13 +619,13 @@ test "a refused release looks for the AirPods again" {
         let s = stage(audio.Graph.new())?
         let _ = s.ask("release")
         s.list([bluez.adapter(true)])?
-        assert !s.d.releasing // gone from BlueZ altogether
-        s.d.releasing = true
+        assert s.d.step != .Releasing // gone from BlueZ altogether
+        s.d.step = .Releasing
         s.d.bluez.ask(bluez.get_objects(), .ReleaseObjects { address: audio.ADDR }, BLUEZ_TIMEOUT_MS)
         s.list([bluez.adapter(true), paired()])?
         s.answer_call("Disconnect", "busy")?
         s.d.on_bluez()
-        assert !s.d.releasing && s.d.next_discover <= sys.now()
+        assert s.d.step != .Releasing && s.d.next_discover <= sys.now()
         assert std.sys.Stdio.Capture.stderr_text()?.ends_with("could not disconnect the AirPods: busy\n")
         s.end()?
     }
@@ -689,25 +689,25 @@ test "opening the case connects the AirPods" {
     provide { Bench } {
         let s = watching(true)?
         s.hear(arrival.shut(), 0)
-        assert !s.d.connecting && !s.d.scanner.sparing // it is being opened: listen closely
+        assert s.d.step != .Connecting && !s.d.scanner.sparing // it is being opened: listen closely
         s.hear(arrival.free(), 0)
-        assert s.d.connecting && shown("status")? == "\"connecting\""
+        assert s.d.step == .Connecting && shown("status")? == "\"connecting\""
         // The first try fails while the lid still moves, so there is another.
         s.list([bluez.adapter(true), paired()])?
         s.answer_call("Connect", "br-connection-canceled")?
         s.d.on_bluez()
-        assert !s.d.connecting && s.d.arrival.tries == arrival.TRIES - 1 && s.d.connect_error.is_empty()
+        assert s.d.step != .Connecting && s.d.arrival.tries == arrival.TRIES - 1 && s.d.connect_error.is_empty()
         s.hear(arrival.free(), 0)
-        assert !s.d.connecting // not at once
+        assert s.d.step != .Connecting // not at once
         for left in [1u64, 0u64] {
             s.d.arrival.next_try = 0
             s.hear(arrival.free(), 0)
-            assert s.d.connecting && s.d.arrival.tries == left
+            assert s.d.step == .Connecting && s.d.arrival.tries == left
             s.d.finish_connect("no")
         }
         s.d.arrival.next_try = 0
         s.hear(arrival.free(), 0)
-        assert !s.d.connecting && s.d.connect_error == "no" // that was the last one
+        assert s.d.step != .Connecting && s.d.connect_error == "no" // that was the last one
         s.end()?
     }
 }

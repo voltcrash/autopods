@@ -38,6 +38,10 @@ struct Nearby {
     wall: i64,
 }
 
+/// What BlueZ is busy with for the connection to the AirPods.
+@derive(Copy, std.Eq)
+enum Step { Idle, Finding, Connecting, Releasing }
+
 /// Where the connection to the AirPods stands.
 @derive(Copy, std.Eq)
 enum Status { Starting, NoDevice, BluetoothOff, Connecting, Connected, Error }
@@ -64,9 +68,9 @@ pub struct Daemon {
     powered: bool,
     /// This computer, as the AirPods see it.
     host: bluez.Host,
-    /// When to look for connected AirPods next, and whether BlueZ is being asked right now.
+    step: Step,
+    /// When to look for connected AirPods next.
     next_discover: u64,
-    finding: bool,
     backoff: u64,
     last_line: str,
     last_emit: u64,
@@ -86,12 +90,8 @@ pub struct Daemon {
     pipewire: pw.Client,
     wpctl: str,
     bluez: requests.Requests,
-    /// BlueZ is connecting the AirPods, for a reconnect.
-    connecting: bool,
-    /// Why that failed, shown until the next attempt.
+    /// Why the last connect failed, shown until the next one.
     connect_error: str,
-    /// BlueZ is disconnecting the AirPods, for a release.
-    releasing: bool,
     /// The address of the paired AirPods while none are connected, or "".
     paired: str,
     /// Listen for them until then.
@@ -131,8 +131,8 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         error: "",
         powered: true,
         host: bluez.Host {},
+        step: .Idle,
         next_discover: now,
-        finding: false,
         backoff: DISCOVER,
         last_line: "",
         last_emit: now,
@@ -148,9 +148,9 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         pipewire: pw.Client.new(),
         wpctl: "wpctl",
         bluez: requests.Requests.new(),
-        connecting: false,
+
         connect_error: "",
-        releasing: false,
+
         paired: "",
         locate_until: 0,
         located: 0,
@@ -227,14 +227,15 @@ fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock,
 
 /// Asks BlueZ for connected AirPods.
 fn Daemon.discover(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
-    d.finding = true
+    d.step = .Finding
     d.bluez.ask(bluez.get_objects(), .Find, BLUEZ_TIMEOUT_MS)
 }
 
 /// BlueZ listed its devices: open the AAP channel if the AirPods are among them.
 fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
-    d.finding = false
-    if d.connecting || d.releasing || d.session.connected() { return }
+    if d.step != .Finding { return } // someone wanted something else meanwhile
+    d.step = .Idle
+    if d.session.connected() { return }
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
     d.powered = bluez.any_powered(objects)
     d.host = bluez.host(objects)
@@ -281,8 +282,8 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
 /// Connects the paired AirPods over Bluetooth. BlueZ can take seconds to give up on AirPods out of
 /// reach.
 fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
-    if d.connecting { return }
-    d.connecting = true
+    if d.step == .Connecting { return }
+    d.step = .Connecting
     d.connect_error = ""
     d.error = ""
     d.status = .Connecting
@@ -291,7 +292,7 @@ fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env
 
 /// The connect is over. `error` says why it failed, or is "".
 fn Daemon.finish_connect(mut d: Daemon, error: str) needs { std.sys.Clock, std.sys.Stdio } {
-    d.connecting = false
+    d.step = .Idle
     if !error.is_empty() { util.log(error) }
     // Not worth showing while there is another try to come.
     d.connect_error = if d.arrival.trying() { "" } else { error.clone() }
@@ -330,7 +331,7 @@ fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
     d.drop_session("released")
     d.status = .NoDevice
     d.error = ""
-    d.releasing = true
+    d.step = .Releasing
     d.arrival.release()
     d.bluez.ask(bluez.get_objects(), .ReleaseObjects { address }, BLUEZ_TIMEOUT_MS)
     control.done()
@@ -347,7 +348,7 @@ fn Daemon.on_release_objects(mut d: Daemon, address: str, answer: requests.Answe
 
 /// The release is over. After a failed one the search finds the AirPods still connected.
 fn Daemon.finish_release(mut d: Daemon, error: str) needs { std.sys.Clock, std.sys.Stdio } {
-    d.releasing = false
+    if d.step == .Releasing { d.step = .Idle }
     if !error.is_empty() { util.log("could not disconnect the AirPods: $error") }
     d.next_discover = sys.now()
 }
@@ -389,7 +390,7 @@ fn Daemon.scan_target(mut d: Daemon, now: u64) -> Option<scan.Target> needs { st
     let connected = d.session.connected()
     if connected || now >= d.locate_until { d.locate_until = 0 }
     let address = if connected { d.session.dev.address.clone() } else { d.paired.clone() }
-    if !connected && ((d.locate_until == 0 && !d.arrival.watching(now)) || d.connecting || address.is_empty()) { return .None }
+    if !connected && ((d.locate_until == 0 && !d.arrival.watching(now)) || d.step == .Connecting || address.is_empty()) { return .None }
     if d.case_for != address {
         // Other AirPods: forget what the last pair said.
         d.case_for = address.clone()
@@ -438,7 +439,7 @@ fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env,
     let now = sys.now()
     d.arrival.tick(now, wall())
     if d.session.connected() { return d.arrival.connected(now) }
-    if d.connecting || d.releasing || !d.arrival.due(d.scanner.heard, d.host.apple, now) { return }
+    if d.step is .Connecting | .Releasing || !d.arrival.due(d.scanner.heard, d.host.apple, now) { return }
     d.start_connect()
     d.emit(false)
 }
@@ -787,7 +788,7 @@ fn Daemon.work(mut d: Daemon) needs { System } {
     d.on_bluez()
     let now = sys.now()
     d.pipewire.open(now)
-    if !d.session.connected() && !d.connecting && !d.releasing && !d.finding && now >= d.next_discover { d.discover() }
+    if !d.session.connected() && d.step == .Idle && now >= d.next_discover { d.discover() }
     if d.reviving && now >= d.next_audio { d.revive() }
     if d.session.connected() && now >= d.next_audio && d.refresh_audio() { d.emit(false) }
     d.check_alive(now)
@@ -810,7 +811,7 @@ fn Daemon.deadline(d: Daemon) -> u64 {
         at = std.num.min(at, std.num.min(d.next_audio, d.probe_due()))
         if d.session.heart_rate_on() == Option.Some(true) && d.session.worn() { at = d.heart.next_deadline(at) }
     } else {
-        if !d.connecting && !d.releasing && !d.finding { at = std.num.min(at, d.next_discover) }
+        if d.step == .Idle { at = std.num.min(at, d.next_discover) }
         if d.locate_until != 0 { at = std.num.min(at, d.locate_until) }
     }
     at = d.mic.next_deadline(at)
