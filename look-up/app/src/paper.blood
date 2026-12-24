@@ -18,16 +18,11 @@ pub struct Colours {
     pub tab_on: u32
 }
 
-const LIGHT: Colours = Colours {
-    ground: 0xfafaf9, edge: 0xb9b9ba, text: 0x101012, title: 0x47474a, dim: 0x7b7b80, faint: 0xa6a6ab
-    accent: 0x2a60d0, rule: 0xe2e2e2, hover: 0xededee, bar: 0xffffff, tab: 0xebebec, tab_on: 0xd6d6d8
-}
-const DARK: Colours = Colours {
+/// Always dark, whatever the rest of the desktop is: nobody wants to be blinded by a word.
+pub const DARK: Colours = Colours {
     ground: 0x2a2a2d, edge: 0x5e5e63, text: 0xf1f1f3, title: 0xdadadd, dim: 0x9d9da3, faint: 0x77777d
     accent: 0x6aa1ff, rule: 0x434347, hover: 0x37373b, bar: 0x37373b, tab: 0x47474b, tab_on: 0x626267
 }
-
-pub fn colours(dark: bool) -> Colours { if dark { DARK } else { LIGHT } }
 
 pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 

@@ -31,7 +31,7 @@ fn open(mut s: view.State, serifs: [str; 3]) -> Option<ui.Window> needs { ui.Win
         layer: .Some(.Overlay), top: .Some(0), right: .Some(0), bottom: .Some(0), left: .Some(0)
         exclusive_zone: -1, keyboard: .Exclusive, output: .Some(s.output.to_u32())
     }
-    let window = ui.Window.open_layer(s.wide, s.tall, "look-up", .Light, .FloatingPanel { start_hidden: true }, place)
+    let window = ui.Window.open_layer(s.wide, s.tall, "look-up", .Dark, .FloatingPanel { start_hidden: true }, place)
     if !window.is_open() || !window.uses_layer_shell() {
         window.close()
         return .None

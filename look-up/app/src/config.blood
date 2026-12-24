@@ -1,15 +1,8 @@
 /// The settings, in `~/.config/look-up/config.toml`: one `key = value` per line.
 namespace config
 
-@derive(Copy, Eq, Show)
-pub enum Appearance { Auto, Light, Dark }
-
-pub fn Appearance.name(a: Appearance) -> str { match a { .Auto => "auto", .Light => "light", .Dark => "dark" } }
-pub fn Appearance.label(a: Appearance) -> str { match a { .Auto => "Auto", .Light => "Light", .Dark => "Dark" } }
-
 @derive(Eq, Show)
 pub struct Config {
-    pub appearance: Appearance = .Auto
     /// Whether words are also looked up on Wikipedia, and in which language.
     pub wikipedia: bool = true
     pub wikipedia_language: str = "en"
@@ -23,7 +16,7 @@ pub struct Config {
 
 /// What the popover can change.
 @derive(Copy, Eq, Show)
-pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Appearance }
+pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews }
 
 pub fn Config.change(mut c: Config, s: Setting) {
     match s {
@@ -31,7 +24,6 @@ pub fn Config.change(mut c: Config, s: Setting) {
         .Pronunciation => c.british = !c.british
         .Wikipedia => c.wikipedia = !c.wikipedia
         .Previews => c.previews = !c.previews
-        .Appearance => c.appearance = match c.appearance { .Auto => .Light, .Light => .Dark, .Dark => .Auto }
     }
 }
 
@@ -60,7 +52,6 @@ pub fn parse(text: str) -> Config {
     for line in text.split("\n") {
         let (key, value) = setting(line) ?? continue
         match key {
-            "appearance" => c.appearance = match value { "light" => .Light, "dark" => .Dark, _ => .Auto }
             "wikipedia" => c.wikipedia = value != "false"
             "wikipedia_language" => if is_plain(value) && !value.contains("/") { c.wikipedia_language = value.clone() }
             "previews" => c.previews = value != "false"
@@ -108,7 +99,6 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "wikipedia", "${c.wikipedia}")
     t = put(t, "wikipedia_language", "\"${c.wikipedia_language}\"")
     t = put(t, "previews", "${c.previews}")
-    t = put(t, "appearance", "\"${c.appearance.name()}\"")
     put(t, "reads", "\"${c.reads}\"")
 }
 

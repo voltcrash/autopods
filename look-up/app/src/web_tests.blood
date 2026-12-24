@@ -50,6 +50,11 @@ test "a map takes the tiles it touches" {
     assert m.ask()[m.ask().len() - 1] == "https://tile.openstreetmap.org/16/11/20.png"
 }
 
+test "a map is dark" {
+    assert dark(255, 255, 255) == [32, 32, 32] && dark(0, 0, 0) == [223, 223, 223]
+    assert dark(255, 0, 0) == [223, 32, 32]
+}
+
 test "files that follow each other are told apart" {
     let one: Vec<u8> = [0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 1, 'I', 'D', 'A', 'T', 7, 0, 0, 0, 0, 0, 0, 0, 0, 'I', 'E', 'N', 'D', 0, 0, 0, 0]
     let two = one.clone()
