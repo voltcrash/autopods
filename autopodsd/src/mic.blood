@@ -71,14 +71,15 @@ context.modules = [
     { name = libpipewire-module-pipe-tunnel
         args = {
 "
-/// The microphone, which reads the pipe beside it.
+/// The microphone, which reads the pipe beside it. It keeps its own time (`node.driver`): otherwise
+/// PipeWire may go by the AirPods' speakers, and every recording stops when their sound breaks off.
 const SOURCE: str = "            tunnel.mode = source
             pipe.filename = mic.pipe
             audio.format = S16LE
             audio.rate = 64000
             audio.channels = 1
             audio.position = [ MONO ]
-            stream.props = { node.name = autopods.mic priority.session = 100 node.description = "
+            stream.props = { node.name = autopods.mic node.driver = true priority.session = 100 node.description = "
 /// Silence for the AirPods, from a pipe that nothing writes to. They lose a quarter of the
 /// microphone's sound when nothing is played to them for two seconds.
 const SILENCE_SINK: str = "            tunnel.mode = playback
