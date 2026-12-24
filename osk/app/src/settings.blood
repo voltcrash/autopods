@@ -70,14 +70,19 @@ fn sizes(mut v: ui.View<Msg>, s: State) {
 }
 
 fn stepper(mut v: ui.View<Msg>, s: State, number: config.Number) {
+    steps(mut v, s, .Step { number, up: false }, .Step { number, up: true }, s.config.shown(number), 1.2, icons.MINUS, icons.PLUS)
+}
+
+/// A value between two buttons that change it. `wide` is in key units.
+fn steps(mut v: ui.View<Msg>, s: State, less: Action, more: Action, value: str, wide: f32, less_icon: str, more_icon: str) {
     let u = s.unit
     let h = u * 0.54
     let g = well(mut v, s, "stepper")
-    control(mut v, s, "less", .Step { number, up: false }, u * 0.8, h, flat(WELL), false, .Icon { path: icons.MINUS, size: u * 0.3 })
-    v.row("value", ui.Box { w: .Fixed(u * 1.2), align: .Center, justify: .Center }) { mut v =>
-        text(mut v, "text", s.config.shown(number), u * 0.27, 0xffffff)
+    control(mut v, s, "less", less, u * 0.8, h, flat(WELL), false, .Icon { path: less_icon.clone(), size: u * 0.3 })
+    v.row("value", ui.Box { w: .Fixed(u * wide), align: .Center, justify: .Center }) { mut v =>
+        text(mut v, "text", value, u * 0.27, 0xffffff)
     }
-    control(mut v, s, "more", .Step { number, up: true }, u * 0.8, h, flat(WELL), false, .Icon { path: icons.PLUS, size: u * 0.3 })
+    control(mut v, s, "more", more, u * 0.8, h, flat(WELL), false, .Icon { path: more_icon.clone(), size: u * 0.3 })
     v.end(move g)
 }
 
@@ -127,7 +132,12 @@ fn settings_bar(mut v: ui.View<Msg>, s: State) {
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
         }
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-            text(mut v, "text", "Settings", h * 0.5, 0xffffff)
+            let tabs = well(mut v, s, "tabs")
+            let general = flat(if s.menu == .Options { CHOSEN } else { WELL })
+            let speech = flat(if s.menu == .SpeechOptions { CHOSEN } else { WELL })
+            control(mut v, s, "general", .Open(.Options), s.unit * 1.9, h - 4.0, general, false, .Text { text: "General", size: h * 0.46 })
+            control(mut v, s, "speech", .Open(.SpeechOptions), s.unit * 1.9, h - 4.0, speech, false, .Text { text: "Speech", size: h * 0.46 })
+            v.end(move tabs)
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End }) { mut v =>
             let look = Look { fill: PANEL, hover: 0x38383b, border: PANEL, ink: 0x64b2ff }
@@ -145,6 +155,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     let h = std.f32.floor((pair - 1.0) / 2.0)
     let half = std.f32.floor((metrics.width(u) - 2.0 * metrics.padding_h(u) - between) / 2.0)
     settings_bar(mut v, s)
+    if s.menu == .SpeechOptions { return speech_settings(mut v, s, pair, h, between) }
     v.row("settings", ui.Box { h: .Fixed(all), gap: between }) { mut v =>
         v.col("left", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
             let look = card(mut v, s, "look", pair)
@@ -192,6 +203,31 @@ fn settings(mut v: ui.View<Msg>, s: State) {
             corners(mut v, s)
             v.end(move hot)
             v.end(move nook)
+        }
+    }
+}
+
+fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
+    let u = s.unit
+    v.col("speech", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
+        let sound = card(mut v, s, "sound", pair)
+        let voice = line(mut v, s, "Voice", h)
+        steps(mut v, s, .Voice { up: false }, .Voice { up: true }, s.voice_label(), 6.2, icons.BACK, icons.FORWARD)
+        v.end(move voice)
+        hairline(mut v)
+        let rate = line(mut v, s, "Speaking rate", h)
+        stepper(mut v, s, .SpeechRate)
+        v.end(move rate)
+        v.end(move sound)
+
+        let look = card(mut v, s, "controls", h)
+        let controls = line(mut v, s, "Show controls while speaking", h)
+        toggle(mut v, s, .SpeechControls, s.config.speech_controls)
+        v.end(move controls)
+        v.end(move look)
+
+        v.row("hint", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
+            text(mut v, "text", "Select text in any app, then click the speaker on the keyboard.", u * 0.27, DIM)
         }
     }
 }

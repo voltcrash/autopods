@@ -9,7 +9,7 @@ const DWELL_FRAME_MS: i64 = 33
 const SPEECH_CHECK_MS: i64 = 500
 
 @derive(Copy, Eq, Show)
-pub enum Menu { Closed, Power, Confirm(system.Session), Options }
+pub enum Menu { Closed, Power, Confirm(system.Session), Options, SpeechOptions }
 
 /// Everything that can be clicked. `Panel` is the background, which only wakes the keyboard.
 @derive(Copy, Eq, Show)
@@ -27,6 +27,8 @@ pub enum Action {
     Position(config.Position)
     HotCorner(config.Corner)
     Step { number: config.Number, up: bool }
+    Voice { up: bool }
+    SpeechControls
 }
 
 @derive(Copy, Eq, Show)
@@ -61,6 +63,8 @@ pub struct State {
     speaking: bool = false
     /// The speaker button was clicked since the last look.
     asked: bool = false
+    /// What eSpeak NG offers for the language of the session, once the settings show it.
+    voices: Vec<speech.Voice> = []
     /// Open again, with the new settings, after closing.
     pub reopen: bool = false
 }
@@ -117,7 +121,10 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
             s.speaking = !s.speaking
             s.asked = true
         }
-        .Open(menu) => s.menu = menu
+        .Open(menu) => {
+            if menu == .SpeechOptions && s.voices.is_empty() { s.voices = player.voices() }
+            s.menu = menu
+        }
         .Session(which) => {
             s.menu = .Closed
             run(which.command())
@@ -139,6 +146,14 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
             s.config.step(number, up)
             s.save()
         }
+        .Voice { up } => {
+            s.config.speech_voice = s.next_voice(up)
+            s.save()
+        }
+        .SpeechControls => {
+            s.config.speech_controls = !s.config.speech_controls
+            s.save()
+        }
         .Suggestions => {
             s.config.suggestions = !s.config.suggestions
             s.model.suggest.turn(s.config.suggestions)
@@ -154,6 +169,26 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
     s.lit = .Some(action)
     s.lit_turn += 1
     cmds.after(std.time.millis(FLASH_MS), .Unlight(s.lit_turn))
+}
+
+/// The voice before or after the chosen one. The usual voice, which has no name, comes first.
+fn State.next_voice(s: State, up: bool) -> str {
+    let n = s.voices.len() + 1
+    let at: u64 = 0
+    for i in 0..s.voices.len() { if s.voices[i].id == s.config.speech_voice { at = i + 1 } }
+    let to = if up { (at + 1) % n } else { (at + n - 1) % n }
+    if to == 0 { "" } else { s.voices[to - 1].id.clone() }
+}
+
+/// The chosen voice as the settings show it.
+fn State.voice_label(s: State) -> str {
+    let voice = s.config.speech_voice
+    if voice.is_empty() { return "Default" }
+    for v in s.voices { if v.id == voice { return v.label.clone() } }
+    // One from the settings file: a Piper voice is a path.
+    let name: str = voice.clone()
+    for part in voice.split("/") { name = part.clone() }
+    name
 }
 
 fn State.dwelling(s: State) -> bool {
@@ -435,7 +470,7 @@ fn extra_row(mut v: ui.View<Msg>, s: State) {
                 text(mut v, "question", question, s.unit * 0.3, 0xffffff)
                 pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), danger)
             }
-            .Options => {}
+            .Options | .SpeechOptions => {}
         }
         v.space()
         pill(mut v, s, "cancel", "Cancel", .Open(.Closed), Look {})
@@ -482,7 +517,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.col("panel", box) { mut v =>
-        if s.menu == .Options { return settings(mut v, s) }
+        if s.menu is .Options | .SpeechOptions { return settings(mut v, s) }
         if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
         if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
         for row in 0..s.rows.len() { key_row(mut v, s, row) }

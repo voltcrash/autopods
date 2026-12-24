@@ -22,7 +22,7 @@ test "every printable character has a key" {
 }
 
 test "every icon can be drawn" {
-    for path in [icons.CLOSE, icons.CLOCK, icons.DOTS, icons.MINUS, icons.PLUS, icons.TOP_LEFT, icons.TOP_RIGHT, icons.BOTTOM_LEFT, icons.BOTTOM_RIGHT] { assert drawable(path) }
+    for path in [icons.CLOSE, icons.CLOCK, icons.DOTS, icons.MINUS, icons.PLUS, icons.PAUSE, icons.BACK, icons.FORWARD, icons.TOP_LEFT, icons.TOP_RIGHT, icons.BOTTOM_LEFT, icons.BOTTOM_RIGHT] { assert drawable(path) }
     for row in rows() {
         for key in row.keys { if !key.icon.is_empty() { assert drawable(key.icon) } }
     }

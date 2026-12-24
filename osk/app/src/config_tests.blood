@@ -27,6 +27,9 @@ test "numbers go in even steps and stop at their limits" {
     c.step(.DwellTime, true)
     c.step(.FadeAfter, false)
     assert c.dwell_ms == 1100 && c.fade_seconds == 5
+    c.step(.SpeechRate, false)
+    c.step(.SpeechRate, false)
+    assert c.speech_rate == -20
     for _ in 0..200 { c.step(.FadeAfter, false); c.step(.DwellTime, true); c.step(.FadedOpacity, true) }
     assert c.shown(.FadeAfter) == "Never" && c.shown(.DwellTime) == "5.0 s" && c.shown(.FadedOpacity) == "100%"
 }

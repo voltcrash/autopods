@@ -73,6 +73,16 @@ fn pick_engine(voice: str) -> Option<speech.Engine> needs { std.sys.Fs, std.sys.
     if installed("espeak-ng") { .Some(.Espeak) } else { .None }
 }
 
+/// The voices for the language of the session.
+pub fn voices() -> Vec<speech.Voice> needs { std.sys.Env, std.sys.Process } {
+    let set = ""
+    for name in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+        set = std.sys.Env.var_non_empty(name) ?? continue
+        break
+    }
+    speech.voices(output("espeak-ng", ["--voices=${speech.language(set)}"]))
+}
+
 /// Starts reading the selection, or tells why it can't.
 pub fn Player.start(c: config.Config) -> Option<Player> needs { System } {
     let engine = pick_engine(c.speech_voice) ?? {
@@ -108,6 +118,15 @@ pub fn Player.hush(mut p: Player) needs { sys.C } {
 }
 
 pub fn Player.is_busy(p: Player) -> bool { p.status == .Speaking || p.status == .Paused }
+
+/// Tells the user when the engine failed. Returns an exit status.
+pub fn Player.finish(p: Player) -> u8 needs { std.sys.Process, std.sys.Stdio } {
+    if p.status != .Failed { return 0 }
+    tell("The speech engine failed to speak the text.")
+    1
+}
+
+pub fn Player.speed_label(p: Player) -> str { speech.speed_label(speech.FACTORS[p.factor]) }
 
 pub fn Player.obey(mut p: Player, o: Order) needs { sys.C } {
     // An order can arrive right after another one ended it.

@@ -93,3 +93,36 @@ pub fn command(engine: Engine, voice: str, speed: f64, rate: i64) -> str {
 pub fn speed(rate: i64, factor: f64) -> f64 {
     std.num.clamp(std.f64.exp2(rate.to_f64() / 100.0) * factor, 0.25, 4.0)
 }
+
+/// A speed as the controls show it, like "1.25×".
+pub fn speed_label(speed: f64) -> str {
+    let digits = hundredths(speed)
+    let n = digits.len()
+    let shown: str = if digits.ends_with(".00") { digits[..n - 3].clone() } else if digits.ends_with("0") { digits[..n - 1].clone() } else { digits.clone() }
+    "$shown×"
+}
+
+/// The language in a locale like "de_DE.UTF-8" or "kok_IN". English when it names none.
+pub fn language(locale: str) -> str {
+    let n: u64 = 0
+    while n < locale.len() && locale.byte(n) != '_' && locale.byte(n) != '.' && locale.byte(n) != '@' { n += 1 }
+    let name: str = locale[..n].clone()
+    if name.is_empty() || name == "C" || name == "POSIX" { "en" } else { name }
+}
+
+pub struct Voice { pub id: str, pub label: str }
+
+/// The voices in the list that `espeak-ng --voices` prints. Leaves out those that need other
+/// software, and the variants, which are no voices by themselves.
+pub fn voices(list: str) -> Vec<Voice> {
+    let out: Vec<Voice> = []
+    for line in list.split("\n") {
+        let columns: Vec<str> = []
+        for c in line.split(" ") { if !c.is_empty() { columns.push(c.clone()) } }
+        if columns.len() < 5 || columns[0] == "Pty" { continue }
+        let id = columns[4].clone()
+        if id.starts_with("mb/") || id.starts_with("!v/") { continue }
+        out.push(Voice { id, label: columns[3].replace("_", " ") })
+    }
+    out
+}
