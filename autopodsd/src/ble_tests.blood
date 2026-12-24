@@ -103,6 +103,24 @@ test "reads how the AirPods are used" {
     assert presence(KEYS, a, data[..20]) is .None // cut short
 }
 
+test "tells an open case from a closed one" {
+    let a = private_address(KEYS.irk, 1, 2, 3)
+    let data: Vec<u8> = [b for b in broadcast(KEYS, payload(0xff)).view_of()]
+    // Status and lid as AirPods Pro 3 sent them.
+    for case in [
+        (0x25u8, 0x11u8, true, false),
+        (0x55u8, 0x31u8, true, false),
+        (0x34u8, 0x39u8, true, true),
+        (0x34u8, 0x38u8, true, true), // while it is being opened
+        (0x2bu8, 0x08u8, false, false), // worn: the lid is anyone's guess
+    ] {
+        data[9] = case.0
+        data[12] = case.1
+        let .Some(p) = presence(KEYS, a, data) else { fail std.NotFound {} }
+        assert p.stowed == case.2 && p.shut == case.3
+    }
+}
+
 test "addresses come from BlueZ's paths" {
     assert address_of("/org/bluez/hci0/dev_6C_EF_A2_9B_B4_95") == .Some("6C:EF:A2:9B:B4:95")
     assert address_of("/org/bluez/hci0") == .None
