@@ -48,8 +48,8 @@ fn exchange(line: str) -> std.bytes.Bytes needs { sys.C, std.sys.Env, std.sys.Fs
 /// Runs the command. Returns the exit code.
 pub fn run(cmd: str, args: Vec<str>) -> u8 needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let raw = try { exchange(request(cmd, args))? } catch {
-        std.os.Errno { code } => {
-            std.sys.Stdio.eprintln("autopodsd is not running (${util.strerror(std.os.Errno { code })})")
+        e => {
+            std.sys.Stdio.eprintln("autopodsd is not running (${util.strerror(e)})")
             return 2
         }
     }

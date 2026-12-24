@@ -54,8 +54,8 @@ fn preferred(args: Vec<str>) -> str {
 
 fn run_daemon(args: Vec<str>) -> u8 needs { daemon.System } {
     let signals = try { sys.catch_signals()? } catch {
-        std.os.Errno { code } => {
-            util.log("could not catch signals: ${util.strerror(std.os.Errno { code })}")
+        e => {
+            util.log("could not catch signals: ${util.strerror(e)}")
             -1
         }
     }
@@ -63,8 +63,8 @@ fn run_daemon(args: Vec<str>) -> u8 needs { daemon.System } {
     // A closed reader is an error to handle, not a reason to die.
     std.sys.Process.ignore_sigpipe()
     let socket = try { control.Socket.open()? } catch {
-        std.os.Errno { code } => {
-            util.log("could not listen on ${util.socket_path()}: ${util.error_text(std.os.Errno { code })}")
+        e => {
+            util.log("could not listen on ${util.socket_path()}: ${util.error_text(e)}")
             return 1
         }
     }

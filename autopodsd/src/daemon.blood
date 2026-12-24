@@ -280,7 +280,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     let error: Option<str> = try {
         session.open()?
         .None
-    } catch { std.os.Errno { code } => .Some(util.strerror(std.os.Errno { code })) }
+    } catch { e => .Some(util.strerror(e)) }
     if error is .Some(text) {
         d.status = "error"
         d.error = "Could not open the AirPods control channel: $text"
@@ -612,8 +612,8 @@ fn Daemon.check_alive(mut d: Daemon, now: u64) needs { System } {
             d.session.handshake_again()?
         }
     } catch {
-        std.os.Errno { code } => {
-            d.drop_session(util.error_text(std.os.Errno { code }))
+        e => {
+            d.drop_session(util.error_text(e))
             d.emit(true)
             return
         }

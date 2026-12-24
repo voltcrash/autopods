@@ -442,7 +442,7 @@ fn parse_keys(body: [u8]) -> Option<ble.Keys> {
 
 fn send(s: Session, packet: [u8]) needs { sys.C } fails { Error } {
     if !s.connected() { fail usage("AirPods are not connected") }
-    try { let _ = sys.send_now(s.fd, packet)? } catch { std.os.Errno { code } => fail Error.Io { code } }
+    try { let _ = sys.send_now(s.fd, packet)? } catch { e => fail Error.Io { code: e.code } }
 }
 
 /// Sets control `id` to `a`, and to `b` for the controls that carry two bytes.

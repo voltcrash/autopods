@@ -154,7 +154,7 @@ pub fn Dictation.open(mut d: Dictation, address: str, now: u64) needs { sys.C, s
     d.due = now + PREPARE
     d.handles = [0; 6]
     try { d.fd = l2cap.begin(address, PSM, MAX_PACKET, true)? } catch {
-        std.os.Errno { code } => d.give_up(util.strerror(std.os.Errno { code }))
+        e => d.give_up(util.strerror(e))
     }
 }
 
@@ -197,11 +197,11 @@ pub fn Dictation.take(mut d: Dictation, mut packet: std.bytes.Bytes) -> Option<N
         }
         .Some(d.read(buf[..n]))
     } catch {
-        std.os.Errno { code } => {
+        e => {
             // A packet of ours that didn't fit counts as one the AirPods don't answer.
-            if code == std.os.EAGAIN || code == std.os.EINTR { return .None }
-            let refused = d.stage == .Opening && code == std.os.ECONNREFUSED
-            d.give_up(if refused { "they open it only once per connection" } else { util.strerror(std.os.Errno { code }) })
+            if sys.would_block(e) || sys.interrupted(e) { return .None }
+            let refused = d.stage == .Opening && e.code == std.os.ECONNREFUSED
+            d.give_up(if refused { "they open it only once per connection" } else { util.strerror(e) })
             .None
         }
     }

@@ -239,7 +239,7 @@ pub fn Client.open(mut p: Client, now: u64) needs { sys.C, std.sys.Env, std.sys.
     let error: Option<str> = try {
         p.connect()?
         .None
-    } catch { std.os.Errno { code } => .Some(util.strerror(std.os.Errno { code })) }
+    } catch { e => .Some(util.strerror(e)) }
     if error is .Some(text) {
         if !p.reported { util.log("could not connect to PipeWire: $text") }
         p.reported = true
@@ -296,7 +296,7 @@ pub fn Client.read(mut p: Client, now: u64) -> bool needs { sys.C, std.sys.Stdio
     }
     let error = p.take_all()
     if !error.is_empty() { lost = error }
-    if lost.is_empty() { try { p.flush()? } catch { std.os.Errno { code } => lost = util.strerror(std.os.Errno { code }) } }
+    if lost.is_empty() { try { p.flush()? } catch { e => lost = util.strerror(e) } }
     if !lost.is_empty() { p.lose(now, lost) }
     p.changed
 }

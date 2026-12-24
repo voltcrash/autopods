@@ -30,7 +30,7 @@ pub fn Socket.open() -> Socket needs { sys.C, std.sys.Clock, std.sys.Env, std.sy
     if retire(path) { sys.sleep_ms(500) }
     let name = sys.cpath(path)
     try { let _ = sys.C.unlink(name.view_of())? } catch {
-        std.os.Errno { code } => if code != std.os.ENOENT { fail std.os.Errno { code } }
+        e => if e.code != std.os.ENOENT { fail e }
     }
     let fd = sys.listen_unix(path)?
     errdefer sys.close_fd(fd)
@@ -99,7 +99,7 @@ fn parse(line: str) -> Request fails { Bad } {
 /// Reads one request, a line of JSON.
 pub fn read_request(conn: i32) -> Request needs { sys.C } fails { Bad } {
     let line = try { sys.read_line(conn, TIMEOUT_MS, MAX_REQUEST)? } catch {
-        std.os.Errno { code } => fail bad(util.error_text(std.os.Errno { code }))
+        e => fail bad(util.error_text(e))
     }
     let text = try { line.into_str()? } catch { std.Malformed { .. } => fail bad("the request is not valid UTF-8") }
     parse(text)?

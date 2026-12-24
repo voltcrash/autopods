@@ -243,8 +243,8 @@ pub fn Microphone.keep(mut m: Microphone, name: Option<str>, seen: Option<bool>,
     m.started = now
     m.name = name.clone()
     try { m.begin()? } catch {
-        std.os.Errno { code } => {
-            util.log("could not start the AirPods' microphone: ${util.error_text(std.os.Errno { code })}")
+        e => {
+            util.log("could not start the AirPods' microphone: ${util.error_text(e)}")
             m.broken = true
             m.next_start = now + RETRY
             sys.close(mut m.pipe)
@@ -295,8 +295,8 @@ pub fn Microphone.keep_awake(mut m: Microphone, sink: Option<str>) needs { daemo
         m.silence = sys.start(dir, m.program, [c"-c", c"/proc/self/cwd/silence.conf"])?
     } catch {
         // The microphone still works, only worse.
-        std.os.Errno { code } => {
-            util.log("could not play silence to the AirPods: ${util.error_text(std.os.Errno { code })}")
+        e => {
+            util.log("could not play silence to the AirPods: ${util.error_text(e)}")
             m.silence = -1
         }
     }

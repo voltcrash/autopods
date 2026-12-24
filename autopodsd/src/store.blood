@@ -29,7 +29,7 @@ pub fn load_settings(address: str) -> settings.Values needs { std.sys.Env, std.s
 pub fn save_settings(address: str, values: settings.Values) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let w = std.json.Writer.new()
     values.write(mut w)
-    try { replace(path(address, "json"), w.finish())? } catch { std.os.Errno { code } => log_failure("remembered settings", .{ code }) }
+    try { replace(path(address, "json"), w.finish())? } catch { e => log_failure("remembered settings", e) }
 }
 
 // ── Alias ────────────────────────────────────────────────────────────────────
@@ -75,7 +75,7 @@ fn hex(key: [u8; 16]) -> str {
 /// Saves the keys readable only by the user: they identify and decrypt the AirPods' broadcasts.
 pub fn save_keys(address: str, keys: ble.Keys) needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try { write_private(path(address, "keys"), "{\"irk\":\"${hex(keys.irk)}\",\"enc\":\"${hex(keys.enc)}\"}")? } catch {
-        std.os.Errno { code } => log_failure("the AirPods' broadcast keys", .{ code })
+        e => log_failure("the AirPods' broadcast keys", e)
     }
 }
 

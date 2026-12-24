@@ -109,7 +109,7 @@ pub fn Scanner.sync(mut s: Scanner, want: Option<Target>, now: u64) needs { sys.
             s.requests.bus.subscribe(CHANGED)?
             s.requests.bus.subscribe(ADDED)?
             .None
-        } catch { std.os.Errno { code } => .Some(util.strerror(std.os.Errno { code })) }
+        } catch { e => .Some(util.strerror(e)) }
         if error is .Some(text) {
             s.failed(text)
             s.stop()
