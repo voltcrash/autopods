@@ -5,8 +5,10 @@ namespace online
 enum Want {
     Article
     Portrait
-    Site { url: str }
-    Cover
+    /// Where the site of a visit is, which is for a link's picture or the link itself.
+    Host { visit: visit.Visit, cover: bool }
+    Site { visit: visit.Visit }
+    Cover { visit: visit.Visit }
     Address { address: str }
     Tiles { map: web.Map }
 }
@@ -39,7 +41,12 @@ fn Online.send(mut o: Online, move want: Want, command: Vec<str>) needs { sys.C 
 pub fn Online.ask_article(mut o: Online, about: str, language: str) needs { sys.C } { o.send(.Article, wiki.ask(about, language)) }
 
 pub fn Online.ask_site(mut o: Online, url: str) needs { sys.C } {
-    if web.is_public(url) { o.send(.Site { url: url.clone() }, wiki.fetch(url, LARGEST_PICTURE)) }
+    o.visit(visit.Visit { url: url.clone(), limit: LARGEST_PICTURE }, false)
+}
+
+fn Online.visit(mut o: Online, move to: visit.Visit, cover: bool) needs { sys.C } {
+    let command = to.names() ?? return
+    o.send(.Host { visit: move to, cover }, command)
 }
 
 pub fn Online.ask_address(mut o: Online, address: str) needs { sys.C } { o.send(.Address { address: address.clone() }, web.ask_place(address)) }
@@ -79,17 +86,32 @@ fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
             o.article = .Some(move a)
         }
         .Portrait => o.portrait = within(answer, PORTRAIT * o.scale)
-        .Site { url } => {
+        .Host { visit, cover } => {
+            let command = visit.ask(answer) ?? return
+            o.send(if cover { .Cover { visit: move visit } } else { .Site { visit: move visit } }, command)
+        }
+        .Site { visit } => {
+            let (size, next) = visit.read(answer)
+            if next is .Some(to) {
+                o.visit(move to, false)
+                return
+            }
+            let content = answer[..size]
             // A link to a picture.
-            if picture(answer) is .Some(p) {
+            if picture(content) is .Some(p) {
                 o.cover = cover(p, o.scale)
                 return
             }
-            let page = web.read(answer, url)
-            if web.is_public(page.picture) { o.send(.Cover, wiki.fetch(page.picture, LARGEST_PICTURE)) }
+            let page = web.read(content, visit.url)
+            o.visit(visit.Visit { url: page.picture.clone(), limit: LARGEST_PICTURE }, true)
             o.site = .Some(move page)
         }
-        .Cover => if picture(answer) is .Some(p) { o.cover = cover(p, o.scale) }
+        .Cover { visit } => {
+            let (size, next) = visit.read(answer)
+            if next is .Some(to) {
+                o.visit(move to, true)
+            } else if picture(answer[..size]) is .Some(p) { o.cover = cover(p, o.scale) }
+        }
         .Address { address } => {
             // At this size its writing is as large as the map means it to be, or a little smaller.
             let spot = web.place(answer, address, if o.scale >= 1.5 { 17 } else { 16 }) ?? return

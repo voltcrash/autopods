@@ -11,12 +11,20 @@ pub struct Article {
     pub picture: str
 }
 
-/// The command that asks for a page without telling who we are, and gives up early.
-pub fn fetch(url: str, limit: u64) -> Vec<str> {
+/// How a command starts that asks for something without telling who we are, and gives up early.
+/// Settings of the user's own could change what it does, so they are left out.
+pub fn curl(limit: u64) -> Vec<str> {
     [
-        "curl", "--silent", "--fail", "--location", "--max-redirs", "5", "--proto", "=http,https", "--proto-redir", "=http,https"
-        "--connect-timeout", "4", "--max-time", "8", "--max-filesize", "$limit", "--compressed", "--user-agent", "look-up/0.1", "--", url.clone()
+        "curl", "--disable", "--globoff", "--silent", "--fail", "--proto", "=http,https"
+        "--connect-timeout", "4", "--max-time", "8", "--max-filesize", "$limit", "--compressed", "--user-agent", "look-up/0.1"
     ]
+}
+
+/// The command that asks one of the few sites look-up knows for `url`.
+pub fn fetch(url: str, limit: u64) -> Vec<str> {
+    let out = curl(limit)
+    out.append_move(["--location", "--max-redirs", "5", "--proto-redir", "=https", "--", url.clone()])
+    out
 }
 
 /// The command that asks for the summary of the article called `text`.

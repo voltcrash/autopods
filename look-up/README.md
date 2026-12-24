@@ -145,6 +145,7 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/scan.blood`, `letters.blood` | Text in parts, and characters |
 | `app/src/dictionary.blood` | Searching the dictionary |
 | `app/src/wiki.blood`, `web.blood`, `online.blood` | Wikipedia, link previews, maps, and asking for them |
+| `app/src/visit.blood` | Keeps previews from asking anything on your computer or home network |
 | `app/src/cards.blood`, `calendar.blood`, `flow.blood` | What the popover says, and laying out its text |
 | `app/src/paper.blood`, `highlight.blood`, `icons.blood` | Colours, the arrow, the highlight and the icons |
 | `app/src/place.blood` | Where the popover goes |

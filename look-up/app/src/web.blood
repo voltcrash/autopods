@@ -77,14 +77,19 @@ fn code(name: str) -> Option<str> {
     if n < 32 || n >= 0xd800 && n < 0xe000 { .None } else { .Some(std.text.from_scalar(n)) }
 }
 
-/// The picture's address in full.
+/// The picture's address in full, from the page it is on.
 fn absolute(link: str, base: str) -> str {
     if link.is_empty() || link.starts_with("http://") || link.starts_with("https://") { return link.clone() }
-    if link.starts_with("//") { return "https:$link" }
     let start = if scan.index(base, "://") is .Some(i) { i + 3 } else { return "" }
+    if link.starts_with("//") { return "${base[..start - 2]}$link" }
     let end = start
-    while end < base.len() && base.byte(end) != '/' && base.byte(end) != '?' && base.byte(end) != '#' { end += 1 }
-    if link.starts_with("/") { "${base[..end]}$link" } else { "${base[..end]}/$link" }
+    while end < base.len() && base.byte(end) != '?' && base.byte(end) != '#' { end += 1 }
+    let slash = scan.index(base[start..end], "/")
+    if link.starts_with("/") || slash is .None {
+        let host = if slash is .Some(i) { start + i } else { end }
+        return "${base[..host]}${if link.starts_with("/") { "" } else { "/" }}$link"
+    }
+    "${base[..std.text.rfind(base[..end], "/") ?? end]}/$link"
 }
 
 /// Reads a page's title, description and picture. Only its start is looked at, where they are.
@@ -126,22 +131,6 @@ fn short(text: str, limit: u64) -> str {
     let i = limit
     while i > 1 && p[i].0 != ' ' { i -= 1 }
     "${text[..p[i].1]}…"
-}
-
-/// Whether a web address is on the internet for all to see. Asking for one on this computer or the
-/// home network might do something there.
-pub fn is_public(url: str) -> bool {
-    if !(url.starts_with("http://") || url.starts_with("https://")) { return false }
-    let start = (scan.index(url, "://") ?? 0) + 3
-    let end = start
-    while end < url.len() && !(url.byte(end) == '/' || url.byte(end) == '?' || url.byte(end) == '#') { end += 1 }
-    let host = letters.fold(url[start..end])
-    if scan.index(host, "@") is .Some(_) || host.starts_with("[") { return false }
-    if scan.index(host, ":") is .Some(i) { host = host[..i].clone() }
-    for end in [".local", ".localhost", ".lan", ".internal", ".home.arpa"] { if host.ends_with(end) { return false } }
-    let dot = std.text.rfind(host, ".") ?? return false
-    // The last part of a number address is a number.
-    dot + 1 < host.len() && letters.is_letter(host.byte(dot + 1).to_u32())
 }
 
 // ── Maps ────────────────────────────────────────────────────────────────────
