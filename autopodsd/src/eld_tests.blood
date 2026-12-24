@@ -67,6 +67,7 @@ test "random bytes are never fatal" {
     let out: [f64; 480] = [0.0; 480]
     let seed: u32 = 5
     let understood: u64 = 0
+    let refused: u64 = 0
     for round in 0u64..3000 {
         let data: [u8; 64] = [0; 64]
         for b in mut data {
@@ -77,9 +78,9 @@ test "random bytes are never fatal" {
         try {
             d.unit(data[..1 + round % 64], mut out)?
             understood += 1
-        } catch { std.Malformed { .. } => () }
+        } catch { std.Malformed { .. } => refused += 1 }
     }
-    assert understood > 0
+    assert understood > 0 && refused > 0
 }
 
 test "noise bands are as loud as they say" {
