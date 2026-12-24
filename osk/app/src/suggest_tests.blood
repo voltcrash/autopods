@@ -1,0 +1,27 @@
+namespace suggest
+
+fn after(text: str) -> Suggest {
+    let s = Suggest.new()
+    for i in 0..text.len() { s.typed(text.byte(i)) }
+    s
+}
+
+test "completions keep the case the word was started in" {
+    assert after("Tha").completions(1)[0] == "That"
+    assert after("THA").completions(1)[0] == "THAT"
+    assert after("T").completions(1)[0] == "The"
+}
+
+test "a finished word starts over" {
+    assert after("tha ").completions(6).is_empty()
+    assert after("x-tha").completions(1)[0] == "that"
+    assert after("").completions(6).is_empty()
+}
+
+test "accepting types the rest and a space" {
+    let s = after("tha")
+    assert s.accept("that") == "t "
+    assert s.completions(6).is_empty()
+}
+
+test "at most as many as asked for" { assert after("t").completions(6).len() == 6 }
