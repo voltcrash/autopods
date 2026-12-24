@@ -356,8 +356,10 @@ test "a recording outlives the channel for dictation" {
         m.sync(p.0, true, HERE, t + SETTLE_IN)
         dictation.say(q.1, dictation.SOUND)?
         m.on_dictation(p.0, t + SETTLE_IN)
+        assert m.dictation.decodes()
         sys.close_fd(q.1)
         m.on_dictation(p.0, t + sys.SEC)
+        assert !m.dictation.decodes()
         assert m.phase == .Starting { tried: 1 } && proto.sent(p.1) == [DICTATE_BEGINS, STARTS]
         for fd in [p.0, p.1] { sys.close_fd(fd) }
     }

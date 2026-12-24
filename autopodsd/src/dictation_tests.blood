@@ -161,6 +161,9 @@ test "drops the sound from before the start" {
     assert dropped == 29
 }
 
+/// Whether it holds a decoder.
+pub fn Dictation.decodes(d: Dictation) -> bool { d.decoder is .Some(_) }
+
 /// Has it think that nobody speaks.
 pub fn Dictation.quiet(mut d: Dictation) {
     d.count = 1000

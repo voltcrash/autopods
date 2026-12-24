@@ -162,6 +162,7 @@ pub fn Dictation.open(mut d: Dictation, address: str, now: u64) needs { sys.C, s
 /// The AirPods disconnected.
 pub fn Dictation.close(mut d: Dictation) needs { sys.C } {
     sys.close(mut d.fd)
+    d.decoder = .None
     d.stage = .New
 }
 
@@ -169,6 +170,7 @@ pub fn Dictation.close(mut d: Dictation) needs { sys.C } {
 pub fn Dictation.give_up(mut d: Dictation, why: str) needs { sys.C, std.sys.Stdio } {
     util.log("not using the AirPods' dictation microphone: $why")
     sys.close(mut d.fd)
+    d.decoder = .None
     d.stage = .Gone
 }
 
