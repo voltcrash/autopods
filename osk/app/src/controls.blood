@@ -22,7 +22,7 @@ pub struct State {
 }
 
 pub fn State.new(move p: player.Player, c: config.Config) -> State needs { sys.C, std.sys.Env } {
-    State { player: move p, config: c.clone(), beside: instance.is_running(.Keyboard) }
+    State { player: move p, config: c.clone(), beside: instance.is_running(.Shown) }
 }
 
 fn State.unit(s: State) -> f32 {
@@ -56,7 +56,7 @@ pub fn State.measure(mut s: State, w: f32, h: f32) -> bool {
 /// Whether the keyboard came, went or changed.
 fn State.look(mut s: State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
     let now = config.load()
-    let beside = instance.is_running(.Keyboard)
+    let beside = instance.is_running(.Shown)
     let moved = beside != s.beside || now.position != s.config.position || now.size != s.config.size || now.suggestions != s.config.suggestions
     s.beside = beside
     s.config = move now

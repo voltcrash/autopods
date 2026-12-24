@@ -11,6 +11,7 @@ const HELP: str = """
       osk speak pause | back | forward | speed
                      pause or go on, go a sentence back or forward, or change the speed
       osk watch      show and hide it with the hot corner and the text fields, from now on
+      osk quit       end the keyboard. It keeps running while it is hidden, to come back at once
 
     Settings are in ~/.config/osk/config.toml.
 
@@ -19,18 +20,8 @@ const HELP: str = """
 /// How often the speech is looked after.
 const TICK_MS: i32 = 30
 
-/// Starts the clocks, before anything has been touched.
-@derive(Copy)
-struct Starter { fade_seconds: i64 }
-
-impl ui.App<view.Msg> for Starter {
-    fn draw(_: Starter, mut _v: ui.View<view.Msg>) {}
-    fn on(mut s: Starter, msg: view.Msg, mut cmds: ui.Cmds<view.Msg>) {
-        if s.fade_seconds > 0 { cmds.after(std.time.seconds(s.fade_seconds), msg) }
-        cmds.after(std.time.millis(0), .SpeechCheck)
-        cmds.after(std.time.millis(100), .FieldCheck)
-    }
-}
+/// Posted when an order for the keyboard has arrived. The library hands it to `view` as a key.
+const EV_HOTKEY: u32 = 11
 
 /// Why there is no panel. Without one, `ui` tries an ordinary window, and doesn't say what went wrong.
 fn no_panel() -> str needs { sys.C, std.sys.Env } {
@@ -42,23 +33,21 @@ fn no_panel() -> str needs { sys.C, std.sys.Env } {
     "this compositor can't float a panel over other windows (it has no layer-shell)"
 }
 
-/// Opens the keyboard's window, in the size and place the settings ask for.
+/// Opens the keyboard's window, still hidden, in the size and place the settings ask for.
 fn open(mut s: view.State) -> Option<ui.Window> needs { sys.C, std.sys.Env, std.sys.Stdio, ui.WindowHost, ui.WaylandHost } {
     let w = metrics.width(s.unit)
     let h = s.height()
-    let window = ui.Window.open_layer(w, h, "osk", .Dark, .FloatingPanel { focus: .NoKey }, place.at(s.config.position))
+    let window = ui.Window.open_layer(w, h, "osk", .Dark, .FloatingPanel { start_hidden: true, focus: .NoKey }, place.at(s.config.position))
     if !window.is_open() || !window.uses_layer_shell() {
         window.close()
         std.sys.Stdio.eprintln("osk: ${no_panel()}")
         return .None
     }
-    if window.window_display() is .Some(screen) {
-        let size = std.simd.f32x4.to_array(screen.frame)
-        let unit = metrics.fit(s.rows, s.unit, size[2], size[3])
-        if unit != s.unit {
-            s.unit = unit
-            window.set_logical_size(metrics.width(unit).to_u32(), s.height().to_u32())
-        }
+    s.host = window.host_handle()
+    let unit = s.fitting()
+    if unit != s.unit {
+        s.unit = unit
+        window.set_logical_size(metrics.width(unit).to_u32(), s.height().to_u32())
     }
     .Some(window)
 }
@@ -150,50 +139,56 @@ pub fn main() -> u8 {
             speak_unseen(mut s.player, orders)
             return s.player.finish()
         }
-        if command != "show" && command != "hide" && command != "toggle" && command != "watch" && command != "corner" {
+        if !(command is "show" | "hide" | "toggle" | "ready" | "quit" | "watch" | "corner") {
             std.sys.Stdio.eprintln(HELP.trim_end())
             return if command == "help" || command == "--help" || command == "-h" { 0 } else { 2 }
         }
         if command == "watch" || command == "corner" { return watch.run() }
-        let running = try { instance.claim(.Keyboard)? } catch { std.os.Errno { code } => {
+        try {
+            if command == "quit" {
+                instance.end(.Keyboard)?
+                return 0
+            }
+            loop {
+                if instance.order(command)? || command == "hide" { return 0 }
+                // Another one may have started in the meantime.
+                if instance.claim(.Keyboard)? is .None { break }
+            }
+        } catch { std.os.Errno { code } => {
             std.sys.Stdio.eprintln("osk: can't tell whether osk is running (error $code)")
             return 1
         } }
-        if running is .Some(pid) {
-            if command != "show" { instance.stop(pid) }
-            return 0
-        }
-        if command == "hide" { return 0 }
-
+        let (orders, mark) = try { (instance.orders()?, instance.Mark.open()?) } catch { std.os.Errno { code } => {
+            // Without orders nothing could hide the keyboard.
+            std.sys.Stdio.eprintln("osk: can't take orders (error $code)")
+            return 1
+        } }
         let settings = config.load()
         let mailbox = try { sys.listen_datagrams(instance.mailbox(.Keyboard))? } catch { std.os.Errno { code } => {
             std.sys.Stdio.eprintln("osk: can't hear about text fields (error $code)")
             -1
         } }
-        if instance.is_running(.Corner) {
-            field.greet() ?? ()
-        } else if settings.needs_helper() {
-            try { system.osk("watch")? } catch { e => std.sys.Stdio.eprintln("osk: can't wait for the hot corner and text fields: $e") }
-        }
         let t = try { typist.Typist.open()? } catch { e => {
             std.sys.Stdio.eprintln("osk: can't type here: $e")
             return 1
         } }
         let state = view.State {
-            rows: layout.rows(), model: model.Model.new(), typist: move t, mailbox
-            unit: settings.size.unit(), config: settings.clone()
+            rows: layout.rows(), model: model.Model.new(), typist: move t, mailbox, orders, mark
+            unit: settings.size.unit(), config: move settings, wanted: command != "ready"
         }
-        state.model.suggest.turn(settings.suggestions)
-        sys.C.ignore_repeats(settings.repeat_ms.to_u32())
         loop {
             let window = open(mut state) ?? return 2
             let scene = ui.Scene.new<view.Msg>(metrics.width(state.unit), state.height())
-            let starter = Starter { fade_seconds: state.config.fade_seconds }
-            ui.dispatch(mut scene, mut starter, .Fade(0))
-            scene.invalidate() // The starter drew nothing; draw the keyboard.
+            state.wake = window.watch_fd(orders, EV_HOTKEY)
+            // When this fails there are too many orders already.
+            if state.wanted { let _ = instance.order("show") ?? true }
             window.run_with(mut scene, mut state, 16, view.draw) { mut s, move msg, move cmds =>
                 s.update(msg, mut cmds)
                 move cmds
+            }
+            if state.wake is .Some(wake) {
+                let old = wake
+                old.close()
             }
             window.close()
             if !state.reopen { return 0 }
