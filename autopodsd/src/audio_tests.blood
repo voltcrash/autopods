@@ -78,6 +78,16 @@ test "only running apps use a microphone, and level meters don't" {
     assert !g.records_from(700)
 }
 
+test "the AirPods' speakers, until they are suspended" {
+    let g = Graph.new()
+    assert g.open_sink(ADDR) is .None
+    g.nodes.put(60, node("running", ["media.class", "Audio/Sink", "node.name", "laptop"]))
+    g.nodes.put(61, node("idle", ["media.class", "Audio/Sink", "node.name", "pods", "api.bluez5.address", ADDR]))
+    assert g.open_sink(ADDR.lower()) == Option.Some(61u32)
+    if g.nodes.at(61) is .Some(i) { g.nodes.items[i].state = "suspended" }
+    assert g.open_sink(ADDR) is .None
+}
+
 pub fn json(a: Option<Audio>) -> str {
     let w = std.json.Writer.new()
     if a is .Some(a) { a.write(mut w) } else { w.null() }

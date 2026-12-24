@@ -281,6 +281,15 @@ pub fn Graph.find(g: Graph, name: str) -> Option<u32> {
     .None
 }
 
+/// The AirPods' speakers, unless they are suspended.
+pub fn Graph.open_sink(g: Graph, address: str) -> Option<u32> {
+    for i in 0..g.nodes.ids.len() {
+        let node = g.nodes.items[i]
+        if node.props.get("media.class") == "Audio/Sink" && same_address(node.props, address) && node.state != "suspended" { return .Some(g.nodes.ids[i]) }
+    }
+    .None
+}
+
 /// Whether something records from this node. Level meters don't count.
 pub fn Graph.records_from(g: Graph, node: u32) -> bool {
     for link in g.links.items {
