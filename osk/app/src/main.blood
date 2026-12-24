@@ -184,6 +184,7 @@ pub fn main() -> u8 {
             unit: settings.size.unit(), config: settings.clone()
         }
         state.model.suggest.turn(settings.suggestions)
+        sys.C.ignore_repeats(settings.repeat_ms.to_u32())
         loop {
             let window = open(mut state) ?? return 2
             let scene = ui.Scene.new<view.Msg>(metrics.width(state.unit), state.height())

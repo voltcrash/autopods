@@ -36,6 +36,8 @@ pub struct Config {
     pub read_fields: bool = true
     /// Whether the keyboard comes and goes with the text fields.
     pub open_in_fields: bool = false
+    /// How soon a second press on the same key is the first one reported twice. 0 ignores none.
+    pub repeat_ms: i64 = 100
     pub dwell: bool = false
     pub dwell_ms: i64 = 1000
     /// 0 never fades.
@@ -88,11 +90,12 @@ pub fn Config.needs_helper(c: Config) -> bool { c.hot_corner != .Off || c.open_i
 
 /// The settings that are numbers, which the keyboard changes step by step.
 @derive(Copy, Eq, Show)
-pub enum Number { DwellTime, FadeAfter, FadedOpacity, SpeechRate }
+pub enum Number { RepeatTime, DwellTime, FadeAfter, FadedOpacity, SpeechRate }
 
 /// The number as the settings show it.
 pub fn Config.shown(c: Config, n: Number) -> str {
     match n {
+        .RepeatTime => if c.repeat_ms == 0 { "Off" } else { "${c.repeat_ms} ms" }
         .DwellTime => "${c.dwell_ms / 1000}.${c.dwell_ms / 100 % 10} s"
         .FadeAfter => if c.fade_seconds == 0 { "Never" } else { "${c.fade_seconds} s" }
         .FadedOpacity => "${c.faded_percent}%"
@@ -108,6 +111,7 @@ fn stepped(n: i64, by: i64, up: bool, low: i64, high: i64) -> i64 {
 
 pub fn Config.step(mut c: Config, n: Number, up: bool) {
     match n {
+        .RepeatTime => c.repeat_ms = stepped(c.repeat_ms, 50, up, 0, 1000)
         .DwellTime => c.dwell_ms = stepped(c.dwell_ms, 100, up, 200, 5000)
         .FadeAfter => c.fade_seconds = stepped(c.fade_seconds, 5, up, 0, 3600)
         .FadedOpacity => c.faded_percent = stepped(c.faded_percent, 5, up, 10, 100)
@@ -142,6 +146,7 @@ pub fn parse(text: str) -> Config {
             "suggestions" => c.suggestions = value != "false"
             "read_fields" => c.read_fields = value != "false"
             "open_in_fields" => c.open_in_fields = value == "true"
+            "repeat_ms" => c.repeat_ms = number(value, 0, 1000, c.repeat_ms)
             "dwell" => c.dwell = value == "true"
             "dwell_ms" => c.dwell_ms = number(value, 200, 5000, c.dwell_ms)
             "fade_seconds" => c.fade_seconds = number(value, 0, 3600, c.fade_seconds)
@@ -192,6 +197,7 @@ pub fn save(c: Config) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError
     t = put(t, "suggestions", "${c.suggestions}")
     t = put(t, "read_fields", "${c.read_fields}")
     t = put(t, "open_in_fields", "${c.open_in_fields}")
+    t = put(t, "repeat_ms", "${c.repeat_ms}")
     t = put(t, "dwell", "${c.dwell}")
     t = put(t, "dwell_ms", "${c.dwell_ms}")
     t = put(t, "fade_seconds", "${c.fade_seconds}")
