@@ -1,0 +1,71 @@
+/// The popover's colours, and the parts it is drawn from.
+namespace paper
+
+@derive(Copy)
+pub struct Colours {
+    pub ground: u32
+    pub edge: u32
+    pub text: u32
+    pub title: u32
+    pub dim: u32
+    pub faint: u32
+    pub accent: u32
+    pub rule: u32
+    /// Under the pointer, and the bar with the tabs.
+    pub hover: u32
+    pub bar: u32
+    pub tab: u32
+    pub tab_on: u32
+}
+
+const LIGHT: Colours = Colours {
+    ground: 0xfafaf9, edge: 0xb9b9ba, text: 0x101012, title: 0x47474a, dim: 0x7b7b80, faint: 0xa6a6ab
+    accent: 0x2a60d0, rule: 0xe2e2e2, hover: 0xededee, bar: 0xffffff, tab: 0xebebec, tab_on: 0xd6d6d8
+}
+const DARK: Colours = Colours {
+    ground: 0x2a2a2d, edge: 0x5e5e63, text: 0xf1f1f3, title: 0xdadadd, dim: 0x9d9da3, faint: 0x77777d
+    accent: 0x6aa1ff, rule: 0x434347, hover: 0x37373b, bar: 0x37373b, tab: 0x47474b, tab_on: 0x626267
+}
+
+pub fn colours(dark: bool) -> Colours { if dark { DARK } else { LIGHT } }
+
+pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+pub fn Colours.ink(c: Colours, ink: flow.Ink) -> ui.Color {
+    rgb(match ink { .Text => c.text, .Title => c.title, .Dim => c.dim, .Faint => c.faint, .Accent => c.accent, .OnAccent => 0xffffff })
+}
+
+/// Columns the arrow is drawn in.
+const STEPS: u64 = 25
+
+/// How much of the arrow there is at `x` from its middle, from 0 to 1.
+fn slope(x: f32) -> f32 {
+    let u = std.num.min(1.0, std.f32.abs(x) / (place.ARROW_WIDTH / 2.0))
+    0.5 + 0.5 * std.f32.cos(u * 3.1415927)
+}
+
+/// A point of the arrow, at a height above the popover's edge.
+fn point(up: bool, x: f32, h: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(x, if up { place.ARROW - h } else { h + OVERLAP }) }
+
+/// Draws the arrow in a box as wide as it is, and `OVERLAP` taller than it, to cover the edge of
+/// the popover that it stands on.
+pub const OVERLAP: f32 = 1.0
+
+pub fn arrow(mut c: ui.canvas.Ctx, up: bool, colours: Colours) {
+    let step = place.ARROW_WIDTH / STEPS.to_f32()
+    let whole = place.ARROW + OVERLAP
+    let ground = rgb(colours.ground)
+    let foot = if up { whole } else { 0.0 }
+    let heights: Vec<f32> = [slope(i.to_f32() * step - place.ARROW_WIDTH / 2.0) * place.ARROW for i in 0..STEPS + 1]
+    for i in 0..STEPS {
+        let (a, b) = (i.to_f32() * step, (i + 1).to_f32() * step)
+        c.tri_solid(point(up, a, heights[i]), point(up, b, heights[i + 1]), ui.canvas.Pt.new(a, foot), ground, 0)
+        c.tri_solid(point(up, b, heights[i + 1]), ui.canvas.Pt.new(b, foot), ui.canvas.Pt.new(a, foot), ground, 0)
+    }
+    let pen = ui.canvas.StrokeStyle { width: 1.0, ink: rgb(colours.edge) }
+    // The edge goes along the inside, as the popover's does.
+    for i in 0..STEPS {
+        let (a, b) = (i.to_f32() * step, (i + 1).to_f32() * step)
+        c.line(point(up, a, heights[i] - 0.5), point(up, b, heights[i + 1] - 0.5), pen)
+    }
+}
