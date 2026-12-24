@@ -1,0 +1,583 @@
+/// The popover: what it shows, and what clicks, keys and time do to it. Its window covers the
+/// whole screen, so that a click anywhere else closes it, and stays ready while it is hidden.
+namespace view
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    Act(flow.Action)
+    Dismiss
+    /// Another look-up has sent orders.
+    Orders
+    /// Looks whether something has arrived from the internet. Each carries the turn it was set in.
+    Check(u64)
+    /// The popover has faded away.
+    Gone(u64)
+}
+
+pub bundle System = { sys.C, std.Unsafe, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+
+@derive(Copy, Eq, Show)
+enum Phase { Hidden, Shown, Leaving }
+
+const CHECK_MS: i64 = 40
+const LEAVE_MS: i64 = 110
+/// How long the compositor takes to show the screen without us.
+const CLEAR_MS: i64 = 40
+/// The part of the screen that is read, in points. An address goes on in the next line.
+const READ_WIDE: f32 = 1000.0
+const READ_TALL: f32 = 110.0
+const RADIUS: f32 = 19.0
+/// The bar with the tabs, and how far it is from the popover's edge.
+const BAR: f32 = 32.0
+const BAR_EDGE: f32 = 10.0
+/// Longer text isn't the name of an article.
+const LONGEST_NAME: u64 = 80
+
+@derive(Copy, Eq)
+enum Paging { Card, Settings }
+
+/// What is being shown. Between two words that is nothing.
+struct Shown {
+    target: target.Target = target.Target { text: "", place: .None }
+    /// Something to say instead of what the target means.
+    trouble: Option<(str, str)> = .None
+    now: dates.Now = dates.Now { today: std.time.Date { year: 1970, month: 1, day: 1 }, month_first: true }
+    tab: flow.Tab = .Main
+    paging: Paging = .Card
+    all_meanings: bool = false
+    all_synonyms: bool = false
+    highlight: Option<(ui.ImageId, line.Box)> = .None
+    portrait: Option<cards.Picture> = .None
+    cover: Option<cards.Picture> = .None
+}
+
+pub struct State {
+    pub config: config.Config
+    pub dictionary: dictionary.Dictionary
+    /// Where orders arrive, and what wakes us up for them.
+    pub orders: i32
+    pub wake: Option<ui.FdWake> = .None
+    /// The library's handle of the window.
+    pub host: u64 = 0
+    /// The screen the window is on, and its size.
+    pub output: u64 = 0
+    pub wide: f32 = 1280.0
+    pub tall: f32 = 800.0
+    /// What to do once there is a window.
+    pub pending: Vec<str> = []
+    /// Open the window again, on another screen.
+    pub reopen: bool = false
+    phase: Phase = .Hidden
+    turn: u64 = 0
+    dark: bool = false
+    shown: Shown = Shown {}
+    online: online.Online = online.Online {}
+    card: cards.Card = cards.Card { page: flow.Page.new(flow.Ruler { host: 0 }, cards.WIDTH) }
+    place: place.Place = place.middle(cards.WIDTH, 0.0, 0.0, 0.0)
+}
+
+fn log(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("look-up: $what") }
+
+fn why(p: wire.Problem) -> str {
+    match p {
+        .Io { code } => "The connection to the compositor failed (error $code)"
+        .Missing { what } => "This compositor lacks $what"
+        .Refused { why } => "The compositor refused: $why"
+    }
+}
+
+// ── Looking ─────────────────────────────────────────────────────────────────
+
+/// Whether windows are dark now. Asked while the screen is being read, as it takes a while.
+fn ask_dark(c: config.Config) -> Option<job.Job> needs { sys.C } {
+    if c.appearance != .Auto { return .None }
+    job.start(["gsettings", "get", "org.gnome.desktop.interface", "color-scheme"], [])
+}
+
+fn State.learn_dark(mut s: State, asked: Option<job.Job>) needs { sys.C, std.sys.Clock } {
+    s.dark = match s.config.appearance {
+        .Light => false
+        .Dark => true
+        .Auto => {
+            let j = asked ?? return
+            let answer = j.finish(500) ?? return
+            scan.index(std.text.from_utf8_lossy(answer.view_of()), "dark") is .Some(_)
+        }
+    }
+}
+
+fn today() -> dates.Now needs { std.sys.Clock, std.sys.Env } {
+    let t = std.sys.Clock.wall()
+    let now = std.time.local(t) ?? std.time.utc(t)
+    dates.Now { today: now.date, month_first: locale.month_first() }
+}
+
+/// What is on the screen where the pointer is.
+struct Seen {
+    spot: screen.Spot
+    picture: screen.Picture
+    /// The pointer is on the popover itself.
+    inside: bool
+}
+
+/// Takes a picture around the pointer. Nothing when the window has to move to another screen first.
+fn State.see(mut s: State) -> Option<Seen> needs { System, ui.WindowHost } fails { wire.Problem } {
+    let screens = screen.Screens.open()?
+    defer screens.close()
+    let spot = screens.pointer()?
+    if spot.output != s.output {
+        s.output = spot.output
+        return .None
+    }
+    s.wide = spot.wide
+    s.tall = spot.tall
+    let inside = s.phase == .Shown && s.place.holds(spot.x, spot.y)
+    if s.phase != .Hidden && !inside {
+        s.vanish()
+        std.sys.Clock.sleep(std.time.millis(CLEAR_MS))
+    }
+    .Some(Seen { spot, picture: screens.picture(spot, READ_WIDE, READ_TALL)?, inside })
+}
+
+/// Looks up what the pointer is on.
+fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    s.config = config.load()
+    let asked = ask_dark(s.config)
+    let seen = try { s.see()? } catch { p => {
+        log("can't see the screen. ${why(p)}")
+        s.learn_dark(asked)
+        s.tell("Can’t see the screen", "${why(p)}.", .None, mut cmds)
+        return
+    } }
+    let v = match move seen {
+        .Some(v) => move v
+        .None => {
+            if asked is .Some(j) { j.stop() }
+            s.pending.push("look")
+            s.reopen = true
+            cmds.quit()
+            return
+        }
+    }
+    s.online.scale = v.picture.scale
+    let read = ocr.read(v.picture, v.spot.x, v.spot.y, s.config.reads)
+    s.learn_dark(asked)
+    let here = line.Box { x: v.spot.x - 4.0, y: v.spot.y - 8.0, w: 8.0, h: 16.0 }
+    let words = match move read {
+        .Ok(words) => move words
+        .Err(problem) => {
+            let (title, text): (str, str) = match problem {
+                .Missing => ("Tesseract isn’t installed", "look-up reads the screen with it. Install the packages “tesseract” and “tesseract-langpack-eng”, or what they are called here.")
+                .Language(l) => ("Tesseract can’t read “$l”", "Install its data for that language, or change “reads” in ~/.config/look-up/config.toml.")
+                .Failed => ("Can’t read the screen", "Tesseract failed.")
+            }
+            log("$title: $text")
+            s.tell(title, text, .Some(here), mut cmds)
+            return
+        }
+    }
+    let l = line.find(words, v.spot.x, v.spot.y) ?? return
+    let now = today()
+    let selected: Option<str> = if v.inside { .None } else { selection.read() }
+    let t = target.on(l, line.around(words, l), selected, s.dictionary, now) ?? return
+    if v.inside {
+        // The popover moves on to the word, and stays where it is.
+        t.place = .None
+        s.show(move t, now, .Some(s.place), .None, mut cmds)
+        return
+    }
+    let mark: Option<highlight.Highlight> = if t.place is .Some(b) { highlight.draw(v.picture, b) } else { .None }
+    s.show(move t, now, .None, move mark, mut cmds)
+}
+
+/// Says what went wrong.
+fn State.tell(mut s: State, title: str, text: str, where: Option<line.Box>, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    s.start(Shown { target: target.Target { text: "", place: where }, trouble: .Some((title.clone(), text.clone())), now: today() })
+    s.compose()
+    s.appear(mut cmds)
+}
+
+/// Looks up a text that isn't on the screen.
+fn State.look_text(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    if text.trim().is_empty() { return }
+    s.config = config.load()
+    s.learn_dark(ask_dark(s.config))
+    let now = today()
+    s.show(target.given(text, s.dictionary, now), now, .None, .None, mut cmds)
+}
+
+/// Lets go of what was shown, for `next`.
+fn State.start(mut s: State, move next: Shown) needs { sys.C, ui.WindowHost } {
+    s.forget()
+    s.turn += 1
+    s.shown = move next
+}
+
+fn State.show(mut s: State, move t: target.Target, now: dates.Now, at: Option<place.Place>, move mark: Option<highlight.Highlight>, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    let marked: Option<(ui.ImageId, line.Box)> = .None
+    if mark is .Some(m) {
+        let id = ui.WindowHost.image(s.host, 0, m.pixels.view_of(), m.w, m.h).to_u32()
+        if id != 0 { marked = .Some((ui.ImageId { raw: id }, m.place)) }
+    }
+    s.start(Shown { target: move t, now, highlight: marked })
+    s.ask()
+    s.compose()
+    if at is .Some(p) { s.place = place.Place { at: line.Box { h: std.num.min(s.height(), p.at.h), ..p.at }, ..p } }
+    s.appear(mut cmds)
+    if s.online.is_busy() { cmds.after(std.time.millis(CHECK_MS), .Check(s.turn)) }
+}
+
+/// Asks the internet for more about what is shown, as far as the settings allow it.
+fn State.ask(mut s: State) needs { sys.C } {
+    let shown = s.shown
+    if shown.target.thing is .Some(t) {
+        if !s.config.previews { return }
+        match t.kind {
+            .Link { url } => s.online.ask_site(url)
+            .Address => s.online.ask_address(shown.target.text)
+            _ => {}
+        }
+        return
+    }
+    if !s.config.wikipedia { return }
+    let name = if shown.target.entries.is_empty() { shown.target.text.clone() } else { shown.target.entries[0].word.clone() }
+    if name.len() <= LONGEST_NAME { s.online.ask_article(name, s.config.wikipedia_language) }
+}
+
+// ── The page ────────────────────────────────────────────────────────────────
+
+fn State.has_tabs(s: State) -> bool {
+    s.shown.paging == .Card && s.online.article is .Some(_) && !s.shown.target.entries.is_empty()
+}
+
+fn State.height(s: State) -> f32 { s.card.page.y + (if s.has_tabs() { BAR + BAR_EDGE } else { 0.0 }) }
+
+/// Uploads a picture that has arrived, and says how large it is.
+fn State.upload(s: State, p: image.Image) -> Option<cards.Picture> needs { ui.WindowHost } {
+    let id = ui.WindowHost.image(s.host, 0, p.pixels.view_of(), p.w.to_u64(), p.h.to_u64()).to_u32()
+    if id == 0 { .None } else { .Some(cards.Picture { id, w: p.w.to_f32(), h: p.h.to_f32() }) }
+}
+
+/// Sets the page again from what is known, and finds the place for it.
+fn State.compose(mut s: State) needs { System, ui.WindowHost } {
+    let ruler = flow.Ruler { host: s.host }
+    let shown = s.shown
+    let t = shown.target
+    let main = shown.tab == .Main
+    s.card = if shown.paging == .Settings {
+        cards.settings(ruler, s.config)
+    } else if shown.trouble is .Some(trouble) {
+        cards.message(ruler, trouble.0, trouble.1, "")
+    } else if t.thing is .Some(thing) {
+        let preview = cards.Preview { picture: shown.cover }
+        if s.online.site is .Some(site) { preview = cards.Preview { title: site.title.clone(), text: site.text.clone(), picture: shown.cover } }
+        cards.thing(ruler, thing, t.text, t.around, shown.now, locale.halves(), preview)
+    } else if s.online.article is .Some(article) && (!main || t.entries.is_empty()) {
+        cards.wikipedia(ruler, article, shown.portrait)
+    } else if !t.entries.is_empty() {
+        cards.word(ruler, t.text, t.entries, cards.Shown {
+            all_meanings: shown.all_meanings, all_synonyms: shown.all_synonyms, british: s.config.british, thesaurus: s.config.thesaurus
+        })
+    } else if !s.dictionary.is_there() {
+        cards.message(ruler, "The dictionary is missing", "It belongs next to the program. The README says how to build it.", t.text)
+    } else {
+        let text = if s.online.asks_wikipedia() { "Asking Wikipedia…" } else { "No entries found." }
+        cards.message(ruler, "“${t.text}”", text, t.text)
+    }
+    let h = s.height()
+    s.place = if s.place_is_kept() {
+        // In the middle of the screen, or where another word was: only as tall as it needs.
+        place.Place { at: line.Box { h: std.num.min(h, std.num.min(place.TALLEST, s.tall - s.place.at.y - BAR_EDGE)), ..s.place.at }, ..s.place }
+    } else if t.place is .Some(word) {
+        place.beside(word, cards.WIDTH, h, s.wide, s.tall)
+    } else {
+        place.middle(cards.WIDTH, h, s.wide, s.tall)
+    }
+}
+
+/// Whether what is shown isn't next to a word of its own, and already has a place.
+fn State.place_is_kept(s: State) -> bool {
+    s.shown.target.place is .None && s.phase == .Shown
+}
+
+/// Takes in what has arrived.
+fn State.check(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    if s.online.check() {
+        if s.online.portrait is .Some(p) {
+            let id = s.upload(p)
+            s.online.portrait = .None
+            s.shown.portrait = id
+        }
+        if s.online.cover is .Some(p) {
+            let id = s.upload(p)
+            s.online.cover = .None
+            s.shown.cover = id
+        }
+        s.compose()
+    }
+    if s.online.is_busy() { cmds.after(std.time.millis(CHECK_MS), .Check(s.turn)) }
+}
+
+// ── Coming and going ────────────────────────────────────────────────────────
+
+fn State.appear(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
+    s.phase = .Shown
+    if ui.WindowHost.set_visible(s.host, 1) == 0 { cmds.quit() }
+}
+
+fn State.dismiss(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
+    if s.phase != .Shown { return }
+    s.online.stop()
+    s.phase = .Leaving
+    s.turn += 1
+    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
+}
+
+/// Takes the window off the screen.
+fn State.vanish(mut s: State) needs { sys.C, ui.WindowHost } {
+    let _ = ui.WindowHost.set_visible(s.host, 0)
+    s.phase = .Hidden
+    s.turn += 1
+    s.forget()
+}
+
+/// Lets go of what was shown, and of its pictures.
+fn State.forget(mut s: State) needs { sys.C, ui.WindowHost } {
+    s.online.stop()
+    s.online = online.Online { scale: s.online.scale }
+    let shown = std.mem.replace(mut s.shown, Shown {})
+    if shown.highlight is .Some(h) { let _ = ui.WindowHost.release_image(s.host, h.0.raw.to_u64()) }
+    if shown.portrait is .Some(p) { let _ = ui.WindowHost.release_image(s.host, p.id.to_u64()) }
+    if shown.cover is .Some(p) { let _ = ui.WindowHost.release_image(s.host, p.id.to_u64()) }
+}
+
+/// The window has gone, and its pictures with it.
+pub fn State.lose(mut s: State) needs { sys.C } {
+    s.online.stop()
+    s.online = online.Online {}
+    s.shown = Shown {}
+    s.phase = .Hidden
+    s.host = 0
+    s.reopen = false
+}
+
+/// Draws a page once without anyone seeing it. The first time takes much longer than the others,
+/// as the graphics driver and the letters have to be made ready.
+fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    if s.phase != .Hidden { return }
+    s.start(Shown { target: target.given("look", s.dictionary, today()), now: today() })
+    s.compose()
+    let _ = ui.WindowHost.set_visible(s.host, 1)
+    s.phase = .Leaving
+    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
+}
+
+fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    let buf: [u8; 4096] = [0; 4096]
+    let all = std.mem.replace(mut s.pending, [])
+    // The rest is for the next window, when this one has to go.
+    while !s.reopen {
+        let n = sys.recv_now(s.orders, mut buf) ?? break
+        // An empty one only wakes us up. Of several in a row the last counts.
+        if n > 0 && (all.is_empty() || buf[..n] != b"ready") { all.push(std.text.from_utf8_lossy(buf[..n])) }
+    }
+    if !all.is_empty() {
+        let order = all[all.len() - 1]
+        if order == "look" { s.look(mut cmds) }
+        else if order == "ready" { s.rehearse(mut cmds) }
+        else if order.starts_with("word ") { s.look_text(order[5..], mut cmds) }
+    }
+    if s.wake is .Some(wake) { let _ = wake.rearm() }
+}
+
+// ── Clicks ──────────────────────────────────────────────────────────────────
+
+fn State.act(mut s: State, action: flow.Action, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    if action is .Task(i) {
+        if i < s.card.tasks.len() { s.perform(s.card.tasks[i]) }
+        s.dismiss(mut cmds)
+        return
+    }
+    match action {
+        .More(.Dictionary) => s.shown.all_meanings = true
+        .More(.Thesaurus) => s.shown.all_synonyms = true
+        .Tab(tab) => s.shown.tab = tab
+        .Settings => s.shown.paging = .Settings
+        .Back => s.shown.paging = .Card
+        .Change(setting) => {
+            s.config.change(setting)
+            try { config.save(s.config)? } catch {
+                std.sys.IoError { path, kind } => log("can't save the settings: $path: $kind")
+                std.Malformed { .. } => log("can't save the settings: the file isn't text")
+            }
+            if setting == .Appearance { s.learn_dark(ask_dark(s.config)) }
+        }
+        .Task(_) => {}
+    }
+    s.compose()
+}
+
+fn State.perform(s: State, t: cards.Task) needs { System, ui.WindowHost } {
+    match t {
+        .Open { url } => open(url)
+        .Copy { text } => {
+            if ui.WindowHost.clipboard_write(s.host, text) == 0 { log("can't copy") }
+        }
+        .Event { moment, title } => {
+            let path = "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp"}/look-up-event.ics"
+            let text = calendar.event(moment, title, std.sys.Clock.wall())
+            try { std.sys.Fs.write_atomic(path, text)?; open(path) } catch { std.sys.IoError { path: at, kind } => log("can't write the event: $at: $kind") }
+        }
+    }
+}
+
+fn open(what: str) needs { sys.C, std.sys.Stdio } {
+    try { sys.launch(["xdg-open", what.clone()])? } catch { std.os.Errno { code } => log("can't open $what (error $code)") }
+}
+
+pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    match msg {
+        .Orders => s.obey(mut cmds)
+        .Dismiss => s.dismiss(mut cmds)
+        .Gone(turn) => if turn == s.turn { s.vanish() }
+        .Check(turn) => if turn == s.turn && s.phase == .Shown { s.check(mut cmds) }
+        .Act(action) => if s.phase == .Shown {
+            if action is .Tab(_) && !s.has_tabs() { return }
+            s.act(action, mut cmds)
+        }
+    }
+}
+
+// ── Drawing ─────────────────────────────────────────────────────────────────
+
+/// Puts something at a place in the stack it is drawn in.
+fn at(mut v: ui.View<Msg>, key: str, x: f32, y: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v => body(mut v) }
+}
+
+fn drawing(mut v: ui.View<Msg>, path: str, size: f32, ink: ui.Color) {
+    v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => icons.draw(mut c, path, size, ink) }
+}
+
+fn arrow(mut v: ui.View<Msg>, up: bool, colours: paper.Colours) {
+    v.canvas_static(if up { "up" } else { "down" }, ui.Size { w: place.ARROW_WIDTH, h: place.ARROW + paper.OVERLAP }) { mut c =>
+        paper.arrow(mut c, up, colours)
+    }
+}
+
+fn page(mut v: ui.View<Msg>, s: State) {
+    let p = s.card.page
+    let c = paper.colours(s.dark)
+    // The space below is under the tabs.
+    v.stack("page", ui.Box { w: .Fixed(p.width), h: .Fixed(s.height()) }) { mut v =>
+        for r in p.rules { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, 1.0), fill: paper.rgb(c.rule) }) }
+        for b in p.patches { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(b.at.x, b.at.y, b.at.w, b.at.h), fill: paper.rgb(b.rgb), radius: b.radius }) }
+        for r in p.runs {
+            let _ = v.paint_text(r.text, ui.PaintText { at: ui.Rect.new(r.x, r.y, r.w + 4.0, r.h), color: c.ink(r.ink), font: ui.Font.sized(r.size, r.face) })
+        }
+        for i in 0..p.images.len() {
+            let m = p.images[i]
+            at(mut v, "image$i", m.at.x, m.at.y) { mut v =>
+                v.image_styled("image", ui.Size { w: m.at.w, h: m.at.h }, ui.ImageId { raw: m.image }, v.style(ui.Style { radius: m.radius }))
+            }
+        }
+        for i in 0..p.hits.len() {
+            let h = p.hits[i]
+            at(mut v, "hit$i", h.at.x, h.at.y) { mut v =>
+                let look = if h.row { ui.Style { hover_bg: .Some(ui.Color.with_alpha(paper.rgb(c.dim), 0.13)), pressed_bg: .Some(ui.Color.with_alpha(paper.rgb(c.dim), 0.22)), bg: .Some(ui.Color.clear()), radius: 7.0 } } else { ui.Style {} }
+                v.rect("hit", ui.Box { style: v.style(look), w: .Fixed(h.at.w), h: .Fixed(h.at.h) })
+                v.on_click(.Act(h.action))
+            }
+        }
+        for i in 0..p.icons.len() {
+            let icon = p.icons[i]
+            at(mut v, "icon$i", icon.at.x, icon.at.y) { mut v =>
+                drawing(mut v, icon.path, icon.at.w, c.ink(icon.ink))
+            }
+        }
+    }
+}
+
+fn tab(mut v: ui.View<Msg>, s: State, key: str, name: str, which: flow.Tab) {
+    let c = paper.colours(s.dark)
+    let on = s.shown.tab == which
+    let style = v.style(ui.Style {
+        bg: .Some(paper.rgb(if on { c.tab_on } else { c.tab })), hover_bg: .Some(paper.rgb(c.tab_on)), pressed_bg: .Some(paper.rgb(c.tab_on)), radius: 5.0
+    })
+    v.col(key, ui.Box { style, w: .Fixed(72.0), h: .Fixed(19.0), align: .Center, justify: .Center }) { mut v =>
+        v.text("name", name, v.style(ui.Style { font: ui.Font.aligned(11.0, flow.SANS, .Center), color: .Some(paper.rgb(if on { c.title } else { c.dim })), text_trim: .Cap }))
+    }
+    v.on_click(.Act(.Tab(which)))
+}
+
+fn tabs(mut v: ui.View<Msg>, s: State, w: f32) {
+    let bar = v.style(ui.Style { bg: .Some(paper.rgb(paper.colours(s.dark).bar)), radius: BAR / 2.0, shadow_blur: 10.0, shadow_dy: 1.0, shadow_alpha: 0.12 })
+    v.row("tabs", ui.Box { style: bar, w: .Fixed(w), h: .Fixed(BAR), align: .Center }) { mut v =>
+        v.space()
+        tab(mut v, s, "dictionary", "Dictionary", .Main)
+        v.space()
+        tab(mut v, s, "wikipedia", "Wikipedia", .Wikipedia)
+        v.space()
+    }
+}
+
+/// The popover without its arrow.
+fn frame(mut v: ui.View<Msg>, s: State) {
+    let c = paper.colours(s.dark)
+    let b = s.place.at
+    let body = v.style(ui.Style {
+        bg: .Some(paper.rgb(c.ground)), border: .Some(paper.rgb(c.edge)), border_w: 1.0, radius: RADIUS
+        shadow_blur: 26.0, shadow_dy: 8.0, shadow_alpha: if s.dark { 0.5 } else { 0.28 }
+        clip_children: true
+    })
+    v.stack("frame", ui.Box { style: body, w: .Fixed(b.w), h: .Fixed(b.h) }) { mut v =>
+        // Another page starts at its top.
+        let which = "${s.turn} ${s.shown.tab == .Main} ${s.shown.paging == .Card}"
+        v.scroll("scroll $which", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h) }) { mut v => page(mut v, s) }
+        if s.has_tabs() {
+            at(mut v, "bar", BAR_EDGE, b.h - BAR - BAR_EDGE) { mut v => tabs(mut v, s, b.w - 2.0 * BAR_EDGE) }
+        }
+    }
+}
+
+fn popover(mut v: ui.View<Msg>, s: State) {
+    let c = paper.colours(s.dark)
+    let b = s.place.at
+    at(mut v, "body", b.x, b.y) { mut v => frame(mut v, s) }
+    if s.place.side == .Nowhere { return }
+    let up = s.place.side == .Top
+    let y = if up { b.y - place.ARROW } else { b.bottom() - paper.OVERLAP }
+    at(mut v, "arrow", b.x + s.place.tip - place.ARROW_WIDTH / 2.0, y) { mut v =>
+        arrow(mut v, up, c)
+    }
+}
+
+pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.key(.Hotkey { id: s.orders.to_u32() }, ui.Mods {}, .Orders)
+    v.key(.Escape, ui.Mods {}, .Dismiss)
+    v.key(.Left, ui.Mods {}, .Act(.Tab(.Main)))
+    v.key(.Right, ui.Mods {}, .Act(.Tab(.Wikipedia)))
+    let (opacity, seconds): (f32, f32) = match s.phase {
+        .Hidden => (0.0, 0.0)
+        // Not quite nothing, which wouldn't be drawn at all.
+        .Leaving => (0.002, 0.1)
+        .Shown => (1.0, 0.12)
+    }
+    let whole = v.style(ui.Style { opacity, transition: if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) } })
+    v.stack("screen", ui.Box { style: whole, w: .Fill, h: .Fill }) { mut v =>
+        if s.phase == .Hidden { return }
+        if s.shown.highlight is .Some(h) {
+            at(mut v, "highlight", h.1.x, h.1.y) { mut v =>
+                v.image_styled("word", ui.Size { w: h.1.w, h: h.1.h }, h.0, v.style(ui.Style { radius: 3.0, shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.35 }))
+            }
+        }
+        popover(mut v, s)
+    }
+    let where = s.place
+    v.on_input { move e =>
+        match e.kind {
+            .Down { .. } | .Wheel { .. } => if where.holds(e.x, e.y) { .Pass } else { .Send(.Dismiss) }
+            _ => .Pass
+        }
+    }
+}

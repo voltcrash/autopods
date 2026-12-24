@@ -1,9 +1,113 @@
 /// look-up: what the word under the pointer means, as on macOS.
 namespace lookup
 
+const HELP: str = """
+    look-up - look up what the pointer is on, as on macOS
+
+      look-up              show what the word, link, date or address under the pointer is
+      look-up word TEXT    look up TEXT
+      look-up ready        start without showing anything, to be there at once later
+      look-up quit         end look-up. It keeps running while it is hidden
+
+    Settings are in ~/.config/look-up/config.toml.
+
+    """
+
+/// Posted when an order has arrived. The library hands it to `view` as a key.
+const EV_HOTKEY: u32 = 11
+/// How often it looks for a screen, while there is none.
+const SCREEN_MS: i32 = 5000
+
+/// The name of the font that the system uses for text of this kind, for the interface library.
+fn font_called(pattern: str) -> str needs { sys.C, std.sys.Clock } {
+    let j = job.start(["fc-match", "-f", "%{postscriptname}", pattern.clone()], []) ?? return ""
+    let name = j.finish(3000) ?? return ""
+    std.text.from_utf8_lossy(name.view_of()).trim().clone()
+}
+
+/// Opens the window, still hidden, over the whole screen that the pointer was last on.
+fn open(mut s: view.State, serifs: [str; 3]) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
+    let place = ui.WaylandOptions {
+        layer: .Some(.Overlay), top: .Some(0), right: .Some(0), bottom: .Some(0), left: .Some(0)
+        exclusive_zone: -1, keyboard: .Exclusive, output: .Some(s.output.to_u32())
+    }
+    let window = ui.Window.open_layer(s.wide, s.tall, "look-up", .Light, .FloatingPanel { start_hidden: true }, place)
+    if !window.is_open() || !window.uses_layer_shell() {
+        window.close()
+        return .None
+    }
+    // Without them the library takes its usual font.
+    let _ = window.font(flow.SERIF, serifs[0], 0)
+    let _ = window.font(flow.SERIF_BOLD, serifs[1], 3)
+    let _ = window.font(flow.SERIF_ITALIC, serifs[2], 0)
+    s.host = window.host_handle()
+    .Some(window)
+}
+
+/// Why there is no window. The library doesn't say what went wrong.
+fn no_window() -> Option<str> needs { sys.C, std.sys.Env } {
+    let w = wire.Wire.open() ?? return .Some("can't reach a Wayland compositor")
+    defer w.close()
+    for g in w.globals { if g.interface == "zwlr_layer_shell_v1" { return .None } }
+    .Some("this compositor can't show a window over all others (it has no layer-shell)")
+}
+
+fn fail_with(what: str) -> u8 needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln("look-up: $what")
+    1
+}
+
 pub fn main() -> u8 {
-    provide { std.sys.SystemStdio } {
-        std.sys.Stdio.eprintln("look-up")
-        0
+    provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.Unsafe, sys.C, ui.WindowHost, ui.WaylandHost } {
+        let args = std.os.args()
+        let order = if args.is_empty() { "look" }
+            else if args.len() == 1 && (args[0] == "ready" || args[0] == "quit") { args[0].clone() }
+            else if args.len() >= 2 && args[0] == "word" { "word ${std.text.join([args[i].clone() for i in 1..args.len()], " ")}" }
+            else {
+                std.sys.Stdio.eprintln(HELP.trim_end())
+                return if args[0] == "help" || args[0] == "--help" || args[0] == "-h" { 0 } else { 2 }
+            }
+        if order.len() > instance.LONGEST { return fail_with("that text is too long") }
+        let orders = try {
+            if order == "quit" {
+                instance.end()?
+                return 0
+            }
+            loop {
+                if instance.order(order)? { return 0 }
+                // Another one may have started in the meantime.
+                if instance.claim()? { break }
+            }
+            instance.orders()?
+        } catch { std.os.Errno { code } => return fail_with("can't take or give orders (error $code)") }
+        let serifs: [str; 3] = [font_called("serif"), font_called("serif:bold"), font_called("serif:italic")]
+        let state = view.State { config: config.load(), dictionary: dictionary.Dictionary.find(), orders, pending: [order] }
+        loop {
+            let window = match open(mut state, serifs) {
+                .Some(w) => move w
+                .None => {
+                    if no_window() is .Some(why) { return fail_with(why) }
+                    // The screen is off, or the one it was on has gone.
+                    if state.output == 0 { sys.wait(orders, std.os.POLLIN, SCREEN_MS) ?? () }
+                    state.output = 0
+                    continue
+                }
+            }
+            let scene = ui.Scene.new<view.Msg>(state.wide, state.tall)
+            state.wake = window.watch_fd(orders, EV_HOTKEY)
+            // Takes up what is pending. When this fails there are too many orders already.
+            let _ = instance.nudge() ?? ()
+            window.run_with(mut scene, mut state, 16, view.draw) { mut s, move msg, move cmds =>
+                s.update(msg, mut cmds)
+                move cmds
+            }
+            if state.wake is .Some(wake) {
+                let old = wake
+                old.close()
+            }
+            state.wake = .None
+            window.close()
+            state.lose()
+        }
     }
 }
