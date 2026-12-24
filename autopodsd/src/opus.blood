@@ -1,0 +1,983 @@
+/// Decodes the sound of the AirPods' dictation microphone: Opus (RFC 6716), but only the one kind of
+/// packet that they send, which holds 20 ms of mono sound up to 8 kHz in its CELT layer.
+///
+/// After the decoder of Superwhisper Pods (https://github.com/superultrainc/pods, crates/opus),
+/// Copyright (c) 2026 SuperUltra, Inc., MIT License, and the reference decoder in RFC 6716, Copyright
+/// (c) Xiph.Org Foundation and others, BSD License: see autopods/NOTICE.md.
+namespace opus
+
+/// Samples per frame, at 48 kHz.
+pub const FRAME: u64 = 960
+/// What every packet starts with.
+const KIND: u8 = 0xb8
+const MAX_PACKET: u64 = 1275
+
+/// A sudden sound is coded as this many short blocks.
+const BLOCKS: u64 = 8
+const BLOCK: u64 = 120
+/// The values of a frame's spectrum that can be other than zero.
+const HEARD: u64 = 320
+/// The widest band.
+const WIDEST: u64 = 48
+
+/// Bits are shared out in eighths.
+const BIT: i32 = 8
+const MAX_FINE: i32 = 8
+/// The most pulses a band's shape can be made of at once, and how many different counts there are.
+const MAX_PULSES: u64 = 128
+const COUNTS: u64 = 41
+
+/// The lowest loudness, as a power of 2.
+const QUIET: f64 = -28.0
+const HALF_ROOT: f64 = 0.7071067811865476
+/// How far back the pitch filter reaches.
+const PAST: u64 = 1024
+const DEEMPHASIS: f64 = 0.850006103515625
+
+// ── Reading ──────────────────────────────────────────────────────────────────
+
+/// Reads a frame: numbers of any likelihood from its start, plain bits from its end. Past the end
+/// everything is zero.
+struct Range {
+    data: Vec<u8>,
+    at: u64,
+    rest: u32,
+    value: u32,
+    range: u32,
+    /// The bits read, more or less: see `tell`.
+    bits: i32,
+    from_end: u64,
+    window: u32,
+    held: u32,
+}
+
+fn Range.new(data: [u8]) -> Range {
+    let first: u32 = if data.is_empty() { 0 } else { data[0].to_u32() }
+    let r = Range {
+        data: data.to_vec(), at: 1, rest: first, value: 127 - (first >> 1), range: 128, bits: 9, from_end: 0, window: 0,
+        held: 0,
+    }
+    r.refill()
+    r
+}
+
+fn Range.refill(mut r: Range) {
+    while r.range <= 1 << 23 {
+        r.range <<= 8
+        let last = r.rest
+        r.rest = if r.at < r.data.len() { r.data[r.at].to_u32() } else { 0 }
+        r.at += 1
+        let next = 255 - (((last & 1) << 7) | (r.rest >> 1))
+        r.value = ((r.value & 0x7f_ffff) << 8) + next
+        r.bits += 8
+    }
+}
+
+/// Where in `0..total` the next number is, for `narrow`.
+fn Range.find(r: Range, total: u32) -> u32 { total - std.num.min(r.value / (r.range / total) + 1, total) }
+
+/// Goes on after a number that takes up `from..to` of `total`.
+fn Range.narrow(mut r: Range, from: u32, to: u32, total: u32) {
+    let step = r.range / total
+    r.value -= step * (total - to)
+    r.range = if from > 0 { step * (to - from) } else { r.range - step * (total - to) }
+    r.refill()
+}
+
+/// A flag that is set once in 2^`rarity` times.
+fn Range.flag(mut r: Range, rarity: u32) -> bool {
+    let part = r.range >> rarity
+    let set = r.value < part
+    if set { r.range = part } else {
+        r.value -= part
+        r.range -= part
+    }
+    r.refill()
+    set
+}
+
+/// One of a few choices, by a table of what is left of 2^`bits` after each.
+fn Range.choose(mut r: Range, left: [u32], bits: u32) -> u64 {
+    let part = r.range >> bits
+    let above = r.range
+    let i: u64 = 0
+    while r.value < part * left[i] {
+        above = part * left[i]
+        i += 1
+    }
+    r.value -= part * left[i]
+    r.range = above - part * left[i]
+    r.refill()
+    i
+}
+
+fn Range.plain(mut r: Range, count: u32) -> u32 {
+    while r.held < count {
+        r.from_end += 1
+        if r.from_end <= r.data.len() { r.window |= r.data[r.data.len() - r.from_end].to_u32() << r.held }
+        r.held += 8
+    }
+    let out = r.window & ((1u32 << count) - 1)
+    r.window >>= count
+    r.held -= count
+    r.bits += count.to_i32()
+    out
+}
+
+/// A number below `total`, all equally likely.
+fn Range.number(mut r: Range, total: u32) -> u32 {
+    let low = std.num.max(length(total - 1), 8) - 8
+    let top = ((total - 1) >> low) + 1
+    let n = r.find(top)
+    r.narrow(n, n + 1, top)
+    std.num.min((n << low) | r.plain(low), total - 1)
+}
+
+/// The bits read so far, rounded up.
+fn Range.tell(r: Range) -> i32 { r.bits - length(r.range).to_i32() }
+
+/// The same in eighths.
+fn Range.tell_fine(r: Range) -> i32 { r.bits * BIT - log2(r.range, false) }
+
+/// How many bits a number takes.
+fn length(n: u32) -> u32 {
+    let out: u32 = 0
+    while n >> out != 0 {
+        out += 1
+        if out == 32 { break }
+    }
+    out
+}
+
+/// The logarithm of a number in eighths, plus 1 for `range`, rounded down or up.
+fn log2(n: u32, up: bool) -> i32 {
+    let len = length(n)
+    let r = if len > 16 { n >> (len - 16) } else { n << (16 - len) }
+    let out = len.to_i32()
+    for _ in 0..3 {
+        r = (r * r) >> 15
+        out = out * 2 + (r >> 16).to_i32()
+        r >>= r >> 16
+    }
+    if up && n & (n - 1) != 0 { out + 1 } else { out }
+}
+
+/// How far a band's loudness is from the prediction. The further, the less likely.
+fn Range.surprise(mut r: Range, likely: u32, decay: u32) -> i32 {
+    let at = r.find(32768)
+    let from: u32 = 0
+    let width = likely
+    let out: i32 = 0
+    if at >= width {
+        out = 1
+        from = width
+        width = (((32768 - 32 - width) * (16384 - decay)) >> 15) + 1
+        while width > 1 && at >= from + 2 * width {
+            from += 2 * width
+            width = (((2 * width - 2) * decay) >> 15) + 1
+            out += 1
+        }
+        if width == 1 {
+            let more = (at - from) / 2
+            out += more.to_i32()
+            from += 2 * more
+        }
+        if at < from + width { out = -out } else { from += width }
+    }
+    r.narrow(from, std.num.min(from + width, 32768), 32768)
+    out
+}
+
+// ── Pulses ───────────────────────────────────────────────────────────────────
+
+/// What a band of some width can be coded with.
+struct Pulses {
+    /// In how many ways up to `MAX_PULSES` pulses fit into so many values, or 0 if that is 2^32 or
+    /// more. A row per number of values.
+    ways: Vec<u32>,
+    /// What each pulse count costs, for each width: `COUNTS` per row. The costs end with 0.
+    costs: Vec<i32>,
+}
+
+/// The pulse count at a place in the table of costs.
+fn pulse_count(i: u64) -> u64 { if i < 8 { i } else { (8 + i % 8) << (i / 8 - 1).to_u8() } }
+
+fn Pulses.new() -> Pulses {
+    let ways: Vec<u32> = []
+    for n in 0..=WIDEST {
+        for k in 0..=MAX_PULSES {
+            let sum: u64 = if k == 0 { 1 } else { 0 }
+            if n > 0 && k > 0 {
+                let row = (n - 1) * (MAX_PULSES + 1)
+                let parts = [ways[row + k], ways[row + k - 1], ways[row + MAX_PULSES + k]]
+                for part in parts { sum += part.to_u64() }
+                if (n > 1 && parts[0] == 0) || parts[2] == 0 || (n > 1 && parts[1] == 0) || sum >> 32 != 0 { sum = 0 }
+            }
+            ways.push(sum.to_u32())
+        }
+    }
+    let p = Pulses { ways, costs: [] }
+    for n in 0..=WIDEST {
+        let over = false
+        for i in 0..COUNTS {
+            let ways = if n > 1 && i > 0 { p.ways[n * (MAX_PULSES + 1) + pulse_count(i)] } else { 0 }
+            let cost = if ways > 0 { log2(ways, true) - 8 } else { 0 }
+            over = over || (i > 0 && (cost == 0 || cost > 256))
+            p.costs.push(if over { 0 } else { cost })
+        }
+    }
+    p
+}
+
+/// The most that pulses in `n` values can cost.
+fn Pulses.dearest(p: Pulses, n: u64) -> i32 {
+    let most: i32 = 0
+    for i in 0..COUNTS { most = std.num.max(most, p.costs[n * COUNTS + i]) }
+    most
+}
+
+/// The place in the table of costs that comes closest to `budget`.
+fn Pulses.afford(p: Pulses, n: u64, budget: i32) -> u64 {
+    let row = p.costs[n * COUNTS..(n + 1) * COUNTS]
+    let i: u64 = 0
+    while i + 1 < COUNTS && row[i + 1] > 0 && row[i] < budget { i += 1 }
+    if i > 0 && budget - row[i - 1] <= row[i] - budget { i - 1 } else { i }
+}
+
+/// Reads where `count` pulses are, as a shape whose squares add up to `gain` squared. Returns which
+/// of `blocks` got any.
+fn Pulses.read(p: Pulses, mut r: Range, mut x: [f64], count: u64, blocks: u64, gain: f64) -> u32 {
+    let width = MAX_PULSES + 1
+    let index = r.number(p.ways[x.len() * width + count])
+    let left = count
+    let energy = 0.0
+    let filled: u32 = 0
+    for i in 0..x.len() {
+        // First come the shapes that have no pulse here or positive ones, then those with negative ones.
+        let after = p.ways[(x.len() - i - 1) * width..(x.len() - i) * width]
+        let here = p.ways[(x.len() - i) * width + left]
+        let from = ((here.to_u64() + after[left].to_u64()) / 2).to_u32()
+        let negative = index >= from
+        if negative { index -= from }
+        from -= after[left]
+        let before = left
+        while from > index {
+            left -= 1
+            from -= after[left]
+        }
+        index -= from
+        let n = (before - left).to_f64()
+        x[i] = if negative { -n } else { n }
+        energy += n * n
+        if left < before { filled |= 1u32 << (i / (x.len() / blocks)).to_u32() }
+    }
+    for y in mut x { y *= gain / std.f64.sqrt(energy) }
+    filled
+}
+
+/// Spreads pulses out over each block, so that few of them don't sound like whistling.
+fn spread_out(mut x: [f64], blocks: u64, count: u64, spread: u64) {
+    if spread == 0 || 2 * count >= x.len() { return }
+    let factor: [f64; 4] = [0.0, 15.0, 10.0, 5.0]
+    let part = x.len().to_f64() / (x.len().to_f64() + factor[spread] * count.to_f64())
+    let (s, c) = std.f64.sin_cos(std.f64.PI / 4.0 * part * part)
+    let n = x.len() / blocks
+    let far: u64 = 0
+    if x.len() >= 8 * blocks {
+        far = 1
+        while (far * far + far) * blocks + blocks / 4 < x.len() { far += 1 }
+    }
+    for block in 0..blocks {
+        if far > 0 { rotate(mut x[block * n..(block + 1) * n], far, s, c) }
+        rotate(mut x[block * n..(block + 1) * n], 1, c, s)
+    }
+}
+
+fn rotate(mut x: [f64], stride: u64, c: f64, s: f64) {
+    if x.len() <= stride { return }
+    let pairs = x.len() - stride
+    for step in 0..pairs + pairs - std.num.min(pairs, stride) {
+        // Up, then back down.
+        let i = if step < pairs { step } else { pairs + pairs - stride - 1 - step }
+        let a = x[i]
+        let b = x[i + stride]
+        x[i] = c * a - s * b
+        x[i + stride] = c * b + s * a
+    }
+}
+
+/// Gives `x` this gain, whatever it had before.
+fn level(mut x: [f64], gain: f64) {
+    let energy = 1.0e-27
+    for y in x { energy += y * y }
+    for y in mut x { y *= gain / std.f64.sqrt(energy) }
+}
+
+fn dice(mut seed: u32) -> u32 {
+    seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223)
+    seed
+}
+
+// ── Splitting a band ─────────────────────────────────────────────────────────
+
+fn mul15(a: i32, b: i32) -> i32 { (a * b + 16384) >> 15 }
+
+/// The cosine of an angle up to 16384, a quarter turn, in 1/32768. It has to round as the encoder's.
+fn cosine(angle: i32) -> i32 {
+    let x = (angle * angle + 4096) >> 13
+    32768 - x + mul15(x, -7651 + mul15(x, 8277 + mul15(-626, x)))
+}
+
+/// The logarithm of a / b, in 1/2048.
+fn log2_ratio(a: i32, b: i32) -> i32 {
+    let len_a = length(a.to_u32()).to_i32()
+    let len_b = length(b.to_u32()).to_i32()
+    let x = a << (15 - len_a)
+    let y = b << (15 - len_b)
+    (len_a - len_b) * 2048 + mul15(x, mul15(x, -2597) + 7932) - mul15(y, mul15(y, -2597) + 7932)
+}
+
+/// How the loudness of a band divides between its halves: an angle up to 16384. `n` is the size of a
+/// half, and `size` the logarithm of the band's.
+fn read_angle(mut r: Range, n: u64, budget: i32, size: i32, short: bool) -> i32 {
+    let values = 2 * n.to_i32() - 1
+    let steps = std.num.min((budget + values * (size / 2 - 4)) / values, std.num.min(budget - size - 4 * BIT, 8 * BIT))
+    if steps < BIT / 2 { return 0 }
+    let count = ((POWERS[(steps % 8).to_u64()] >> (14 - steps / 8).to_u32()) + 1) / 2 * 2
+    let angle: u32 = 0
+    if short { angle = r.number(count + 1) } else {
+        // The middle is likelier than the ends.
+        let half = count / 2
+        let total = (half + 1) * (half + 1)
+        let at = r.find(total)
+        let from: u32 = 0
+        let width: u32 = 1
+        while at >= from + width {
+            from += width
+            angle += 1
+            width = if angle <= half { angle + 1 } else { count + 1 - angle }
+        }
+        r.narrow(from, from + width, total)
+    }
+    (angle * 16384 / count).to_i32()
+}
+
+// ── A band's shape ───────────────────────────────────────────────────────────
+
+/// What stays the same within a band.
+struct Band {
+    /// The logarithm of its width in a short block.
+    size: i32,
+    spread: u64,
+    /// How many bits are left in the frame.
+    left: i32,
+    seed: u32,
+}
+
+/// Reads the shape of a band, or of a part of one. `split` counts down from 3 as it gets halved.
+/// `lower` is the shape of the lower band that it is filled from when it has no pulses, if there is
+/// one, and `fill` says which of the blocks have anything in there. Returns the same for this one.
+fn Band.part(
+    mut b: Band, p: Pulses, mut r: Range, mut x: [f64], lower: Option<[f64]>, budget: i32, blocks: u64, split: i32,
+    gain: f64, fill: u32,
+) -> u32 {
+    if split >= 0 && x.len() > 2 && budget >= p.dearest(x.len()) + 12 {
+        return b.halves(p, mut r, mut x, lower, budget, blocks, split - 1, gain, fill)
+    }
+    let row = x.len() * COUNTS
+    let i = p.afford(x.len(), budget)
+    while i > 0 && p.costs[row + i] > b.left { i -= 1 }
+    b.left -= p.costs[row + i]
+    if i > 0 {
+        let filled = p.read(mut r, mut x, pulse_count(i), blocks, gain)
+        spread_out(mut x, blocks, pulse_count(i), b.spread)
+        return filled
+    }
+    let all = (1u32 << blocks.to_u32()) - 1
+    if fill & all == 0 {
+        for y in mut x { y = 0.0 }
+        return 0
+    }
+    if lower is .Some(from) {
+        for j in 0..x.len() { x[j] = from[j] + (if dice(mut b.seed) & 0x8000 != 0 { 1.0 } else { -1.0 }) / 256.0 }
+    } else {
+        for y in mut x { y = (dice(mut b.seed).to_i32() >> 20).to_f64() }
+    }
+    level(mut x, gain)
+    if lower is .Some(_) { fill & all } else { all }
+}
+
+/// Reads the two halves of a band on their own, the one with more bits first.
+fn Band.halves(
+    mut b: Band, p: Pulses, mut r: Range, mut x: [f64], lower: Option<[f64]>, budget: i32, blocks: u64, split: i32,
+    gain: f64, fill: u32,
+) -> u32 {
+    let n = x.len() / 2
+    let fill = if blocks == 1 { (fill & 1) * 3 } else { fill }
+    let each = (blocks + 1) / 2
+    let before = r.tell_fine()
+    let angle = read_angle(mut r, n, budget, b.size + split * BIT, blocks > 1)
+    let used = r.tell_fine() - before
+    b.left -= used
+    let budget = budget - used
+
+    let gains: (i32, i32) = (32767, 0)
+    let shift: i32 = -16384
+    if angle == 16384 {
+        gains = (0, 32767)
+        shift = 16384
+    } else if angle > 0 {
+        gains = (cosine(angle), cosine(16384 - angle))
+        shift = mul15((n.to_i32() - 1) * 128, log2_ratio(gains.1, gains.0))
+        // Short blocks hide less of what comes after a sudden sound.
+        if blocks > 1 && angle > 8192 { shift -= shift >> (4 - split) }
+        if blocks > 1 && angle <= 8192 { shift = std.num.min(0, shift + ((n.to_i32() * BIT) >> (5 - split))) }
+    }
+    let first = std.num.max(0, std.num.min(budget, (budget - shift) / 2))
+    let second = budget - first
+    // An empty half stays empty.
+    let one = (1u32 << each.to_u32()) - 1
+    let fills = (if angle == 16384 { 0 } else { fill & one }, if angle == 0 { 0 } else { fill >> each.to_u32() })
+    let gains = (gain * gains.0.to_f64() / 32768.0, gain * gains.1.to_f64() / 32768.0)
+    let lowers: (Option<[f64]>, Option<[f64]>) = (.None, .None)
+    if lower is .Some(from) { lowers = (.Some(from[..n]), .Some(from[n..])) }
+
+    let up = (blocks / 2).to_u32()
+    let left = b.left
+    if first >= second {
+        let filled = b.part(p, mut r, mut x[..n], lowers.0, first, each, split, gains.0, fills.0)
+        // What the first one didn't need goes to the other.
+        let spare = first - (left - b.left) - 3 * BIT
+        if spare > 0 && angle != 0 { second += spare }
+        filled | b.part(p, mut r, mut x[n..], lowers.1, second, each, split, gains.1, fills.1) << up
+    } else {
+        let filled = b.part(p, mut r, mut x[n..], lowers.1, second, each, split, gains.1, fills.1) << up
+        let spare = second - (left - b.left) - 3 * BIT
+        if spare > 0 && angle != 16384 { first += spare }
+        filled | b.part(p, mut r, mut x[..n], lowers.0, first, each, split, gains.0, fills.0)
+    }
+}
+
+/// Trades time for pitch, or back: sums and differences of neighbours.
+fn mix(mut x: [f64], stride: u64) {
+    for i in 0..x.len() {
+        if i / stride % 2 == 0 && i + stride < x.len() {
+            let a = x[i] * HALF_ROOT
+            let b = x[i + stride] * HALF_ROOT
+            x[i] = a + b
+            x[i + stride] = a - b
+        }
+    }
+}
+
+/// Puts the values of each block next to each other, or back in turns. Blocks that came from
+/// splitting a long one are ordered by pitch.
+fn sort(mut x: [f64], blocks: u64, by_pitch: bool, back: bool) {
+    let old: [f64; 48] = [0.0; 48]
+    for i in 0..x.len() { old[i] = x[i] }
+    let n = x.len() / blocks
+    for block in 0..blocks {
+        let place = if by_pitch { ORDERS[blocks - 2 + block] } else { block }
+        for i in 0..n {
+            if back { x[i * blocks + block] = old[place * n + i] } else { x[place * n + i] = old[i * blocks + block] }
+        }
+    }
+}
+
+/// Reads the shape of a whole band, whose precision in time is traded by `trade`.
+fn Band.read(
+    mut b: Band, p: Pulses, mut r: Range, mut x: [f64], lower: Option<[f64]>, budget: i32, short: bool, trade: i32,
+    fill: u32,
+) -> u32 {
+    let start: u64 = if short { BLOCKS } else { 1 }
+    let merges = std.num.max(trade, 0).to_u32()
+    let from: [f64; 48] = [0.0; 48]
+    let fill = fill
+    let n = x.len()
+    if lower is .Some(l) { for i in 0..n { from[i] = l[i] } }
+    for i in 0..merges {
+        mix(mut from[..n], 1 << i.to_u64())
+        let halved: u32 = 0
+        for j in 0u32..16 { if fill >> j & 1 != 0 { halved |= 1u32 << (j / 2) } }
+        fill = halved
+    }
+    let blocks = start >> merges.to_u64()
+    let splits: u32 = 0
+    while splits.to_i32() < -trade && n / blocks % 2 == 0 {
+        mix(mut from[..n], blocks)
+        fill |= fill << blocks.to_u32()
+        blocks *= 2
+        splits += 1
+    }
+    // Merged blocks lie in turns with what they were merged from.
+    let sorted = blocks << merges.to_u64()
+    if blocks > 1 { sort(mut from[..n], sorted, !short, false) }
+
+    let filled = b.part(p, mut r, mut x, if lower is .Some(_) { .Some(from[..n]) } else { .None }, budget, blocks, 3, 1.0, fill)
+
+    if blocks > 1 { sort(mut x, sorted, !short, true) }
+    for _ in 0..splits {
+        blocks /= 2
+        filled |= filled >> blocks.to_u32()
+        mix(mut x, blocks)
+    }
+    for i in 0..merges {
+        let doubled: u32 = 0
+        for j in 0u32..8 { if filled >> j & 1 != 0 { doubled |= 3u32 << (2 * j) } }
+        filled = doubled
+        mix(mut x, 1 << i.to_u64())
+    }
+    filled & ((1u32 << start.to_u32()) - 1)
+}
+
+// ── Sharing out the bits ─────────────────────────────────────────────────────
+
+/// Where a band starts in the spectrum of a frame.
+fn edge(band: u64) -> u64 { EDGES[band].to_u64() * BLOCKS }
+fn width_of(band: u64) -> u64 { edge(band + 1) - edge(band) }
+
+struct Shares {
+    /// The bits for each band's shape, and whole ones for its loudness.
+    shape: [i32; 17] = [0; 17],
+    fine: [i32; 17] = [0; 17],
+    /// The bands that are last to get what is left over at the end.
+    last: [bool; 17] = [false; 17],
+    /// Bands from this one on have no pulses.
+    coded: u64 = 0,
+    spare: i32 = 0,
+}
+
+/// What the bands get out of what they want, and its sum. Too little for a shape becomes one bit or
+/// none, unless a higher band has one.
+fn settle(wants: [i32; 17], mut gets: [i32; 17]) -> i32 {
+    let sum: i32 = 0
+    let shaped = false
+    for step in 0..BANDS {
+        let band = BANDS - 1 - step
+        shaped = shaped || wants[band] >= least(band)
+        gets[band] = if shaped { std.num.min(wants[band], CAPS[band]) } else if wants[band] >= BIT { BIT } else { 0 }
+        sum += gets[band]
+    }
+    sum
+}
+
+/// The bits from which on a band has a shape.
+fn least(band: u64) -> i32 { std.num.max(BIT, 3 * width_of(band).to_i32() / 2) }
+
+/// Shares out `total` bits. `boosts` is what some bands get on top.
+fn share(mut r: Range, total: i32, boosts: [i32; 17], trim: i32) -> Shares {
+    let s = Shares {}
+    let bits: [i32; 17] = [0; 17]
+    let total = std.num.max(total, 0)
+    let reserve = if total >= BIT { BIT } else { 0 }
+    total -= reserve
+
+    // Between which two qualities it is, then where between them.
+    let low: u64 = 1
+    let high: u64 = 10
+    while low <= high {
+        let middle = (low + high) / 2
+        if settle(wanted(middle, boosts, trim), mut bits) > total { high = middle - 1 } else { low = middle + 1 }
+    }
+    let base = wanted(low - 1, boosts, trim)
+    let next = wanted(low, boosts, trim)
+    let part: i32 = 0
+    let sum: i32 = 0
+    for step in 0i32..7 {
+        // The last round is for the result.
+        let half = if step < 6 { 32 >> step } else { 0 }
+        let wants = base
+        for band in 0..BANDS { wants[band] += ((part + half) * std.num.max(next[band] - base[band], 0)) >> 6 }
+        sum = settle(wants, mut bits)
+        if sum <= total { part += half }
+    }
+
+    // The highest bands may have been left out, but not below the last one with a boost.
+    let boosted: u64 = 0
+    for band in 0..BANDS { if boosts[band] > 0 { boosted = band } }
+    s.coded = BANDS
+    loop {
+        let band = s.coded - 1
+        if band <= boosted {
+            total += reserve
+            break
+        }
+        let left = total - sum
+        let all = EDGES[s.coded].to_i32()
+        let each = left / all
+        let width = (width_of(band) / BLOCKS).to_i32()
+        let has = bits[band] + each * width + std.num.max(left - each * all - EDGES[band].to_i32(), 0)
+        if has >= std.num.max(least(band), 2 * BIT) {
+            if r.flag(1) { break }
+            sum += BIT
+            has -= BIT
+        }
+        sum -= bits[band]
+        bits[band] = if has >= BIT { BIT } else { 0 }
+        sum += bits[band]
+        s.coded = band
+    }
+
+    let left = total - sum
+    let all = EDGES[s.coded].to_i32()
+    let each = left / all
+    left -= each * all
+    for band in 0..s.coded {
+        let width = (width_of(band) / BLOCKS).to_i32()
+        let more = std.num.min(left, width)
+        bits[band] += each * width + more
+        left -= more
+    }
+
+    for band in 0..s.coded {
+        let n = width_of(band).to_i32()
+        let has = bits[band] + s.spare
+        let extra = std.num.max(has - CAPS[band], 0)
+        has -= extra
+        let log = n * (LOG_WIDTHS[band] + 3 * BIT)
+        let offset = log / 2 - n * 21
+        if has + offset < n * 2 * BIT { offset += log / 4 } else if has + offset < n * 3 * BIT { offset += log / 8 }
+        let fine = std.num.max(has + offset + n * BIT / 2, 0) / n / BIT
+        fine = std.num.min(std.num.min(fine, has / BIT), MAX_FINE)
+        s.last[band] = fine * n * BIT >= has + offset
+        s.shape[band] = has - fine * BIT
+        if extra > 0 {
+            let more = std.num.min(extra / BIT, MAX_FINE - fine)
+            fine += more
+            s.last[band] = more * BIT >= extra - s.spare
+            extra -= more * BIT
+        }
+        s.fine[band] = fine
+        s.spare = extra
+    }
+    for band in s.coded..BANDS {
+        s.fine[band] = bits[band] / BIT
+        s.last[band] = s.fine[band] < 1
+    }
+    s
+}
+
+/// What each band wants at one of eleven qualities. Above those it wants all it can use.
+fn wanted(quality: u64, boosts: [i32; 17], trim: i32) -> [i32; 17] {
+    let out: [i32; 17] = [0; 17]
+    for band in 0..BANDS {
+        let width = (width_of(band) / BLOCKS).to_i32()
+        let bits = if quality > 10 { CAPS[band] } else { 2 * width * SHARES[band][quality] }
+        if bits > 0 { bits = std.num.max(0, bits + width * (trim - 8) * (BANDS - 1 - band).to_i32()) }
+        out[band] = if quality > 0 { bits + boosts[band] } else { bits }
+    }
+    out
+}
+
+// ── The decoder ──────────────────────────────────────────────────────────────
+
+pub struct Decoder {
+    pulses: Pulses,
+    long: dct.Transform,
+    short: dct.Transform,
+    /// How frames fade into each other.
+    window: [f64; 120],
+    /// How loud each band was in the last frame, and in the two before it that had no sudden sound.
+    loud: [f64; 17],
+    before: [f64; 17],
+    earlier: [f64; 17],
+    seed: u32,
+    /// What the last frame adds to the next one.
+    overlap: [f64; 120],
+    /// The sound that the pitch filter looks back at, then the frame it works on.
+    sound: Vec<f64>,
+    pitch: Pitch,
+    /// The last sample.
+    level: f64,
+}
+
+/// Strengthens sound that repeats with this period, in samples.
+@derive(Copy)
+struct Pitch { period: u64 = 15, gain: f64 = 0.0, shape: u64 = 0 }
+
+pub fn Decoder.new() -> Decoder {
+    let window: [f64; 120] = [0.0; 120]
+    for i in 0..BLOCK {
+        let s = std.f64.sin(std.f64.HALF_PI * (i.to_f64() + 0.5) / 120.0)
+        window[i] = std.f64.sin(std.f64.HALF_PI * s * s)
+    }
+    let sound: Vec<f64> = []
+    for _ in 0..PAST + FRAME { sound.push(0.0) }
+    Decoder {
+        pulses: Pulses.new(),
+        long: dct.Transform.new([4, 4, 2, 3, 5]),
+        short: dct.Transform.new([4, 3, 5]),
+        window,
+        loud: [0.0; 17],
+        before: [QUIET; 17],
+        earlier: [QUIET; 17],
+        seed: 0,
+        overlap: [0.0; 120],
+        sound,
+        pitch: Pitch {},
+        level: 0.0,
+    }
+}
+
+/// Forgets the sound so far, before one that doesn't follow on from it.
+pub fn Decoder.reset(mut d: Decoder) {
+    d.loud = [0.0; 17]
+    d.before = [QUIET; 17]
+    d.earlier = [QUIET; 17]
+    d.seed = 0
+    d.overlap = [0.0; 120]
+    for x in mut d.sound { x = 0.0 }
+    d.pitch = Pitch {}
+    d.level = 0.0
+}
+
+/// Decodes the next packet into `out`, 960 samples between -1 and 1. A packet of another kind leaves
+/// the decoder as it was.
+pub fn Decoder.packet(mut d: Decoder, data: [u8], mut out: [f64]) fails { std.Malformed } {
+    if data.is_empty() || data[0] != KIND || data.len() > MAX_PACKET { fail std.Malformed { at: 0 } }
+    // A packet without sound says that there is none.
+    if data.len() <= 2 { d.lost(mut out) } else { d.frame(data[1..], mut out) }
+}
+
+/// Stands in for a lost packet: what the last one adds to it, which fades out.
+pub fn Decoder.lost(mut d: Decoder, mut out: [f64]) {
+    let nothing: [f64; 320] = [0.0; 320]
+    d.synthesize(nothing, false, Pitch {}, mut out)
+}
+
+fn Decoder.frame(mut d: Decoder, data: [u8], mut out: [f64]) {
+    let r = Range.new(data)
+    let bits = data.len().to_i32() * 8
+    let spectrum: [f64; 320] = [0.0; 320]
+    if r.flag(15) {
+        d.earlier = d.before
+        d.before = [QUIET; 17]
+        d.loud = [QUIET; 17]
+        d.seed = r.range
+        d.synthesize(spectrum, false, Pitch {}, mut out)
+        return
+    }
+    let pitch = Pitch {}
+    if r.tell() + 16 <= bits && r.flag(1) {
+        let octave = r.number(6)
+        pitch.period = ((16u32 << octave) + r.plain(4 + octave) - 1).to_u64()
+        pitch.gain = 0.09375 * (r.plain(3) + 1).to_f64()
+        if r.tell() + 2 <= bits { pitch.shape = r.choose(THREE_WAYS, 2) }
+    }
+    let short = r.tell() + 3 <= bits && r.flag(3)
+    let alone = r.tell() + 3 <= bits && r.flag(3)
+    d.read_loudness(mut r, bits, alone)
+    let trades = read_trades(mut r, bits, short)
+    let spread: u64 = if r.tell() + 4 <= bits { r.choose(SPREADS, 5) } else { 2 }
+
+    // From here on bits are counted in eighths.
+    let left = bits * BIT
+    let boosts: [i32; 17] = [0; 17]
+    let rarity: u32 = 6
+    for band in 0..BANDS {
+        let step = std.num.max(width_of(band).to_i32(), 6 * BIT)
+        step = std.num.min(step, width_of(band).to_i32() * BIT)
+        let next = rarity
+        while r.tell_fine() + next.to_i32() * BIT < left && boosts[band] < CAPS[band] {
+            if !r.flag(next) { break }
+            boosts[band] += step
+            left -= step
+            next = 1
+        }
+        if boosts[band] > 0 { rarity = std.num.max(rarity - 1, 2) }
+    }
+    let trim = if r.tell_fine() + 6 * BIT <= left { r.choose(TRIMS, 7).to_i32() } else { 5 }
+    let total = bits * BIT - r.tell_fine() - 1
+    let reserve = if short && total >= 5 * BIT { BIT } else { 0 }
+    let shares = share(mut r, total - reserve, boosts, trim)
+
+    for band in 0..BANDS {
+        let fine = shares.fine[band].to_u32()
+        if fine > 0 { d.loud[band] += (r.plain(fine).to_f64() + 0.5) / (1u32 << fine).to_f64() - 0.5 }
+    }
+    let filled = d.read_shapes(mut r, bits * BIT - reserve, shares, trades, spread, short, mut spectrum)
+    let refill = reserve > 0 && r.plain(1) == 1
+    for last in [false, true] {
+        for band in 0..BANDS {
+            if shares.last[band] != last || shares.fine[band] >= MAX_FINE || r.tell() >= bits { continue }
+            d.loud[band] += (r.plain(1).to_f64() - 0.5) / (2u32 << shares.fine[band].to_u32()).to_f64()
+        }
+    }
+    if refill { d.fill_gaps(filled, shares, mut spectrum) }
+    d.seed = r.range
+
+    for band in 0..BANDS {
+        let gain = std.f64.exp2(std.num.min(d.loud[band] + MEANS[band] / 16.0, 32.0))
+        for i in edge(band)..edge(band + 1) { spectrum[i] *= gain }
+    }
+    d.synthesize(spectrum, short, pitch, mut out)
+    if !short {
+        d.earlier = d.before
+        d.before = d.loud
+    } else {
+        for band in 0..BANDS { d.before[band] = std.num.min(d.before[band], d.loud[band]) }
+    }
+}
+
+/// Reads how loud each band is, as the difference from what the last frame and the bands below it
+/// suggest, or only those if the frame stands `alone`.
+fn Decoder.read_loudness(mut d: Decoder, mut r: Range, bits: i32, alone: bool) {
+    let below = 0.0
+    for band in 0..BANDS {
+        let left = bits - r.tell()
+        let step: i32 = if left >= 15 {
+            let (likely, decay) = if alone { ON_ITS_OWN[band] } else { FROM_LAST[band] }
+            r.surprise(likely << 7, decay << 6)
+        } else if left >= 2 {
+            match r.choose(THREE_WAYS, 2) {
+                0 => 0,
+                1 => -1,
+                _ => 1,
+            }
+        } else if left == 1 {
+            if r.flag(1) { -1 } else { 0 }
+        } else { -1 }
+        let last = if alone { 0.0 } else { std.num.max(d.loud[band], -9.0) / 2.0 }
+        d.loud[band] = std.num.max(last + below + step.to_f64(), QUIET)
+        below += step.to_f64() * (1.0 - (if alone { 4915.0 } else { 6554.0 }) / 32768.0)
+    }
+}
+
+/// Reads how each band trades precision in time for precision in pitch.
+fn read_trades(mut r: Range, bits: i32, short: bool) -> [i32; 17] {
+    let out: [i32; 17] = [0; 17]
+    let rarity: u32 = if short { 2 } else { 4 }
+    let choice = r.tell() + rarity.to_i32() + 1 <= bits
+    let bits = if choice { bits - 1 } else { bits }
+    let on = false
+    let any = false
+    for band in 0..BANDS {
+        if r.tell() + rarity.to_i32() <= bits {
+            if r.flag(rarity) { on = !on }
+            any = any || on
+        }
+        out[band] = if on { 1 } else { 0 }
+        rarity = if short { 4 } else { 5 }
+    }
+    let row: u64 = if short { 2 } else { 0 }
+    let used: u64 = if any { 1 } else { 0 }
+    if choice && TRADES[row][used] != TRADES[row + 1][used] && r.flag(1) { row += 1 }
+    for x in mut out { x = TRADES[row][x.to_u64()] }
+    out
+}
+
+/// Reads the shapes of all bands, and returns which of their blocks have anything in them.
+fn Decoder.read_shapes(
+    mut d: Decoder, mut r: Range, total: i32, shares: Shares, trades: [i32; 17], spread: u64, short: bool,
+    mut spectrum: [f64; 320],
+) -> [u32; 17] {
+    let filled: [u32; 17] = [0; 17]
+    // The shapes so far, for bands without pulses to be filled from.
+    let shapes: [f64; 320] = [0.0; 320]
+    let source: u64 = 0
+    let fresh = true
+    let spare = shares.spare
+    let b = Band { size: 0, spread, left: 0, seed: d.seed }
+    for band in 0..BANDS {
+        let from = edge(band)
+        let n = width_of(band)
+        let start = r.tell_fine()
+        if band > 0 { spare -= start }
+        b.left = total - start - 1
+        b.size = LOG_WIDTHS[band]
+        let budget: i32 = 0
+        if band < shares.coded {
+            let more = spare / std.num.min(3, (shares.coded - band).to_i32())
+            budget = std.num.max(0, std.num.min(b.left + 1, shares.shape[band] + more))
+        }
+        if band > 0 && (from >= n || band == 1) && (fresh || source == 0) { source = band }
+        let fill: u32 = if short { 0xff } else { 1 }
+        let lower: Option<[f64]> = .None
+        if source > 0 && (spread != 3 || short || trades[band] < 0) {
+            let at = edge(source) - std.num.min(n, edge(source))
+            lower = .Some(shapes[at..at + n])
+            fill = 0
+            for i in 0..band { if edge(i + 1) > at && edge(i) < at + n { fill |= filled[i] } }
+        }
+        filled[band] = b.read(d.pulses, mut r, mut spectrum[from..from + n], lower, budget, short, trades[band], fill)
+        for i in from..from + n { shapes[i] = spectrum[i] * std.f64.sqrt(n.to_f64()) }
+        spare += shares.shape[band] + start
+        fresh = budget > n.to_i32() * BIT
+    }
+    d.seed = b.seed
+    filled
+}
+
+/// Puts noise into the short blocks of a band that got nothing, about as loud as it was before.
+fn Decoder.fill_gaps(mut d: Decoder, filled: [u32; 17], shares: Shares, mut spectrum: [f64; 320]) {
+    for band in 0..BANDS {
+        if filled[band] == 0xff { continue }
+        let n = width_of(band)
+        let depth = (1 + shares.shape[band]) / (n / BLOCKS).to_i32() / 8
+        let drop = std.num.max(d.loud[band] - std.num.min(d.before[band], d.earlier[band]), 0.0)
+        let size = std.num.min(std.f64.exp2(-depth.to_f64() / 8.0) / 2.0, std.f64.exp2(1.5 - drop)) / std.f64.sqrt(n.to_f64())
+        for block in 0..BLOCKS {
+            if filled[band] >> block.to_u32() & 1 != 0 { continue }
+            for i in 0..n / BLOCKS {
+                spectrum[edge(band) + i * BLOCKS + block] = if dice(mut d.seed) & 0x8000 != 0 { size } else { -size }
+            }
+        }
+        level(mut spectrum[edge(band)..edge(band + 1)], 1.0)
+    }
+}
+
+// ── From the spectrum to sound ───────────────────────────────────────────────
+
+/// Turns a spectrum into the next 960 samples.
+fn Decoder.synthesize(mut d: Decoder, spectrum: [f64; 320], short: bool, pitch: Pitch, mut out: [f64]) {
+    let sound: [f64; 1080] = [0.0; 1080]
+    for i in 0..BLOCK { sound[i] = d.overlap[i] }
+    let x: [f64; 960] = [0.0; 960]
+    let wave: [f64; 960] = [0.0; 960]
+    if short {
+        for block in 0..BLOCKS {
+            for i in 0..HEARD / BLOCKS { x[i] = spectrum[i * BLOCKS + block] }
+            d.short.run(x[..BLOCK], mut wave[..BLOCK])
+            d.lay(wave[..BLOCK], mut sound[block * BLOCK..(block + 2) * BLOCK])
+        }
+    } else {
+        for i in 0..HEARD { x[i] = spectrum[i] }
+        d.long.run(x, mut wave)
+        d.lay(wave, mut sound)
+    }
+    for i in 0..BLOCK { d.overlap[i] = sound[FRAME + i] }
+
+    for i in 0..PAST { d.sound[i] = d.sound[FRAME + i] }
+    for i in 0..FRAME { d.sound[PAST + i] = sound[i] }
+    // The filter lags by one block, and changes over the next.
+    let old = d.pitch
+    for i in 0..FRAME {
+        let new = if i < BLOCK { 0.0 } else if i < 2 * BLOCK { d.window[i - BLOCK] * d.window[i - BLOCK] } else { 1.0 }
+        d.sound[PAST + i] += (1.0 - new) * d.echo(PAST + i, old) + new * d.echo(PAST + i, pitch)
+        d.level = d.sound[PAST + i] + DEEMPHASIS * d.level
+        out[i] = d.level / 32768.0
+    }
+    d.pitch = pitch
+}
+
+/// Adds a block's wave to the sound. It is mirrored at both ends, where it fades into its neighbours.
+fn Decoder.lay(d: Decoder, wave: [f64], mut sound: [f64]) {
+    let n = wave.len()
+    let half = BLOCK / 2
+    for i in 0..half {
+        sound[i] += d.window[i] * wave[n - half + i]
+        sound[half + i] -= d.window[half + i] * wave[n - 1 - i]
+        sound[n + i] -= d.window[BLOCK - 1 - i] * wave[half - 1 - i]
+        sound[n + half + i] -= d.window[half - 1 - i] * wave[i]
+    }
+    for i in BLOCK..n { sound[i] -= wave[n + half - 1 - i] }
+}
+
+/// What the pitch filter adds to a sample from one period before.
+fn Decoder.echo(d: Decoder, at: u64, pitch: Pitch) -> f64 {
+    if pitch.gain == 0.0 { return 0.0 }
+    let taps = TAPS[pitch.shape]
+    let i = at - pitch.period
+    let near = taps[0] * d.sound[i] + taps[1] * (d.sound[i - 1] + d.sound[i + 1])
+    pitch.gain * (near + taps[2] * (d.sound[i - 2] + d.sound[i + 2]))
+}
