@@ -6,6 +6,8 @@ namespace icons
 
 pub const CLOSE: str = "M 6 6 L 18 18 M 18 6 L 6 18"
 pub const CLOCK: str = "R 12 12 9 0 360 M 12 7 L 12 12 L 15 15"
+pub const MINUS: str = "M 5 12 L 19 12"
+pub const PLUS: str = "M 5 12 L 19 12 M 12 5 L 12 19"
 pub const DOTS: str = "R 5 12 0.6 0 360 R 12 12 0.6 0 360 R 19 12 0.6 0 360"
 pub const POWER: str = "R 12 11.92 7.75 -49.8 229.8 M 12 4 L 12 12"
 pub const BACKSPACE: str = "M 9 6 L 20 6 Q 21 6 21 7 L 21 17 Q 21 18 20 18 L 9 18 L 4 13 Q 3.2 12 4 11 L 9 6 M 12 10 L 16 14 M 16 10 L 12 14"
