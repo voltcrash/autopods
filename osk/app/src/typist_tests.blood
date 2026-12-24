@@ -1,0 +1,35 @@
+namespace typist
+
+test "a request carries its target, size and opcode" {
+    let r = request(6, 1, words([7, 30, 1]).view_of())
+    assert r.len() == 20
+    assert std.bytes.load_u32_le(r.view_of(), 0) == 6
+    assert std.bytes.load_u32_le(r.view_of(), 4) == 20u32 << 16 | 1
+    assert std.bytes.load_u32_le(r.view_of(), 12) == 30
+}
+
+test "text is padded to whole words and reads back" {
+    let b = std.bytes.Bytes.new()
+    push_text(mut b, "wl_seat")
+    assert b.len() == 12
+    push_text(mut b, "abcd")
+    assert b.len() == 24
+    assert text_at(b.view_of(), 0) == .Some("wl_seat")
+    assert text_at(b.view_of(), 12) == .Some("abcd")
+}
+
+test "text that runs past its event is refused" {
+    assert text_at(words([9, 0]).view_of(), 0) is .None
+    assert text_at(words([0]).view_of(), 0) is .None
+    assert text_at(words([]).view_of(), 0) is .None
+}
+
+test "events are taken whole, one at a time" {
+    let unread = request(3, 0, words([5]).view_of())
+    unread.push_bytes(request(2, 1, words([8, 9]).view_of()).view_of())
+    unread.truncate(20)
+    let first = take(mut unread)? ?? return
+    assert first.sender == 3 && first.body.len() == 4
+    assert take(mut unread)? is .None
+    assert unread.len() == 8
+}
