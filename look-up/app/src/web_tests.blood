@@ -48,3 +48,11 @@ test "files that follow each other are told apart" {
     assert files(two.view_of()[..60]) == [(0, 33)]
     assert files([1, 2, 3]).is_empty()
 }
+
+test "only addresses on the internet are asked" {
+    assert is_public("https://en.wikipedia.org/wiki/Linux")
+    assert is_public("http://example.org:8080?a=b")
+    for url in ["http://localhost:3000/", "http://192.168.1.1/reboot", "http://[::1]/", "http://nas/", "http://nas.local/", "https://a@b.org/", "ftp://example.org/", ""] {
+        assert !is_public(url)
+    }
+}

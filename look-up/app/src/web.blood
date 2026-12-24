@@ -128,6 +128,22 @@ fn short(text: str, limit: u64) -> str {
     "${text[..p[i].1]}…"
 }
 
+/// Whether a web address is on the internet for all to see. Asking for one on this computer or the
+/// home network might do something there.
+pub fn is_public(url: str) -> bool {
+    if !(url.starts_with("http://") || url.starts_with("https://")) { return false }
+    let start = (scan.index(url, "://") ?? 0) + 3
+    let end = start
+    while end < url.len() && !(url.byte(end) == '/' || url.byte(end) == '?' || url.byte(end) == '#') { end += 1 }
+    let host = letters.fold(url[start..end])
+    if scan.index(host, "@") is .Some(_) || host.starts_with("[") { return false }
+    if scan.index(host, ":") is .Some(i) { host = host[..i].clone() }
+    for end in [".local", ".localhost", ".lan", ".internal", ".home.arpa"] { if host.ends_with(end) { return false } }
+    let dot = std.text.rfind(host, ".") ?? return false
+    // The last part of a number address is a number.
+    dot + 1 < host.len() && letters.is_letter(host.byte(dot + 1).to_u32())
+}
+
 // ── Maps ────────────────────────────────────────────────────────────────────
 
 /// Where on the map something is, in tiles.
@@ -162,6 +178,8 @@ pub struct Map { left: i64, top: i64, w: u64, h: u64, zoom: u32 }
 pub fn Spot.map(s: Spot, w: u64, h: u64) -> Map {
     Map { left: (s.x * 256.0).to_i64() - (w / 2).to_i64(), top: (s.y * 256.0).to_i64() - (h / 2).to_i64(), w, h, zoom: s.zoom }
 }
+
+pub fn Map.size(m: Map) -> (u64, u64) { (m.w, m.h) }
 
 /// The columns and rows of tiles it needs.
 fn Map.tiles(m: Map) -> Vec<(i64, i64)> {
