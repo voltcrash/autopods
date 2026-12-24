@@ -1,0 +1,18 @@
+/// What the session's region says about dates and times.
+namespace locale
+
+/// "en_US" of LC_TIME, or whatever stands in for it.
+fn name() -> str needs { std.sys.Env } {
+    for key in ["LC_ALL", "LC_TIME", "LANG"] {
+        if std.sys.Env.var_non_empty(key) is .Some(v) { return v[..v.find(".") ?? v.len()].clone() }
+    }
+    ""
+}
+
+/// Whether 4/5 is the fifth of April.
+pub fn month_first() -> bool needs { std.sys.Env } { name() is "" | "C" | "POSIX" | "en_US" }
+
+/// Whether the clock has "PM".
+pub fn halves() -> bool needs { std.sys.Env } {
+    name() is "" | "C" | "POSIX" | "en_US" | "en_CA" | "en_AU" | "en_NZ" | "en_IN" | "en_PH" | "hi_IN" | "ar_EG" | "ko_KR"
+}
