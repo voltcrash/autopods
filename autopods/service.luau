@@ -17,6 +17,7 @@ local ERROR_SHOW_MS = 5000
 local helper = (noctalia.pluginDir() or ".") .. "/bin/autopodsd"
 
 local state = { status = "starting", connected = false, helper = "starting" }
+local lastLine = nil
 local lastLineMs = 0
 local commandError = ""
 local commandErrorUntil = 0
@@ -34,10 +35,17 @@ local function publish()
 end
 
 local function onLine(line)
+	-- The helper repeats itself every 10 seconds, to show that it is there. Nothing
+	-- has to be drawn again for that.
+	if line == lastLine then
+		lastLineMs = noctalia.nowMs()
+		return
+	end
 	local event = noctalia.json.decode(line)
 	if type(event) ~= "table" or event.type ~= "state" then
 		return
 	end
+	lastLine = line
 	lastLineMs = noctalia.nowMs()
 	-- The bin/autopodsd wrapper reports "missing" when there's no helper for this CPU.
 	if event.helper ~= "missing" then
@@ -62,6 +70,7 @@ local function startHelper()
 	if runningAddress ~= "" then
 		cmd ..= " --address " .. shellQuote(runningAddress)
 	end
+	lastLine = nil
 	lastLineMs = noctalia.nowMs()
 	moving.helperStarted()
 	if not noctalia.runStream(cmd, onLine) then

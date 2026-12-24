@@ -222,9 +222,11 @@ function M.changed(old, new, now)
 	end
 end
 
--- Every second.
+-- Every second. What an old state didn't allow may be allowed by now.
 function M.tick(state, now)
 	finishMove(state, now)
+	considerTaking(state)
+	considerJoining(state, now)
 	watchPlayback(state, now)
 	watchSilence(state, now)
 	watchShared(state, now)
