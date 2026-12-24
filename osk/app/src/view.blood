@@ -261,6 +261,8 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             if s.hovered is .None { s.sleep_later(mut cmds) }
         }
         .Enter(action) => {
+            // Before a click on a suggestion.
+            s.check_field()
             s.hovered = .Some(action)
             s.faded = false
             s.fade_turn += 1
