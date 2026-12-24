@@ -167,7 +167,7 @@ test "the AirPods' microphone is on while an app records from it" {
         s.d.pipewire = pw.offline(audio.fixture("a2dp", "aac", "false"))
         s.d.next_audio = 0
         s.d.work()
-        assert shown("audio.microphone")? == "{\"use\":\"airpods\",\"offered\":true,\"failed\":false}"
+        assert shown("audio.microphone")? == "{\"use\":\"airpods\",\"offered\":true,\"failed\":false,\"music\":null}"
         let _ = proto.sent(s.pods)
 
         // Once PipeWire has it, it becomes the default.

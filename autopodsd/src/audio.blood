@@ -207,6 +207,8 @@ pub struct Microphone {
     pub offered: bool = false,
     /// Whether "airpods" was picked but doesn't work.
     pub failed: bool = false,
+    /// While an app records from "airpods": what that does to the music, "full" or "dull".
+    pub music: str = "",
 }
 
 fn write_or_null(mut w: std.json.Writer, text: str) {
@@ -244,6 +246,8 @@ pub fn Audio.write(a: Audio, mut w: std.json.Writer) {
     w.field_str("use", a.microphone.use)
     w.field_bool("offered", a.microphone.offered)
     w.field_bool("failed", a.microphone.failed)
+    w.key("music")
+    write_or_null(mut w, a.microphone.music)
     w.end_object()
     w.end_object()
 }
