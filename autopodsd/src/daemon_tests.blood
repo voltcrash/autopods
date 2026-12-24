@@ -678,7 +678,7 @@ fn watching(apple: bool) -> Stage needs { System, std.sys.Env.TestControl } fail
     let own = bluez.adapter(true)
     own.host = bluez.Host { address: "60:3E:5F:01:02:03", apple }
     s.list([own, paired()])?
-    s.d.away = true
+    s.d.arrival.away = true
     assert s.ask("watch") == "{\"ok\":true}"
     s.d.work()
     assert s.d.scanner.want is .Some(_) && s.d.scanner.sparing
@@ -700,16 +700,16 @@ test "opening the case connects the AirPods" {
         s.list([bluez.adapter(true), paired()])?
         s.answer_call("Connect", "br-connection-canceled")?
         s.d.on_bluez()
-        assert !s.d.connecting && s.d.tries == ARRIVAL_TRIES - 1 && s.d.connect_error.is_empty()
+        assert !s.d.connecting && s.d.arrival.tries == arrival.TRIES - 1 && s.d.connect_error.is_empty()
         s.hear(free_pods(), 0)
         assert !s.d.connecting // not at once
         for left in [1u64, 0u64] {
-            s.d.next_try = 0
+            s.d.arrival.next_try = 0
             s.hear(free_pods(), 0)
-            assert s.d.connecting && s.d.tries == left
+            assert s.d.connecting && s.d.arrival.tries == left
             s.d.finish_connect("no")
         }
-        s.d.next_try = 0
+        s.d.arrival.next_try = 0
         s.hear(free_pods(), 0)
         assert !s.d.connecting && s.d.connect_error == "no" // that was the last one
         s.end()?
@@ -740,31 +740,31 @@ test "AirPods in use elsewhere are left alone" {
 test "only AirPods that were away turn up" {
     provide { Bench } {
         let s = watching(true)?
-        s.d.away = false
-        s.d.quiet_since = sys.now()
+        s.d.arrival.away = false
+        s.d.arrival.quiet_since = sys.now()
         s.hear(free_pods(), 0)
-        assert !s.d.connecting && !s.d.away
+        assert !s.d.connecting && !s.d.arrival.away
         // Silent for a while: put away.
-        s.d.quiet_since = sys.now() - QUIET - sys.SEC
+        s.d.arrival.quiet_since = sys.now() - arrival.QUIET - sys.SEC
         s.hear(free_pods(), 0)
         assert s.d.connecting
         s.d.connecting = false
-        s.d.tries = 0
+        s.d.arrival.tries = 0
         // Sent away on request, a short silence is not enough, but the case is.
-        s.d.released = true
-        s.d.quiet_since = sys.now() - QUIET - sys.SEC
+        s.d.arrival.released = true
+        s.d.arrival.quiet_since = sys.now() - arrival.QUIET - sys.SEC
         let worn = ble.Presence { usage: .Nothing, worn: true, hosts: 0 }
         s.hear(worn, 0)
-        assert !s.d.connecting && s.d.released
+        assert !s.d.connecting && s.d.arrival.released
         let closed = free_pods()
         closed.shut = true
         s.hear(closed, 0)
-        assert !s.d.released && s.d.away
+        assert !s.d.arrival.released && s.d.arrival.away
         // What was heard long ago doesn't count.
         s.hear(free_pods(), 20)
         assert !s.d.connecting
         // Nobody asks to watch any more.
-        s.d.watch_until = 0
+        s.d.arrival.watch_until = 0
         s.d.locate_until = sys.now() + sys.SEC
         s.hear(free_pods(), 0)
         assert !s.d.connecting
@@ -775,9 +775,9 @@ test "only AirPods that were away turn up" {
 test "sleep counts as silence" {
     provide { Bench } {
         let s = watching(true)?
-        s.d.away = false
-        s.d.quiet_since = sys.now()
-        s.d.clock_gap -= 3600
+        s.d.arrival.away = false
+        s.d.arrival.quiet_since = sys.now()
+        s.d.arrival.clock_gap -= 3600
         s.hear(free_pods(), 0)
         assert s.d.connecting
         s.d.connecting = false
@@ -785,13 +785,13 @@ test "sleep counts as silence" {
         // A connection that broke in its sleep is noticed only after waking up.
         let c = stage(audio.Graph.new())?
         c.d.work()
-        assert !c.d.away
-        c.d.clock_gap -= 3600
+        assert !c.d.arrival.away
+        c.d.arrival.clock_gap -= 3600
         c.d.work()
-        assert c.d.away
-        c.d.waking_until = 0
+        assert c.d.arrival.away
+        c.d.arrival.waking_until = 0
         c.d.work()
-        assert !c.d.away
+        assert !c.d.arrival.away
         c.end()?
     }
 }
