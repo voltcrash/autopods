@@ -4,7 +4,7 @@ pub const ADDR: str = "70:11:22:AB:CD:EF"
 pub const DEVICE_ID: u32 = 9001
 
 fn node(state: State, pairs: [str]) -> Node {
-    let props = Props.new()
+    let props = Props {}
     let i: u64 = 0
     while i + 1 < pairs.len() {
         props.put(pairs[i], pairs[i + 1])
@@ -32,7 +32,7 @@ pub fn fixture(mode: str, codec: str, autoswitch: str) -> Graph {
         profile(4, "headset-head-unit", 3),
     ]
     let current = profiles[if mode == "a2dp" { 1 } else { 4 }].clone()
-    let props = Props.new()
+    let props = Props {}
     props.put("api.bluez5.address", ADDR)
     g.devices.put(DEVICE_ID, Device { props, profiles, current: [current] })
     let classes: Vec<str> = if mode == "headset" { ["Audio/Sink", "Audio/Source"] } else { ["Audio/Sink"] }
@@ -171,7 +171,7 @@ test "only WirePlumber's own boolean counts" {
 test "nothing known is null" {
     let g = Graph.new()
     g.connected = true
-    let props = Props.new()
+    let props = Props {}
     props.put("api.bluez5.address", ADDR)
     g.devices.put(3, Device { props, profiles: [], current: [] })
     assert json(g.audio_link(ADDR)) == "{\"profile\":null,\"codec\":null,\"mic\":null,\"keep_quality\":false,\"playing\":false,\"recording\":[],\"wireplumber\":false,\"profiles\":[],\"microphone\":{\"use\":\"headset\",\"offered\":false,\"failed\":false,\"music\":null}}"
@@ -220,11 +220,6 @@ test "recording apps are found and internals skipped" {
     assert g.recording_apps() == want
 }
 
-test "properties count as set the way pw-dump types them" {
-    for v in ["", "0", "false", "null", "0.0"] { assert !truthy(v) }
-    for v in ["1", "true", "group"] { assert truthy(v) }
-}
-
 test "a table keeps id order" {
     let t: Table<str> = Table.new()
     for id in [5u32, 1, 9, 3] { t.put(id, "$id") }
@@ -250,7 +245,7 @@ test "says why wpctl failed" {
 fn field(v: std.json.Value, key: str) -> std.json.Value { v.get(key) ?? std.json.Value.Null }
 
 fn props_of(v: std.json.Value) -> Props {
-    let out = Props.new()
+    let out = Props {}
     if v is .Object { keys, values } {
         for i in 0..keys.len() { out.put(keys[i], values[i].as_str() ?? values[i].encode()) }
     }

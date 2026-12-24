@@ -89,7 +89,7 @@ fn read_dict(mut c: pod.Cursor, data: [u8], each: |str, str| -> ()) fails { std.
 }
 
 fn read_props(mut c: pod.Cursor, data: [u8]) -> audio.Props fails { std.Malformed } {
-    let props = audio.Props.new()
+    let props = audio.Props {}
     read_dict(mut c, data) { key, value => props.put(key, value) }?
     props
 }
@@ -399,8 +399,8 @@ fn Client.on_global(mut p: Client, mut c: pod.Cursor, data: [u8]) fails { std.Ma
             let output: Option<u32> = .None
             let input: Option<u32> = .None
             read_dict(mut c, data) { key, value =>
-                if key == "link.output.node" { output = parse_id(value) }
-                if key == "link.input.node" { input = parse_id(value) }
+                if key == "link.output.node" { output = audio.parse_id(value) }
+                if key == "link.input.node" { input = audio.parse_id(value) }
             }?
             if output is .Some(output) { if input is .Some(input) {
                 p.graph.links.put(id, audio.Link { output, input })
@@ -416,11 +416,6 @@ fn Client.on_global(mut p: Client, mut c: pod.Cursor, data: [u8]) fails { std.Ma
         },
         _ => (),
     }
-}
-
-fn parse_id(text: str) -> Option<u32> {
-    let n = std.num.parse_u64(text) ?? return .None
-    if n > 0xffff_ffff { .None } else { .Some(n.to_u32()) }
 }
 
 fn Client.on_global_remove(mut p: Client, id: u32) {
@@ -443,13 +438,13 @@ fn Client.on_node(mut p: Client, id: u32, mut c: pod.Cursor, data: [u8]) fails {
     for _ in 0..2 { let _ = c.int(data)? } // how many ports it has
     let state = node_state(c.id(data)?)
     let _ = c.text(data)? // its error
-    if p.graph.nodes.at(id) is .None { p.graph.nodes.put(id, audio.Node { props: audio.Props.new(), state: .Unknown }) }
+    if p.graph.nodes.at(id) is .None { p.graph.nodes.put(id, audio.Node { props: audio.Props {}, state: .Unknown }) }
     let i = p.graph.nodes.at(id) ?? return
     if mask & NODE_STATE != 0 || p.graph.nodes.items[i].state is .Unknown { p.graph.nodes.items[i].state = state }
     p.changed = true
     if mask & NODE_PROPS == 0 { return }
     let props = read_props(mut c, data)?
-    let device = parse_id(props.get("device.id"))
+    let device = props.device
     p.graph.nodes.items[i].props = props
     // A Bluetooth device's nodes appear once a profile switch completes: read its profile again
     // then (see `on_device`).

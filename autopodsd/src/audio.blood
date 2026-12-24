@@ -45,28 +45,62 @@ pub fn Table.remove<T>(mut t: Table<T>, id: u32) -> bool {
     true
 }
 
-/// The properties the helper reads. The graph leaves out all others.
-const KEYS: [str; 12] = [
-    "api.bluez5.address", "api.bluez5.codec", "application.name", "application.process.binary", "device.id",
-    "media.class", "node.description", "node.link-group", "node.name", "node.nick", "stream.capture.sink",
-    "stream.monitor",
-]
+/// What a node is for, as far as the helper cares.
+@derive(Copy, std.Eq, std.Show)
+pub enum Class { Other, Speakers, Microphone, Recorder }
 
-pub struct Props { map: std.Map<str, str> }
+/// The properties of a node or a device that the helper reads.
+@derive(std.Show)
+pub struct Props {
+    pub class: Class = .Other,
+    pub name: str = "",
+    pub description: str = "",
+    pub nick: str = "",
+    /// The app a stream belongs to, and its program.
+    pub app: str = "",
+    pub binary: str = "",
+    /// The Bluetooth device's address in lower case, and its codec.
+    pub address: str = "",
+    pub codec: str = "",
+    /// The device a node belongs to.
+    pub device: Option<u32> = .None,
+    /// Part of a filter, not of an app.
+    pub internal: bool = false,
+    /// Only measures how loud something is.
+    pub meter: bool = false,
+    /// Records what plays, not what a microphone hears.
+    pub records_playback: bool = false,
+}
 
-pub fn Props.new() -> Props { Props { map: std.Map.new() } }
-
+/// Takes in one property. Most don't matter here.
 pub fn Props.put(mut p: Props, key: str, value: str) {
-    for known in KEYS {
-        if known == key {
-            let _ = p.map.put(key.clone(), value.clone())
-            return
-        }
+    match key {
+        "media.class" => p.class = match value {
+            "Audio/Sink" => .Speakers,
+            "Audio/Source" => .Microphone,
+            "Stream/Input/Audio" => .Recorder,
+            _ => .Other,
+        },
+        "node.name" => p.name = value.clone(),
+        "node.description" => p.description = value.clone(),
+        "node.nick" => p.nick = value.clone(),
+        "application.name" => p.app = value.clone(),
+        "application.process.binary" => p.binary = value.clone(),
+        "api.bluez5.address" => p.address = value.lower(),
+        "api.bluez5.codec" => p.codec = value.clone(),
+        "device.id" => p.device = parse_id(value),
+        "node.link-group" => p.internal = !value.is_empty(),
+        "stream.monitor" => p.meter = value == "true",
+        "stream.capture.sink" => p.records_playback = value == "true",
+        _ => (),
     }
 }
 
-/// The property, or "" when there is none.
-pub fn Props.get(p: Props, key: str) -> str { p.map.lookup_str(key) ?? "" }
+/// A PipeWire id written as text.
+pub fn parse_id(text: str) -> Option<u32> {
+    let n = std.num.parse_u64(text) ?? return .None
+    if n > 0xffff_ffff { .None } else { .Some(n.to_u32()) }
+}
 
 /// What a node is doing. Unknown until it says so.
 @derive(Copy, std.Eq, std.Show)
@@ -146,27 +180,11 @@ pub fn Graph.new() -> Graph {
 
 // ── Reading it ───────────────────────────────────────────────────────────────
 
-/// Whether a property counts as set, as pw-dump would have typed it: "", "0", "false" and "null"
-/// don't.
-fn truthy(v: str) -> bool {
-    if v == "" || v == "false" || v == "null" { return false }
-    let n = std.num.parse_f64(v) ?? return true
-    n != 0.0
-}
+/// `text`, or `other` when that is empty.
+fn either(text: str, other: str) -> str { if text.is_empty() { other.clone() } else { text.clone() } }
 
-/// The first of these properties that is set, or "".
-fn first(p: Props, keys: [str]) -> str {
-    for key in keys {
-        let v = p.get(key)
-        if truthy(v) { return v }
-    }
-    ""
-}
-
-fn same_address(p: Props, address: str) -> bool {
-    let own = p.get("api.bluez5.address")
-    !own.is_empty() && own.lower() == address.lower()
-}
+/// Whether this belongs to the Bluetooth device with this address.
+fn Props.of(p: Props, address: str) -> bool { !p.address.is_empty() && p.address.eq_ignore_ascii_case(address) }
 
 pub fn profile_kind(name: str) -> str {
     if name.starts_with("a2dp-sink") { return "a2dp" }
@@ -255,18 +273,15 @@ pub fn Audio.write(a: Audio, mut w: std.json.Writer) {
     w.end_object()
 }
 
-/// Apps capturing from a mic right now: running input streams, minus filter/loopback internals
-/// (node.link-group) and sink monitors.
+/// Apps that record from a microphone right now.
 pub fn Graph.recording_apps(g: Graph) -> Vec<Recording> {
     let out: Vec<Recording> = []
     for i in 0..g.nodes.ids.len() {
         let node = g.nodes.items[i]
-        if node.state != .Running || node.props.get("media.class") != "Stream/Input/Audio" { continue }
-        if truthy(node.props.get("node.link-group")) { continue }
-        if node.props.get("stream.capture.sink") == "true" || node.props.get("stream.monitor") == "true" { continue }
-        let id = g.nodes.ids[i]
-        let app = first(node.props, ["application.name", "application.process.binary", "node.name"])
-        let entry = Recording { app: if app.is_empty() { "?" } else { app }, mic: g.source_of(id) }
+        if node.state != .Running || node.props.class != .Recorder { continue }
+        if node.props.internal || node.props.meter || node.props.records_playback { continue }
+        let app = either(node.props.app, either(node.props.binary, either(node.props.name, "?")))
+        let entry = Recording { app, mic: g.source_of(g.nodes.ids[i]) }
         if !out.contains(entry) { out.push(entry) }
     }
     out
@@ -277,14 +292,15 @@ fn Graph.source_of(g: Graph, node: u32) -> str {
     for link in g.links.items {
         if link.input != node { continue }
         let .Some(i) = g.nodes.at(link.output) else { return "" }
-        return first(g.nodes.items[i].props, ["node.description", "node.nick", "node.name"])
+        let props = g.nodes.items[i].props
+        return either(props.description, either(props.nick, props.name))
     }
     ""
 }
 
 /// The node with this name.
 pub fn Graph.find(g: Graph, name: str) -> Option<u32> {
-    for i in 0..g.nodes.ids.len() { if g.nodes.items[i].props.get("node.name") == name { return .Some(g.nodes.ids[i]) } }
+    for i in 0..g.nodes.ids.len() { if g.nodes.items[i].props.name == name { return .Some(g.nodes.ids[i]) } }
     .None
 }
 
@@ -292,7 +308,7 @@ pub fn Graph.find(g: Graph, name: str) -> Option<u32> {
 pub fn Graph.open_sink(g: Graph, address: str) -> Option<u32> {
     for i in 0..g.nodes.ids.len() {
         let node = g.nodes.items[i]
-        if node.props.get("media.class") == "Audio/Sink" && same_address(node.props, address) && node.state != .Suspended { return .Some(g.nodes.ids[i]) }
+        if node.props.class == .Speakers && node.props.of(address) && node.state != .Suspended { return .Some(g.nodes.ids[i]) }
     }
     .None
 }
@@ -300,7 +316,7 @@ pub fn Graph.open_sink(g: Graph, address: str) -> Option<u32> {
 /// The name of the AirPods' speakers.
 pub fn Graph.sink_name(g: Graph, address: str) -> Option<str> {
     for node in g.nodes.items {
-        if node.props.get("media.class") == "Audio/Sink" && same_address(node.props, address) { return .Some(node.props.get("node.name")) }
+        if node.props.class == .Speakers && node.props.of(address) { return .Some(node.props.name.clone()) }
     }
     .None
 }
@@ -310,7 +326,7 @@ pub fn Graph.records_from(g: Graph, node: u32) -> bool {
     for link in g.links.items {
         if link.output != node { continue }
         let .Some(i) = g.nodes.at(link.input) else { continue }
-        if g.nodes.items[i].state == .Running && g.nodes.items[i].props.get("stream.monitor") != "true" { return true }
+        if g.nodes.items[i].state == .Running && !g.nodes.items[i].props.meter { return true }
     }
     false
 }
@@ -320,20 +336,16 @@ fn Graph.description(g: Graph, name: str) -> str {
     let out = ""
     if name.is_empty() { return out }
     for node in g.nodes.items {
-        if node.props.get("node.name") != name { continue }
-        let shown = first(node.props, ["node.description", "node.nick"])
-        out = if shown.is_empty() { name.clone() } else { shown }
+        if node.props.name == name { out = either(node.props.description, either(node.props.nick, name)) }
     }
     out
 }
 
-/// The codec of the AirPods' nodes of one media class, or "".
-fn Graph.codec(g: Graph, address: str, class: str) -> str {
+/// The codec of the AirPods' speakers or microphone, or "".
+fn Graph.codec(g: Graph, address: str, class: Class) -> str {
     let out = ""
     for node in g.nodes.items {
-        if node.props.get("media.class") != class || !same_address(node.props, address) { continue }
-        let codec = node.props.get("api.bluez5.codec")
-        if !codec.is_empty() { out = codec }
+        if node.props.class == class && node.props.of(address) && !node.props.codec.is_empty() { out = node.props.codec.clone() }
     }
     out
 }
@@ -342,8 +354,7 @@ fn Graph.codec(g: Graph, address: str, class: str) -> str {
 /// app does.
 fn Graph.in_use(g: Graph, address: str) -> bool {
     for node in g.nodes.items {
-        let class = node.props.get("media.class")
-        if node.state == .Running && (class == "Audio/Sink" || class == "Audio/Source") && same_address(node.props, address) { return true }
+        if node.state == .Running && node.props.class is .Speakers | .Microphone && node.props.of(address) { return true }
     }
     false
 }
@@ -365,7 +376,7 @@ pub struct Revival {
 pub fn Graph.revival(g: Graph, address: str) -> Revival {
     for i in 0..g.nodes.ids.len() {
         let sink = g.nodes.items[i]
-        if sink.props.get("media.class") != "Audio/Sink" || !same_address(sink.props, address) { continue }
+        if sink.props.class != .Speakers || !sink.props.of(address) { continue }
         if sink.state != .Error && sink.state != .Suspended { continue }
         let streams: Vec<u32> = []
         for link in g.links.items {
@@ -385,7 +396,7 @@ pub fn Graph.revival(g: Graph, address: str) -> Revival {
 pub fn Graph.audio_link(g: Graph, address: str) -> Option<Audio> {
     if !g.connected { return .None }
     let at: Option<u64> = .None
-    for i in 0..g.devices.items.len() { if same_address(g.devices.items[i].props, address) { at = .Some(i) } }
+    for i in 0..g.devices.items.len() { if g.devices.items[i].props.of(address) { at = .Some(i) } }
     let .Some(i) = at else { return .None }
     let device = g.devices.items[i]
 
@@ -406,10 +417,10 @@ pub fn Graph.audio_link(g: Graph, address: str) -> Option<Audio> {
         }
     }
     let current = if device.current.is_empty() { "" } else { device.current[0].name.clone() }
-    let codec = g.codec(address, "Audio/Sink")
+    let codec = g.codec(address, .Speakers)
     .Some(Audio {
         profile: if current.is_empty() { "" } else { profile_kind(current) },
-        codec: if codec.is_empty() { g.codec(address, "Audio/Source") } else { codec },
+        codec: if codec.is_empty() { g.codec(address, .Microphone) } else { codec },
         mic: g.description(source),
         keep_quality: autoswitch == Option.Some(false),
         playing: g.in_use(address),
@@ -431,7 +442,7 @@ pub struct Target {
 pub fn Graph.profile_target(g: Graph, address: str, kind: str) -> Option<Target> {
     let bare = if kind == "a2dp" { "a2dp-sink" } else { "headset-head-unit" }
     for i in 0..g.devices.items.len() {
-        if !same_address(g.devices.items[i].props, address) { continue }
+        if !g.devices.items[i].props.of(address) { continue }
         let best: Option<Profile> = .None
         for p in g.devices.items[i].profiles {
             if profile_kind(p.name) != kind || !p.usable { continue }

@@ -3,19 +3,13 @@
 ///     AUTOPODSD_LIVE=1 blood test src/live_tests.blood
 namespace pw
 
-/// Everything the audio card can read of the graph's nodes and links. Leaves out cameras, which the
-/// session manager may show to pw-dump and hide from the helper.
+/// Every node the helper cares about, and all links.
 fn dump(g: audio.Graph) -> str {
     let out = ""
     for i in 0..g.nodes.ids.len() {
         let n = g.nodes.items[i]
-        if n.props.get("media.class").starts_with("Video/") { continue }
-        out.push("${g.nodes.ids[i]} ${n.state}")
-        for k in [
-            "node.name", "media.class", "node.description", "node.nick", "application.name",
-            "application.process.binary", "node.link-group", "stream.capture.sink", "stream.monitor", "device.id",
-        ] { out.push(" $k=${n.props.get(k)}") }
-        out.push("\n")
+        if n.props.class == .Other { continue }
+        out.push("${g.nodes.ids[i]} ${n.state} ${n.props}\n")
     }
     for i in 0..g.links.ids.len() {
         let l = g.links.items[i]

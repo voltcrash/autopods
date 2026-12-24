@@ -300,7 +300,7 @@ test "a node's state changes without its properties" {
         assert p.graph.recording_apps()[0].app == "rec"
         s.node(3, NODE_PROPS, 2, ["node.name", "still"])?
         let _ = p.read(NOW)
-        assert p.graph.nodes.items[0].state == .Running && p.graph.nodes.items[0].props.get("node.name") == "still"
+        assert p.graph.nodes.items[0].state == .Running && p.graph.nodes.items[0].props.name == "still"
         p.close()
         sys.close_fd(s.fd)
     }
