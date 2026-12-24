@@ -25,6 +25,10 @@ const HEARD_FRESH: u64 = 25 * sys.SEC
 /// Being told to watch for the AirPods holds this long, so it ends by itself when the shell stops
 /// asking.
 const WATCH: u64 = 150 * sys.SEC
+/// AirPods not heard for this long were put away.
+const QUIET: u64 = 15 * sys.SEC
+/// For how long to connect AirPods that just turned up, in case they are in use at first.
+const ARRIVAL: u64 = 30 * sys.SEC
 /// The shortest wait of the loop, so nothing can make it spin.
 const MIN_WAIT_MS: u64 = 10
 const BLUEZ_TIMEOUT_MS: u64 = 5000
@@ -85,8 +89,14 @@ pub struct Daemon {
     locate_until: u64,
     /// When someone asked for that last, in seconds since 1970.
     located: i64,
-    /// Listen for them sparingly until then.
+    /// Connect them as soon as they turn up, until then.
     watch_until: u64,
+    /// Put away since they were last connected: when heard again, they turn up.
+    away: bool,
+    /// Nothing was heard since then.
+    quiet_since: u64,
+    /// Turned up, and to be connected until then, or 0.
+    arrival_ends: u64,
     /// How they are used elsewhere, while someone asks.
     nearby: Option<Nearby>,
     aliases: alias.Aliases,
@@ -143,6 +153,9 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         locate_until: 0,
         located: 0,
         watch_until: 0,
+        away: true,
+        quiet_since: now,
+        arrival_ends: 0,
         nearby: .None,
         aliases: alias.Aliases.new(),
         battery: provider.Provider.new(),
@@ -417,6 +430,50 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     d.case_seen = d.scanner.seen
     d.nearby = nearby
     changed
+}
+
+/// Whether the AirPods can be connected without taking them from anyone. Next to a computer that
+/// says it is made by Apple they stay connected to a second device, but not to a third.
+fn Daemon.joinable(d: Daemon, p: ble.Presence) -> bool {
+    let free = p.hosts == 0 || (p.hosts == 1 && d.host.apple)
+    free && match p.usage {
+        .Nothing | .Idle | .Music => true,
+        _ => false,
+    }
+}
+
+/// Connects AirPods that turn up, for example because their case was opened. They hardly ever
+/// connect to a computer by themselves.
+fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    let now = sys.now()
+    if d.session.connected() {
+        d.away = false
+        d.arrival_ends = 0
+        d.quiet_since = now
+        return
+    }
+    if d.connecting || d.releasing { return }
+    let last = if d.scanner.heard is .Some(heard) { heard.at } else { 0 }
+    // Silent before the last broadcast, or since.
+    if last >= d.quiet_since + QUIET { d.away = true }
+    d.quiet_since = std.num.max(last, d.quiet_since)
+    if now >= d.quiet_since + QUIET { d.away = true }
+    let .Some(heard) = d.scanner.heard else { return }
+    if now >= heard.at + QUIET { return } // too old to act on
+    if heard.presence.shut {
+        d.away = true
+        d.arrival_ends = 0
+        return
+    }
+    if d.away {
+        d.away = false
+        d.arrival_ends = now + ARRIVAL
+        util.log("the AirPods turned up")
+    }
+    if now >= d.arrival_ends || now >= d.watch_until || !d.joinable(heard.presence) { return }
+    d.arrival_ends = 0
+    d.start_connect()
+    d.emit(false)
 }
 
 /// Measures the heart rate while it is turned on and an AirPod is in an ear. Returns whether what
@@ -772,6 +829,7 @@ fn Daemon.work(mut d: Daemon) needs { System } {
     if d.session.connected() && now >= d.next_audio && d.refresh_audio() { d.emit(false) }
     d.check_alive(now)
     if d.sync_scan() { d.emit(false) }
+    d.sync_arrival()
     if d.sync_heart() { d.emit(false) }
     if d.sync_mic() { d.emit(false) }
     d.sync_alias()
