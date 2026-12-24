@@ -18,7 +18,6 @@ pub enum Action {
     Suggestion(u64)
     Close
     Dwell
-    Options
     Open(Menu)
     Session(system.Session)
     Suggestions
@@ -104,7 +103,6 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
             s.config.dwell = !s.config.dwell
             s.save()
         }
-        .Options => s.menu = if s.menu == .Options { .Closed } else { .Options }
         .Open(menu) => s.menu = menu
         .Session(which) => {
             s.menu = .Closed
@@ -439,7 +437,7 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "dwell", icons.CLOCK, .Dwell, s.config.dwell)
-            title_button(mut v, s, "options", icons.DOTS, .Options, s.menu == .Options)
+            title_button(mut v, s, "options", icons.DOTS, .Open(.Options), false)
         }
     }
 }
