@@ -1,0 +1,28 @@
+namespace config
+
+test "settings survive being saved" {
+    let c = Config { appearance: .Dark, wikipedia: false, wikipedia_language: "de", previews: false, thesaurus: false, british: true, reads: "eng+deu" }
+    assert parse(written(c, "")) == c
+    assert parse(written(Config {}, "")) == Config {}
+}
+
+test "the rest of the file stays" {
+    let text = written(Config {}, "# mine\nwikipedia = false # really\nother = 1\n")
+    assert text.starts_with("# mine\nwikipedia = true\nother = 1\n")
+}
+
+test "what can't be read keeps its default" {
+    assert parse("appearance = blue\nwikipedia\n= 3\nwikipedia_language = \"en.evil/x\"\nreads = \"-c\"\n") == Config {}
+}
+
+test "every setting can be changed and changed back" {
+    for s in [Setting.Thesaurus, .Pronunciation, .Wikipedia, .Previews] {
+        let c = Config {}
+        c.change(s)
+        assert c != Config {}
+        c.change(s)
+        assert c == Config {}
+    }
+    let c = Config {}
+    for wanted in [Appearance.Light, .Dark, .Auto] { c.change(.Appearance); assert c.appearance == wanted }
+}
