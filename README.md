@@ -153,11 +153,13 @@ Pick the **Mic for apps** in the panel's **Audio quality** card:
 
 | Mic for apps | Apps record from | Your AirPods play in |
 | --- | --- | --- |
-| **AirPods** | Your AirPods | High-quality stereo, a little quieter and duller while an app records |
+| **AirPods** | Your AirPods | High-quality stereo, on some connections a little duller while an app records |
 | **Computer** | Your computer's default mic | High-quality stereo |
 | **Headset mode** | Your AirPods | Call quality while an app records, then high quality again |
 
-- **AirPods** needs AirPods 4, AirPods Pro 2 or AirPods Pro 3, and PipeWire's own `pipewire` program. Their mic shows up under the AirPods' name like any other, and becomes the default. The AirPods only turn it on while an app records and for 20 seconds after. The sound then starts over, which may be heard as a gap of a second or two in one ear: without that, the AirPods would go on playing in one ear only. It is tested on AirPods Pro 3.
+- **AirPods** needs AirPods 4, AirPods Pro 2 or AirPods Pro 3, and PipeWire's own `pipewire` program. Their mic shows up under the AirPods' name like any other, and becomes the default. The AirPods only turn it on while an app records. It is tested on AirPods Pro 3.
+- They can send it in two ways. autopods first asks for the one made for dictation, which leaves your music as it is. AirPods stop that one after 90 seconds. So during a longer recording, autopods starts it again in a pause between words, and about half a second of the pause goes missing.
+- On some connections, AirPods refuse dictation. autopods then uses their other mic, and your music sounds a little quieter and duller while an app records and for 20 seconds after. The sound then starts over, which may be heard as a gap of a second or two in one ear: without that, the AirPods would go on playing in one ear only. The panel says which one is in use. Reconnecting the AirPods gives you another chance at the first one.
 - **Headset mode** is what Linux does by default. The two modes keep separate volumes, so the volume may shift when they switch. PipeWire 1.6 and newer pick the clearer 24 kHz LC3 codec when they can.
 - The choice between headset mode and the other two is a WirePlumber setting that applies to all Bluetooth headsets.
 
