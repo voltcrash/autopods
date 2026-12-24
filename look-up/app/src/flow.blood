@@ -42,7 +42,7 @@ pub struct Span {
     pub action: Option<Action> = .None
 }
 
-/// Text in its place. `x` and `y` are where its top left corner is.
+/// Text in its place. `x` and `y` are where its top left corner is, and `h` is as tall as its font.
 pub struct Run {
     pub text: str
     pub x: f32
@@ -81,11 +81,11 @@ pub fn Ruler.width(r: Ruler, text: str, face: u8, size: f32) -> f32 needs { ui.W
     ui.WindowHost.measure_text(r.host, text, size, face.to_u64(), "")
 }
 
-/// How far the baseline is below the top of a line.
-fn Ruler.ascent(r: Ruler, face: u8, size: f32) -> f32 needs { ui.WindowHost } {
+/// How far a font goes above its baseline, and how tall it is.
+fn Ruler.height(r: Ruler, face: u8, size: f32) -> (f32, f32) needs { ui.WindowHost } {
     let m: [f32; 4] = [0.0; 4]
-    if r.host == 0 || ui.WindowHost.font_metrics(r.host, size, face.to_u64(), mut m) != 4 { return size }
-    m[0]
+    if r.host == 0 || ui.WindowHost.font_metrics(r.host, size, face.to_u64(), mut m) != 4 { return (size, size * 1.25) }
+    (m[0], m[0] + m[1])
 }
 
 /// A page of the popover, filled from top to bottom.
@@ -134,7 +134,7 @@ pub fn Page.paragraph(mut p: Page, spans: Vec<Span>, first: f32, left: f32, righ
     let i: u64 = 0
     // The baseline of the first line, from its largest font.
     let base: f32 = 0.0
-    for s in spans { base = std.num.max(base, p.ruler.ascent(s.face, s.size)) }
+    for s in spans { base = std.num.max(base, p.ruler.height(s.face, s.size).0) }
     while i < all.len() {
         // What sticks together: a word and the punctuation after it in another font.
         let to = i + 1
@@ -154,7 +154,8 @@ pub fn Page.paragraph(mut p: Page, spans: Vec<Span>, first: f32, left: f32, righ
 
 /// Places a piece, joined to the one before when nothing sets them apart.
 fn Page.put(mut p: Page, s: Span, piece: Piece, x: f32, base: f32, pitch: f32) -> f32 needs { ui.WindowHost } {
-    let y = p.y + base - p.ruler.ascent(s.face, s.size)
+    let (ascent, h) = p.ruler.height(s.face, s.size)
+    let y = p.y + base - ascent
     let last = p.runs.len()
     let end = x + piece.w
     if last > 0 && p.runs[last - 1].y == y && p.runs[last - 1].face == s.face && p.runs[last - 1].size == s.size && p.runs[last - 1].ink == s.ink
@@ -162,7 +163,7 @@ fn Page.put(mut p: Page, s: Span, piece: Piece, x: f32, base: f32, pitch: f32) -
         p.runs[last - 1].text.push(piece.text)
         p.runs[last - 1].w += piece.w
     } else if !piece.blank {
-        p.runs.push(Run { text: piece.text.clone(), x, y, w: piece.w, h: pitch, face: s.face, size: s.size, ink: s.ink })
+        p.runs.push(Run { text: piece.text.clone(), x, y, w: piece.w, h, face: s.face, size: s.size, ink: s.ink })
     }
     if s.action is .Some(action) && !piece.blank {
         p.hits.push(Hit { at: line.Box { x: x - 3.0, y: p.y - 1.0, w: piece.w + 6.0, h: pitch }, action, row: false })
@@ -174,7 +175,7 @@ fn Page.put(mut p: Page, s: Span, piece: Piece, x: f32, base: f32, pitch: f32) -
 pub fn Page.line(mut p: Page, s: Span, x: f32, right: f32, pitch: f32) -> f32 needs { ui.WindowHost } {
     let text = p.ruler.fitted(s.text, s.face, s.size, right - x)
     let w = p.ruler.width(text, s.face, s.size)
-    let end = p.put(Span { text: text.clone(), ..s }, Piece { span: 0, text, w, blank: false }, x, p.ruler.ascent(s.face, s.size), pitch)
+    let end = p.put(Span { text: text.clone(), ..s }, Piece { span: 0, text, w, blank: false }, x, p.ruler.height(s.face, s.size).0, pitch)
     p.y += pitch
     end
 }
