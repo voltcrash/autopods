@@ -252,6 +252,16 @@ noctalia msg plugins source add local path /path/to/autopods
 noctalia msg plugins enable voltcrash/autopods
 ```
 
+| In `autopods/` | |
+| --- | --- |
+| `service.luau` | Runs the helper, shares its state with the rest, and runs every command |
+| `service/` | What happens by itself: moving the AirPods between devices, pausing, the low battery warning |
+| `panel.luau`, `panel/` | The panel, and a file per section |
+| `widget.luau`, `shortcut.luau` | The bar widget and the Control Center tile |
+| `lib/common.luau` | What they share: reading the state, labels, sending commands |
+
+A list of `ui` children must not have a `nil` in the middle: use `table.insert`, which skips one.
+
 For architecture details, local build dependencies, and test instructions for the helper, see [`autopodsd/README.md`](autopodsd/README.md).
 
 ### Updating Prebuilt Binaries

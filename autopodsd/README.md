@@ -8,8 +8,9 @@ Unix socket. Run `autopodsd help` for the commands.
 Everything runs on one thread, in one `poll` loop: the AirPods, BlueZ and
 PipeWire each have a socket, and the helper sleeps until one of them has
 something to say. It speaks D-Bus and PipeWire's own protocol itself, so the
-binary needs nothing but glibc. It takes about 2 MB of memory, less than half
-a megabyte of it its own.
+binary needs nothing but glibc. It takes about 2.5 MB of memory, less than half
+a megabyte of it its own. The tables for decoding the microphone's sound take
+another 130 kB, but only while an app records.
 
 It used to be written in Rust. [`bench/`](bench/) has the two compared.
 
@@ -41,14 +42,18 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | File | |
 | --- | --- |
 | `main.blood` | Starts the daemon or the client |
-| `daemon.blood` | The poll loop, the state lines and every command |
-| `requests.blood` | Calls to BlueZ that the loop doesn't wait for |
+| `daemon.blood` | The poll loop, the state lines, and what happens while the AirPods are connected |
+| `daemon_link.blood` | Finding, connecting and releasing them |
+| `daemon_commands.blood` | Every command |
+| `arrival.blood` | When to connect AirPods that turn up, for example when their case is opened |
+| `requests.blood` | Calls to BlueZ that the loop doesn't wait for, and the signals it sends |
 | `control.blood` | The control socket |
 | `client.blood` | `autopodsd <command>` |
-| `proto.blood` | AAP packets and the session state |
+| `proto.blood`, `proto_state.blood` | AAP packets and the session state, and how the state lines show it |
 | `settings.blood` | The settings, listening modes and models AAP knows |
 | `heart.blood` | Heart rate: the sensor packets, when to measure, and the last two hours |
-| `mic.blood` | The AirPods' own microphone: when it is on, its packets, and the way to PipeWire |
+| `mic.blood` | The AirPods' own microphone: when it is on, and its packets |
+| `tunnel.blood` | PipeWire's side of it: the source that apps record from |
 | `dictation.blood` | The better way to get its sound: the AirPods' dictation service |
 | `opus.blood`, `opus_tables.blood` | The Opus decoder for dictation |
 | `eld.blood`, `eld_tables.blood` | The AAC-ELD decoder for the other way |
@@ -62,5 +67,6 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `ble.blood`, `aes.blood` | The case battery, and what the AirPods do elsewhere, from their Bluetooth LE broadcasts |
 | `scan.blood` | Scanning for those broadcasts through BlueZ |
 | `pod.blood`, `pw.blood` | PipeWire's data format, and the client that mirrors its graph |
-| `audio.blood` | Profile, codec, mic and recording apps from that graph; `wpctl` calls |
+| `graph.blood` | That graph, and what is asked of it |
+| `audio.blood` | Profile, codec, mic and recording apps from the graph; `wpctl` calls |
 | `sys.blood`, `util.blood` | libc calls; paths, logging and error text |
