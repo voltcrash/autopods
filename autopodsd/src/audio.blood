@@ -194,6 +194,19 @@ pub struct Audio {
     pub wireplumber: bool,
     /// The kinds of profile on offer, sorted.
     pub profiles: Vec<str>,
+    pub microphone: Microphone = Microphone {},
+}
+
+/// The microphone that apps get while the AirPods are connected.
+@derive(std.Eq)
+pub struct Microphone {
+    /// "airpods" for theirs with playback in high quality, "computer" for another one, or "headset"
+    /// for theirs in headset mode.
+    pub use: str = "headset",
+    /// Whether "airpods" is on offer.
+    pub offered: bool = false,
+    /// Whether "airpods" was picked but doesn't work.
+    pub failed: bool = false,
 }
 
 fn write_or_null(mut w: std.json.Writer, text: str) {
@@ -226,6 +239,12 @@ pub fn Audio.write(a: Audio, mut w: std.json.Writer) {
     w.bool(a.wireplumber)
     w.key("profiles")
     settings.write_list(mut w, a.profiles)
+    w.key("microphone")
+    w.begin_object()
+    w.field_str("use", a.microphone.use)
+    w.field_bool("offered", a.microphone.offered)
+    w.field_bool("failed", a.microphone.failed)
+    w.end_object()
     w.end_object()
 }
 
