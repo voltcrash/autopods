@@ -30,7 +30,8 @@ osk speak    # read the selected text aloud, or stop
   `playerctl`, `wpctl` and the like, whichever are installed.
 - **The power key** opens Lock, Sleep, Restart and Shut Down.
 - **The speaker** reads the text you selected in any app aloud, one sentence at a
-  time, and stops when you click it again. `osk speak` does the same without the
+  time, and stops when you click it again. Controls next to the keyboard pause,
+  go to another sentence and change the speed. `osk speak` does the same without the
   keyboard. `osk speak pause`, `back`, `forward` and `speed` control it. It needs
   `wl-paste` (wl-clipboard) and `espeak-ng`, or `piper` and `aplay` for a Piper
   voice. The text only passes through memory, never a file or a command line.
@@ -46,7 +47,7 @@ no touchscreen support yet.
 
 ## Settings
 
-Almost everything is in the ⋯ menu; the voice will be soon. It is kept in `~/.config/osk/config.toml`, which
+Everything is in the ⋯ menu. It is kept in `~/.config/osk/config.toml`, which
 you can also edit; osk reads it when it opens.
 
 | Setting | Default | |
@@ -61,6 +62,7 @@ you can also edit; osk reads it when it opens.
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
 | `speech_voice` | `""` | A voice of eSpeak NG (the File column of `espeak-ng --voices`), or the full path of a Piper `.onnx` voice |
 | `speech_rate` | `0` | -100 is half the normal speed, 100 double |
+| `speech_controls` | `true` | Show the controls while something is read aloud |
 
 ## Building
 
@@ -91,8 +93,10 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/view.blood` | What the keyboard shows, and what clicks, hovering and time do |
 | `app/src/settings.blood` | The settings page |
 | `app/src/corner.blood` | The hot corner, a process of its own |
+| `app/src/controls.blood` | The controls that show while it speaks |
 | `app/src/player.blood` | Speak Selection, a process of its own |
 | `app/src/speech.blood` | Splitting text into sentences, and the engines' commands |
+| `app/src/place.blood` | Where the windows go on the screen |
 | `app/src/instance.blood` | Keeps to one of each process, and finds them |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
