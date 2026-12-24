@@ -1,0 +1,9 @@
+/// look-up: what the word under the pointer means, as on macOS.
+namespace lookup
+
+pub fn main() -> u8 {
+    provide { std.sys.SystemStdio } {
+        std.sys.Stdio.eprintln("look-up")
+        0
+    }
+}

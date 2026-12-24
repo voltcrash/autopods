@@ -1,0 +1,4 @@
+/// look-up, and local copies of the libraries it uses (see setup.sh).
+Workspace {
+    members: ["app", "pkg/abi", "pkg/image", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens"]
+}

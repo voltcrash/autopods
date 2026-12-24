@@ -1,0 +1,18 @@
+/// `look-up`: what the word under the pointer means, as on macOS.
+Package {
+    name: "lookup"
+    version: "0.1.0"
+    src: "src"
+    entry: "lookup.main"
+    deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "image", allow_ffi: true }]
+    ffi: Ffi {
+        symbols: [
+            "_exit", "bind", "close", "connect", "dup2", "execvp", "fcntl", "fork", "free", "ftruncate", "getpid", "getppid", "kill", "malloc",
+            "memfd_create", "lseek", "open", "pipe2", "poll", "prctl", "pread", "recv", "send", "sendmsg", "setpgid", "socket", "unlink", "waitpid", "write",
+        ]
+    }
+    batches: [
+        Batch { name: "lookup", include: ["app/src/*.blood"], exclude: ["app/src/*_tests.blood"] }
+        Batch { name: "tests", marks: [.Test, .Leaf], include: ["app/src/*_tests.blood"] }
+    ]
+}
