@@ -7,8 +7,6 @@ const MAX_SUGGESTIONS: u64 = 6
 const FLASH_MS: i64 = 60
 const DWELL_FRAME_MS: i64 = 33
 const SPEECH_CHECK_MS: i64 = 500
-/// Soon enough for the next word, and still nothing for the processor.
-const FIELD_CHECK_MS: i64 = 100
 
 @derive(Copy, Eq, Show)
 pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, SpeechOptions }
@@ -46,7 +44,8 @@ pub enum Msg {
     Fade(u64)
     /// Looks whether something is being read aloud. Goes on all the time: other commands start it too.
     SpeechCheck
-    /// Looks whether the helper has said something about the text field.
+    /// Looks what the helper says about the text field, soon after opening. Later that happens
+    /// along with other messages, as each one draws the whole keyboard again.
     FieldCheck
 }
 
@@ -217,6 +216,11 @@ fn State.voice_label(s: State) -> str {
     name
 }
 
+/// Takes in what the helper has said about the text field.
+fn State.check_field(mut s: State) needs { sys.C } {
+    if field.told(s.mailbox) is .Some(f) { s.model.suggest.look(f) }
+}
+
 fn State.dwelling(s: State) -> bool {
     s.config.dwell && !s.dwelt && s.hovered is .Some(a) && a != .Panel
 }
@@ -270,7 +274,11 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
             s.dwell_turn += 1
             s.sleep_later(mut cmds)
         }
-        .Unlight(turn) => if turn == s.lit_turn { s.lit = .None }
+        .Unlight(turn) => {
+            // The app has had the time to take in the key.
+            s.check_field()
+            if turn == s.lit_turn { s.lit = .None }
+        }
         .DwellTick(turn) => {
             if turn != s.dwell_turn || !s.dwelling() { return }
             let .Some(action) = s.hovered else { return }
@@ -281,13 +289,11 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { Syst
                 cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
             }
         }
-        .FieldCheck => {
-            if field.told(s.mailbox) is .Some(f) { s.model.suggest.look(f) }
-            cmds.after(std.time.millis(FIELD_CHECK_MS), .FieldCheck)
-        }
+        .FieldCheck => s.check_field()
         .SpeechCheck => {
             // Right after a click it may not have started or stopped yet.
             if s.asked { s.asked = false } else { s.speaking = instance.is_running(.Speech) }
+            s.check_field()
             cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck)
         }
         .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }

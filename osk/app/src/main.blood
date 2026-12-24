@@ -28,7 +28,7 @@ impl ui.App<view.Msg> for Starter {
     fn on(mut s: Starter, msg: view.Msg, mut cmds: ui.Cmds<view.Msg>) {
         if s.fade_seconds > 0 { cmds.after(std.time.seconds(s.fade_seconds), msg) }
         cmds.after(std.time.millis(0), .SpeechCheck)
-        cmds.after(std.time.millis(0), .FieldCheck)
+        cmds.after(std.time.millis(100), .FieldCheck)
     }
 }
 
