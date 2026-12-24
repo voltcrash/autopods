@@ -158,9 +158,10 @@ fn phone(text: str, at: u64) -> Option<Thing> {
 fn is_ups(code: str) -> bool {
     if code.len() != 18 || !code.starts_with("1Z") { return false }
     let sum: u64 = 0
+    if !(code.byte(17) >= '0' && code.byte(17) <= '9') { return false }
     for i in 2..17u64 {
         let c = code.byte(i).to_u64()
-        let value = if c >= '0' && c <= '9' { c - 48 } else { (c - 63) % 10 }
+        let value = if c >= '0' && c <= '9' { c - 48 } else if c >= 'A' && c <= 'Z' { (c - 63) % 10 } else { return false }
         sum += if i % 2 == 1 { 2 * value } else { value }
     }
     (10 - sum % 10) % 10 == code.byte(17).to_u64() - 48

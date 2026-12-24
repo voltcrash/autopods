@@ -45,6 +45,7 @@ test "parcels" {
     assert at("Track 1Z999AA1^0123456784") == "UPS 1Z999AA10123456784: 1Z999AA10123456784"
     assert at("Track IZ999AA1^0123456784") == "UPS 1Z999AA10123456784: IZ999AA10123456784"
     assert at("Track 1Z999AA1^0123456785") == "none"
+    assert at("Track 1Z999AA1^01234-6784") == "none"
     assert at("9400 1000 ^0000 0000 0000 06") == "USPS 9400100000000000000006: 9400 1000 0000 0000 0000 06"
     assert at("FedEx tracking 9999 ^9999 9999") == "none"
 }
