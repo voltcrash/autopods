@@ -4,30 +4,26 @@ namespace speaking
 /// How often the speech is looked after while there are no controls to do so.
 const TICK_MS: i32 = 30
 
-/// Starts reading the selection aloud, or passes `order` to the osk that is doing so. Without one,
-/// it stops that osk. Returns the player and the socket for its orders, or an exit status when
-/// there is nothing more to do.
-fn begin(order: Option<player.Order>, c: config.Config) -> Result<(player.Player, i32), u8> needs { sys.System } {
+/// Becomes the osk that speaks. When there is one, that gets the order instead, or stops without one.
+/// Returns an exit status when there is nothing more to do.
+fn claim(order: Option<player.Order>) -> Option<u8> needs { sys.C, std.sys.Env, std.sys.Stdio } {
     let running = try { instance.claim(.Speech)? } catch { std.os.Errno { code } => {
         log.failed("can't tell whether osk is speaking", code)
-        return .Err(1)
+        return .Some(1)
     } }
     if running is .Some(_) {
         try { player.send(order ?? .Stop)? } catch { std.os.Errno { code } => {
             log.failed("can't reach the osk that is speaking", code)
-            return .Err(1)
+            return .Some(1)
         } }
-        return .Err(0)
+        return .Some(0)
     }
     // Pausing nothing starts, as on a music player; the others have nothing to do.
-    if order is .Some(o) && o != .Pause { return .Err(0) }
-    let orders = try { player.listen()? } catch { std.os.Errno { code } => {
-        // Without orders nothing could stop the speech.
-        log.failed("can't take orders while speaking", code)
-        return .Err(1)
-    } }
-    .Ok((player.Player.start(c) ?? return .Err(1), orders))
+    if order is .Some(o) && o != .Pause { .Some(0) } else { .None }
 }
+
+/// Lets the keyboard show whether something is being read aloud. It may not be there.
+fn tell_keyboard(speaking: bool) needs { sys.C, std.sys.Env } { instance.tell(.Speaking(speaking)) ?? () }
 
 /// Opens the speech controls where they belong.
 fn open_controls(mut s: controls.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
@@ -70,12 +66,26 @@ fn speak_unseen(mut p: player.Player, orders: i32) needs { sys.C } {
     }
 }
 
-/// Returns an exit status.
-pub fn run(order: Option<player.Order>) -> u8 needs { sys.System, ui.WindowHost, ui.WaylandHost } {
+/// Reads the selection aloud until its end, or until it is told to stop.
+fn speak(orders: i32) -> u8 needs { sys.System, ui.WindowHost, ui.WaylandHost } {
     let c = config.load()
-    let (p, orders) = match move begin(order, c) { .Ok(both) => move both, .Err(status) => return status }
+    let p = player.Player.start(c) ?? return 1
     let s = controls.State.new(move p, c)
     while c.speech_controls && s.player.is_busy() && show_controls(mut s, orders) {}
     speak_unseen(mut s.player, orders)
     s.player.finish()
+}
+
+/// Returns an exit status.
+pub fn run(order: Option<player.Order>) -> u8 needs { sys.System, ui.WindowHost, ui.WaylandHost } {
+    if claim(order) is .Some(status) { return status }
+    let orders = try { player.listen()? } catch { std.os.Errno { code } => {
+        // Without orders nothing could stop the speech.
+        log.failed("can't take orders while speaking", code)
+        return 1
+    } }
+    tell_keyboard(true)
+    let status = speak(orders)
+    tell_keyboard(false)
+    status
 }

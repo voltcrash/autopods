@@ -5,7 +5,7 @@ const MAX_SUGGESTIONS: u64 = 6
 /// How long a pressed key stays lit before it eases back.
 const FLASH_MS: i64 = 60
 const DWELL_FRAME_MS: i64 = 33
-const SPEECH_CHECK_MS: i64 = 500
+const SPEECH_CHECK_MS: i64 = 1000
 /// How long the keyboard takes to go. It has faded away by then.
 const LEAVE_MS: i64 = 110
 /// By this time all keys have come in.
@@ -48,8 +48,8 @@ pub enum Msg {
     Unlight(u64)
     DwellTick(u64)
     Fade(u64)
-    /// Looks whether something is being read aloud. Goes on while the keyboard shows: other commands
-    /// start it too.
+    /// Looks whether something is still being read aloud. The osk that does so tells when it starts and
+    /// stops, unless something ends it first.
     SpeechCheck(u64)
     /// Other osk processes have sent messages.
     Inbox
@@ -93,8 +93,7 @@ pub struct State {
     faded: bool = false
     fade_turn: u64 = 0
     speaking: bool = false
-    /// The speaker button was clicked since the last look.
-    asked: bool = false
+    speech_turn: u64 = 0
     /// What eSpeak NG offers for the language of the session, once the settings show it.
     voices: Vec<speech.Voice> = []
     /// Open again, with the new settings, after closing.
@@ -143,8 +142,9 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         .Speak => {
             // The same command stops it.
             system.osk("speak")
-            s.speaking = !s.speaking
-            s.asked = true
+            // Until the one that speaks says so itself.
+            s.speaks(!s.speaking)
+            s.check_speech_later(mut cmds)
         }
         .Open(menu) => {
             if menu == .SpeechOptions && s.voices.is_empty() { s.voices = player.voices() }
@@ -219,6 +219,16 @@ fn State.next_voice(s: State, up: bool) -> str {
     if to == 0 { "" } else { s.voices[to - 1].id.clone() }
 }
 
+/// Whether something is being read aloud.
+fn State.speaks(mut s: State, on: bool) {
+    s.speaking = on
+    s.speech_turn += 1
+}
+
+fn State.check_speech_later(s: State, mut cmds: ui.Cmds<Msg>) {
+    cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck(s.speech_turn))
+}
+
 fn State.dwelling(s: State) -> bool {
     s.config.dwell && !s.dwelt && s.hovered is .Some(a) && a != .Panel
 }
@@ -273,10 +283,10 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
     s.arriving_until = std.sys.Clock.now() + ARRIVE_MS * 1_000_000
     s.model.suggest.turn(s.config.suggestions)
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
-    s.asked = false
+    s.speaks(instance.is_running(.Speech))
+    if s.speaking { s.check_speech_later(mut cmds) }
     s.phase = .Shown
     s.turn += 1
-    cmds.after(std.time.millis(0), .SpeechCheck(s.turn))
     s.faded = false
     if s.hovered is .None { s.sleep_later(mut cmds) }
     s.mark.set(true)
@@ -346,7 +356,10 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Wi
             .Order(.Toggle) => if s.phase == .Shown { s.hide(mut cmds) } else { s.show(mut cmds) }
             .Order(.Ready) => {}
             .Field(f) => s.model.suggest.look(f)
-            .Speaking(_) => {}
+            .Speaking(on) => {
+                s.speaks(on)
+                if on { s.check_speech_later(mut cmds) }
+            }
         }
     }
     if s.wake is .Some(wake) { let _ = wake.rearm() }
@@ -402,10 +415,9 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         }
         .RealModifiers => s.model.real = sys.C.real_mods()
         .SpeechCheck(turn) => {
-            if turn != s.turn { return }
-            // Right after a click it may not have started or stopped yet.
-            if s.asked { s.asked = false } else { s.speaking = instance.is_running(.Speech) }
-            cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck(turn))
+            if turn != s.speech_turn || s.phase != .Shown { return }
+            s.speaking = instance.is_running(.Speech)
+            if s.speaking { s.check_speech_later(mut cmds) }
         }
         .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }
     }
