@@ -354,10 +354,9 @@ fn State.forget(mut s: State) needs { sys.C, ui.WindowHost } {
     if shown.cover is .Some(p) { let _ = ui.WindowHost.release_image(s.host, p.id.to_u64()) }
 }
 
-/// The window has gone, and its pictures with it.
-pub fn State.lose(mut s: State) needs { sys.C } {
-    s.online.forget()
-    s.shown = Shown {}
+/// Lets go of the window, which is about to be closed.
+pub fn State.leave(mut s: State) needs { sys.C, ui.WindowHost } {
+    s.forget()
     s.enter(.Hidden)
     s.host = 0
 }
