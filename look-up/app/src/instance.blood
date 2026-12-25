@@ -1,5 +1,5 @@
-/// One look-up runs per session, for as long as it is in use. It holds a lock on a file, which goes when it ends, and later ones
-/// send it their orders.
+/// One look-up runs per session, for as long as it is in use. It holds a lock on a file, which goes
+/// when it ends, and later ones send it their orders.
 namespace instance
 
 // fcntl commands, and the lock type.
