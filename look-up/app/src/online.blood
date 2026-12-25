@@ -29,7 +29,9 @@ pub struct Online {
 }
 
 const LARGEST_PICTURE: u64 = 8_000_000
-const MOST_PIXELS: u64 = 24_000_000
+/// A photo can be read at a part of its size, and anything else takes four bytes for each pixel.
+const MOST_IN_PHOTO: u64 = 24_000_000
+const MOST_PIXELS: u64 = 9_000_000
 /// How large pictures get, in points.
 const COVER_HEIGHT: f32 = 202.0
 const PORTRAIT: f32 = 116.0
@@ -99,9 +101,9 @@ fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
                 return
             }
             let content = answer[..size]
-            // A link to a picture.
-            if picture(content) is .Some(p) {
-                o.cover = cover(p, o.scale)
+            if image.probe(content, image.Caps { max_pixels: MOST_IN_PHOTO }) is .Some(_) {
+                // A link to a picture.
+                o.cover = cover(content, o.scale)
                 return
             }
             let page = web.read(content, visit.url)
@@ -110,9 +112,7 @@ fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
         }
         .Cover { visit } => {
             let (size, next) = visit.read(answer)
-            if next is .Some(to) {
-                o.visit(move to, true)
-            } else if picture(answer[..size]) is .Some(p) { o.cover = cover(p, o.scale) }
+            if next is .Some(to) { o.visit(move to, true) } else { o.cover = cover(answer[..size], o.scale) }
         }
         .Address { address } => {
             // At this size its writing is as large as the map means it to be, or a little smaller.
@@ -127,11 +127,19 @@ fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
     }
 }
 
-fn picture(file: [u8]) -> Option<image.Image> { .Some(image.decode(file, image.Caps { max_pixels: MOST_PIXELS }) ?? return .None) }
+/// Reads a picture. It may be smaller than it is in the file, but stays at least `w` pixels wide or
+/// `h` pixels tall, if it was.
+fn picture(file: [u8], w: u32, h: u32) -> Option<image.Image> {
+    let about = image.probe(file, image.Caps { max_pixels: MOST_IN_PHOTO }) ?? return .None
+    if about.format != .Jpeg { return .Some(image.decode(file, image.Caps { max_pixels: MOST_PIXELS }) ?? return .None) }
+    let eighths: u32 = 1
+    while eighths < 8 && about.w * eighths / 8 < w && about.h * eighths / 8 < h { eighths *= 2 }
+    .Some(image.jpeg_decode_with(file, image.Caps { max_pixels: MOST_IN_PHOTO }, image.JpegOptions { scale: eighths }) ?? return .None)
+}
 
 /// The picture, no larger than a square of `side` pixels.
 fn within(file: [u8], side: f32) -> Option<image.Image> {
-    let p = picture(file) ?? return .None
+    let p = picture(file, side.to_u32() + 1, side.to_u32() + 1) ?? return .None
     let k = side / std.num.max(p.w, p.h).to_f32()
     if k >= 1.0 { return .Some(move p) }
     .Some(image.resize(p, std.num.max(1, (p.w.to_f32() * k).to_u32()), std.num.max(1, (p.h.to_f32() * k).to_u32())) ?? return .None)
@@ -139,7 +147,8 @@ fn within(file: [u8], side: f32) -> Option<image.Image> {
 
 /// The picture as wide as the popover, without the top and bottom of a tall one. Small ones are
 /// left out, as they are only the site's sign.
-fn cover(p: image.Image, scale: f32) -> Option<image.Image> {
+fn cover(file: [u8], scale: f32) -> Option<image.Image> {
+    let p = picture(file, (cards.WIDTH * scale).to_u32() + 1, 0xffffffff) ?? return .None
     if p.w < 200 || p.h < 80 { return .None }
     let w = std.num.min(p.w, (cards.WIDTH * scale).to_u32())
     let h = (p.h.to_f32() * w.to_f32() / p.w.to_f32()).to_u32()
