@@ -96,7 +96,7 @@ dictionary is on your computer too. These go online, only for what you look up:
 - **Reading the screen has limits.** Very small, very decorated or faint text can be misread, and
   what is covered can't be read at all.
 - **Nothing stays running.** look-up starts with a press, which takes about a sixth of a second, and
-  ends when the popover closes. While that is open, look-up takes about 5 MB of memory. It only stays
+  ends when the popover closes. While that is open, look-up takes 5 to 7 MB of memory. It only stays
   longer when you copied something from it, as it is what hands that out, until something else is
   copied.
 
