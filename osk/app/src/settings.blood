@@ -7,33 +7,33 @@ const LINE: u32 = 0x38383a
 const CHOSEN: u32 = 0x636366
 
 /// A look for buttons inside a well, which has the only outline they need.
-fn flat(fill: u32) -> Look { Look { fill, hover: if fill == CHOSEN { 0x707074 } else { 0x3a3a3d }, border: fill } }
+fn flat(fill: u32) -> theme.Look { theme.Look { fill, hover: if fill == CHOSEN { 0x707074 } else { 0x3a3a3d }, border: fill } }
 
 fn State.rounding(s: State) -> f32 { s.unit * 0.17 }
 
 /// Opens a group of settings.
 fn card(mut v: ui.View<Msg>, s: State, key: str, h: f32) -> ui.Group {
-    let style = v.style(ui.Style { bg: .Some(rgb(CARD)), radius: s.unit * 0.24 })
+    let style = v.style(ui.Style { bg: .Some(theme.rgb(CARD)), radius: s.unit * 0.24 })
     v.open_col(key, ui.Box { style, w: .Fill, h: .Fixed(h), pad: ui.Insets.xy(s.unit * 0.3, 0.0) })
 }
 
 /// Opens a setting's line, with its name on the left. What follows goes on the right.
 fn line(mut v: ui.View<Msg>, s: State, name: str, h: f32) -> ui.Group {
     let g = v.open_row(name, ui.Box { w: .Fill, h: .Fixed(h), align: .Center })
-    text(mut v, "name", name, s.unit * 0.29, 0xffffff)
+    text(mut v, "name", name, s.unit * 0.29, theme.INK)
     v.space()
     g
 }
 
 /// Two lines with a hairline between them make a card.
 fn hairline(mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { bg: .Some(rgb(LINE)) })
+    let style = v.style(ui.Style { bg: .Some(theme.rgb(LINE)) })
     v.rect("hairline", ui.Box { style, w: .Fill, h: .Fixed(1.0) })
 }
 
 /// A sunken strip that holds buttons.
 fn well(mut v: ui.View<Msg>, s: State, key: str) -> ui.Group {
-    let style = v.style(ui.Style { bg: .Some(rgb(WELL)), radius: s.rounding() })
+    let style = v.style(ui.Style { bg: .Some(theme.rgb(WELL)), radius: s.rounding() })
     v.open_row(key, ui.Box { style, w: .Hug, h: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0) })
 }
 
@@ -43,10 +43,10 @@ fn toggle(mut v: ui.View<Msg>, s: State, action: Action, on: bool) {
     let progress = s.dwell_progress(action, v.now_ns)
     let track = v.style(ui.Style {
         corners: .Capsule
-        bg: .Some(ui.Color.mix_srgb(rgb(if on { ACCENT } else { off }), rgb(PRESSED), progress))
-        transition: .Curve(EASE)
+        bg: .Some(ui.Color.mix_srgb(theme.rgb(if on { theme.ACCENT } else { off }), theme.rgb(theme.PRESSED), progress))
+        transition: .Curve(theme.EASE)
     })
-    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(0xffffff)), animate: true, transition: .Curve(EASE) })
+    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(theme.INK)), animate: true, transition: .Curve(theme.EASE) })
     let box = ui.Box {
         style: track, w: .Fixed(metrics.round(s.unit * 0.92)), h: .Fixed(h), pad: ui.Insets.all(2.0), align: .Center
         justify: if on { .End } else { .Start }
@@ -80,7 +80,7 @@ fn steps(mut v: ui.View<Msg>, s: State, less: Action, more: Action, value: str, 
     let g = well(mut v, s, "stepper")
     control(mut v, s, "less", less, u * 0.8, h, flat(WELL), false, .Icon { path: less_icon.clone(), size: u * 0.3 })
     v.row("value", ui.Box { w: .Fixed(u * wide), align: .Center, justify: .Center }) { mut v =>
-        text(mut v, "text", value, u * 0.27, 0xffffff)
+        text(mut v, "text", value, u * 0.27, theme.INK)
     }
     control(mut v, s, "more", more, u * 0.8, h, flat(WELL), false, .Icon { path: more_icon.clone(), size: u * 0.3 })
     v.end(move g)
@@ -106,7 +106,7 @@ fn corners(mut v: ui.View<Msg>, s: State) {
 
 /// A small screen with a keyboard in each place it can go.
 fn screen(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
-    let style = v.style(ui.Style { bg: .Some(rgb(WELL)), border: .Some(rgb(0x48484b)), border_w: 1.0, radius: s.rounding() })
+    let style = v.style(ui.Style { bg: .Some(theme.rgb(WELL)), border: .Some(theme.rgb(theme.PANEL_BORDER)), border_w: 1.0, radius: s.rounding() })
     let inset: f32 = 4.0
     let cell_w = std.f32.floor((w - 2.0 * inset) / 3.0)
     let cell_h = std.f32.floor((h - 2.0 * inset) / 3.0)
@@ -141,7 +141,8 @@ fn settings_bar(mut v: ui.View<Msg>, s: State) {
             v.end(move strip)
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End }) { mut v =>
-            let look = Look { fill: PANEL, hover: 0x38383b, border: PANEL, ink: 0x64b2ff }
+            let look = theme.PLAIN
+            look.ink = theme.LINK
             control(mut v, s, "done", .Open(.Closed), side, h - 2.0, look, false, .Text { text: "Done", size: h * 0.5 })
         }
     }
@@ -193,7 +194,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
         v.col("right", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
             let place = card(mut v, s, "place", all)
             let position = line(mut v, s, "Position", h)
-            text(mut v, "value", s.config.position.label(), u * 0.27, DIM)
+            text(mut v, "value", s.config.position.label(), u * 0.27, theme.DIM)
             v.end(move position)
             let side = u * 0.3
             screen(mut v, s, half - 2.0 * side, all - h - side)
@@ -212,7 +213,7 @@ fn switch(mut v: ui.View<Msg>, s: State, name: str, h: f32, action: Action, on: 
 /// A remark below the cards.
 fn hint(mut v: ui.View<Msg>, s: State, words: str, h: f32) {
     v.row("hint", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-        text(mut v, "text", words, s.unit * 0.27, DIM)
+        text(mut v, "text", words, s.unit * 0.27, theme.DIM)
     }
 }
 

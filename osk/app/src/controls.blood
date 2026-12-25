@@ -79,19 +79,12 @@ pub fn State.update(mut s: State, msg: Msg, orders: i32, mut cmds: ui.Cmds<Msg>)
 
 fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: str) {
     let h = button(s.unit())
-    let style = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(0x2a2a2c, 1.0)), hover_bg: .Some(ui.Color.from_rgb(0x3d3d40, 1.0))
-        pressed_bg: .Some(ui.Color.from_rgb(0x7c7c81, 1.0)), border: .Some(ui.Color.from_rgb(0x636368, 1.0))
-        border_w: 1.0, radius: h * 0.24, transition: .Curve(ui.motion.Spring { duration: 0.22, bounce: 0.0 })
-    })
-    let ink = ui.Color.from_rgb(0xffffff, 1.0)
+    let style = v.style(theme.button(theme.Look {}, true, h * 0.24, 0.0))
     v.col(name, ui.Box { style, w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
         if icon.is_empty() {
-            let font = v.style(ui.Style { font: ui.Font.aligned(h * 0.45, 0, .Center), color: .Some(ink), text_trim: .Cap })
-            v.text("text", s.player.speed_label(), font)
+            v.text("text", s.player.speed_label(), v.style(theme.label(h * 0.45, theme.INK)))
         } else {
-            let size = h * 0.56
-            v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => paint.icon(mut c, icon, size, ink) }
+            theme.icon(mut v, icon, h * 0.56, theme.INK)
         }
     }
     v.on_click(.Do(o))
@@ -99,9 +92,7 @@ fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: 
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
     let one = button(s.unit())
-    let panel = v.style(ui.Style {
-        bg: .Some(ui.Color.from_rgb(0x111113, 1.0)), border: .Some(ui.Color.from_rgb(0x48484b, 1.0)), border_w: 1.0, radius: one * 0.4
-    })
+    let panel = v.style(theme.panel(one * 0.4))
     v.row("panel", ui.Box { style: panel, w: .Fill, h: .Fill, gap: GAP, align: .Center, pad: ui.Insets.all(PAD) }) { mut v =>
         key(mut v, s, "back", .Back, one, icons.PREVIOUS)
         key(mut v, s, "pause", .Pause, one, if s.player.status == .Paused { icons.PLAY } else { icons.PAUSE })

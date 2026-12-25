@@ -434,19 +434,6 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
     }
 }
 
-// ── Colours ─────────────────────────────────────────────────────────────────
-
-fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
-
-/// How a control looks when nothing touches it, and under the pointer.
-@derive(Copy)
-struct Look { fill: u32 = 0x2a2a2c, hover: u32 = 0x3d3d40, border: u32 = 0x636368, ink: u32 = 0xffffff }
-
-const PANEL: u32 = 0x111113
-const PRESSED: u32 = 0x7c7c81
-const DIM: u32 = 0xb8b8bd
-const ACCENT: u32 = 0x0a84ff
-
 // ── Drawing ─────────────────────────────────────────────────────────────────
 
 /// What is printed on a control.
@@ -462,57 +449,39 @@ enum Face {
 }
 
 fn text(mut v: ui.View<Msg>, key: str, words: str, size: f32, ink: u32) {
-    let style = v.style(ui.Style { font: ui.Font.aligned(size, 0, .Center), color: .Some(rgb(ink)), text_trim: .Cap })
-    v.text(key, words, style)
-}
-
-fn icon(mut v: ui.View<Msg>, path: str, size: f32, ink: u32) {
-    v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => paint.icon(mut c, path, size, rgb(ink)) }
+    v.text(key, words, v.style(theme.label(size, ink)))
 }
 
 fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
     match f {
         .Text { text: words, size } => text(mut v, "text", words, size, ink)
-        .Icon { path, size } => icon(mut v, path, size, ink)
+        .Icon { path, size } => theme.icon(mut v, path, size, ink)
         .Pair { above, below } => {
             let half = std.f32.floor(h * 0.43)
             v.col("above", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
-                text(mut v, "text", above, unit * 0.28, DIM)
+                text(mut v, "text", above, unit * 0.28, theme.DIM)
             }
             v.col("below", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
                 text(mut v, "text", below, unit * 0.31, ink)
             }
         }
         .Spot { w, h: tall, on } => {
-            let spot = v.style(ui.Style { radius: tall * 0.25, bg: .Some(rgb(if on { ACCENT } else { 0x434347 })), transition: .Curve(EASE) })
+            let spot = v.style(ui.Style { radius: tall * 0.25, bg: .Some(theme.rgb(if on { theme.ACCENT } else { 0x434347 })), transition: .Curve(theme.EASE) })
             v.rect("spot", ui.Box { style: spot, w: .Fixed(w), h: .Fixed(tall) })
         }
         .Light { path, on } => {
             let dot = metrics.round(unit * 0.11)
-            let light = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(if on { 0x30d158 } else { 0x545458 })), transition: .Curve(EASE) })
+            let light = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(if on { 0x30d158 } else { 0x545458 })), transition: .Curve(theme.EASE) })
             v.rect("light", ui.Box { style: light, w: .Fixed(dot), h: .Fixed(dot) })
-            icon(mut v, path, unit * 0.36, ink)
+            theme.icon(mut v, path, unit * 0.36, ink)
         }
     }
 }
 
-const EASE: ui.motion.Spring = ui.motion.Spring { duration: 0.22, bounce: 0.0 }
-
 /// Draws a control and makes it work. `w` 0 fits the face, at least 1.2 key units wide.
-fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: Look, bordered: bool, f: Face) {
-    let progress = s.dwell_progress(action, v.now_ns)
-    let lit = s.lit == .Some(action)
-    let rest = if lit { rgb(PRESSED) } else { ui.Color.mix_srgb(rgb(look.fill), rgb(PRESSED), progress) }
-    let hover = if lit { rgb(PRESSED) } else { ui.Color.mix_srgb(rgb(look.hover), rgb(PRESSED), progress) }
-    let style = v.style(ui.Style {
-        bg: .Some(rest)
-        hover_bg: .Some(hover)
-        pressed_bg: .Some(rgb(PRESSED))
-        border: .Some(rgb(look.border))
-        border_w: if bordered { 1.0 } else { 0.0 }
-        radius: std.num.min(s.unit * 0.15, h * 0.3)
-        transition: .Curve(EASE)
-    })
+fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: theme.Look, bordered: bool, f: Face) {
+    let progress = if s.lit == .Some(action) { 1.0 } else { s.dwell_progress(action, v.now_ns) }
+    let style = v.style(theme.button(look, bordered, std.num.min(s.unit * 0.15, h * 0.3), progress))
     let side = std.f32.floor(s.unit * 0.3)
     let box = ui.Box {
         style, h: .Fixed(h), align: .Center, justify: .Center
@@ -568,14 +537,14 @@ fn key_face(s: State, key: layout.Key, h: f32) -> Face {
     }
 }
 
-fn key_look(s: State, key: layout.Key) -> Look {
-    if key.kind != .Modifier { return Look {} }
+fn key_look(s: State, key: layout.Key) -> theme.Look {
+    if key.kind != .Modifier { return theme.Look {} }
     let held = s.model.held(key.modifier)
     let hold = if held.right == key.right { held.hold } else { model.Hold.Off }
-    if hold == .Locked { return Look { fill: 0x0a84ff, hover: 0x2b95ff, border: 0x64b2ff } }
+    if hold == .Locked { return theme.LOCKED }
     // A real one lights up on both sides: the compositor doesn't say which it is.
-    if hold == .Latched || s.model.pressed(key.modifier) { return Look { fill: 0x58585c, hover: 0x646468, border: 0xf2f2f7 } }
-    Look {}
+    if hold == .Latched || s.model.pressed(key.modifier) { return theme.LATCHED }
+    theme.Look {}
 }
 
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
@@ -628,7 +597,7 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
     }
 }
 
-fn pill(mut v: ui.View<Msg>, s: State, key: str, words: str, action: Action, look: Look) {
+fn pill(mut v: ui.View<Msg>, s: State, key: str, words: str, action: Action, look: theme.Look) {
     control(mut v, s, key, action, 0.0, s.extra_height(), look, true, .Text { text: words.clone(), size: s.unit * 0.31 })
 }
 
@@ -639,39 +608,37 @@ fn State.extra_height(s: State) -> f32 {
 /// The row above the keys: suggestions, or the open menu. Without suggestions there is no such row,
 /// and a menu takes the title bar's place.
 fn extra_row(mut v: ui.View<Msg>, s: State) {
-    let danger = Look { fill: 0xa8322d, hover: 0xc03a34, border: 0xe0605a }
     let clip = v.style(ui.Style { clip_children: true })
     let box = ui.Box { style: clip, h: .Fixed(s.extra_height()), gap: metrics.gap(s.unit), align: .Center }
     v.row("extra", box) { mut v =>
         match s.menu {
             .Closed => {
                 let words = s.model.suggest.completions(MAX_SUGGESTIONS)
-                for i in 0..words.len() { pill(mut v, s, "word$i", words[i], .Suggestion(i), Look {}) }
+                for i in 0..words.len() { pill(mut v, s, "word$i", words[i], .Suggestion(i), theme.Look {}) }
                 return
             }
             .Power => {
-                pill(mut v, s, "lock", "Lock", .Session(.Lock), Look {})
-                pill(mut v, s, "sleep", "Sleep", .Session(.Sleep), Look {})
-                pill(mut v, s, "restart", "Restart", .Open(.Confirm(.Restart)), Look {})
-                pill(mut v, s, "shutdown", "Shut Down", .Open(.Confirm(.ShutDown)), Look {})
+                pill(mut v, s, "lock", "Lock", .Session(.Lock), theme.Look {})
+                pill(mut v, s, "sleep", "Sleep", .Session(.Sleep), theme.Look {})
+                pill(mut v, s, "restart", "Restart", .Open(.Confirm(.Restart)), theme.Look {})
+                pill(mut v, s, "shutdown", "Shut Down", .Open(.Confirm(.ShutDown)), theme.Look {})
             }
             .Confirm(which) => {
                 let restart = which == .Restart
                 let question = if restart { "Restart now? Open apps will close." } else { "Shut down now? Open apps will close." }
-                text(mut v, "question", question, s.unit * 0.3, 0xffffff)
-                pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), danger)
+                text(mut v, "question", question, s.unit * 0.3, theme.INK)
+                pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), theme.DANGER)
             }
             .Options | .TypingOptions | .SpeechOptions => {}
         }
         v.space()
-        pill(mut v, s, "cancel", "Cancel", .Open(.Closed), Look {})
+        pill(mut v, s, "cancel", "Cancel", .Open(.Closed), theme.Look {})
     }
 }
 
 fn title_button(mut v: ui.View<Msg>, s: State, key: str, path: str, action: Action, on: bool) {
     let h = metrics.title_height(s.unit) - 4.0
-    let look = Look { fill: if on { 0x2f3b4a } else { PANEL }, hover: 0x38383b, border: PANEL, ink: if on { 0x64b2ff } else { 0xffffff } }
-    control(mut v, s, key, action, h + 4.0, h, look, false, .Icon { path: path.clone(), size: h * 0.72 })
+    control(mut v, s, key, action, h + 4.0, h, if on { theme.PLAIN_ON } else { theme.PLAIN }, false, .Icon { path: path.clone(), size: h * 0.72 })
 }
 
 fn title_bar(mut v: ui.View<Msg>, s: State) {
@@ -683,7 +650,7 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
         }
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-            text(mut v, "text", TITLE, h * 0.5, 0xffffff)
+            text(mut v, "text", TITLE, h * 0.5, theme.INK)
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "speak", icons.VOLUME_UP, .Speak, s.speaking)
@@ -701,16 +668,11 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         .Leaving => (0.002, 0.1)
         .Shown => if v.now_ns < s.arriving_until { (1.0, 0.08) } else if s.faded { (s.config.faded_percent.to_f32() / 100.0, 0.3) } else { (1.0, 0.3) }
     }
-    let panel = v.style(ui.Style {
-        bg: .Some(rgb(PANEL))
-        border: .Some(rgb(0x48484b))
-        border_w: 1.0
-        radius: u * 0.15 + metrics.padding_h(u) * 0.6
-        opacity
-        transition: if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) }
-    })
+    let panel = theme.panel(u * 0.15 + metrics.padding_h(u) * 0.6)
+    panel.opacity = opacity
+    panel.transition = if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) }
     let box = ui.Box {
-        style: panel, w: .Fill, h: .Fill, gap: metrics.gap(u)
+        style: v.style(panel), w: .Fill, h: .Fill, gap: metrics.gap(u)
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
