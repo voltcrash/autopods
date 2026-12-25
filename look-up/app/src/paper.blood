@@ -11,8 +11,7 @@ pub struct Colours {
     pub faint: u32
     pub accent: u32
     pub rule: u32
-    /// Under the pointer, and the bar with the tabs.
-    pub hover: u32
+    /// The bar with the tabs.
     pub bar: u32
     pub tab: u32
     pub tab_on: u32
@@ -21,7 +20,7 @@ pub struct Colours {
 /// Always dark, whatever the rest of the desktop is: nobody wants to be blinded by a word.
 pub const DARK: Colours = Colours {
     ground: 0x2a2a2d, edge: 0x5e5e63, text: 0xf1f1f3, title: 0xdadadd, dim: 0x9d9da3, faint: 0x77777d
-    accent: 0x6aa1ff, rule: 0x434347, hover: 0x37373b, bar: 0x37373b, tab: 0x47474b, tab_on: 0x626267
+    accent: 0x6aa1ff, rule: 0x434347, bar: 0x37373b, tab: 0x47474b, tab_on: 0x626267
 }
 
 pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }

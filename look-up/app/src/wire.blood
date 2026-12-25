@@ -115,9 +115,6 @@ pub fn Wire.open() -> Wire needs { sys.C, std.sys.Env } fails { Problem } {
     w
 }
 
-/// What to wait on for more events.
-pub fn Wire.source(w: Wire) -> i32 { w.fd }
-
 pub fn Wire.close(w: Wire) needs { sys.C } { sys.close_fd(w.fd) }
 
 /// The id for a new object.
