@@ -1,0 +1,253 @@
+/// Draws shapes, pictures and letters into pixels. Everything here is in whole or parts of pixels.
+///
+/// A canvas is a few rows of a larger picture. That is drawn from top to bottom, one canvas after
+/// the other, so that it never has to be in our memory as a whole.
+namespace canvas
+
+/// A rectangle of whole pixels.
+@derive(Copy, Eq, Show)
+pub struct Area { pub x: i32, pub y: i32, pub w: i32, pub h: i32 }
+
+pub fn Area.right(a: Area) -> i32 { a.x + a.w }
+pub fn Area.bottom(a: Area) -> i32 { a.y + a.h }
+
+/// The area without `by` pixels on each side, or with as many more when that is negative.
+pub fn Area.inset(a: Area, by: i32) -> Area { Area { x: a.x + by, y: a.y + by, w: a.w - 2 * by, h: a.h - 2 * by } }
+
+pub struct Canvas {
+    /// Alpha, red, green and blue, the colours already multiplied by alpha, as Wayland wants them.
+    pub pixels: Vec<u32>
+    /// Which part of the picture it is.
+    pub area: Area
+    /// Nothing is drawn above and below these rows.
+    top: i32
+    bottom: i32
+}
+
+pub fn Canvas.new(area: Area) -> Canvas {
+    Canvas { pixels: Vec.filled(area.w.to_u64() * area.h.to_u64(), 0), area, top: area.y, bottom: area.bottom() }
+}
+
+/// Moves on to the rows below, which are empty.
+pub fn Canvas.go_down(mut c: Canvas, rows: i32) {
+    c.area = Area { y: c.area.bottom(), h: rows, ..c.area }
+    c.pixels.truncate(c.area.w.to_u64() * rows.to_u64())
+    paint(mut c.pixels[..], 0)
+    c.show_all()
+}
+
+/// From now on, draws only within `a`'s rows.
+pub fn Canvas.only(mut c: Canvas, a: Area) {
+    c.top = std.num.max(c.area.y, a.y)
+    c.bottom = std.num.max(c.top, std.num.min(c.area.bottom(), a.bottom()))
+}
+
+pub fn Canvas.show_all(mut c: Canvas) {
+    c.top = c.area.y
+    c.bottom = c.area.bottom()
+}
+
+/// The part of `a` that is drawn here, or nothing.
+fn Canvas.within(c: Canvas, a: Area) -> Option<Area> {
+    let x = std.num.max(a.x, c.area.x)
+    let y = std.num.max(a.y, c.top)
+    let w = std.num.min(a.right(), c.area.right()) - x
+    let h = std.num.min(a.bottom(), c.bottom) - y
+    if w > 0 && h > 0 { .Some(Area { x, y, w, h }) } else { .None }
+}
+
+/// Where the pixel is. It has to be in this canvas.
+fn Canvas.index(c: Canvas, x: i32, y: i32) -> u64 { ((y - c.area.y) * c.area.w + x - c.area.x).to_u64() }
+
+/// Two of a pixel's four parts at once, each divided by 255.
+///
+/// None of the numbers here and below can get too large. Not checking that for each pixel is what
+/// lets several be done at once.
+@overflow(wrap)
+fn split(x: u32) -> u32 {
+    let t = x + 0x800080
+    (t + (t >> 8 & 0xff00ff)) >> 8 & 0xff00ff
+}
+
+/// Puts a colour over a pixel, where `cover` of 255 is all of it.
+@overflow(wrap)
+pub fn over(below: u32, rgb: u32, cover: u32) -> u32 {
+    let rest = 255 - cover
+    let red_blue = split((rgb & 0xff00ff) * cover + (below & 0xff00ff) * rest)
+    let alpha_green = split((rgb >> 8 & 0xff | 0xff0000) * cover + (below >> 8 & 0xff00ff) * rest)
+    red_blue | alpha_green << 8
+}
+
+/// A part from 0 to 1 as one from 0 to 255.
+fn whole(part: f32) -> u32 { (std.f32.clamp(part, 0.0, 1.0) * 255.0 + 0.5).to_u32() }
+
+/// How much of the pixel at `x`, `y` is in an area with round corners.
+fn inside(a: Area, radius: f32, x: i32, y: i32) -> f32 {
+    let px = std.num.min(x - a.x, a.right() - 1 - x).to_f32() + 0.5
+    let py = std.num.min(y - a.y, a.bottom() - 1 - y).to_f32() + 0.5
+    if px < 0.0 || py < 0.0 { return 0.0 }
+    let (left, up) = (radius - px, radius - py)
+    if left <= 0.0 || up <= 0.0 { return 1.0 }
+    std.f32.clamp(radius + 0.5 - std.f32.sqrt(left * left + up * up), 0.0, 1.0)
+}
+
+/// The columns from `x` to `right` in three parts: those less than `edge` from the left end of `a`,
+/// the middle, and those less than `edge` from its right end.
+fn parted(a: Area, edge: i32, x: i32, right: i32) -> (i32, i32) {
+    let from = std.num.clamp(a.x + edge, x, right)
+    (from, std.num.clamp(a.right() - edge, from, right))
+}
+
+fn paint(mut pixels: [u32], colour: u32) { for pixel in mut pixels { pixel = colour } }
+
+/// Fills an area with round corners.
+pub fn Canvas.fill(mut c: Canvas, a: Area, radius: f32, rgb: u32) {
+    let part = c.within(a) ?? return
+    let bend = std.f32.ceil(radius).to_i32()
+    for y in part.y..part.bottom() {
+        // Only the ends of the rows at the top and bottom need a closer look.
+        let (from, to) = parted(a, if y < a.y + bend || y >= a.bottom() - bend { bend } else { 0 }, part.x, part.right())
+        for x in part.x..from { c.dot(x, y, rgb, inside(a, radius, x, y)) }
+        for x in to..part.right() { c.dot(x, y, rgb, inside(a, radius, x, y)) }
+        let i = c.index(from, y)
+        paint(mut c.pixels[i..i + (to - from).to_u64()], rgb | 0xff000000)
+    }
+}
+
+/// Draws a line of `width` along the inside of an area with round corners.
+pub fn Canvas.outline(mut c: Canvas, a: Area, radius: f32, width: i32, rgb: u32) {
+    let part = c.within(a) ?? return
+    let hole = a.inset(width)
+    let bend = std.f32.ceil(radius).to_i32()
+    for y in part.y..part.bottom() {
+        let (from, to) = parted(a, if y < a.y + bend || y >= a.bottom() - bend { bend } else { width }, part.x, part.right())
+        for x in part.x..from { c.dot(x, y, rgb, inside(a, radius, x, y) - inside(hole, radius - width.to_f32(), x, y)) }
+        for x in to..part.right() { c.dot(x, y, rgb, inside(a, radius, x, y) - inside(hole, radius - width.to_f32(), x, y)) }
+        if y < hole.y || y >= hole.bottom() {
+            let i = c.index(from, y)
+            paint(mut c.pixels[i..i + (to - from).to_u64()], rgb | 0xff000000)
+        }
+    }
+}
+
+/// Colours a part of a single pixel.
+pub fn Canvas.dot(mut c: Canvas, x: i32, y: i32, rgb: u32, part: f32) {
+    if part <= 0.0 || c.within(Area { x, y, w: 1, h: 1 }) is .None { return }
+    let i = c.index(x, y)
+    c.pixels[i] = over(c.pixels[i], rgb, whole(part))
+}
+
+/// How much of a blurred stretch from `from` to `to` there is at `at`, from 0 to 1.
+fn blurred(from: i32, to: i32, at: i32, blur: f32) -> f32 {
+    let k = 0.70710678 / blur
+    let place = at.to_f32() + 0.5
+    0.5 * (std.f32.erf((place - from.to_f32()) * k) - std.f32.erf((place - to.to_f32()) * k))
+}
+
+/// How far a shadow reaches: beyond this many times its blur there is nothing to see.
+pub const REACH: f32 = 2.6
+
+/// The blurred black shadow of an area.
+pub struct Shadow {
+    /// Where there is some of it.
+    area: Area
+    /// Something else will cover this.
+    hidden: Area
+    /// How dark it is, of 255 * 256 and of 65536. A blur across doesn't depend on the one down, so
+    /// these are to be multiplied.
+    across: Vec<u32>
+    down: Vec<u32>
+}
+
+/// The shadow of `a`, `strength` of 1 dark and blurred by `blur` pixels. It falls `below` its thing,
+/// which has round corners and will cover the rest.
+pub fn Shadow.new(a: Area, below: i32, blur: f32, strength: f32, radius: f32) -> Shadow {
+    let own = Area { y: a.y + below, ..a }
+    let area = own.inset(-(blur * REACH).to_i32())
+    Shadow {
+        area, hidden: a.inset(radius.to_i32() + 1)
+        across: [(blurred(own.x, own.right(), x, blur) * strength * 65280.0).to_u32() for x in area.x..area.right()]
+        down: [(blurred(own.y, own.bottom(), y, blur) * 65536.0).to_u32() for y in area.y..area.bottom()]
+    }
+}
+
+pub fn Canvas.shadow(mut c: Canvas, s: Shadow) {
+    let part = c.within(s.area) ?? return
+    for y in part.y..part.bottom() {
+        let down = s.down[(y - s.area.y).to_u64()]
+        let is_hidden = s.hidden.w > 0 && y >= s.hidden.y && y < s.hidden.bottom()
+        let (left, right) = if is_hidden { parted(s.hidden, 0, part.x, part.right()) } else { (part.right(), part.right()) }
+        for ends in [(part.x, left), (right, part.right())] {
+            let (i, k) = (c.index(ends.0, y), (ends.0 - s.area.x).to_u64())
+            let n = (ends.1 - ends.0).to_u64()
+            shade(mut c.pixels[i..i + n], s.across[k..k + n], down)
+        }
+    }
+}
+
+/// Darkens pixels next to each other.
+@overflow(wrap)
+fn shade(mut pixels: [u32], across: [u32], down: u32) {
+    for i in 0..pixels.len() { pixels[i] = over(pixels[i], 0, (across[i] * down + 0x800000) >> 24) }
+}
+
+/// Draws a letter or an icon, moved to the right and down from its place. `ink` is where its mask lies.
+pub fn Canvas.stamp(mut c: Canvas, p: font.Placed, ink: [u8], right: i32, down: i32) {
+    let a = Area { x: p.x + right, y: p.y + down, w: p.mask.w.to_i32(), h: p.mask.h.to_i32() }
+    let part = c.within(a) ?? return
+    for y in part.y..part.bottom() {
+        let i = c.index(part.x, y)
+        let from = p.mask.at + (y - a.y).to_u64() * p.mask.w + (part.x - a.x).to_u64()
+        for k in from..from + part.w.to_u64() {
+            if ink[k] != 0 { c.pixels[i] = over(c.pixels[i], p.rgb, ink[k].to_u32()) }
+            i += 1
+        }
+    }
+}
+
+/// Draws a picture over an area, as large as that. Nothing of it is drawn outside of `frame`, which
+/// has round corners.
+pub fn Canvas.picture(mut c: Canvas, p: image.Image, a: Area, frame: Area, radius: f32) {
+    let part = c.within(a) ?? return
+    let (w, h) = (p.w.to_u64(), p.h.to_u64())
+    if w == 0 || h == 0 || p.pixels.len() < w * h * 4 { return }
+    for y in part.y..part.bottom() {
+        let (row, next_row, down) = between(y - a.y, a.h, h)
+        let i = c.index(part.x, y)
+        for x in part.x..part.right() {
+            let (col, next_col, across) = between(x - a.x, a.w, w)
+            let rgb: u32 = 0
+            for k in 0..3u64 {
+                let above = mixed(p.pixels[(row * w + col) * 4 + k], p.pixels[(row * w + next_col) * 4 + k], across)
+                let below = mixed(p.pixels[(next_row * w + col) * 4 + k], p.pixels[(next_row * w + next_col) * 4 + k], across)
+                rgb = rgb << 8 | (above * (256 - down) + below * down) >> 16
+            }
+            let alpha = p.pixels[(row * w + col) * 4 + 3].to_f32() / 255.0
+            c.pixels[i] = over(c.pixels[i], rgb, whole(alpha * inside(frame, radius, x, y)))
+            i += 1
+        }
+    }
+}
+
+/// The pixels of a picture on both sides of a place in it, and how far that is towards the second,
+/// of 256. The place is the middle of pixel `at` of `size` that the picture's `count` are drawn on.
+fn between(at: i32, size: i32, count: u64) -> (u64, u64, u32) {
+    let place = (at.to_f32() + 0.5) * count.to_f32() / size.to_f32() - 0.5
+    if place <= 0.0 { return (0, 0, 0) }
+    let first = std.num.min(place.to_u64(), count - 1)
+    (first, std.num.min(first + 1, count - 1), ((place - first.to_f32()) * 256.0).to_u32())
+}
+
+fn mixed(a: u8, b: u8, part: u32) -> u32 { a.to_u32() * (256 - part) + b.to_u32() * part }
+
+/// Makes everything drawn so far fainter: 1 leaves it as it is, and 0 leaves nothing.
+pub fn Canvas.fade(mut c: Canvas, strength: f32) {
+    let k = whole(strength)
+    if k == 255 { return }
+    thin(mut c.pixels[..], k)
+}
+
+@overflow(wrap)
+fn thin(mut pixels: [u32], k: u32) {
+    for pixel in mut pixels { pixel = split((pixel & 0xff00ff) * k) | split((pixel >> 8 & 0xff00ff) * k) << 8 }
+}

@@ -4,9 +4,9 @@ on:
   # Branches of this repo build on push (their PRs show those checks); pull
   # requests only build here when they come from a fork.
   push:
-    paths: ["look-up/**", "osk/setup.sh", "osk/cc.sh", "osk/ui/**", ".github/workflows/look-up.yml"]
+    paths: ["look-up/**", ".github/workflows/look-up.yml"]
   pull_request:
-    paths: ["look-up/**", "osk/setup.sh", "osk/cc.sh", "osk/ui/**", ".github/workflows/look-up.yml"]
+    paths: ["look-up/**", ".github/workflows/look-up.yml"]
   workflow_dispatch:
 
 permissions:
@@ -16,8 +16,6 @@ env:
   # Blood is pre-alpha and changes between releases: move this and the two
   # checksums below together.
   BLOOD: 0.0.22
-  # Draws the window. Its checksums are below too.
-  WGPU: 29.0.1.1
 
 jobs:
   build:
@@ -31,12 +29,10 @@ jobs:
             runner: ubuntu-24.04
             blood: linux-x86_64
             sha256: f2189452575967f00d754e8a9c67dc6a915f9d8e8110b65514dcf52547e20b7b
-            wgpu_sha256: 95a4d90c071005a98d03eab348beaa6b07e16eb00d1dcdb9f8348f75eb97ec5a
           - arch: aarch64
             runner: ubuntu-24.04-arm
             blood: linux-arm64
             sha256: 2a40114ff137097ea3910351f8859762712af567d5d4387ccf92ed15071da468
-            wgpu_sha256: 015fcdf1dbae82e614a783cc38017e5399ae0927a889fe9b69c9b664bc61b47a
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
@@ -52,12 +48,12 @@ jobs:
           git checkout -q FETCH_HEAD
           git log -1 --format='%H %s'
 
-      - name: Install Clang and the window libraries
+      - name: Install Clang and the font libraries
         working-directory: .
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 \
-            libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev
+            libfreetype-dev libharfbuzz-dev
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
 
       - name: Install Blood
@@ -71,16 +67,7 @@ jobs:
           echo "$RUNNER_TEMP/blood" >> "$GITHUB_PATH"
           "$RUNNER_TEMP/blood/blood" --version
 
-      - name: Install wgpu-native
-        working-directory: .
-        run: |
-          curl -fsSL --retry 3 -o "$RUNNER_TEMP/wgpu.zip" \
-            "https://github.com/gfx-rs/wgpu-native/releases/download/v$WGPU/wgpu-linux-${{ matrix.arch }}-release.zip"
-          echo "${{ matrix.wgpu_sha256 }}  $RUNNER_TEMP/wgpu.zip" | sha256sum -c
-          mkdir -p "$HOME/.local"
-          unzip -q "$RUNNER_TEMP/wgpu.zip" -d "$HOME/.local/wgpu-native"
-
-      - name: Fetch the libraries
+      - name: Fetch the image decoder
         run: ./setup.sh
 
       - name: Check
@@ -90,7 +77,7 @@ jobs:
         run: blood lint app/src
 
       - name: Test
-        run: BLOOD_CC="$PWD/../osk/cc.sh" blood test app/src
+        run: BLOOD_CC="$PWD/cc.sh" blood test app/src
 
       - name: Release build
         run: |
@@ -100,7 +87,6 @@ jobs:
           echo "glibc symbols needed:"
           objdump -T look-up | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
           ldd look-up
-          cp "$HOME/.local/wgpu-native/lib/libwgpu_native.so" .
 
       - name: Build the dictionary
         run: |
@@ -113,7 +99,6 @@ jobs:
           name: look-up-${{ matrix.arch }}
           path: |
             look-up/look-up
-            look-up/libwgpu_native.so
             look-up/dictionary.txt
             look-up/dictionary/NOTICE.txt
             look-up/install.sh

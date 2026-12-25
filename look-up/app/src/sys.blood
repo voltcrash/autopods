@@ -15,8 +15,12 @@ pub extern service C {
     fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect";
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send";
     fn sendmsg(fd: i32, @ptr header: [u64], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg";
+    fn recvmsg(fd: i32, @ptr mut header: [u64], flags: i32) -> i64 fails { std.os.Errno } = "recvmsg";
     fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv";
     fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read";
+    fn write(fd: i32, data: [u8]) -> i64 fails { std.os.Errno } = "write";
+    fn pwrite(fd: i32, @ptr pixels: [u32], size: u64, at: i64) -> i64 fails { std.os.Errno } = "pwrite";
+    fn signal(which: i32, action: u64) -> u64 = "signal";
     fn shutdown(fd: i32, how: i32) -> i32 fails { std.os.Errno } = "shutdown";
     fn socketpair(domain: i32, kind: i32, proto: i32, @ptr mut ends: [i32]) -> i32 fails { std.os.Errno } = "socketpair";
     fn memfd_create(@ptr name: [u8], flags: u32) -> i32 fails { std.os.Errno } = "memfd_create";
@@ -46,6 +50,8 @@ pub extern service C {
     fn kill(pid: i32, signal: i32) -> i32 = "kill";
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
     fn free(block: std.ffi.MutPtr<u8>) = "free";
+    fn malloc_trim(spare: u64) -> i32 = "malloc_trim";
+    fn mallopt(option: i32, value: i32) -> i32 = "mallopt";
 }
 
 /// Not an errno: a wait of our own ran out.
@@ -57,9 +63,24 @@ const SHUT_RD: i32 = 0
 const PR_SET_PDEATHSIG: i32 = 1
 const WNOHANG: i32 = 1
 const MSG_DONTWAIT: i32 = 0x40
+const MSG_CMSG_CLOEXEC: i32 = 0x40000000
+const M_TRIM_THRESHOLD: i32 = -1
+const M_TOP_PAD: i32 = -2
+const M_MMAP_THRESHOLD: i32 = -3
+const SIGPIPE: i32 = 13
+const SIG_DFL: u64 = 0
+const SIG_IGN: u64 = 1
 const MFD_CLOEXEC: u32 = 1
 const CLOCK_MONOTONIC: i32 = 1
 const EPOLL_CTL_ADD: i32 = 1
+
+/// Has large blocks of memory go back to the system as soon as they are freed, instead of being
+/// kept for later.
+pub fn keep_little() needs { C } { for option in [M_TRIM_THRESHOLD, M_TOP_PAD, M_MMAP_THRESHOLD] { let _ = C.mallopt(option, 32768) } }
+
+/// Gives back memory that has been freed since and was kept nevertheless, as it was between other
+/// blocks.
+pub fn give_back() needs { C } { let _ = C.malloc_trim(0) }
 
 pub fn close_fd(fd: i32) needs { C } {
     let _ = C.close(fd)
@@ -233,6 +254,42 @@ pub fn send_with_file(fd: i32, data: [u8], carried: i32) needs { C, std.Unsafe }
     // struct msghdr: no address, one iovec, and the control message.
     let header: [u64; 7] = [0, 0, at, 1, at + 16, 24, 0]
     let _ = C.sendmsg(fd, header, std.os.MSG_NOSIGNAL)?
+}
+
+/// Receives like `recv_now`, also open files that come with the data, which go to the end of `files`.
+///
+/// `recvmsg` takes structs that point at each other, so they are laid out in one block: a
+/// `struct iovec` at 0, up to 28 descriptors after a `struct cmsghdr` at 16, and the data at 144.
+pub fn recv_with_files(fd: i32, mut buf: [u8], mut files: Vec<i32>) -> u64 needs { C, std.Unsafe } fails { std.os.Errno } {
+    let block = C.malloc(144 + buf.len())
+    if block.is_null() { fail std.os.Errno { code: std.os.ENOMEM } }
+    defer C.free(block)
+    let at = block.raw()
+    let words = std.ffi.MutPtr.from_raw<u64>(at)
+    words.write_at(0, at + 144)
+    words.write_at(1, buf.len())
+    let header: [u64; 7] = [0, 0, at, 1, at + 16, 128, 0]
+    let n = C.recvmsg(fd, mut header, MSG_DONTWAIT | MSG_CMSG_CLOEXEC)?.to_u64()
+    if header[5] >= 16 {
+        let carried = std.ffi.MutPtr.from_raw<i32>(at + 32)
+        for i in 0..(words.read_at(2) - 16) / 4 { files.push(carried.read_at(i)) }
+    }
+    for i in 0..n { buf[i] = block.read_at(144 + i) }
+    n
+}
+
+/// Writes pixels to a file, `at` bytes from its start.
+pub fn write_pixels(fd: i32, pixels: [u32], at: u64) needs { C } fails { std.os.Errno } {
+    let done: u64 = 0
+    while done < pixels.len() { done += C.pwrite(fd, pixels[done..], 4 * (pixels.len() - done), (at + 4 * done).to_i64())?.to_u64() / 4 }
+}
+
+/// Writes all of a text to a pipe. One that nobody reads any more fails, instead of ending us.
+pub fn write_all(fd: i32, text: str) needs { C } fails { std.os.Errno } {
+    let _ = C.signal(SIGPIPE, SIG_IGN)
+    defer { let _ = C.signal(SIGPIPE, SIG_DFL) }
+    let at: u64 = 0
+    while at < text.len() { at += C.write(fd, text[at..])?.to_u64() }
 }
 
 /// A file that is empty, and stays empty whatever is written to it.

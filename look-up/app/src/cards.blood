@@ -12,27 +12,27 @@ pub enum Task {
 
 pub struct Card { pub page: flow.Page, pub tasks: Vec<Task> = [] }
 
-/// A picture that was loaded, and its size.
+/// The size of a picture that has arrived.
 @derive(Copy)
-pub struct Picture { pub id: u32, pub w: f32, pub h: f32 }
+pub struct Size { pub w: f32, pub h: f32 }
 
 /// As wide as on macOS.
 pub const WIDTH: f32 = 385.0
 const LEFT: f32 = 25.0
 const RIGHT: f32 = 359.0
 
-fn Card.new(ruler: flow.Ruler) -> Card { Card { page: flow.Page.new(ruler, WIDTH) } }
+fn Card.new(move fonts: font.Fonts) -> Card { Card { page: flow.Page.new(move fonts, WIDTH) } }
 
 fn Card.task(mut c: Card, move t: Task) -> flow.Action {
     c.tasks.push(move t)
     .Task(c.tasks.len() - 1)
 }
 
-fn sans(text: str, size: f32, ink: flow.Ink) -> flow.Span { flow.Span { text: text.clone(), face: flow.SANS, size, ink } }
-fn bold(text: str, size: f32, ink: flow.Ink) -> flow.Span { flow.Span { text: text.clone(), face: flow.SANS_BOLD, size, ink } }
+fn sans(text: str, size: f32, ink: flow.Ink) -> flow.Span { flow.Span { text: text.clone(), face: .Sans, size, ink } }
+fn bold(text: str, size: f32, ink: flow.Ink) -> flow.Span { flow.Span { text: text.clone(), face: .SansBold, size, ink } }
 
 /// A line of its own at the end of a page, with an icon, that does something.
-fn Card.row(mut c: Card, text: str, icon: str, action: flow.Action) needs { ui.WindowHost } {
+fn Card.row(mut c: Card, text: str, icon: str, action: flow.Action) needs { sys.C, font.C } {
     let top = c.page.y
     c.page.rule(LEFT, RIGHT)
     c.page.space(7.5)
@@ -44,14 +44,14 @@ fn Card.row(mut c: Card, text: str, icon: str, action: flow.Action) needs { ui.W
 }
 
 /// Such a line that does one of the tasks.
-fn Card.does(mut c: Card, text: str, icon: str, move t: Task) needs { ui.WindowHost } {
+fn Card.does(mut c: Card, text: str, icon: str, move t: Task) needs { sys.C, font.C } {
     let action = c.task(move t)
     c.row(text, icon, action)
 }
 
 /// When there is nothing about a word, or something went wrong.
-pub fn message(ruler: flow.Ruler, title: str, text: str, search: str) -> Card needs { ui.WindowHost } {
-    let c = Card.new(ruler)
+pub fn message(move fonts: font.Fonts, title: str, text: str, search: str) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts)
     c.page.space(18.0)
     c.page.paragraph([bold(title, 15.0, .Title)], LEFT, LEFT, RIGHT, 21.0)
     if !text.is_empty() { c.page.paragraph([sans(text, 13.0, .Dim)], LEFT, LEFT, RIGHT, 18.0) }
@@ -63,8 +63,8 @@ pub fn message(ruler: flow.Ruler, title: str, text: str, search: str) -> Card ne
     c
 }
 
-pub fn settings(ruler: flow.Ruler, s: config.Config) -> Card needs { ui.WindowHost } {
-    let c = Card.new(ruler)
+pub fn settings(move fonts: font.Fonts, s: config.Config) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts)
     c.page.space(12.0)
     let top = c.page.y
     c.page.icons.push(flow.Icon { at: line.Box { x: LEFT - 7.0, y: top + 4.0, w: 18.0, h: 18.0 }, path: icons.BACK, ink: .Accent })
@@ -82,13 +82,13 @@ pub fn settings(ruler: flow.Ruler, s: config.Config) -> Card needs { ui.WindowHo
     c
 }
 
-fn Card.setting(mut c: Card, name: str, value: str, s: config.Setting) needs { ui.WindowHost } {
+fn Card.setting(mut c: Card, name: str, value: str, s: config.Setting) needs { sys.C, font.C } {
     let top = c.page.y
     c.page.rule(LEFT, RIGHT)
     c.page.space(8.0)
     c.page.line(sans(name, 13.0, .Text), LEFT + 4.0, RIGHT - 80.0, 18.0)
     c.page.y -= 18.0
-    c.page.line(sans(value, 13.0, .Dim), RIGHT - 4.0 - c.page.ruler.width(value, flow.SANS, 13.0), RIGHT, 18.0)
+    c.page.line(sans(value, 13.0, .Dim), RIGHT - 4.0 - c.page.fonts.width(.Sans, 13.0, value), RIGHT, 18.0)
     c.page.space(8.0)
     c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: RIGHT - LEFT + 16.0, h: 33.0 }, action: .Change(s), row: true })
 }

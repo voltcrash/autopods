@@ -1,13 +1,5 @@
 /// Sets text the way a dictionary prints it: several fonts in one paragraph, broken into lines.
-/// The interface library only has text of one font.
 namespace flow
-
-/// The fonts. The numbers are the library's.
-pub const SANS: u8 = 0
-pub const SANS_BOLD: u8 = 2
-pub const SERIF: u8 = 16
-pub const SERIF_BOLD: u8 = 17
-pub const SERIF_ITALIC: u8 = 18
 
 /// What a colour is for. `paper` has the colours.
 @derive(Copy, Eq, Show)
@@ -35,7 +27,7 @@ pub enum Tab { Main, Wikipedia }
 /// Text of one font.
 pub struct Span {
     pub text: str
-    pub face: u8 = 16
+    pub face: font.Face = .Serif
     pub size: f32 = 14.5
     pub ink: Ink = .Text
     pub action: Option<Action> = .None
@@ -48,7 +40,7 @@ pub struct Run {
     pub y: f32
     pub w: f32
     pub h: f32
-    pub face: u8
+    pub face: font.Face
     pub size: f32
     pub ink: Ink
 }
@@ -62,34 +54,21 @@ pub struct Hit { pub at: line.Box, pub action: Action, pub row: bool }
 
 pub struct Icon { pub at: line.Box, pub path: str, pub ink: Ink }
 
-/// A picture from the internet, or the space for one.
+/// The pictures that come from the internet: the one of an article, or a link's or an address's.
+@derive(Copy, Eq, Show)
+pub enum Picture { Portrait, Cover }
+
 @derive(Copy)
-pub struct Image { pub at: line.Box, pub image: u32, pub radius: f32 }
+pub struct Image { pub at: line.Box, pub picture: Picture, pub radius: f32 }
 
 /// A coloured box.
 @derive(Copy)
 pub struct Patch { pub at: line.Box, pub radius: f32, pub rgb: u32 }
 
-/// Measures text. Without a window it guesses, which tests rely on.
-@derive(Copy)
-pub struct Ruler { pub host: u64 }
-
-pub fn Ruler.width(r: Ruler, text: str, face: u8, size: f32) -> f32 needs { ui.WindowHost } {
-    if text.is_empty() { return 0.0 }
-    if r.host == 0 { return letters.points(text).len().to_f32() * size * 0.5 }
-    ui.WindowHost.measure_text(r.host, text, size, face.to_u64(), "")
-}
-
-/// How far a font goes above its baseline, and how tall it is.
-fn Ruler.height(r: Ruler, face: u8, size: f32) -> (f32, f32) needs { ui.WindowHost } {
-    let m: [f32; 4] = [0.0; 4]
-    if r.host == 0 || ui.WindowHost.font_metrics(r.host, size, face.to_u64(), mut m) != 4 { return (size, size * 1.25) }
-    (m[0], m[0] + m[1])
-}
-
 /// A page of the popover, filled from top to bottom.
 pub struct Page {
-    pub ruler: Ruler
+    /// What measures its text.
+    pub fonts: font.Fonts
     pub width: f32
     /// How far it is filled.
     pub y: f32 = 0.0
@@ -101,12 +80,12 @@ pub struct Page {
     pub patches: Vec<Patch> = []
 }
 
-pub fn Page.new(ruler: Ruler, width: f32) -> Page { Page { ruler, width } }
+pub fn Page.new(move fonts: font.Fonts, width: f32) -> Page { Page { fonts: move fonts, width } }
 
 /// A stretch of a paragraph that isn't broken: a word with the space after it.
 struct Piece { span: u64, text: str, w: f32, blank: bool }
 
-fn pieces(spans: Vec<Span>, r: Ruler) -> Vec<Piece> needs { ui.WindowHost } {
+fn pieces(spans: Vec<Span>, mut fonts: font.Fonts) -> Vec<Piece> needs { sys.C, font.C } {
     let out: Vec<Piece> = []
     for i in 0..spans.len() {
         let s = spans[i]
@@ -116,7 +95,7 @@ fn pieces(spans: Vec<Span>, r: Ruler) -> Vec<Piece> needs { ui.WindowHost } {
             let blank = s.text.byte(from) == ' '
             while to < s.text.len() && (s.text.byte(to) == ' ') == blank { to += 1 }
             let text = s.text[from..to].clone()
-            let w = r.width(text, s.face, s.size)
+            let w = fonts.width(s.face, s.size, text)
             out.push(Piece { span: i, text, w, blank })
             from = to
         }
@@ -126,14 +105,14 @@ fn pieces(spans: Vec<Span>, r: Ruler) -> Vec<Piece> needs { ui.WindowHost } {
 
 /// Sets a paragraph between `left` and `right`, whose first line starts at `first`. Lines are
 /// `pitch` apart.
-pub fn Page.paragraph(mut p: Page, spans: Vec<Span>, first: f32, left: f32, right: f32, pitch: f32) needs { ui.WindowHost } {
-    let all = pieces(spans, p.ruler)
+pub fn Page.paragraph(mut p: Page, spans: Vec<Span>, first: f32, left: f32, right: f32, pitch: f32) needs { sys.C, font.C } {
+    let all = pieces(spans, mut p.fonts)
     let x = first
     let wrapped = false
     let i: u64 = 0
     // The baseline of the first line, from its largest font.
     let base: f32 = 0.0
-    for s in spans { base = std.num.max(base, p.ruler.height(s.face, s.size).0) }
+    for s in spans { base = std.num.max(base, p.fonts.height(s.face, s.size).0) }
     while i < all.len() {
         // What sticks together: a word and the punctuation after it in another font.
         let to = i + 1
@@ -152,9 +131,9 @@ pub fn Page.paragraph(mut p: Page, spans: Vec<Span>, first: f32, left: f32, righ
 }
 
 /// Places a piece, joined to the one before when nothing sets them apart.
-fn Page.put(mut p: Page, s: Span, piece: Piece, x: f32, base: f32, pitch: f32) -> f32 needs { ui.WindowHost } {
-    let (ascent, h) = p.ruler.height(s.face, s.size)
-    let y = p.y + base - ascent
+fn Page.put(mut p: Page, s: Span, piece: Piece, x: f32, base: f32, pitch: f32) -> f32 needs { sys.C, font.C } {
+    let (above, below) = p.fonts.height(s.face, s.size)
+    let y = p.y + base - above
     let last = p.runs.len()
     let end = x + piece.w
     if last > 0 && p.runs[last - 1].y == y && p.runs[last - 1].face == s.face && p.runs[last - 1].size == s.size && p.runs[last - 1].ink == s.ink
@@ -162,7 +141,7 @@ fn Page.put(mut p: Page, s: Span, piece: Piece, x: f32, base: f32, pitch: f32) -
         p.runs[last - 1].text.push(piece.text)
         p.runs[last - 1].w += piece.w
     } else if !piece.blank {
-        p.runs.push(Run { text: piece.text.clone(), x, y, w: piece.w, h, face: s.face, size: s.size, ink: s.ink })
+        p.runs.push(Run { text: piece.text.clone(), x, y, w: piece.w, h: above + below, face: s.face, size: s.size, ink: s.ink })
     }
     if s.action is .Some(action) && !piece.blank {
         p.hits.push(Hit { at: line.Box { x: x - 3.0, y: p.y - 1.0, w: piece.w + 6.0, h: pitch }, action, row: false })
@@ -171,25 +150,25 @@ fn Page.put(mut p: Page, s: Span, piece: Piece, x: f32, base: f32, pitch: f32) -
 }
 
 /// Sets one line and returns where it ends. What doesn't fit is cut off with an ellipsis.
-pub fn Page.line(mut p: Page, s: Span, x: f32, right: f32, pitch: f32) -> f32 needs { ui.WindowHost } {
-    let text = p.ruler.fitted(s.text, s.face, s.size, right - x)
-    let w = p.ruler.width(text, s.face, s.size)
-    let end = p.put(Span { text: text.clone(), ..s }, Piece { span: 0, text, w, blank: false }, x, p.ruler.height(s.face, s.size).0, pitch)
+pub fn Page.line(mut p: Page, s: Span, x: f32, right: f32, pitch: f32) -> f32 needs { sys.C, font.C } {
+    let text = p.fitted(s, right - x)
+    let w = p.fonts.width(s.face, s.size, text)
+    let end = p.put(Span { text: text.clone(), ..s }, Piece { span: 0, text, w, blank: false }, x, p.fonts.height(s.face, s.size).0, pitch)
     p.y += pitch
     end
 }
 
 /// As much of the text as fits.
-pub fn Ruler.fitted(r: Ruler, text: str, face: u8, size: f32, width: f32) -> str needs { ui.WindowHost } {
-    if r.width(text, face, size) <= width { return text.clone() }
-    let p = letters.points(text)
+fn Page.fitted(mut p: Page, s: Span, width: f32) -> str needs { sys.C, font.C } {
+    if p.fonts.width(s.face, s.size, s.text) <= width { return s.text.clone() }
+    let all = letters.points(s.text)
     let low: u64 = 0
-    let high = p.len()
+    let high = all.len()
     while low + 1 < high {
         let mid = (low + high) / 2
-        if r.width("${text[..p[mid].1]}…", face, size) <= width { low = mid } else { high = mid }
+        if p.fonts.width(s.face, s.size, "${s.text[..all[mid].1]}…") <= width { low = mid } else { high = mid }
     }
-    "${text[..p[low].1].trim_end()}…"
+    "${s.text[..all[low].1].trim_end()}…"
 }
 
 pub fn Page.space(mut p: Page, h: f32) { p.y += h }

@@ -1,132 +1,312 @@
-/// Draws the popover.
+/// The popover: what is on it and where, what the pointer is on, and how it all looks.
 namespace popover
 
 const RADIUS: f32 = 19.0
+const MARK_RADIUS: f32 = 3.0
+/// Half of how far shadows are blurred, how far down they are, and how dark, for the popover, the
+/// bar with the tabs, and the word.
+const SHADOW: (f32, f32, f32) = (13.0, 8.0, 0.5)
+const BAR_SHADOW: (f32, f32, f32) = (5.0, 1.0, 0.12)
+const MARK_SHADOW: (f32, f32, f32) = (2.5, 1.0, 0.35)
 
-/// Puts something at a place in the stack it is drawn in.
-fn at(mut v: ui.View<view.Msg>, key: str, x: f32, y: f32, body: |mut ui.View<view.Msg>| -> ()) {
-    v.col(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v => body(mut v) }
+/// The bar with the tabs, and how far it is from the popover's edge.
+const BAR: f32 = 32.0
+const BAR_EDGE: f32 = 10.0
+const TAB_WIDTH: f32 = 72.0
+const TAB_HEIGHT: f32 = 19.0
+const TAB_TEXT: f32 = 11.0
+const TABS: [(flow.Tab, str); 2] = [(.Main, "Dictionary"), (.Wikipedia, "Wikipedia")]
+
+/// What the pointer can be on: something on the page, by its number, or a tab.
+@derive(Copy, Eq, Show)
+pub enum Spot { Nothing, Hit(u64), Tab(flow.Tab) }
+
+/// How long it takes most of the way to where scrolling goes, in seconds: by a wheel, and after
+/// fingers have let go.
+const WHEEL: f32 = 0.06
+const GLIDE: f32 = 0.3
+/// A wheel goes further than fingers.
+const WHEEL_STEP: f32 = 3.0
+
+const NOWHERE: (f32, f32) = (-1.0, -1.0)
+
+pub struct Popover {
+    pub card: cards.Card = cards.Card { page: flow.Page.new(font.Fonts {}, cards.WIDTH) }
+    pub place: place.Place = place.middle(cards.WIDTH, 0.0, 0.0, 0.0)
+    /// The tab that is on, when there are any.
+    pub tab: Option<flow.Tab> = .None
+    /// The word, marked where it is.
+    pub mark: Option<highlight.Highlight> = .None
+    pub portrait: Option<image.Image> = .None
+    pub cover: Option<image.Image> = .None
+    /// How much of it there is, from 0 to 1.
+    pub strength: f32 = 1.0
+
+    /// Pixels per point.
+    scale: f32 = 1.0
+    /// The page's letters and icons, from its corner, and those of the tabs, from the popover's.
+    letters: Vec<font.Placed> = []
+    tab_letters: Vec<font.Placed> = []
+    /// Those of the popover, of the word if it is marked, and of the bar with the tabs if there is one.
+    shadows: Vec<canvas.Shadow> = []
+
+    /// How far down the page is scrolled, where that goes to, and how fast fingers move it.
+    scrolled: f32 = 0.0
+    goal: f32 = 0.0
+    slowness: f32 = WHEEL
+    speed: f32 = 0.0
+
+    /// Where the pointer is on the screen, what it is on, and what was pressed.
+    pointer: (f32, f32) = NOWHERE
+    pub over: Spot = .Nothing
+    pressed: Spot = .Nothing
 }
 
-fn drawing(mut v: ui.View<view.Msg>, path: str, size: f32, ink: ui.Color) {
-    v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => icons.draw(mut c, path, size, ink) }
+fn Popover.scale_up(p: Popover, v: f32) -> i32 { std.f32.round(v * p.scale).to_i32() }
+
+/// A part of the screen or the page in pixels, with its edges on whole ones.
+fn Popover.pixels(p: Popover, b: line.Box) -> canvas.Area {
+    let (x, y) = (p.scale_up(b.x), p.scale_up(b.y))
+    canvas.Area { x, y, w: p.scale_up(b.right()) - x, h: p.scale_up(b.bottom()) - y }
 }
 
-fn arrow(mut v: ui.View<view.Msg>, up: bool) {
-    v.canvas_static(if up { "up" } else { "down" }, ui.Size { w: place.ARROW_WIDTH, h: place.ARROW + paper.OVERLAP }) { mut c =>
-        paper.arrow(mut c, up)
+/// How tall the page is, with the space below it, which is under the tabs.
+pub fn Popover.height(p: Popover) -> f32 { p.card.page.y + (if p.tab is .Some(_) { BAR + BAR_EDGE } else { 5.0 }) }
+
+// ── Getting ready ───────────────────────────────────────────────────────────
+
+/// Works out where each letter goes, once there is a card and a place for it.
+pub fn Popover.set(mut p: Popover) needs { sys.C, font.C } {
+    let k = p.card.page.fonts.scale
+    p.scale = k
+    let out: Vec<font.Placed> = []
+    p.card.page.fonts.forget()
+    let runs = std.mem.replace(mut p.card.page.runs, [])
+    for r in runs {
+        let (above, _) = p.card.page.fonts.height(r.face, r.size)
+        p.card.page.fonts.place(r.face, r.size, r.text, r.x * k, (r.y + above) * k, paper.ink(r.ink), mut out)
     }
-}
-
-fn page(mut v: ui.View<view.Msg>, s: view.State) {
-    let p = s.card.page
-    // The space below is under the tabs.
-    v.stack("page", ui.Box { w: .Fixed(p.width), h: .Fixed(s.height()) }) { mut v =>
-        for r in p.rules { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, 1.0), fill: paper.rgb(paper.RULE) }) }
-        for b in p.patches { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(b.at.x, b.at.y, b.at.w, b.at.h), fill: paper.rgb(b.rgb), radius: b.radius }) }
-        for r in p.runs {
-            let _ = v.paint_text(r.text, ui.PaintText { at: ui.Rect.new(r.x, r.y, r.w + 4.0, r.h), color: paper.ink(r.ink), font: ui.Font.sized(r.size, r.face) })
+    for i in p.card.page.icons {
+        let a = p.pixels(i.at)
+        let size = std.num.max(1, a.w).to_u64()
+        let mask = p.card.page.fonts.keep(size, size, icons.draw(i.path, size))
+        out.push(font.Placed { mask, x: a.x, y: a.y, rgb: paper.ink(i.ink) })
+    }
+    p.letters = move out
+    let out: Vec<font.Placed> = []
+    if p.tab is .Some(on) {
+        for t in TABS {
+            let b = p.tab_box(t.0)
+            let w = p.card.page.fonts.width(.Sans, TAB_TEXT, t.1)
+            // Capitals are this much of a font's size.
+            let y = b.y + (b.h + TAB_TEXT * 0.71) / 2.0
+            p.card.page.fonts.place(.Sans, TAB_TEXT, t.1, (b.x + (b.w - w) / 2.0) * k, y * k, if on == t.0 { paper.TITLE } else { paper.DIM }, mut out)
         }
-        for i in 0..p.images.len() {
-            let m = p.images[i]
-            at(mut v, "image$i", m.at.x, m.at.y) { mut v =>
-                v.image_styled("image", ui.Size { w: m.at.w, h: m.at.h }, ui.ImageId { raw: m.image }, v.style(ui.Style { radius: m.radius }))
-            }
-        }
-        for i in 0..p.hits.len() {
-            let h = p.hits[i]
-            at(mut v, "hit$i", h.at.x, h.at.y) { mut v =>
-                let look = if h.row { ui.Style { hover_bg: .Some(ui.Color.with_alpha(paper.rgb(paper.DIM), 0.13)), pressed_bg: .Some(ui.Color.with_alpha(paper.rgb(paper.DIM), 0.22)), bg: .Some(ui.Color.clear()), radius: 7.0 } } else { ui.Style {} }
-                v.rect("hit", ui.Box { style: v.style(look), w: .Fixed(h.at.w), h: .Fixed(h.at.h) })
-                v.on_click(.Act(h.action))
-            }
-        }
-        for i in 0..p.icons.len() {
-            let icon = p.icons[i]
-            at(mut v, "icon$i", icon.at.x, icon.at.y) { mut v =>
-                drawing(mut v, icon.path, icon.at.w, paper.ink(icon.ink))
-            }
-        }
+    }
+    p.tab_letters = move out
+    let body = p.pixels(p.place.at)
+    p.shadows = [p.shadow(body, SHADOW, RADIUS)]
+    if p.mark is .Some(m) { p.shadows.push(p.shadow(p.mark_area(m), MARK_SHADOW, MARK_RADIUS)) }
+    if p.tab is .Some(_) { p.shadows.push(p.shadow(moved(p.pixels(p.bar()), body.x, body.y), BAR_SHADOW, BAR / 2.0)) }
+    p.scroll_to(p.goal)
+    p.find()
+}
+
+/// Where the bar with the tabs is, and one of them, on the popover.
+fn Popover.bar(p: Popover) -> line.Box {
+    let b = p.place.at
+    line.Box { x: BAR_EDGE, y: b.h - BAR - BAR_EDGE, w: b.w - 2.0 * BAR_EDGE, h: BAR }
+}
+
+fn Popover.tab_box(p: Popover, t: flow.Tab) -> line.Box {
+    let bar = p.bar()
+    let gap = (bar.w - 2.0 * TAB_WIDTH) / 3.0
+    let x = if t == .Main { gap } else { 2.0 * gap + TAB_WIDTH }
+    line.Box { x: bar.x + x, y: bar.y + (BAR - TAB_HEIGHT) / 2.0, w: TAB_WIDTH, h: TAB_HEIGHT }
+}
+
+/// Lets go of what was shown. The fonts stay.
+pub fn Popover.forget(mut p: Popover) needs { font.C } {
+    let fonts = std.mem.replace(mut p.card.page.fonts, font.Fonts {})
+    fonts.forget()
+    p = Popover { card: cards.Card { page: flow.Page.new(move fonts, cards.WIDTH) }, pointer: p.pointer }
+}
+
+// ── Scrolling ───────────────────────────────────────────────────────────────
+
+fn Popover.scroll_to(mut p: Popover, y: f32) {
+    let end = std.num.max(0.0, p.height() - p.place.at.h)
+    p.goal = std.f32.clamp(y, 0.0, end)
+    p.scrolled = std.f32.clamp(p.scrolled, 0.0, end)
+}
+
+/// Starts at the top again, as for another page.
+pub fn Popover.rewind(mut p: Popover) {
+    p.scrolled = 0.0
+    p.goal = 0.0
+    p.speed = 0.0
+}
+
+/// Scrolls by this much, which fingers do at once and a wheel in `advance`. `since` is how long
+/// ago the last time was, in seconds.
+pub fn Popover.scroll(mut p: Popover, by: f32, smooth: bool, since: f32) {
+    if smooth {
+        p.scroll_to(p.scrolled + by)
+        p.scrolled = p.goal
+        let now = by / std.f32.clamp(since, 0.004, 0.1)
+        p.speed = if since > 0.1 { now } else { p.speed * 0.5 + now * 0.5 }
+    } else {
+        p.slowness = WHEEL
+        p.scroll_to(p.goal + by * WHEEL_STEP)
     }
 }
 
-fn tab(mut v: ui.View<view.Msg>, s: view.State, key: str, name: str, which: flow.Tab) {
-    let on = s.shown.tab == which
-    let style = v.style(ui.Style {
-        bg: .Some(paper.rgb(if on { paper.TAB_ON } else { paper.TAB })), hover_bg: .Some(paper.rgb(paper.TAB_ON)), pressed_bg: .Some(paper.rgb(paper.TAB_ON)), radius: 5.0
-    })
-    v.col(key, ui.Box { style, w: .Fixed(72.0), h: .Fixed(19.0), align: .Center, justify: .Center }) { mut v =>
-        v.text("name", name, v.style(ui.Style { font: ui.Font.aligned(11.0, flow.SANS, .Center), color: .Some(paper.rgb(if on { paper.TITLE } else { paper.DIM })), text_trim: .Cap }))
-    }
-    v.on_click(.Act(.Tab(which)))
+/// Fingers have let go, and the page glides on.
+pub fn Popover.let_go(mut p: Popover, since: f32) {
+    if since > 0.1 { return }
+    p.slowness = GLIDE
+    p.scroll_to(p.scrolled + p.speed * GLIDE)
 }
 
-fn tabs(mut v: ui.View<view.Msg>, s: view.State, w: f32) {
-    let bar = v.style(ui.Style { bg: .Some(paper.rgb(paper.BAR)), radius: view.BAR / 2.0, shadow_blur: 10.0, shadow_dy: 1.0, shadow_alpha: 0.12 })
-    v.row("tabs", ui.Box { style: bar, w: .Fixed(w), h: .Fixed(view.BAR), align: .Center }) { mut v =>
-        v.space()
-        tab(mut v, s, "dictionary", "Dictionary", .Main)
-        v.space()
-        tab(mut v, s, "wikipedia", "Wikipedia", .Wikipedia)
-        v.space()
-    }
+pub fn Popover.is_scrolling(p: Popover) -> bool { p.goal != p.scrolled }
+
+/// Goes on scrolling, `seconds` after the last time.
+pub fn Popover.advance(mut p: Popover, seconds: f32) {
+    if !p.is_scrolling() { return }
+    let left = (p.goal - p.scrolled) * std.f32.exp(-seconds / p.slowness)
+    p.scrolled = if std.f32.abs(left) < 0.3 { p.goal } else { p.goal - left }
+    p.find()
 }
 
-/// The popover without its arrow.
-fn frame(mut v: ui.View<view.Msg>, s: view.State) {
-    let b = s.place.at
-    let body = v.style(ui.Style {
-        bg: .Some(paper.rgb(paper.GROUND)), border: .Some(paper.rgb(paper.EDGE)), border_w: 1.0, radius: RADIUS
-        shadow_blur: 26.0, shadow_dy: 8.0, shadow_alpha: 0.5
-        clip_children: true
-    })
-    v.stack("frame", ui.Box { style: body, w: .Fixed(b.w), h: .Fixed(b.h) }) { mut v =>
-        // Another page starts at its top.
-        let which = "${s.turn} ${s.shown.tab == .Main} ${s.shown.paging == .Card}"
-        v.scroll("scroll $which", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h) }) { mut v => page(mut v, s) }
-        if s.has_tabs() {
-            at(mut v, "bar", view.BAR_EDGE, b.h - view.BAR - view.BAR_EDGE) { mut v => tabs(mut v, s, b.w - 2.0 * view.BAR_EDGE) }
-        }
+// ── The pointer ─────────────────────────────────────────────────────────────
+
+fn holds(b: line.Box, x: f32, y: f32) -> bool { x >= b.x && x < b.right() && y >= b.y && y < b.bottom() }
+
+/// Finds out what the pointer is on.
+fn Popover.find(mut p: Popover) {
+    p.over = .Nothing
+    if !p.is_under() { return }
+    let (x, y) = (p.pointer.0 - p.place.at.x, p.pointer.1 - p.place.at.y)
+    if p.tab is .Some(_) && holds(p.bar(), x, y) {
+        for t in TABS { if holds(p.tab_box(t.0), x, y) { p.over = .Tab(t.0) } }
+        return
     }
+    for i in 0..p.card.page.hits.len() { if holds(p.card.page.hits[i].at, x, y + p.scrolled) { p.over = .Hit(i) } }
 }
 
-fn popover(mut v: ui.View<view.Msg>, s: view.State) {
-    let b = s.place.at
-    at(mut v, "body", b.x, b.y) { mut v => frame(mut v, s) }
-    if s.place.side == .Nowhere { return }
-    let up = s.place.side == .Top
-    let y = if up { b.y - place.ARROW } else { b.bottom() - paper.OVERLAP }
-    at(mut v, "arrow", b.x + s.place.tip - place.ARROW_WIDTH / 2.0, y) { mut v =>
-        arrow(mut v, up)
-    }
+/// Whether the pointer is on the popover.
+pub fn Popover.is_under(p: Popover) -> bool { p.place.holds(p.pointer.0, p.pointer.1) }
+
+pub fn Popover.point(mut p: Popover, x: f32, y: f32) {
+    p.pointer = (x, y)
+    p.find()
 }
 
-pub fn draw(s: view.State, mut v: ui.View<view.Msg>) {
-    v.key(.Hotkey { id: s.watcher.to_u32() }, ui.Mods {}, .Woken)
-    v.key(.Escape, ui.Mods {}, .Dismiss)
-    v.key(.Left, ui.Mods {}, .Act(.Tab(.Main)))
-    v.key(.Right, ui.Mods {}, .Act(.Tab(.Wikipedia)))
-    let (opacity, seconds): (f32, f32) = match s.phase {
-        .Hidden | .Clearing => (0.0, 0.0)
-        // Not quite nothing, which wouldn't be drawn at all.
-        .Leaving => (0.002, 0.1)
-        .Shown => (1.0, 0.12)
+pub fn Popover.press(mut p: Popover) { p.pressed = p.over }
+
+/// What letting go of the button does, if it was pressed at the same place.
+pub fn Popover.release(mut p: Popover) -> Option<flow.Action> {
+    let pressed = p.pressed
+    p.pressed = .Nothing
+    if pressed != p.over { return .None }
+    match p.over { .Nothing => .None, .Hit(i) => .Some(p.card.page.hits[i].action), .Tab(t) => .Some(.Tab(t)) }
+}
+
+// ── Drawing ─────────────────────────────────────────────────────────────────
+
+/// The part of the screen that there is something to see on.
+pub fn Popover.reach(p: Popover) -> line.Box {
+    let edge = SHADOW.0 * canvas.REACH
+    let b = p.place.at
+    let all = line.Box { x: b.x - edge, y: b.y - edge + SHADOW.1, w: b.w + 2.0 * edge, h: b.h + 2.0 * edge }
+    let mark = p.mark ?? return all
+    let edge = MARK_SHADOW.0 * canvas.REACH + MARK_SHADOW.1
+    let m = mark.place
+    all.around(line.Box { x: m.x - edge, y: m.y - edge, w: m.w + 2.0 * edge, h: m.h + 2.0 * edge })
+}
+
+/// The shadow of something with round corners, in points.
+fn Popover.shadow(p: Popover, a: canvas.Area, look: (f32, f32, f32), radius: f32) -> canvas.Shadow {
+    canvas.Shadow.new(a, p.scale_up(look.1), look.0 * p.scale, look.2, radius * p.scale)
+}
+
+/// Where the word is, and as large as its picture, which has the screen's pixels.
+fn Popover.mark_area(p: Popover, m: highlight.Highlight) -> canvas.Area {
+    canvas.Area { x: p.scale_up(m.place.x), y: p.scale_up(m.place.y), w: p.scale_up(m.place.w), h: p.scale_up(m.place.h) }
+}
+
+/// Draws the part of it that `c` is for, in pixels of the screen.
+pub fn Popover.draw(p: Popover, mut c: canvas.Canvas) {
+    if p.mark is .Some(m) {
+        let a = p.mark_area(m)
+        c.shadow(p.shadows[1])
+        c.picture(m.picture, a, a, MARK_RADIUS * p.scale)
     }
-    let whole = v.style(ui.Style { opacity, transition: if seconds == 0.0 { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) } })
-    v.stack("screen", ui.Box { style: whole, w: .Fill, h: .Fill }) { mut v =>
-        if opacity == 0.0 { return }
-        if s.shown.highlight is .Some(h) {
-            at(mut v, "highlight", h.1.x, h.1.y) { mut v =>
-                v.image_styled("word", ui.Size { w: h.1.w, h: h.1.h }, h.0, v.style(ui.Style { radius: 3.0, shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.35 }))
-            }
-        }
-        popover(mut v, s)
+    let body = p.pixels(p.place.at)
+    let radius = RADIUS * p.scale
+    c.shadow(p.shadows[0])
+    c.fill(body, radius, paper.GROUND)
+    c.only(body)
+    p.draw_page(mut c, body, radius)
+    if p.tab is .Some(on) { p.draw_tabs(mut c, body, on) }
+    c.show_all()
+    c.outline(body, radius, std.num.max(1, p.scale_up(1.0)), paper.EDGE)
+    p.draw_arrow(mut c, body)
+    c.fade(p.strength)
+}
+
+fn Popover.draw_page(p: Popover, mut c: canvas.Canvas, body: canvas.Area, radius: f32) {
+    let page = p.card.page
+    let down = body.y - p.scale_up(p.scrolled)
+    for r in page.rules { c.fill(moved(p.pixels(line.Box { x: r.x, y: r.y, w: r.w, h: 1.0 }), body.x, down), 0.0, paper.RULE) }
+    for b in page.patches { c.fill(moved(p.pixels(b.at), body.x, down), b.radius * p.scale, b.rgb) }
+    for i in page.images {
+        let picture = if i.picture == .Portrait { p.portrait } else { p.cover }
+        let a = moved(p.pixels(i.at), body.x, down)
+        // One as wide as the popover ends where that does, and has its corners.
+        let (frame, round) = if i.radius > 0.0 { (a, i.radius * p.scale) } else { (body, radius) }
+        if picture is .Some(m) { c.picture(m, a, frame, round) }
     }
-    let where = s.place
-    v.on_input { move e =>
-        match e.kind {
-            .Down { .. } | .Wheel { .. } => if where.holds(e.x, e.y) { .Pass } else { .Send(.Dismiss) }
-            _ => .Pass
+    if p.over is .Hit(i) && i < page.hits.len() && page.hits[i].row {
+        c.fill(moved(p.pixels(page.hits[i].at), body.x, down), 7.0 * p.scale, if p.pressed == p.over { paper.ROW_PRESSED } else { paper.ROW })
+    }
+    let ink = page.fonts.ink.view_of()
+    for l in p.letters { c.stamp(l, ink, body.x, down) }
+}
+
+fn moved(a: canvas.Area, x: i32, y: i32) -> canvas.Area { canvas.Area { x: a.x + x, y: a.y + y, ..a } }
+
+fn Popover.draw_tabs(p: Popover, mut c: canvas.Canvas, body: canvas.Area, on: flow.Tab) {
+    let bar = moved(p.pixels(p.bar()), body.x, body.y)
+    c.shadow(p.shadows[p.shadows.len() - 1])
+    c.fill(bar, bar.h.to_f32() / 2.0, paper.BAR)
+    for t in TABS {
+        let is_lit = t.0 == on || p.over == .Tab(t.0)
+        c.fill(moved(p.pixels(p.tab_box(t.0)), body.x, body.y), 5.0 * p.scale, if is_lit { paper.TAB_ON } else { paper.TAB })
+    }
+    for l in p.tab_letters { c.stamp(l, p.card.page.fonts.ink.view_of(), body.x, body.y) }
+}
+
+/// Draws the arrow, a soft wave out of the edge of the popover: how high it is at a place next to
+/// its tip is half a turn of a cosine.
+fn Popover.draw_arrow(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
+    if p.place.side == .Nowhere { return }
+    let up = p.place.side == .Top
+    let half = place.ARROW_WIDTH / 2.0 * p.scale
+    let high = place.ARROW * p.scale
+    let tip = body.x.to_f32() + p.place.tip * p.scale
+    let line = std.num.max(1, p.scale_up(1.0))
+    for x in (tip - half).to_i32()..(tip + half).to_i32() + 1 {
+        let turn = std.f32.clamp((x.to_f32() + 0.5 - tip) / half, -1.0, 1.0) * 3.1415927
+        let top = high * (0.5 + 0.5 * std.f32.cos(turn))
+        let steep = high * 0.5 * 3.1415927 / half * std.f32.sin(turn)
+        // The line is as wide everywhere, so where it is steep there is more of it above a place.
+        let inner = top - line.to_f32() * std.f32.hypot(1.0, steep)
+        for row in -line..high.to_i32() + 2 {
+            let y = if up { body.y - 1 - row } else { body.bottom() + row }
+            let at = row.to_f32() + 0.5
+            if row >= 0 { c.dot(x, y, paper.EDGE, top - at + 0.5) }
+            c.dot(x, y, paper.GROUND, inner - at + 0.5)
         }
     }
 }

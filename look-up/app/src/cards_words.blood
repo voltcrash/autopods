@@ -8,11 +8,11 @@ const SENSE: f32 = 67.0
 const PITCH: f32 = 20.5
 
 fn serif(text: str) -> flow.Span { flow.Span { text: text.clone() } }
-fn quote(text: str) -> flow.Span { flow.Span { text: text.clone(), face: flow.SERIF_ITALIC, ink: .Dim } }
-fn more(s: flow.Section) -> flow.Span { flow.Span { text: "more", face: flow.SANS_BOLD, size: 13.0, ink: .Accent, action: .Some(.More(s)) } }
+fn quote(text: str) -> flow.Span { flow.Span { text: text.clone(), face: .SerifItalic, ink: .Dim } }
+fn more(s: flow.Section) -> flow.Span { flow.Span { text: "more", face: .SansBold, size: 13.0, ink: .Accent, action: .Some(.More(s)) } }
 
 /// The name of a section, with a line up to the edge.
-fn Card.heading(mut c: Card, text: str) needs { ui.WindowHost } {
+fn Card.heading(mut c: Card, text: str) needs { sys.C, font.C } {
     c.page.space(6.0)
     let end = c.page.line(sans(text, 19.0, .Title), LEFT, RIGHT, 26.0)
     c.page.y -= 12.0
@@ -24,8 +24,8 @@ fn Card.heading(mut c: Card, text: str) needs { ui.WindowHost } {
 const SHORT: u64 = 150
 
 /// The headword with how it is said.
-fn Card.headword(mut c: Card, e: dictionary.Entry, british: bool) needs { ui.WindowHost } {
-    let spans: Vec<flow.Span> = [flow.Span { text: if e.syllables.is_empty() { e.word.clone() } else { e.syllables.clone() }, face: flow.SERIF_BOLD, size: 17.0 }]
+fn Card.headword(mut c: Card, e: dictionary.Entry, british: bool) needs { sys.C, font.C } {
+    let spans: Vec<flow.Span> = [flow.Span { text: if e.syllables.is_empty() { e.word.clone() } else { e.syllables.clone() }, face: .SerifBold, size: 17.0 }]
     let said = ""
     for b in e.blocks {
         let s = if british && !b.gb.is_empty() || b.us.is_empty() { b.gb.clone() } else { b.us.clone() }
@@ -41,7 +41,7 @@ fn part_line(b: dictionary.Block) -> Vec<flow.Span> {
     let out: Vec<flow.Span> = [sans(b.part, 14.5, .Dim)]
     if !b.forms.is_empty() {
         out.push(sans(" (", 14.5, .Dim))
-        out.push(flow.Span { text: std.text.join(b.forms, ", "), face: flow.SERIF_BOLD, size: 14.0 })
+        out.push(flow.Span { text: std.text.join(b.forms, ", "), face: .SerifBold, size: 14.0 })
         out.push(sans(")", 14.5, .Dim))
     }
     out
@@ -57,7 +57,7 @@ fn meaning(s: dictionary.Sense) -> Vec<flow.Span> {
 }
 
 /// A number, then text that stays to the right of it.
-fn Card.numbered(mut c: Card, n: u64, numbered: bool, spans: Vec<flow.Span>) needs { ui.WindowHost } {
+fn Card.numbered(mut c: Card, n: u64, numbered: bool, spans: Vec<flow.Span>) needs { sys.C, font.C } {
     if numbered {
         let y = c.page.y
         c.page.line(bold("$n", 13.5, .Dim), BODY - 3.0, SENSE + 8.0, PITCH)
@@ -67,7 +67,7 @@ fn Card.numbered(mut c: Card, n: u64, numbered: bool, spans: Vec<flow.Span>) nee
     c.page.paragraph(spans, x, x, RIGHT, PITCH)
 }
 
-fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) needs { ui.WindowHost } {
+fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) needs { sys.C, font.C } {
     c.heading("Dictionary")
     let count: u64 = 0
     for e in entries { for b in e.blocks { count += b.senses.len() } }
@@ -101,7 +101,7 @@ fn synonyms(s: dictionary.Sense, limit: u64) -> Vec<flow.Span> {
     if !s.examples.is_empty() { out.push(quote("${s.examples[0]}. ")) }
     let rest: Vec<str> = []
     for i in 1..std.num.min(s.synonyms.len(), limit) { rest.push(s.synonyms[i].clone()) }
-    out.push(flow.Span { text: capitals(s.synonyms[0]), face: flow.SERIF_BOLD, size: 13.0 })
+    out.push(flow.Span { text: capitals(s.synonyms[0]), face: .SerifBold, size: 13.0 })
     if !rest.is_empty() { out.push(serif(", ${std.text.join(rest, ", ")}")) }
     out
 }
@@ -117,14 +117,14 @@ fn has_synonyms(entries: Vec<dictionary.Entry>) -> bool {
     false
 }
 
-fn Card.thesaurus(mut c: Card, entries: Vec<dictionary.Entry>, all: bool) needs { ui.WindowHost } {
+fn Card.thesaurus(mut c: Card, entries: Vec<dictionary.Entry>, all: bool) needs { sys.C, font.C } {
     c.heading("Thesaurus")
     for e in entries {
         for b in e.blocks {
             let n: u64 = 0
             for s in b.senses { if !s.synonyms.is_empty() { n += 1 } }
             if n == 0 { continue }
-            c.page.paragraph([flow.Span { text: "${e.word}  ", face: flow.SERIF_BOLD, size: 17.0 }, sans(b.part, 14.5, .Dim)], ENTRY, BODY, RIGHT, 24.0)
+            c.page.paragraph([flow.Span { text: "${e.word}  ", face: .SerifBold, size: 17.0 }, sans(b.part, 14.5, .Dim)], ENTRY, BODY, RIGHT, 24.0)
             let at: u64 = 0
             for s in b.senses {
                 if s.synonyms.is_empty() { continue }
@@ -151,8 +151,8 @@ fn Card.thesaurus(mut c: Card, entries: Vec<dictionary.Entry>, all: bool) needs 
 pub struct Shown { pub all_meanings: bool = false, pub all_synonyms: bool = false, pub british: bool = false, pub thesaurus: bool = true }
 
 /// A word's entries, and where to go from there.
-pub fn word(ruler: flow.Ruler, text: str, entries: Vec<dictionary.Entry>, how: Shown) -> Card needs { ui.WindowHost } {
-    let c = Card.new(ruler)
+pub fn word(move fonts: font.Fonts, text: str, entries: Vec<dictionary.Entry>, how: Shown) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts)
     c.page.space(10.0)
     c.definitions(entries, how)
     if how.thesaurus && has_synonyms(entries) { c.thesaurus(entries, how.all_synonyms) }
@@ -163,8 +163,8 @@ pub fn word(ruler: flow.Ruler, text: str, entries: Vec<dictionary.Entry>, how: S
     c
 }
 
-pub fn wikipedia(ruler: flow.Ruler, a: wiki.Article, picture: Option<Picture>) -> Card needs { ui.WindowHost } {
-    let c = Card.new(ruler)
+pub fn wikipedia(move fonts: font.Fonts, a: wiki.Article, picture: Option<Size>) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts)
     c.page.space(16.0)
     c.page.paragraph([sans(a.title, 19.0, .Title)], LEFT, LEFT, RIGHT, 25.0)
     if !a.about.is_empty() { c.page.paragraph([sans(a.about, 12.5, .Dim)], LEFT, LEFT, RIGHT, 17.0) }
@@ -177,7 +177,7 @@ pub fn wikipedia(ruler: flow.Ruler, a: wiki.Article, picture: Option<Picture>) -
     if picture is .Some(p) && p.w > 0.0 && p.h > 0.0 {
         // At most as large as on macOS, in its own shape.
         let k = std.num.min(84.0 / p.w, 116.0 / p.h)
-        c.page.images.push(flow.Image { at: line.Box { x: LEFT, y: top + 3.0, w: p.w * k, h: p.h * k }, image: p.id, radius: 5.0 })
+        c.page.images.push(flow.Image { at: line.Box { x: LEFT, y: top + 3.0, w: p.w * k, h: p.h * k }, picture: .Portrait, radius: 5.0 })
         x = LEFT + p.w * k + 13.0
         bottom = top + p.h * k + 8.0
     }

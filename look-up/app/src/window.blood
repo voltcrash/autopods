@@ -1,0 +1,451 @@
+/// The popover's window: a cover over the whole screen that can't be seen, so that clicks and keys
+/// come to us, and on it a picture that is just large enough for what there is to see.
+///
+/// Our memory holds only a part of that picture at a time, and the compositor's copy of it is given
+/// up as soon as it has taken that in.
+namespace window
+
+/// What the user or the compositor does. Places are in points on the screen.
+@derive(Copy, Eq, Show)
+pub enum Input {
+    Point { x: f32, y: f32 }
+    Press
+    Release
+    /// Scrolled this far down. `smooth` is by fingers, and not by a wheel.
+    Scroll { by: f32, smooth: bool }
+    /// The fingers have left the trackpad.
+    Let
+    Key(keys.Key)
+    /// The compositor has shown the last picture and is ready for the next.
+    Shown
+    /// The screen has gone.
+    Gone
+    /// Something else is on the clipboard now.
+    Replaced
+}
+
+const COMPOSITOR_CREATE_SURFACE: u32 = 0
+const COMPOSITOR_CREATE_REGION: u32 = 1
+const REGION_DESTROY: u32 = 0
+const SURFACE_DESTROY: u32 = 0
+const SURFACE_ATTACH: u32 = 1
+const SURFACE_DAMAGE: u32 = 2
+const SURFACE_FRAME: u32 = 3
+const SURFACE_SET_INPUT_REGION: u32 = 5
+const SURFACE_COMMIT: u32 = 6
+const CALLBACK_DONE: u32 = 0
+const SUBCOMPOSITOR_GET_SUBSURFACE: u32 = 1
+const SUBSURFACE_DESTROY: u32 = 0
+const SUBSURFACE_SET_POSITION: u32 = 1
+const VIEWPORTER_GET_VIEWPORT: u32 = 1
+const VIEWPORT_DESTROY: u32 = 0
+const VIEWPORT_SET_DESTINATION: u32 = 2
+
+const SHM_CREATE_POOL: u32 = 0
+const POOL_CREATE_BUFFER: u32 = 0
+const POOL_DESTROY: u32 = 1
+const BUFFER_DESTROY: u32 = 0
+const BUFFER_RELEASE: u32 = 0
+/// wl_shm's name for pixels as `canvas` has them.
+const ARGB: u32 = 0
+
+const LAYERS_CREATE: u32 = 0
+const LAYER_SET_ANCHOR: u32 = 1
+const LAYER_SET_EXCLUSIVE_ZONE: u32 = 2
+const LAYER_SET_KEYBOARD: u32 = 4
+const LAYER_ACK_CONFIGURE: u32 = 6
+const LAYER_DESTROY: u32 = 7
+const LAYER_CONFIGURE: u32 = 0
+const LAYER_CLOSED: u32 = 1
+const OVERLAY: u32 = 3
+const ALL_EDGES: u32 = 15
+/// Where a panel is, too.
+const EVERYWHERE: u32 = 0xffffffff
+
+const SEAT_CAPABILITIES: u32 = 0
+const HAS_POINTER: u32 = 1
+const HAS_KEYBOARD: u32 = 2
+const SEAT_GET_POINTER: u32 = 0
+const SEAT_GET_KEYBOARD: u32 = 1
+const POINTER_RELEASE: u32 = 1
+const KEYBOARD_RELEASE: u32 = 0
+const POINTER_ENTER: u32 = 0
+const POINTER_MOTION: u32 = 2
+const POINTER_BUTTON: u32 = 3
+const POINTER_AXIS: u32 = 4
+const POINTER_AXIS_SOURCE: u32 = 6
+const POINTER_AXIS_STOP: u32 = 7
+const WHEEL: u32 = 0
+const KEYBOARD_KEYMAP: u32 = 0
+const KEYBOARD_KEY: u32 = 3
+const CURSORS_GET_POINTER: u32 = 1
+const CURSOR_DESTROY: u32 = 0
+const CURSOR_SET_SHAPE: u32 = 1
+const ARROW: u32 = 1
+
+const DATA_CREATE_SOURCE: u32 = 0
+const DATA_GET_DEVICE: u32 = 1
+const DEVICE_SET_SELECTION: u32 = 1
+const SOURCE_OFFER: u32 = 0
+const SOURCE_DESTROY: u32 = 1
+const SOURCE_SEND: u32 = 1
+const SOURCE_CANCELLED: u32 = 2
+
+const LARGEST_KEYMAP: u64 = 1_000_000
+
+/// Rows of the picture that are in our memory at a time.
+const ROWS: i32 = 64
+
+/// Its objects, 0 for those there are not.
+pub struct Window {
+    pub wire: wire.Wire
+    compositor: u32 = 0
+    subcompositor: u32 = 0
+    shm: u32 = 0
+    layers: u32 = 0
+    viewporter: u32 = 0
+    cursors: u32 = 0
+    seat: u32 = 0
+    data: u32 = 0
+    device: u32 = 0
+    /// These come and go with what is plugged in.
+    pointer: u32 = 0
+    cursor: u32 = 0
+    keyboard: u32 = 0
+    keys: keys.Keys = keys.Keys { list: [] }
+    /// Which events of whom bring a file. Those of what has gone still may.
+    carriers: Vec<(u32, u32)> = []
+
+    /// The cover, while there is one.
+    cover: u32 = 0
+    layer: u32 = 0
+    cover_view: u32 = 0
+    /// The picture on it.
+    picture: u32 = 0
+    place: u32 = 0
+    view: u32 = 0
+    /// The screens that were used so far, by the compositor's names for them.
+    outputs: Vec<(u32, u32)> = []
+    /// Pixels per point.
+    scale: f32 = 1.0
+    is_ready: bool = false
+    is_covering: bool = false
+    /// Answers once the last picture is on the screen.
+    frame: u32 = 0
+    /// Memory that the compositor may still read.
+    buffers: Vec<u32> = []
+    /// What happened while a picture waited for its turn.
+    waiting: Vec<Input> = []
+
+    /// The last press, which the compositor wants to know about for some things.
+    serial: u32 = 0
+    is_smooth: bool = false
+    /// What we have put on the clipboard, for as long as it is there.
+    source: u32 = 0
+    copied: str = ""
+}
+
+/// Connects, which shows nothing yet.
+pub fn open() -> Window needs { sys.C, std.Unsafe, std.sys.Env } fails { wire.Problem } {
+    let w = Window { wire: wire.Wire.open()? }
+    errdefer w.close()
+    w.compositor = w.wire.bind_first("wl_compositor", 4)?
+    w.subcompositor = w.wire.bind_first("wl_subcompositor")?
+    w.shm = w.wire.bind_first("wl_shm")?
+    w.layers = w.wire.bind_first("zwlr_layer_shell_v1") ?? fail wire.Problem.Missing { what: "a way to show a window over all others (layer-shell)" }
+    w.viewporter = w.wire.bind_first("wp_viewporter") ?? 0
+    w.cursors = w.wire.bind_first("wp_cursor_shape_manager_v1") ?? 0
+    w.seat = w.wire.bind_first("wl_seat", 5)?
+    w.data = w.wire.bind_first("wl_data_device_manager")?
+    w.device = w.wire.id()
+    w.wire.send(w.data, DATA_GET_DEVICE, [w.device, w.seat])?
+    // By then it is known whether there are a pointer and a keyboard.
+    let known = w.wire.sync()?
+    loop {
+        while w.wire.next()? is .Some(e) {
+            if e.sender == known { return move w }
+            let _ = w.take(e)?
+        }
+        w.wire.wait()?
+    }
+}
+
+/// Listens to the pointer and the keyboard, if the seat has them. To ask it for others is an error.
+fn Window.listen(mut w: Window, has: u32) needs { sys.C } fails { wire.Problem } {
+    if has & HAS_KEYBOARD != 0 && w.keyboard == 0 {
+        w.keyboard = w.wire.id()
+        w.wire.send(w.seat, SEAT_GET_KEYBOARD, [w.keyboard])?
+        w.carriers.push((w.keyboard, KEYBOARD_KEYMAP))
+        w.keys = keys.usual()
+    } else if has & HAS_KEYBOARD == 0 && w.keyboard != 0 {
+        w.wire.send(w.keyboard, KEYBOARD_RELEASE, [])?
+        w.keyboard = 0
+    }
+    if has & HAS_POINTER != 0 && w.pointer == 0 {
+        w.pointer = w.wire.id()
+        w.wire.send(w.seat, SEAT_GET_POINTER, [w.pointer])?
+        if w.cursors != 0 {
+            w.cursor = w.wire.id()
+            w.wire.send(w.cursors, CURSORS_GET_POINTER, [w.cursor, w.pointer])?
+        }
+    } else if has & HAS_POINTER == 0 && w.pointer != 0 {
+        if w.cursor != 0 { w.wire.send(w.cursor, CURSOR_DESTROY, [])? }
+        w.wire.send(w.pointer, POINTER_RELEASE, [])?
+        w.cursor = 0
+        w.pointer = 0
+    }
+}
+
+pub fn Window.close(w: Window) needs { sys.C } { w.wire.close() }
+
+/// Whether the next picture will be shown at once, and not after the last one.
+pub fn Window.is_free(w: Window) -> bool { w.frame == 0 }
+
+/// Whether something of ours is on the clipboard.
+pub fn Window.has_copied(w: Window) -> bool { w.source != 0 }
+
+fn Window.surface(mut w: Window) -> u32 needs { sys.C } fails { wire.Problem } {
+    let id = w.wire.id()
+    w.wire.send(w.compositor, COMPOSITOR_CREATE_SURFACE, [id])?
+    id
+}
+
+fn Window.viewport(mut w: Window, surface: u32) -> u32 needs { sys.C } fails { wire.Problem } {
+    if w.viewporter == 0 { return 0 }
+    let id = w.wire.id()
+    w.wire.send(w.viewporter, VIEWPORTER_GET_VIEWPORT, [id, surface])?
+    id
+}
+
+/// How many pixels a point has in a picture on that screen. Without viewports there can't be more
+/// pixels than points.
+pub fn Window.scale_on(w: Window, on: screen.Spot) -> f32 { if w.viewporter == 0 { 1.0 } else { on.scale } }
+
+/// Gets the cover ready on a screen. It comes with the first picture, and until then nothing is in
+/// the way of anything.
+pub fn Window.prepare(mut w: Window, on: screen.Spot) needs { sys.C } fails { wire.Problem } {
+    if w.cover != 0 { return }
+    let output: u32 = 0
+    for o in w.outputs { if o.0 == on.output { output = o.1 } }
+    if output == 0 {
+        output = w.wire.bind(on.output, "wl_output")?
+        w.outputs.push((on.output, output))
+    }
+    w.scale = w.scale_on(on)
+    w.cover = w.surface()?
+    w.layer = w.wire.id()
+    let body = wire.words([w.layer, w.cover, output, OVERLAY])
+    wire.push_text(mut body, "look-up")
+    w.wire.send_bytes(w.layers, LAYERS_CREATE, body.view_of())?
+    w.wire.send(w.layer, LAYER_SET_ANCHOR, [ALL_EDGES])?
+    w.wire.send(w.layer, LAYER_SET_EXCLUSIVE_ZONE, [EVERYWHERE])?
+    w.wire.send(w.layer, LAYER_SET_KEYBOARD, [1])?
+    w.cover_view = w.viewport(w.cover)?
+    w.picture = w.surface()?
+    w.place = w.wire.id()
+    w.wire.send(w.subcompositor, SUBCOMPOSITOR_GET_SUBSURFACE, [w.place, w.picture, w.cover])?
+    w.view = w.viewport(w.picture)?
+    // The pointer goes through the picture to the cover, whose points are the screen's.
+    let none = w.wire.id()
+    w.wire.send(w.compositor, COMPOSITOR_CREATE_REGION, [none])?
+    w.wire.send(w.picture, SURFACE_SET_INPUT_REGION, [none])?
+    w.wire.send(none, REGION_DESTROY, [])?
+    w.wire.send(w.cover, SURFACE_COMMIT, [])?
+}
+
+/// Takes the popover and its cover off the screen. What was copied stays on the clipboard.
+pub fn Window.hide(mut w: Window) needs { sys.C } fails { wire.Problem } {
+    if w.cover == 0 { return }
+    if w.view != 0 { w.wire.send(w.view, VIEWPORT_DESTROY, [])? }
+    w.wire.send(w.place, SUBSURFACE_DESTROY, [])?
+    w.wire.send(w.picture, SURFACE_DESTROY, [])?
+    if w.cover_view != 0 { w.wire.send(w.cover_view, VIEWPORT_DESTROY, [])? }
+    w.wire.send(w.layer, LAYER_DESTROY, [])?
+    w.wire.send(w.cover, SURFACE_DESTROY, [])?
+    for b in w.buffers { w.wire.send(b, BUFFER_DESTROY, [])? }
+    w.buffers = []
+    w.cover = 0
+    w.frame = 0
+    w.is_ready = false
+    w.is_covering = false
+}
+
+/// The smallest area of whole pixels around a part of the screen, given in points, that also is
+/// one of whole points. Only that isn't blurred by the compositor.
+pub fn Window.area(w: Window, part: line.Box) -> canvas.Area { around(part, w.scale) }
+
+fn around(part: line.Box, scale: f32) -> canvas.Area {
+    let (points, pixels) = step(scale)
+    let x = std.f32.floor(part.x / points).to_i32()
+    let y = std.f32.floor(part.y / points).to_i32()
+    let right = std.f32.ceil(part.right() / points).to_i32()
+    let bottom = std.f32.ceil(part.bottom() / points).to_i32()
+    canvas.Area { x: x * pixels, y: y * pixels, w: (right - x) * pixels, h: (bottom - y) * pixels }
+}
+
+/// The fewest whole points that are whole pixels, and how many of those.
+fn step(scale: f32) -> (f32, i32) {
+    for points in 1..121i32 {
+        let pixels = points.to_f32() * scale
+        if std.f32.abs(pixels - std.f32.round(pixels)) < 0.001 { return (points.to_f32(), std.f32.round(pixels).to_i32()) }
+    }
+    (1.0, std.f32.round(scale).to_i32())
+}
+
+/// Shows a picture of an area of the screen. `draw` is called for some rows of it at a time.
+pub fn Window.show(mut w: Window, a: canvas.Area, draw: (mut canvas.Canvas) -> ()) needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    while !w.is_ready {
+        while w.wire.next()? is .Some(e) {
+            if w.take(e)? is .Some(input) {
+                w.waiting.push(input)
+                // The screen went away before there was anything on it.
+                if input == .Gone { return }
+            }
+        }
+        if !w.is_ready { w.wire.wait()? }
+    }
+    let file = try { sys.blank_file(4 * a.w.to_u64() * a.h.to_u64())? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+    defer sys.close_fd(file)
+    let part = canvas.Canvas.new(canvas.Area { h: std.num.min(ROWS, a.h), ..a })
+    loop {
+        draw(mut part)
+        let at = 4 * a.w.to_u64() * (part.area.y - a.y).to_u64()
+        try { sys.write_pixels(file, part.pixels.view_of(), at)? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+        let left = a.bottom() - part.area.bottom()
+        if left <= 0 { break }
+        part.go_down(std.num.min(ROWS, left))
+    }
+    w.attach(w.picture, file, a.w, a.h)?
+    let (x, y) = (w.points(a.x), w.points(a.y))
+    w.wire.send(w.place, SUBSURFACE_SET_POSITION, [x.to_u32(), y.to_u32()])?
+    if w.view != 0 { w.wire.send(w.view, VIEWPORT_SET_DESTINATION, [w.points(a.w).to_u32(), w.points(a.h).to_u32()])? }
+    w.frame = w.wire.id()
+    w.wire.send(w.picture, SURFACE_FRAME, [w.frame])?
+    w.wire.send(w.picture, SURFACE_COMMIT, [])?
+    w.wire.send(w.cover, SURFACE_COMMIT, [])?
+}
+
+fn Window.points(w: Window, pixels: i32) -> i32 { std.f32.round(pixels.to_f32() / w.scale).to_i32() }
+
+/// Has the compositor take a surface's pixels from a file.
+fn Window.attach(mut w: Window, surface: u32, file: i32, w_pixels: i32, h_pixels: i32) needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let (pool, buffer) = (w.wire.id(), w.wire.id())
+    let (wide, tall) = (w_pixels.to_u32(), h_pixels.to_u32())
+    w.wire.send_file(w.shm, SHM_CREATE_POOL, wire.words([pool, 4 * wide * tall]).view_of(), file)?
+    w.wire.send(pool, POOL_CREATE_BUFFER, [buffer, 0, wide, tall, 4 * wide, ARGB])?
+    w.wire.send(pool, POOL_DESTROY, [])?
+    w.buffers.push(buffer)
+    w.wire.send(surface, SURFACE_ATTACH, [buffer, 0, 0])?
+    w.wire.send(surface, SURFACE_DAMAGE, [0, 0, 0x7fffffff, 0x7fffffff])?
+}
+
+/// Has the cover cover the screen, which is as large as the compositor has just said.
+fn Window.spread(mut w: Window, wide: u32, tall: u32) needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    // A single pixel does, where that can be stretched.
+    let (across, down): (i32, i32) = if w.cover_view != 0 { (1, 1) } else { (wide.to_i32(), tall.to_i32()) }
+    if w.cover_view != 0 { w.wire.send(w.cover_view, VIEWPORT_SET_DESTINATION, [wide, tall])? }
+    if w.is_covering && w.cover_view != 0 { return }
+    let file = try { sys.blank_file(4 * across.to_u64() * down.to_u64())? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+    defer sys.close_fd(file)
+    w.attach(w.cover, file, across, down)?
+    w.is_covering = true
+}
+
+/// The next thing that has happened, of what has been read so far.
+pub fn Window.next(mut w: Window) -> Option<Input> needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    if !w.waiting.is_empty() { return .Some(w.waiting.remove(0) ?? return .None) }
+    while w.wire.next()? is .Some(e) { if w.take(e)? is .Some(input) { return .Some(input) } }
+    .None
+}
+
+/// Does what an event asks for, and returns what it means to the popover.
+fn Window.take(mut w: Window, e: wire.Event) -> Option<Input> needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    if e.sender == wire.DISPLAY_ID { return .None }
+    let file: Option<i32> = if w.carriers.contains((e.sender, e.opcode)) { w.wire.file() } else { .None }
+    defer { if file is .Some(f) { sys.close_fd(f) } }
+    if e.is(w.seat, SEAT_CAPABILITIES) { w.listen(e.word(0))? }
+    if e.sender == w.pointer { return w.pointed(e)? }
+    if e.sender == w.keyboard { return w.typed(e, file) }
+    if w.layer != 0 && w.cover != 0 && e.sender == w.layer {
+        if e.opcode == LAYER_CLOSED { return .Some(.Gone) }
+        w.wire.send(w.layer, LAYER_ACK_CONFIGURE, [e.word(0)])?
+        w.spread(e.word(1), e.word(2))?
+        // The first time it goes with the picture.
+        if w.is_ready { w.wire.send(w.cover, SURFACE_COMMIT, [])? }
+        w.is_ready = true
+    }
+    if w.frame != 0 && e.is(w.frame, CALLBACK_DONE) {
+        w.frame = 0
+        return .Some(.Shown)
+    }
+    if w.source != 0 && e.sender == w.source { return w.asked_for_copied(e, file)? }
+    if e.opcode == BUFFER_RELEASE && w.buffers.find_index({ b => b == e.sender }) is .Some(i) {
+        w.wire.send(e.sender, BUFFER_DESTROY, [])?
+        let _ = w.buffers.swap_remove(i) ?? 0
+    }
+    .None
+}
+
+fn Window.pointed(mut w: Window, e: wire.Event) -> Option<Input> needs { sys.C } fails { wire.Problem } {
+    match e.opcode {
+        POINTER_ENTER => {
+            if w.cursor != 0 { w.wire.send(w.cursor, CURSOR_SET_SHAPE, [e.word(0), ARROW])? }
+            .Some(.Point { x: e.signed(2) / 256.0, y: e.signed(3) / 256.0 })
+        }
+        POINTER_MOTION => .Some(.Point { x: e.signed(1) / 256.0, y: e.signed(2) / 256.0 })
+        POINTER_BUTTON => {
+            w.serial = e.word(0)
+            .Some(if e.word(3) == 1 { .Press } else { .Release })
+        }
+        POINTER_AXIS_SOURCE => {
+            w.is_smooth = e.word(0) != WHEEL
+            .None
+        }
+        POINTER_AXIS => if e.word(1) == 0 { .Some(.Scroll { by: e.signed(2) / 256.0, smooth: w.is_smooth }) } else { .None }
+        POINTER_AXIS_STOP => if e.word(1) == 0 { .Some(.Let) } else { .None }
+        _ => .None
+    }
+}
+
+fn Window.typed(mut w: Window, e: wire.Event, file: Option<i32>) -> Option<Input> needs { sys.C } {
+    if e.opcode == KEYBOARD_KEYMAP {
+        let map = sys.contents(file ?? return .None, std.num.min(e.word(1).to_u64(), LARGEST_KEYMAP)) ?? return .None
+        w.keys = keys.read(std.text.from_utf8_lossy(map.view_of()))
+    }
+    if e.opcode != KEYBOARD_KEY || e.word(3) != 1 { return .None }
+    w.serial = e.word(0)
+    .Some(.Key(w.keys.of(e.word(2)) ?? return .None))
+}
+
+// ── The clipboard ───────────────────────────────────────────────────────────
+
+/// What text may be called.
+const TEXT_TYPES: [str; 5] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT", "STRING"]
+
+/// Puts a text on the clipboard. Other apps get it from us, for as long as it is there.
+pub fn Window.put_on_clipboard(mut w: Window, text: str) needs { sys.C } fails { wire.Problem } {
+    if w.source != 0 { w.wire.send(w.source, SOURCE_DESTROY, [])? }
+    w.source = w.wire.id()
+    w.copied = text.clone()
+    w.wire.send(w.data, DATA_CREATE_SOURCE, [w.source])?
+    w.carriers.push((w.source, SOURCE_SEND))
+    for kind in TEXT_TYPES {
+        let body = std.bytes.Bytes.new()
+        wire.push_text(mut body, kind)
+        w.wire.send_bytes(w.source, SOURCE_OFFER, body.view_of())?
+    }
+    w.wire.send(w.device, DEVICE_SET_SELECTION, [w.source, w.serial])?
+}
+
+/// Hands out what was copied, or notices that something else was.
+fn Window.asked_for_copied(mut w: Window, e: wire.Event, file: Option<i32>) -> Option<Input> needs { sys.C } fails { wire.Problem } {
+    if e.opcode == SOURCE_SEND {
+        // Who asks and goes away has only itself to blame.
+        sys.write_all(file ?? return .None, w.copied) ?? ()
+    }
+    if e.opcode != SOURCE_CANCELLED { return .None }
+    w.wire.send(w.source, SOURCE_DESTROY, [])?
+    w.source = 0
+    w.copied = ""
+    .Some(.Replaced)
+}

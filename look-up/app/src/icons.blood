@@ -31,28 +31,84 @@ fn parse(path: str) -> Vec<f32> {
 
 fn arguments(command: u8) -> u64 { match command { 'M' | 'L' => 2, 'Q' => 4, 'R' => 5, _ => 0 } }
 
-fn point(n: Vec<f32>, i: u64, k: f32) -> ui.canvas.Pt { ui.canvas.Pt.new(n[i] * k, n[i + 1] * k) }
+@derive(Copy)
+struct Point { x: f32, y: f32 }
 
-/// Draws `path` in a square `size` points wide.
-pub fn draw(mut c: ui.canvas.Ctx, path: str, size: f32, ink: ui.Color) {
+fn point(n: Vec<f32>, i: u64) -> Point { Point { x: n[i], y: n[i + 1] } }
+
+/// A straight piece of a line.
+@derive(Copy)
+struct Stroke { from: Point, to: Point }
+
+/// Straight pieces that a curve or an arc is drawn as.
+const PIECES: u64 = 10
+const DEGREE: f32 = 0.017453292
+
+/// The path as straight pieces.
+fn strokes(path: str) -> Vec<Stroke> {
     let n = parse(path)
-    let k = size / 24.0
-    let pen = ui.canvas.StrokeStyle { width: 1.7 * k, ink }
-    let at = ui.canvas.Pt.new(0.0, 0.0)
+    let out: Vec<Stroke> = []
+    let at = Point { x: 0.0, y: 0.0 }
     let i: u64 = 0
     while i < n.len() {
         let command = n[i].to_u8()
         let count = arguments(command)
-        if count == 0 || i + count >= n.len() { return }
+        if count == 0 || i + count >= n.len() { return out }
+        let first = point(n, i + 1)
         match command {
-            'M' => at = point(n, i + 1, k)
-            'L' => { let to = point(n, i + 1, k); c.line(at, to, pen); at = to }
-            'Q' => { let to = point(n, i + 3, k); c.quad_bezier(at, point(n, i + 1, k), to, pen); at = to }
+            'M' => at = first
+            'L' => {
+                out.push(Stroke { from: at, to: first })
+                at = first
+            }
+            'Q' => {
+                let (start, end) = (at, point(n, i + 3))
+                for k in 1..PIECES + 1 {
+                    let t = k.to_f32() / PIECES.to_f32()
+                    let u = 1.0 - t
+                    let to = Point { x: u * u * start.x + 2.0 * u * t * first.x + t * t * end.x, y: u * u * start.y + 2.0 * u * t * first.y + t * t * end.y }
+                    out.push(Stroke { from: at, to })
+                    at = to
+                }
+            }
             _ => {
-                let turn: f32 = 0.017453292
-                c.arc(point(n, i + 1, k), n[i + 3] * k, n[i + 4] * turn, n[i + 5] * turn, pen)
+                let (r, from, to) = (n[i + 3], n[i + 4] * DEGREE, n[i + 5] * DEGREE)
+                for k in 0..4 * PIECES + 1 {
+                    let turn = from + (to - from) * k.to_f32() / (4 * PIECES).to_f32()
+                    let next = Point { x: first.x + r * std.f32.cos(turn), y: first.y + r * std.f32.sin(turn) }
+                    if k > 0 { out.push(Stroke { from: at, to: next }) }
+                    at = next
+                }
             }
         }
         i += count + 1
     }
+    out
+}
+
+/// The square of how far a place is from the stroke.
+fn Stroke.distance(s: Stroke, x: f32, y: f32) -> f32 {
+    let (dx, dy) = (s.to.x - s.from.x, s.to.y - s.from.y)
+    let length = dx * dx + dy * dy
+    let along = if length > 0.0 { std.f32.clamp(((x - s.from.x) * dx + (y - s.from.y) * dy) / length, 0.0, 1.0) } else { 0.0 }
+    let (right, down) = (x - s.from.x - along * dx, y - s.from.y - along * dy)
+    right * right + down * down
+}
+
+/// Half as wide as the lines are, on the grid.
+const HALF: f32 = 0.85
+
+/// How much of each pixel the icon covers, in a square of `size` pixels.
+pub fn draw(path: str, size: u64) -> Vec<u8> {
+    let lines = strokes(path)
+    let k = 24.0 / size.to_f32()
+    let out: Vec<u8> = Vec.with_capacity(size * size)
+    for row in 0..size {
+        for col in 0..size {
+            let nearest: f32 = 1000.0
+            for l in lines { nearest = std.num.min(nearest, l.distance((col.to_f32() + 0.5) * k, (row.to_f32() + 0.5) * k)) }
+            out.push((std.f32.clamp((HALF - std.f32.sqrt(nearest)) / k + 0.5, 0.0, 1.0) * 255.0).to_u8())
+        }
+    }
+    out
 }

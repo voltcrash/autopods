@@ -1,0 +1,224 @@
+/// Text as pixels: which fonts there are, how their letters follow each other, and what each looks
+/// like. FreeType and HarfBuzz do the work, by way of font.c.
+namespace font
+
+/// The fonts that look-up sets text in.
+@derive(Copy, Eq, Show)
+pub enum Face { Sans, SansBold, Serif, SerifBold, SerifItalic }
+
+fn Face.number(f: Face) -> u64 { match f { .Sans => 0, .SansBold => 1, .Serif => 2, .SerifBold => 3, .SerifItalic => 4 } }
+
+/// What Fontconfig calls them, in that order.
+const PATTERNS: [str; 5] = ["sans", "sans:semibold", "serif", "serif:bold", "serif:italic"]
+
+/// A letter in its place, as font.c has it.
+@derive(Copy)
+@repr(C)
+pub struct Letter {
+    glyph: u32,
+    /// Where the text it stands for starts.
+    from: u32,
+    /// How far the next one is, and how far this one is from where it would be.
+    advance: f32,
+    x: f32,
+    y: f32,
+}
+
+pub extern service C {
+    fn open(path: std.ffi.CStr, index: i32) -> u64 = "look_up_font_open";
+    fn close(font: u64) = "look_up_font_close";
+    fn has(font: u64, character: u32) -> i32 = "look_up_font_has";
+    fn height(font: u64, size: f32, @ptr mut above: [f32], @ptr mut below: [f32]) = "look_up_font_height";
+    fn shape(font: u64, size: f32, text: [u8], mut out: [Letter]) -> u32 = "look_up_font_shape";
+    fn draw(font: u64, size: f32, glyph: u32, quarter: u32, mut out: [u8], @ptr mut box: [i32]) -> u64 = "look_up_font_draw";
+}
+
+/// How much of each pixel of a small picture is covered, for something of one colour.
+@derive(Copy)
+pub struct Mask {
+    /// Where its bytes start in `Fonts.ink`.
+    pub at: u64
+    pub w: u64
+    pub h: u64
+}
+
+/// A letter or an icon to be drawn in one colour, and where its top left corner is, in pixels.
+@derive(Copy)
+pub struct Placed { pub mask: Mask, pub x: i32, pub y: i32, pub rgb: u32 }
+
+/// A letter that has been drawn, and where it is from its pen.
+@derive(Copy)
+struct Drawn { font: u64, size: f32, glyph: u32, quarter: u32, mask: Mask, left: i32, above: i32 }
+
+const WAIT_MS: i32 = 3000
+/// Other fonts that are asked for the characters that ours lack, at most.
+const MOST_OTHERS: u64 = 6
+
+/// Sizes of fonts and lengths of text are in points, and places to draw at in pixels.
+pub struct Fonts {
+    /// Pixels per point.
+    pub scale: f32 = 1.0
+    /// Fontconfig at work, until a font is used for the first time.
+    asked: Vec<Option<job.Job>> = []
+    /// The fonts of `Face`, by its number, or 0. Without any all letters are taken to be half as
+    /// wide as their size, which tests rely on.
+    own: Vec<u64> = []
+    /// More fonts, for characters that those lack.
+    others: Vec<u64> = []
+    /// Characters that no font has.
+    unknown: Vec<u32> = []
+    drawn: Vec<Drawn> = []
+    /// The letters drawn so far, one after the other.
+    pub ink: Vec<u8> = []
+}
+
+fn ask(pattern: str) -> Option<job.Job> needs { sys.C } { job.start(["fc-match", "-f", "%{file}\n%{index}", pattern.clone()]) }
+
+/// Opens the font that Fontconfig has answered with, or returns 0.
+fn opened(asked: Option<job.Job>) -> u64 needs { sys.C, C } {
+    let j = asked ?? return 0
+    let answer = j.finish(WAIT_MS) ?? return 0
+    let text: str = std.text.from_utf8_lossy(answer.view_of())
+    let parts: Vec<str> = [part.clone() for part in text.split("\n")]
+    if parts.len() != 2 { return 0 }
+    provide { std.mem.Arena } { C.open(std.ffi.CStr.from_str(parts[0]) ?? return 0, std.num.parse_i32(parts[1]) ?? 0) }
+}
+
+/// Asks which fonts the system uses, and goes on meanwhile.
+pub fn Fonts.new() -> Fonts needs { sys.C } { Fonts { asked: [ask(p) for p in PATTERNS], own: [0, 0, 0, 0, 0] } }
+
+/// Whether there is any to set text in.
+pub fn Fonts.are_there(mut f: Fonts) -> bool needs { sys.C, C } { f.face(.Sans) != 0 }
+
+/// Opens our fonts and has a letter drawn in each, as the first takes the longest.
+pub fn Fonts.warm_up(mut f: Fonts) needs { sys.C, C } {
+    if !f.are_there() { return }
+    let out: Vec<Placed> = []
+    for face in [Face.Sans, Face.SansBold, Face.Serif, Face.SerifBold, Face.SerifItalic] { f.place(face, 13.0, "a", 0.0, 0.0, 0, mut out) }
+}
+
+fn Fonts.face(mut f: Fonts, face: Face) -> u64 needs { sys.C, C } {
+    let i = face.number()
+    if std.mem.replace(mut f.asked[i], .None) is .Some(j) { f.own[i] = opened(.Some(j)) }
+    // Without one of the others the usual one will do.
+    if f.own[i] == 0 && i != 0 { f.face(.Sans) } else { f.own[i] }
+}
+
+/// A font that has the character: this one if it can, or else another.
+fn Fonts.having(mut f: Fonts, face: u64, c: u32) -> u64 needs { sys.C, C } {
+    if C.has(face, c) != 0 || f.unknown.contains(c) { return face }
+    for o in f.others { if C.has(o, c) != 0 { return o } }
+    if f.others.len() < MOST_OTHERS {
+        let pattern = std.bytes.Bytes.new()
+        pattern.push_str("sans:charset=")
+        pattern.push_hex(c.to_u64(), 1, .Lower)
+        let o = opened(ask(std.text.from_utf8_lossy(pattern.view_of())))
+        if o != 0 && C.has(o, c) != 0 {
+            f.others.push(o)
+            return o
+        }
+        if o != 0 { C.close(o) }
+    }
+    f.unknown.push(c)
+    face
+}
+
+/// Whether a character goes with whatever is before it: spaces, and marks on letters.
+fn joins(c: u32) -> bool { c == ' ' || c >= 0x300 && c < 0x370 || c >= 0x200b && c < 0x2010 || c >= 0xfe00 && c < 0xfe10 }
+
+/// Text in parts that one font has all characters of: the font, and where the part ends.
+fn Fonts.parts(mut f: Fonts, face: Face, text: str) -> Vec<(u64, u64)> needs { sys.C, C } {
+    let own = f.face(face)
+    let out: Vec<(u64, u64)> = []
+    let now = own
+    for p in letters.points(text) {
+        let wanted = if p.1 > 0 && joins(p.0) { now } else if p.0 < 128 { own } else { f.having(own, p.0) }
+        if wanted != now && p.1 > 0 { out.push((now, p.1)) }
+        now = wanted
+    }
+    out.push((now, text.len()))
+    out
+}
+
+/// Sets text, of a size in pixels.
+fn set(font: u64, size: f32, text: view str) -> Vec<Letter> needs { C } {
+    let none = Letter { glyph: 0, from: 0, advance: 0.0, x: 0.0, y: 0.0 }
+    let out: Vec<Letter> = Vec.filled(text.len() + 8, none)
+    let n = C.shape(font, size, text, mut out.view_of_mut()).to_u64()
+    if n > out.len() {
+        out = Vec.filled(n, none)
+        let _ = C.shape(font, size, text, mut out.view_of_mut())
+    }
+    out.truncate(n)
+    out
+}
+
+pub fn Fonts.width(mut f: Fonts, face: Face, size: f32, text: str) -> f32 needs { sys.C, C } {
+    if text.is_empty() { return 0.0 }
+    if f.own.is_empty() { return letters.points(text).len().to_f32() * size * 0.5 }
+    let w: f32 = 0.0
+    let from: u64 = 0
+    for part in f.parts(face, text) {
+        for l in set(part.0, size * f.scale, text[from..part.1]) { w += l.advance }
+        from = part.1
+    }
+    w / f.scale
+}
+
+/// How far the font goes above its baseline and below it.
+pub fn Fonts.height(mut f: Fonts, face: Face, size: f32) -> (f32, f32) needs { sys.C, C } {
+    if f.own.is_empty() { return (size, size / 4.0) }
+    let above: [f32; 1] = [0.0]
+    let below: [f32; 1] = [0.0]
+    C.height(f.face(face), size * f.scale, mut above, mut below)
+    (above[0] / f.scale, below[0] / f.scale)
+}
+
+/// The letters of a text whose baseline starts at `x`, `y`, ready to be drawn.
+pub fn Fonts.place(mut f: Fonts, face: Face, size: f32, text: str, x: f32, y: f32, rgb: u32, mut out: Vec<Placed>) needs { sys.C, C } {
+    let pixels = size * f.scale
+    let pen = x
+    let from: u64 = 0
+    for part in f.parts(face, text) {
+        for l in set(part.0, pixels, text[from..part.1]) {
+            let at = pen + l.x
+            let whole = std.f32.floor(at)
+            let d = f.letter(part.0, pixels, l.glyph, ((at - whole) * 4.0).to_u32())
+            if d.mask.w > 0 { out.push(Placed { mask: d.mask, x: whole.to_i32() + d.left, y: std.f32.round(y - l.y).to_i32() - d.above, rgb }) }
+            pen += l.advance
+        }
+        from = part.1
+    }
+}
+
+/// Draws a letter, unless it has been before. Letters start at quarters of a pixel.
+fn Fonts.letter(mut f: Fonts, font: u64, size: f32, glyph: u32, quarter: u32) -> Drawn needs { C } {
+    for d in f.drawn { if d.glyph == glyph && d.quarter == quarter && d.font == font && d.size == size { return d } }
+    let box: [i32; 4] = [0; 4]
+    let ink: Vec<u8> = Vec.zeroed_u8((size * size).to_u64() * 2)
+    let bytes = C.draw(font, size, glyph, quarter, mut ink.view_of_mut(), mut box)
+    if bytes > ink.len() {
+        ink = Vec.zeroed_u8(bytes)
+        let _ = C.draw(font, size, glyph, quarter, mut ink.view_of_mut(), mut box)
+    }
+    ink.truncate(bytes)
+    let mask = f.keep(box[2].to_u64(), box[3].to_u64(), ink)
+    let d = Drawn { font, size, glyph, quarter, mask, left: box[0], above: box[1] }
+    f.drawn.push(d)
+    d
+}
+
+/// Keeps a mask with the letters.
+pub fn Fonts.keep(mut f: Fonts, w: u64, h: u64, ink: Vec<u8>) -> Mask {
+    let at = f.ink.len()
+    f.ink.push_bytes(ink.view_of())
+    Mask { at, w, h }
+}
+
+/// Lets go of what was drawn, and of the fonts that only some text needed.
+pub fn Fonts.forget(mut f: Fonts) needs { C } {
+    f.drawn = []
+    f.ink = []
+    for o in f.others { C.close(o) }
+    f.others = []
+}

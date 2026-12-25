@@ -16,22 +16,23 @@ struct Output {
     tall: f32 = 0.0
 }
 
-/// Pixels per point.
+/// Pixels per point. A screen's size in points is rounded, but its scale is in parts of 120.
 fn Output.scale(o: Output) -> f32 {
     let across = if o.turn % 2 == 1 { o.h } else { o.w }
-    if o.wide > 0.0 { across / o.wide } else { 1.0 }
+    if o.wide > 0.0 && across > 0.0 { std.f32.round(across / o.wide * 120.0) / 120.0 } else { 1.0 }
 }
 
 /// A place on one of the screens, in points from its top left corner.
 @derive(Copy, Show)
 pub struct Spot {
-    /// The screen's place in the compositor's list.
-    pub output: u64
+    /// The compositor's name for the screen, the same on every connection.
+    pub output: u32
     pub x: f32
     pub y: f32
-    /// The size of the screen.
+    /// The size of the screen, and how many pixels a point has.
     pub wide: f32
     pub tall: f32
+    pub scale: f32
 }
 
 /// How bright each pixel of a piece of the screen is.
@@ -96,7 +97,7 @@ const FALLBACK_MS: u64 = 2500
 const HELD_MS: u64 = 50
 
 /// Connects, and learns about the screens.
-pub fn Screens.open() -> Screens needs { sys.C, std.sys.Env } fails { wire.Problem } {
+pub fn Screens.open() -> Screens needs { sys.C, std.Unsafe, std.sys.Env } fails { wire.Problem } {
     let w = wire.Wire.open()?
     errdefer w.close()
     let outputs: Vec<Output> = []
@@ -139,12 +140,12 @@ pub fn Screens.close(s: Screens) needs { sys.C } { s.wire.close() }
 
 fn Screens.spot(s: Screens, output: u64, x: f32, y: f32) -> Spot {
     let o = s.outputs[output]
-    Spot { output, x, y, wide: o.wide, tall: o.tall }
+    Spot { output: o.global, x, y, wide: o.wide, tall: o.tall, scale: o.scale() }
 }
 
 /// The middle of a screen, for what belongs to nothing on it, or of the first when it has gone.
-pub fn Screens.middle(s: Screens, output: u64) -> Spot {
-    let i = if output < s.outputs.len() { output } else { 0 }
+pub fn Screens.middle(s: Screens, output: u32) -> Spot {
+    let i = s.outputs.find_index({ o => o.global == output }) ?? 0
     s.spot(i, s.outputs[i].wide / 2.0, s.outputs[i].tall / 2.0)
 }
 
@@ -160,7 +161,7 @@ pub fn Screens.pointer(mut s: Screens) -> Spot needs { sys.C, std.Unsafe, std.sy
 }
 
 /// Asks where the pointer is through a capture of the pointer on each screen, which isn't started.
-fn Screens.told(mut s: Screens, pointer: u32) -> Option<Spot> needs { sys.C } fails { wire.Problem } {
+fn Screens.told(mut s: Screens, pointer: u32) -> Option<Spot> needs { sys.C, std.Unsafe } fails { wire.Problem } {
     let sources = s.wire.bind_first("ext_output_image_capture_source_manager_v1") ?? return .None
     let captures = s.wire.bind_first("ext_image_copy_capture_manager_v1") ?? return .None
     let sessions: Vec<u32> = []
@@ -173,14 +174,15 @@ fn Screens.told(mut s: Screens, pointer: u32) -> Option<Spot> needs { sys.C } fa
     }
     let done = s.wire.sync()?
     let found: Option<Spot> = .None
-    // Without the hardware it is wherever that last had it.
-    let is_there = false
+    // The screen it is on. Others may tell where the hardware last had it, as do all of them when
+    // the hardware doesn't draw it.
+    let entered: Option<u64> = .None
     loop {
         while s.wire.next()? is .Some(e) {
-            if e.sender == done { return if is_there { found } else { .None } }
+            if e.sender == done { return found }
             for i in 0..sessions.len() {
-                if e.is(sessions[i], CURSOR_ENTER) { is_there = true }
-                if e.is(sessions[i], CURSOR_POSITION) {
+                if e.is(sessions[i], CURSOR_ENTER) { entered = .Some(i) }
+                if e.is(sessions[i], CURSOR_POSITION) && entered == .Some(i) {
                     let scale = s.outputs[i].scale()
                     found = .Some(s.spot(i, e.signed(0) / scale, e.signed(1) / scale))
                 }
@@ -271,7 +273,7 @@ fn Screens.buffer(mut s: Screens, shm: u32, w: u32, h: u32, stride: u32, format:
 /// Takes a picture of the screen `around` is on, `wide` by `tall` points with `around` in the
 /// middle, or less at the edges of the screen.
 pub fn Screens.picture(mut s: Screens, around: Spot, wide: f32, tall: f32) -> Picture needs { sys.C, std.Unsafe } fails { wire.Problem } {
-    let o = s.outputs[around.output]
+    let o = s.outputs[s.outputs.find_index({ o => o.global == around.output }) ?? fail wire.Problem.Missing { what: "a pointer on the screen" }]
     let x = std.f32.floor(std.num.max(0.0, around.x - wide / 2.0))
     let y = std.f32.floor(std.num.max(0.0, around.y - tall / 2.0))
     let w = std.f32.floor(std.num.min(o.wide, around.x + wide / 2.0) - x)

@@ -1,16 +1,7 @@
-/// What the popover shows, and what clicks, keys and time do to it. Its window covers the
-/// whole screen, so that a click anywhere else closes it, and stays ready while it is hidden.
+/// What look-up shows, and what orders, clicks, keys, answers and time do to it.
 namespace view
 
-@derive(Copy, Eq, Show)
-pub enum Msg {
-    Act(flow.Action)
-    Dismiss
-    /// An order or an answer from the internet has arrived, or it is time for something.
-    Woken
-}
-
-pub bundle System = { sys.C, std.Unsafe, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
+pub bundle System = { sys.C, font.C, std.Unsafe, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
 
 @derive(Copy, Eq, Show)
 enum Phase {
@@ -22,13 +13,11 @@ enum Phase {
     Leaving
 }
 
-/// How long a phase lasts, or 0 when it isn't over by itself. Hidden, look-up is there at once for
-/// the next look, but it takes memory, so it ends when none comes for a minute.
-fn Phase.ms(p: Phase) -> i64 { match p { .Hidden => 60_000, .Clearing => 40, .Shown => 0, .Leaving => 110 } }
+/// How long a phase lasts, or 0 when it isn't over by itself.
+fn Phase.ms(p: Phase) -> i64 { match p { .Hidden | .Shown => 0, .Clearing => 40, .Leaving => 110 } }
 
-/// The bar with the tabs, and how far it is from the popover's edge.
-pub const BAR: f32 = 32.0
-pub const BAR_EDGE: f32 = 10.0
+/// How long it takes to fade in.
+const APPEARING_MS: f32 = 120.0
 /// Longer text isn't the name of an article.
 const LONGEST_NAME: u64 = 80
 
@@ -55,56 +44,93 @@ struct Shown {
     paging: Paging = .Card
     all_meanings: bool = false
     all_synonyms: bool = false
-    highlight: Option<(ui.ImageId, line.Box)> = .None
-    portrait: Option<cards.Picture> = .None
-    cover: Option<cards.Picture> = .None
 }
 
 pub struct State {
-    pub config: config.Config
-    pub dictionary: dictionary.Dictionary
+    config: config.Config = config.Config {}
+    dictionary: dictionary.Dictionary
+    window: window.Window
+    popover: popover.Popover
     /// Where orders arrive.
     orders: i32
     /// Rings when a phase is over.
-    pub alarm: i32
-    /// Watches those two and the programs at work, and wakes us up for them.
-    pub watcher: i32
-    pub wake: Option<ui.FdWake> = .None
-    /// The library's handle of the window.
-    pub host: u64 = 0
-    /// The screen it is on, or has to be on for what is shown next, and the size of that.
-    pub output: u64 = 0
-    pub wide: f32 = 1280.0
-    pub tall: f32 = 800.0
-    /// What was copied last. Other apps get it from us, for as long as it is on the clipboard.
-    copied: str = ""
+    alarm: i32
+    /// Watches those two, the window and the programs at work.
+    watcher: i32
+    /// The screen it is on, or has to be on for what is shown next.
+    spot: Option<screen.Spot> = .None
     next: Next = .Nothing
     /// Tesseract, started for a look that is waiting for the popover to go.
     reading: Option<ocr.Reading> = .None
     phase: Phase = .Hidden
-    turn: u64 = 0
+    /// When that began, when the popover was drawn last, and when it was last scrolled by fingers.
+    since: u64 = 0
+    drawn: u64 = 0
+    scrolled: u64 = 0
+    /// Something has changed since it was drawn.
+    is_stale: bool = false
     shown: Shown = Shown {}
     online: online.Online
-    card: cards.Card = cards.Card { page: flow.Page.new(flow.Ruler { host: 0 }, cards.WIDTH) }
-    place: place.Place = place.middle(cards.WIDTH, 0.0, 0.0, 0.0)
 }
 
-pub fn State.new(orders: i32) -> State needs { System } fails { std.os.Errno } {
-    let (watcher, alarm) = (sys.watcher()?, sys.alarm_clock()?)
-    sys.watch(watcher, orders)?
-    sys.watch(watcher, alarm)?
-    let s = State { config: config.Config {}, dictionary: dictionary.Dictionary.find(), orders, alarm, watcher, online: online.Online { watcher } }
-    s.enter(.Hidden)
-    s
+/// Fails when there can't be a window.
+pub fn State.new(orders: i32) -> State needs { System } fails { wire.Problem } {
+    // The system looks for its fonts while the rest goes on.
+    let popover = popover.Popover { card: cards.Card { page: flow.Page.new(font.Fonts.new(), cards.WIDTH) } }
+    let window = window.open()?
+    errdefer window.close()
+    let (watcher, alarm) = try {
+        let (watcher, alarm) = (sys.watcher()?, sys.alarm_clock()?)
+        for fd in [orders, alarm, window.wire.fd] { sys.watch(watcher, fd)? }
+        (watcher, alarm)
+    } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+    State { dictionary: dictionary.Dictionary.find(), window: move window, popover: move popover, orders, alarm, watcher, online: online.Online { watcher } }
 }
 
-/// Whether something is still to be shown.
-pub fn State.has_next(s: State) -> bool { !(s.next is .Nothing) }
+pub fn State.close(mut s: State) needs { sys.C } {
+    s.stop_reading()
+    s.online.stop()
+    s.window.close()
+    sys.close_fd(s.alarm)
+    sys.close_fd(s.watcher)
+}
 
-fn State.enter(mut s: State, phase: Phase) needs { sys.C } {
+/// Whether there is nothing to stay for: nothing is shown or about to be, and nothing that was
+/// copied is still on the clipboard.
+fn State.is_over(s: State) -> bool { s.phase == .Hidden && s.next is .Nothing && !s.window.has_copied() }
+
+/// Does what is asked for, and whatever the user wants then, until there is nothing left to do.
+pub fn State.run(mut s: State, move first: instance.Order) needs { System } fails { wire.Problem } {
+    s.begin(move first)?
+    loop {
+        s.show_next()?
+        while s.window.next()? is .Some(input) { s.take(input)? }
+        if s.is_over() { return }
+        if s.refresh()? { continue }
+        try { sys.wait(s.watcher, std.os.POLLIN, -1)? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
+        s.window.wire.fill()?
+        if instance.newest(s.orders) is .Some(order) { s.begin(move order)? } else if sys.has_rung(s.alarm) { s.ring()? }
+        if s.phase == .Shown { s.check() }
+    }
+}
+
+fn State.enter(mut s: State, phase: Phase) needs { sys.C, std.sys.Clock } {
     s.phase = phase
+    s.since = std.sys.Clock.now()
     // This fails only with a clock that isn't one.
     sys.set_alarm(s.alarm, phase.ms()) ?? ()
+}
+
+/// The phase is over.
+fn State.ring(mut s: State) needs { System } fails { wire.Problem } {
+    match s.phase {
+        .Clearing => {
+            s.enter(.Hidden)
+            s.look()?
+        }
+        .Leaving => s.vanish()?
+        .Hidden | .Shown => {}
+    }
 }
 
 fn log(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("look-up: $what") }
@@ -117,11 +143,11 @@ fn today() -> dates.Now needs { std.sys.Clock, std.sys.Env } {
     dates.Now { today: now.date, month_first: locale.month_first() }
 }
 
-/// Gets ready for what is asked for, as far as that goes without a window. `show_next` does the rest.
-pub fn State.begin(mut s: State, move order: instance.Order) needs { System, ui.WindowHost } {
+/// Starts with what is asked for. `show_next` does the rest.
+fn State.begin(mut s: State, move order: instance.Order) needs { System } fails { wire.Problem } {
     s.config = config.load()
     match move order {
-        .Look => s.look()
+        .Look => s.look()?
         .Word { text } => {
             if text.trim().is_empty() { return }
             s.stop_reading()
@@ -131,94 +157,93 @@ pub fn State.begin(mut s: State, move order: instance.Order) needs { System, ui.
     }
 }
 
-/// Looks at the screen, which goes on in `show_next`.
-fn State.look(mut s: State) needs { System, ui.WindowHost } {
+/// Looks at the screen.
+fn State.look(mut s: State) needs { System } fails { wire.Problem } {
     // Once the compositor shows the screen without us, there will be another look.
     if s.phase == .Clearing { return }
     // Tesseract takes a while to start, so it does that while the rest goes on.
     if s.reading is .None { s.reading = ocr.start(s.config.reads) }
-    let next = try { s.glance()? } catch { p => {
+    let (spot, picture) = try { s.see()? ?? return } catch { p => {
         s.stop_reading()
-        Next.Trouble(look.blind(p))
+        if s.spot is .None { s.measure() }
+        s.next = .Trouble(look.blind(p))
+        return
     } }
-    s.next = move next
+    s.go_to(spot)?
+    let reading = std.mem.replace(mut s.reading, .None) ?? {
+        s.next = .Trouble(look.unread(.Failed))
+        return
+    }
+    s.next = .Glance(look.at(spot, move picture, move reading, s.is_on_popover(spot)))
 }
 
-/// What is on the screen where the pointer is.
-struct Seen {
-    spot: screen.Spot
-    picture: screen.Picture
-    /// The pointer is on the popover itself.
-    inside: bool
+fn State.is_on_popover(s: State, spot: screen.Spot) -> bool {
+    s.phase == .Shown && s.spot is .Some(here) && here.output == spot.output && s.popover.place.holds(spot.x, spot.y)
 }
 
 /// Takes a picture around the pointer. When the popover has to go first, there is none yet.
-fn State.see(mut s: State) -> Option<Seen> needs { System, ui.WindowHost } fails { wire.Problem } {
+fn State.see(mut s: State) -> Option<(screen.Spot, screen.Picture)> needs { System } fails { wire.Problem } {
     let screens = screen.Screens.open()?
     defer screens.close()
     let spot = screens.pointer()?
-    let is_up = spot.output == s.output && (s.phase == .Shown || s.phase == .Leaving)
-    let inside = is_up && s.phase == .Shown && s.place.holds(spot.x, spot.y)
-    if is_up && !inside {
-        s.vanish()
+    let is_up = s.phase == .Shown || s.phase == .Leaving
+    if is_up && s.spot is .Some(here) && here.output == spot.output && !s.is_on_popover(spot) {
+        s.vanish()?
         s.enter(.Clearing)
         return .None
     }
-    s.go_to(spot)
-    .Some(Seen { spot, picture: look.picture(mut screens, spot)?, inside })
+    .Some((spot, look.picture(mut screens, spot)?))
 }
 
-/// Has what is around the pointer read.
-fn State.glance(mut s: State) -> Next needs { System, ui.WindowHost } fails { wire.Problem } {
-    let seen = s.see()? ?? return .Nothing
-    let reading = std.mem.replace(mut s.reading, .None) ?? return .Trouble(look.unread(.Failed))
-    .Glance(look.at(seen.spot, move seen.picture, move reading, seen.inside))
+/// Has the window ready on the screen with `spot`.
+fn State.go_to(mut s: State, spot: screen.Spot) needs { System } fails { wire.Problem } {
+    let is_elsewhere = s.spot is .Some(here) && here.output != spot.output
+    if is_elsewhere && s.phase != .Hidden { s.vanish()? }
+    s.spot = .Some(spot)
+    s.online.scale = spot.scale
+    s.window.prepare(spot)?
 }
 
-fn State.go_to(mut s: State, spot: screen.Spot) {
-    s.output = spot.output
-    s.wide = spot.wide
-    s.tall = spot.tall
-}
-
-/// Learns how large the screen is.
-fn State.measure(mut s: State) needs { sys.C, std.sys.Env } {
+/// Learns about the screen, without a look at where the pointer is.
+fn State.measure(mut s: State) needs { sys.C, std.Unsafe, std.sys.Env } {
     let screens = screen.Screens.open() ?? return
     defer screens.close()
-    s.go_to(screens.middle(s.output))
+    s.spot = .Some(screens.middle(if s.spot is .Some(here) { here.output } else { 0 }))
 }
 
 fn State.stop_reading(mut s: State) needs { sys.C } {
     if std.mem.replace(mut s.reading, .None) is .Some(r) { r.stop() }
 }
 
-/// Shows what `begin` got ready, if there is anything. Returns whether the window still can.
-pub fn State.show_next(mut s: State) -> bool needs { System, ui.WindowHost } {
+/// Shows what `begin` started with, if there is anything.
+fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
+    if s.next is .Nothing { return }
     let now = today()
     match std.mem.replace(mut s.next, .Nothing) {
-        .Nothing => true
-        .Text(text) => s.show(s.given(text, now), now, .None)
-        .Trouble(t) => s.tell(move t, now)
+        .Nothing => {}
+        .Text(text) => s.show(s.given(text, now), now, .None)?
+        .Trouble(t) => s.tell(move t, now)?
         .Glance(g) => {
-            s.online.scale = g.scale
+            // Tesseract isn't done yet, so this takes no extra time.
+            s.popover.card.page.fonts.warm_up()
             let book = s.dictionary.open()
             let read = g.read(book.view_of(), now)
             book.close() ?? ()
             match move read {
-                .Err(t) => s.tell(move t, now)
-                .Ok(.None) => true
-                .Ok(.Some(found)) => s.show(move found.target, now, move found.mark)
+                .Err(t) => s.tell(move t, now)?
+                // What is up stays, and otherwise there won't be anything.
+                .Ok(.None) => if s.phase == .Hidden { s.window.hide()? }
+                .Ok(.Some(found)) => s.show(move found.target, now, move found.mark)?
             }
         }
     }
 }
 
 /// Says what went wrong.
-fn State.tell(mut s: State, move t: look.Trouble, now: dates.Now) -> bool needs { System, ui.WindowHost } {
+fn State.tell(mut s: State, move t: look.Trouble, now: dates.Now) needs { System } fails { wire.Problem } {
     log("${t.title}: ${t.text}")
     s.start(Shown { target: target.Target { text: "", place: t.place }, trouble: .Some(move t), now })
-    s.compose()
-    s.appear()
+    s.appear()?
 }
 
 /// What a text means that isn't on the screen.
@@ -229,25 +254,20 @@ fn State.given(s: State, text: str, now: dates.Now) -> target.Target needs { std
 }
 
 /// Lets go of what was shown, for `next`.
-fn State.start(mut s: State, move next: Shown) needs { sys.C, ui.WindowHost } {
+fn State.start(mut s: State, move next: Shown) needs { System } {
     // While it is up, the popover stays with the word it was opened for.
     if s.phase == .Shown { next.target.place = s.shown.target.place }
     s.forget()
-    s.turn += 1
     s.shown = move next
 }
 
-fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Option<highlight.Highlight>) -> bool needs { System, ui.WindowHost } {
-    let marked: Option<(ui.ImageId, line.Box)> = .None
+fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Option<highlight.Highlight>) needs { System } fails { wire.Problem } {
+    let was_up = s.phase == .Shown
+    s.start(Shown { target: move t, now })
     // A word on the popover itself goes away with the page it is on.
-    if s.phase != .Shown && mark is .Some(m) {
-        let id = ui.WindowHost.image(s.host, 0, m.pixels.view_of(), m.w, m.h).to_u32()
-        if id != 0 { marked = .Some((ui.ImageId { raw: id }, m.place)) }
-    }
-    s.start(Shown { target: move t, now, highlight: marked })
+    if !was_up { s.popover.mark = move mark }
     s.ask()
-    s.compose()
-    s.appear()
+    s.appear()?
 }
 
 /// Asks the internet for more about what is shown, as far as the settings allow it.
@@ -269,152 +289,171 @@ fn State.ask(mut s: State) needs { sys.C } {
 
 // ── The page ────────────────────────────────────────────────────────────────
 
-pub fn State.has_tabs(s: State) -> bool {
-    s.shown.paging == .Card && s.online.article is .Some(_) && !s.shown.target.entries.is_empty()
+fn size_of(p: Option<image.Image>) -> Option<cards.Size> {
+    let i = p ?? return .None
+    .Some(cards.Size { w: i.w.to_f32(), h: i.h.to_f32() })
 }
 
-pub fn State.height(s: State) -> f32 { s.card.page.y + (if s.has_tabs() { BAR + BAR_EDGE } else { 5.0 }) }
-
-/// Uploads a picture that has arrived, and says how large it is.
-fn State.upload(s: State, p: image.Image) -> Option<cards.Picture> needs { ui.WindowHost } {
-    let id = ui.WindowHost.image(s.host, 0, p.pixels.view_of(), p.w.to_u64(), p.h.to_u64()).to_u32()
-    if id == 0 { .None } else { .Some(cards.Picture { id, w: p.w.to_f32(), h: p.h.to_f32() }) }
-}
-
-/// Sets the page again from what is known, and finds the place for it.
-fn State.compose(mut s: State) needs { System, ui.WindowHost } {
-    let ruler = flow.Ruler { host: s.host }
+/// Sets the page from what is known, and finds the place for it.
+fn State.compose(mut s: State) needs { System } {
+    let spot = s.spot ?? return
+    let fonts = std.mem.replace(mut s.popover.card.page.fonts, font.Fonts {})
+    fonts.scale = s.window.scale_on(spot)
     let shown = s.shown
     let t = shown.target
-    let main = shown.tab == .Main
-    s.card = if shown.paging == .Settings {
-        cards.settings(ruler, s.config)
+    let article = s.online.article is .Some(_)
+    s.popover.tab = if shown.paging == .Card && article && !t.entries.is_empty() { .Some(shown.tab) } else { .None }
+    s.popover.card = if shown.paging == .Settings {
+        cards.settings(move fonts, s.config)
     } else if shown.trouble is .Some(trouble) {
-        cards.message(ruler, trouble.title, trouble.text, "")
+        cards.message(move fonts, trouble.title, trouble.text, "")
     } else if t.thing is .Some(thing) {
-        let preview = cards.Preview { picture: shown.cover }
-        if s.online.site is .Some(site) { preview = cards.Preview { title: site.title.clone(), text: site.text.clone(), picture: shown.cover } }
-        cards.thing(ruler, thing, t.text, t.around, shown.now, locale.halves(), preview)
-    } else if s.online.article is .Some(article) && (!main || t.entries.is_empty()) {
-        cards.wikipedia(ruler, article, shown.portrait)
+        let preview = cards.Preview { picture: size_of(s.popover.cover) }
+        if s.online.site is .Some(site) {
+            preview.title = site.title.clone()
+            preview.text = site.text.clone()
+        }
+        cards.thing(move fonts, thing, t.text, t.around, shown.now, locale.halves(), preview)
+    } else if s.online.article is .Some(article) && (shown.tab != .Main || t.entries.is_empty()) {
+        cards.wikipedia(move fonts, article, size_of(s.popover.portrait))
     } else if !t.entries.is_empty() {
-        cards.word(ruler, t.text, t.entries, cards.Shown {
+        cards.word(move fonts, t.text, t.entries, cards.Shown {
             all_meanings: shown.all_meanings, all_synonyms: shown.all_synonyms, british: s.config.british, thesaurus: s.config.thesaurus
         })
     } else if !s.dictionary.is_there() {
-        cards.message(ruler, "The dictionary is missing", "It belongs next to the program. The README says how to build it.", t.text)
+        cards.message(move fonts, "The dictionary is missing", "It belongs next to the program. The README says how to build it.", t.text)
     } else {
         let text = if s.online.asks_wikipedia() { "Asking Wikipedia…" } else { "No entries found." }
-        cards.message(ruler, "“${t.text}”", text, t.text)
+        cards.message(move fonts, "“${t.text}”", text, t.text)
     }
-    let h = s.height()
-    s.place = if t.place is .Some(word) { place.beside(word, cards.WIDTH, h, s.wide, s.tall) } else { place.middle(cards.WIDTH, h, s.wide, s.tall) }
+    let h = s.popover.height()
+    s.popover.place = if t.place is .Some(word) { place.beside(word, cards.WIDTH, h, spot.wide, spot.tall) } else { place.middle(cards.WIDTH, h, spot.wide, spot.tall) }
+    s.popover.set()
+    s.is_stale = true
 }
 
 /// Takes in what has arrived from the internet.
-fn State.check(mut s: State) needs { System, ui.WindowHost } {
+fn State.check(mut s: State) needs { System } {
     if !s.online.check() { return }
-    if s.online.portrait is .Some(p) {
-        let id = s.upload(p)
-        s.online.portrait = .None
-        s.shown.portrait = id
-    }
-    if s.online.cover is .Some(p) {
-        let id = s.upload(p)
-        s.online.cover = .None
-        s.shown.cover = id
-    }
+    // Reading a picture takes much more memory than the picture.
+    defer sys.give_back()
+    if s.online.portrait is .Some(_) { s.popover.portrait = std.mem.replace(mut s.online.portrait, .None) }
+    if s.online.cover is .Some(_) { s.popover.cover = std.mem.replace(mut s.online.cover, .None) }
     s.compose()
 }
 
 // ── Coming and going ────────────────────────────────────────────────────────
 
-/// Returns whether it could. Without its screen a window can't.
-fn State.appear(mut s: State) -> bool needs { sys.C, ui.WindowHost } {
-    let is_hidden = s.phase == .Hidden || s.phase == .Clearing
-    s.enter(.Shown)
-    !is_hidden || ui.WindowHost.set_visible(s.host, 1) != 0
+fn State.appear(mut s: State) needs { System } fails { wire.Problem } {
+    let spot = s.spot ?? return
+    if !s.popover.card.page.fonts.are_there() {
+        log("there is no font, or Fontconfig's fc-match is missing")
+        s.vanish()?
+        return
+    }
+    s.compose()
+    s.window.prepare(spot)?
+    if s.phase != .Shown { s.enter(.Shown) }
 }
 
-fn State.dismiss(mut s: State) needs { sys.C } {
+fn State.dismiss(mut s: State) needs { sys.C, std.sys.Clock } {
     if s.phase != .Shown { return }
     s.online.stop()
     s.enter(.Leaving)
 }
 
 /// Takes the window off the screen.
-fn State.vanish(mut s: State) needs { sys.C, ui.WindowHost } {
-    let _ = ui.WindowHost.set_visible(s.host, 0)
+fn State.vanish(mut s: State) needs { System } fails { wire.Problem } {
+    s.window.hide()?
     s.enter(.Hidden)
     s.forget()
+    // It may stay for a long time, only for what was copied.
+    if s.window.has_copied() { sys.give_back() }
 }
 
 /// Lets go of what was shown, and of its pictures.
-fn State.forget(mut s: State) needs { sys.C, ui.WindowHost } {
+fn State.forget(mut s: State) needs { System } {
     s.online.forget()
-    let shown = std.mem.replace(mut s.shown, Shown {})
-    if shown.highlight is .Some(h) { let _ = ui.WindowHost.release_image(s.host, h.0.raw.to_u64()) }
-    if shown.portrait is .Some(p) { let _ = ui.WindowHost.release_image(s.host, p.id.to_u64()) }
-    if shown.cover is .Some(p) { let _ = ui.WindowHost.release_image(s.host, p.id.to_u64()) }
+    s.popover.forget()
+    s.shown = Shown {}
 }
 
-/// Lets go of the window, which is about to be closed.
-pub fn State.leave(mut s: State) needs { sys.C, ui.WindowHost } {
-    s.forget()
-    s.enter(.Hidden)
-    s.host = 0
+/// Seconds from `then` to `now`, on the clock.
+fn between(then: u64, now: u64) -> f32 { (now - std.num.min(then, now)).to_f32() / 1.0e9 }
+
+/// Draws the popover again, if there is a reason to and the compositor is ready for it. Returns
+/// whether it did.
+fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
+    if s.phase == .Hidden || s.phase == .Clearing || !s.window.is_free() { return false }
+    let is_fading = s.phase == .Leaving || s.popover.strength < 1.0
+    if !s.is_stale && !is_fading && !s.popover.is_scrolling() { return false }
+    let now = std.sys.Clock.now()
+    // The picture is seen a little later than it is drawn.
+    let part = between(s.since, now) * 1000.0 + 12.0
+    let left = std.f32.clamp(1.0 - part / (if s.phase == .Leaving { Phase.Leaving.ms().to_f32() } else { APPEARING_MS }), 0.0, 1.0)
+    // Most of it comes at once.
+    s.popover.strength = if s.phase == .Leaving { left } else { 1.0 - left * left * left }
+    s.popover.advance(std.num.min(between(s.drawn, now), 0.05))
+    s.drawn = now
+    s.is_stale = false
+    let area = s.window.area(s.popover.reach())
+    let popover = s.popover
+    s.window.show(area) { mut c => popover.draw(mut c) }?
+    true
 }
 
-pub fn State.close(mut s: State) needs { sys.C } {
-    s.stop_reading()
-    sys.close_fd(s.alarm)
-    sys.close_fd(s.watcher)
-}
+// ── What the user does ──────────────────────────────────────────────────────
 
-/// Does what the watcher has woken us up for.
-fn State.wake_up(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    let output = s.output
-    if instance.newest(s.orders) is .Some(order) { s.begin(move order) } else if sys.has_rung(s.alarm) { s.ring(mut cmds) }
-    // On another screen it takes another window.
-    if s.output != output || !s.show_next() { cmds.quit() }
-    if s.phase == .Shown { s.check() }
-    if s.wake is .Some(wake) { let _ = wake.rearm() }
-}
-
-/// Whether what was copied last still is what the clipboard has.
-fn State.is_on_clipboard(s: State) -> bool needs { ui.WindowHost } {
-    if s.copied.is_empty() { return false }
-    let there: Vec<u8> = [0 for _ in 0..s.copied.len()]
-    ui.WindowHost.clipboard_read(s.host, mut there) == there.len() && std.text.from_utf8_lossy(there.view_of()) == s.copied
-}
-
-/// The phase is over.
-fn State.ring(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    match s.phase {
-        .Clearing => {
-            s.enter(.Hidden)
-            s.look()
+fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.Problem } {
+    if input is .Gone { s.vanish()?; return }
+    if s.phase != .Shown { return }
+    let over = s.popover.over
+    match input {
+        .Point { x, y } => s.popover.point(x, y)
+        .Press => {
+            if !s.popover.is_under() { s.dismiss(); return }
+            s.popover.press()
+            s.is_stale = true
         }
-        .Leaving => s.vanish()
-        .Hidden => if s.is_on_clipboard() { s.enter(.Hidden) } else { cmds.quit() }
-        .Shown => {}
+        .Release => {
+            s.is_stale = true
+            if s.popover.release() is .Some(action) { s.act(action)? }
+        }
+        .Scroll { by, smooth } => {
+            if !s.popover.is_under() { s.dismiss(); return }
+            let now = std.sys.Clock.now()
+            s.popover.scroll(by, smooth, between(s.scrolled, now))
+            s.scrolled = now
+            s.is_stale = true
+        }
+        .Let => s.popover.let_go(between(s.scrolled, std.sys.Clock.now()))
+        .Key(.Escape) => s.dismiss()
+        .Key(.Left) => s.turn_to(.Main)
+        .Key(.Right) => s.turn_to(.Wikipedia)
+        .Shown | .Gone | .Replaced => {}
     }
+    if s.popover.over != over { s.is_stale = true }
 }
 
-// ── Clicks ──────────────────────────────────────────────────────────────────
+fn State.turn_to(mut s: State, tab: flow.Tab) needs { System } {
+    if s.popover.tab is .None || s.shown.tab == tab { return }
+    s.shown.tab = tab
+    s.popover.rewind()
+    s.compose()
+}
 
-fn State.act(mut s: State, action: flow.Action, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    if action is .Task(i) {
-        if i < s.card.tasks.len() { s.perform(s.card.tasks[i]) }
-        s.dismiss()
-        return
-    }
+fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Problem } {
     match action {
+        .Task(i) => {
+            if i < s.popover.card.tasks.len() { s.perform(i)? }
+            s.dismiss()
+            return
+        }
+        .Tab(tab) => { s.turn_to(tab); return }
         .More(.Dictionary) => s.shown.all_meanings = true
         .More(.Thesaurus) => s.shown.all_synonyms = true
-        .Tab(tab) => s.shown.tab = tab
-        .Settings => s.shown.paging = .Settings
-        .Back => s.shown.paging = .Card
+        .Settings => { s.shown.paging = .Settings; s.popover.rewind() }
+        .Back => { s.shown.paging = .Card; s.popover.rewind() }
         .Change(setting) => {
             s.config.change(setting)
             try { config.save(s.config)? } catch {
@@ -422,17 +461,15 @@ fn State.act(mut s: State, action: flow.Action, mut cmds: ui.Cmds<Msg>) needs { 
                 std.Malformed { .. } => log("can't save the settings: the file isn't text")
             }
         }
-        .Task(_) => {}
     }
     s.compose()
 }
 
-fn State.perform(mut s: State, t: cards.Task) needs { System, ui.WindowHost } {
-    match t {
+/// Does one of the page's tasks.
+fn State.perform(mut s: State, i: u64) needs { System } fails { wire.Problem } {
+    match s.popover.card.tasks[i] {
         .Open { url } => open(url)
-        .Copy { text } => {
-            if ui.WindowHost.clipboard_write(s.host, text) == 0 { log("can't copy") } else { s.copied = text.clone() }
-        }
+        .Copy { text } => s.window.put_on_clipboard(text)?
         .Event { moment, title } => {
             let path = "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp"}/look-up-event.ics"
             let text = calendar.event(moment, title, std.sys.Clock.wall())
@@ -443,15 +480,4 @@ fn State.perform(mut s: State, t: cards.Task) needs { System, ui.WindowHost } {
 
 fn open(what: str) needs { sys.C, std.sys.Stdio } {
     try { sys.launch(["xdg-open", what.clone()])? } catch { std.os.Errno { code } => log("can't open $what (error $code)") }
-}
-
-pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    match msg {
-        .Woken => s.wake_up(mut cmds)
-        .Dismiss => s.dismiss()
-        .Act(action) => if s.phase == .Shown {
-            if action is .Tab(_) && !s.has_tabs() { return }
-            s.act(action, mut cmds)
-        }
-    }
 }

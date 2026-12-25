@@ -1,0 +1,25 @@
+namespace icons
+
+test "an icon covers its lines and nothing else" {
+    let ink = draw("M 4 12 L 20 12", 24)
+    assert ink.len() == 24 * 24
+    assert ink[12 * 24 + 12] > 80 && ink[11 * 24 + 12] > 80
+    assert ink[5 * 24 + 12] == 0 && ink[12 * 24 + 1] == 0
+}
+
+test "arcs go around and curves end where they should" {
+    let around = strokes("R 12 12 7 0 360")
+    let last = around[around.len() - 1]
+    assert std.f32.abs(last.to.x - 19.0) < 0.01 && std.f32.abs(last.to.y - 12.0) < 0.01
+    let curve = strokes("M 0 0 Q 10 0 10 10")
+    assert curve[curve.len() - 1].to.y == 10.0
+}
+
+test "every icon can be read to its end" {
+    for path in [BOOK, GEAR, OPEN, COPY, CALENDAR, PHONE, MESSAGE, MAIL, PIN, PLANE, PARCEL, SEARCH, BACK] {
+        let n = parse(path)
+        let i: u64 = 0
+        while i < n.len() { i += arguments(n[i].to_u8()) + 1 }
+        assert !n.is_empty() && i == n.len()
+    }
+}

@@ -1,4 +1,2 @@
-/// look-up, and local copies of the libraries it uses (see setup.sh).
-Workspace {
-    members: ["app", "pkg/abi", "pkg/image", "pkg/ui", "pkg/ui/authority", "pkg/ui/doc", "pkg/ui/handoff", "pkg/ui/render_plan", "pkg/ui/tokens"]
-}
+/// look-up, and a local copy of the image decoder it uses (see setup.sh).
+Workspace { members: ["app", "pkg/image"] }

@@ -17,8 +17,6 @@ pub struct Trouble {
 /// What there is around the pointer.
 pub struct Glance {
     spot: screen.Spot
-    /// Pixels per point.
-    pub scale: f32
     picture: screen.Picture
     reading: ocr.Reading
     /// What is selected, wherever that is.
@@ -32,7 +30,7 @@ pub struct Found {
     pub mark: Option<highlight.Highlight> = .None
 }
 
-fn why(p: wire.Problem) -> str {
+pub fn why(p: wire.Problem) -> str {
     match p {
         .Io { code } => "The connection to the compositor failed (error $code)"
         .Missing { what } => "This compositor lacks $what"
@@ -58,7 +56,7 @@ pub fn picture(mut screens: screen.Screens, spot: screen.Spot) -> screen.Picture
 /// popover, so a look at that goes without.
 pub fn at(spot: screen.Spot, move picture: screen.Picture, move reading: ocr.Reading, popover: bool) -> Glance needs { sys.C, std.Unsafe, std.sys.Env } {
     reading.give(picture, spot.x, spot.y)
-    Glance { spot, scale: picture.scale, picture: move picture, reading: move reading, selected: if popover { .None } else { selection.read() } }
+    Glance { spot, picture: move picture, reading: move reading, selected: if popover { .None } else { selection.read() } }
 }
 
 /// Finds out what the pointer is on, by the dictionary in `book`. That may be nothing.

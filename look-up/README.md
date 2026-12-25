@@ -18,11 +18,11 @@ There are no packages yet, so it takes a build; see [Building](#building) for wh
 sh install.sh
 ```
 
-The same command works in a build downloaded from this repository's look-up workflow. It puts look-up,
-its dictionary and its graphics library in `~/.local/lib/look-up`, and the command in `~/.local/bin`.
+The same command works in a build downloaded from this repository's look-up workflow. It puts look-up
+and its dictionary in `~/.local/lib/look-up`, and the command in `~/.local/bin`.
 
 look-up reads the screen with [Tesseract](https://github.com/tesseract-ocr/tesseract), and goes online
-with `curl`:
+with `curl`. It finds the system's fonts with Fontconfig, which desktops come with:
 
 ```sh
 sudo dnf install tesseract tesseract-langpack-eng curl     # Fedora
@@ -54,7 +54,7 @@ Super+D. `wev` shows whether a hard press arrives as a key.
 ```sh
 look-up              # show what is under the pointer
 look-up word TEXT    # look up TEXT
-look-up quit         # end it now, instead of a minute after its last use
+look-up quit         # close the popover, and forget what was copied from it
 ```
 
 | On | It shows |
@@ -95,11 +95,10 @@ dictionary is on your computer too. These go online, only for what you look up:
   of the button for the app, so that you don't drag or select anything.
 - **Reading the screen has limits.** Very small, very decorated or faint text can be misread, and
   what is covered can't be read at all.
-- **Nothing stays running.** look-up starts with a press, which takes about a fifth of a second, and
-  ends when it hasn't been used for a minute. Until then it waits without using the processor, to be
-  a little quicker the next time. It takes about 100 MB of memory while it is there, and none after.
-  While the clipboard has something that you copied from it, it doesn't end by itself, as it is what
-  hands that out.
+- **Nothing stays running.** look-up starts with a press, which takes about a sixth of a second, and
+  ends when the popover closes. While that is open, look-up takes 5 to 7 MB of memory. It only stays
+  longer when you copied something from it, as it is what hands that out, until something else is
+  copied.
 
 ## Settings
 
@@ -117,14 +116,15 @@ They are in *Configure Dictionaries*, except for two languages, and kept in
 
 ## Building
 
-Needs what [osk](../osk/README.md#building) needs, and Python 3 for the dictionary.
+Needs Blood 0.0.22, Clang 19+, the development packages of FreeType and HarfBuzz (on Fedora
+`freetype-devel harfbuzz-devel`), and Python 3 for the dictionary.
 
 ```sh
 ./setup.sh                    # once, and again after updating look-up or Blood
 ./build.sh                    # makes ./look-up
 python3 dictionary/build.py   # makes ./dictionary.txt from 15 MB of downloads
 blood check app/src && blood lint app/src
-BLOOD_CC=$PWD/../osk/cc.sh blood test app/src
+BLOOD_CC=$PWD/cc.sh blood test app/src
 ```
 
 Each file has its tests next to it in `<name>_tests.blood`.
@@ -133,11 +133,11 @@ Each file has its tests next to it in `<name>_tests.blood`.
 
 | File | |
 | --- | --- |
-| `app/src/main.blood` | The commands, and opening the window |
+| `app/src/main.blood` | The commands |
 | `app/src/instance.blood` | Keeps to one look-up, and gives it orders |
 | `app/src/look.blood` | Looks at the screen: puts together what the files up to `highlight.blood` do |
 | `app/src/screen.blood` | The picture of the screen, and where the pointer is |
-| `app/src/wire.blood` | A small Wayland connection, for that and the selection |
+| `app/src/wire.blood` | A small Wayland connection, for that, the selection and the window |
 | `app/src/selection.blood` | The selected text |
 | `app/src/ocr.blood` | Readies the picture for Tesseract, and reads its answer |
 | `app/src/line.blood` | The line of text under the pointer |
@@ -149,7 +149,10 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/view.blood` | The popover's state: what orders, clicks, answers and time do to it |
 | `app/src/cards.blood`, `cards_words.blood`, `cards_things.blood` | What the popover says, by what it is about |
 | `app/src/flow.blood`, `place.blood` | Laying out its text, and where it goes |
-| `app/src/popover.blood`, `paper.blood`, `icons.blood` | Drawing it |
+| `app/src/popover.blood`, `paper.blood` | What it looks like, and what the pointer is on |
+| `app/src/canvas.blood`, `icons.blood` | Drawing shapes, pictures and icons, a few rows at a time |
+| `app/src/font.blood`, `font.c` | Finding fonts and setting text in them, with FreeType and HarfBuzz |
+| `app/src/window.blood`, `keys.blood` | The window, the pointer, the keyboard and the clipboard |
 | `app/src/online.blood` | Asks for what comes from the internet, and takes it in |
 | `app/src/wiki.blood`, `web.blood`, `maps.blood` | Wikipedia, link previews and maps |
 | `app/src/visit.blood` | Keeps previews from asking anything on your computer or home network |
@@ -157,7 +160,6 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/calendar.blood` | Events for your calendar app |
 | `app/src/config.blood`, `locale.blood` | The settings, and how your country writes dates |
 | `app/src/job.blood`, `sys.blood` | Running other programs, and libc calls |
-| `ui/vulkan.patch` | A change to the interface library, on top of osk's |
 | `dictionary/build.py`, `small.txt` | Makes the dictionary, and the small words it needs besides |
 
 ## Thanks
