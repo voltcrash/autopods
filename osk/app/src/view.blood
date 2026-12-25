@@ -243,7 +243,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
-    v.key(.Hotkey { id: s.orders.to_u32() }, ui.Mods {}, .Orders)
+    v.key(.Hotkey { id: s.inbox.to_u32() }, ui.Mods {}, .Inbox)
     v.col("panel", box) { mut v =>
         if s.menu is .Options | .TypingOptions | .SpeechOptions { return settings(mut v, s) }
         if s.phase != .Hidden {

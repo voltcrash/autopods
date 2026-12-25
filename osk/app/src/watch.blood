@@ -36,12 +36,12 @@ struct Watch {
 fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
 /// Gives the keyboard an order, and starts one when there is none.
-fn order(what: str) needs { sys.System } {
-    let taken = try { instance.order(what)? } catch { std.os.Errno { code } => {
+fn order(o: message.Order) needs { sys.System } {
+    let taken = try { instance.order(o)? } catch { std.os.Errno { code } => {
         log.failed("can't reach the keyboard", code)
         false
     } }
-    if !taken { system.osk(what) }
+    if !taken { system.osk(o.name()) }
 }
 
 fn Watch.unfollow(mut w: Watch) needs { sys.C } {
@@ -79,7 +79,7 @@ fn Watch.tell(mut w: Watch) -> bool needs { sys.System } {
     let now = w.now()
     if now is .Text { .. } && !w.config.reads() { now = .Silent }
     if w.told is .Some(known) && known == now { return false }
-    try { field.tell(now)? } catch { std.os.Errno { code } => return code == std.os.EAGAIN }
+    try { instance.tell(.Field(now.clone()))? } catch { std.os.Errno { code } => return code == std.os.EAGAIN }
     w.told = .Some(move now)
     false
 }
@@ -94,7 +94,7 @@ fn Watch.pop_up(mut w: Watch) needs { sys.System } {
         w.left_at = .None
         if !instance.is_running(.Shown) {
             w.popup = .Asked
-            order("show")
+            order(.Show)
         }
     }
     if w.now() != .None || w.popup == .No || w.fields.is_empty() {
@@ -138,9 +138,11 @@ pub fn run() -> u8 needs { sys.System, std.Unsafe } {
         }
         let w = Watch { config: c, corners: move corners, mailbox, keyboard: instance.is_running(.Shown) }
         // The first time it shows should be as quick as the others.
-        if w.config.hot_corner != .Off || w.config.open_in_fields { system.osk("ready") }
+        if w.config.hot_corner != .Off || w.config.open_in_fields { system.osk(message.Order.Ready.name()) }
         loop {
-            if field.greeted(w.mailbox) {
+            let greeted = false
+            while sys.next_datagram(w.mailbox) is .Some(_) { greeted = true }
+            if greeted {
                 w.popup = if w.popup == .Asked { .Shown } else { .No }
                 w.keyboard = true
                 w.told = .None
@@ -150,7 +152,7 @@ pub fn run() -> u8 needs { sys.System, std.Unsafe } {
             }
             if !w.corners.is_empty() && w.corners[0].pointed()? {
                 w.popup = .No
-                order("toggle")
+                order(.Toggle)
             }
             w.follow()
             w.pop_up()

@@ -18,9 +18,9 @@ const HELP: str = """
     """
 
 /// What osk was asked to do.
+@derive(Copy)
 enum Command {
-    /// `show`, `hide`, `toggle` or `ready`, for the keyboard.
-    Keyboard(str)
+    Keyboard(message.Order)
     Speak(Option<player.Order>)
     Watch
     Quit
@@ -29,18 +29,17 @@ enum Command {
 
 /// Nothing when it makes no sense.
 fn command(args: [str]) -> Option<Command> {
-    if args.is_empty() { return .Some(.Keyboard("show")) }
+    if args.is_empty() { return .Some(.Keyboard(.Show)) }
     let name = args[0]
     if name == "speak" && args.len() == 2 { return .Some(.Speak(.Some(player.order(args[1]) ?? return .None))) }
     if args.len() > 1 { return .None }
     match name {
-        "show" | "hide" | "toggle" | "ready" => .Some(.Keyboard(name.clone()))
         "speak" => .Some(.Speak(.None))
         // "corner" is what it was called at first. Sessions still start it with that.
         "watch" | "corner" => .Some(.Watch)
         "quit" => .Some(.Quit)
         "help" | "--help" | "-h" => .Some(.Help)
-        _ => .None
+        _ => .Some(.Keyboard(message.order(name) ?? return .None))
     }
 }
 

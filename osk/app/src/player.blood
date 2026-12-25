@@ -176,11 +176,7 @@ pub fn listen() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys
 
 /// The next order that has arrived.
 pub fn next_order(socket: i32) -> Option<Order> needs { sys.C } {
-    let buf: [u8; 16] = [0; 16]
-    let n = sys.recv_now(socket, mut buf) ?? return .None
-    let name = std.bytes.Bytes.new()
-    name.push_bytes(buf[..n])
-    order(name.into_str() ?? return .None)
+    order(sys.next_datagram(socket) ?? return .None)
 }
 
 pub fn send(o: Order) needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.send_datagram(instance.mailbox(.Speech), o.name())? }

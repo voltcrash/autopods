@@ -1,0 +1,13 @@
+namespace message
+
+test "every message survives being sent" {
+    for o in ORDERS { assert read(o.name()) == .Some(.Order(o)) }
+    for on in [true, false] { assert read(Message.Speaking(on).text()) == .Some(.Speaking(on)) }
+    for f in [field.Field.None, .Wordless, .Silent, .Text { before: "", after: false }, .Text { before: "a b\nc ", after: true }] {
+        assert read(Message.Field(f.clone()).text()) == .Some(.Field(f.clone()))
+    }
+}
+
+test "what it doesn't know is no message" {
+    for text in ["", " ", "other x", "show me"] { assert read(text) is .None }
+}

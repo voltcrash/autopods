@@ -51,15 +51,12 @@ pub enum Msg {
     /// Looks whether something is being read aloud. Goes on while the keyboard shows: other commands
     /// start it too.
     SpeechCheck(u64)
-    /// Other osk commands have sent orders.
-    Orders
+    /// Other osk processes have sent messages.
+    Inbox
     /// The keyboard has faded away.
     Gone(u64)
     /// A modifier went down or up on a real keyboard.
     RealModifiers
-    /// Looks what the helper says about the text field, soon after opening. Later that happens
-    /// along with other messages, as each one draws the whole keyboard again.
-    FieldCheck
 }
 
 /// A hidden keyboard keeps its window, without anything in it, so that it can show at once.
@@ -72,10 +69,8 @@ pub struct State {
     pub config: config.Config
     pub typist: typist.Typist
     pub unit: f32
-    /// Where the helper tells about the text field, or -1.
-    pub mailbox: i32
-    /// Where orders arrive, what wakes us up for them, and how others know that the keyboard shows.
-    pub orders: i32
+    /// Where messages arrive, what wakes us up for them, and how others know that the keyboard shows.
+    pub inbox: i32
     pub wake: Option<ui.FdWake> = .None
     pub mark: instance.Mark
     /// The library's handle of the window.
@@ -224,11 +219,6 @@ fn State.next_voice(s: State, up: bool) -> str {
     if to == 0 { "" } else { s.voices[to - 1].id.clone() }
 }
 
-/// Takes in what the helper has said about the text field.
-fn State.check_field(mut s: State) needs { sys.C } {
-    if field.told(s.mailbox) is .Some(f) { s.model.suggest.look(f) }
-}
-
 fn State.dwelling(s: State) -> bool {
     s.config.dwell && !s.dwelt && s.hovered is .Some(a) && a != .Panel
 }
@@ -284,14 +274,13 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
     s.model.suggest.turn(s.config.suggestions)
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
     s.asked = false
-    cmds.after(std.time.millis(100), .FieldCheck)
     s.phase = .Shown
     s.turn += 1
     cmds.after(std.time.millis(0), .SpeechCheck(s.turn))
     s.faded = false
     if s.hovered is .None { s.sleep_later(mut cmds) }
     s.mark.set(true)
-    if instance.is_running(.Corner) { field.greet() ?? () } else if s.config.needs_helper() { renew_helper() }
+    if instance.is_running(.Corner) { instance.greet() ?? () } else if s.config.needs_helper() { renew_helper() }
 }
 
 /// Lets the keyboard fade away. Until it has, it can still come back.
@@ -337,22 +326,28 @@ fn State.forget(mut s: State) {
 
 /// Takes orders while there is no window: only whether to show once there is one.
 pub fn State.hear(mut s: State) needs { sys.C } {
-    let buf: [u8; 16] = [0; 16]
-    loop {
-        let n = sys.recv_now(s.orders, mut buf) ?? break
-        if buf[..n] == b"show" || buf[..n] == b"toggle" { s.wanted = true }
-        if buf[..n] == b"hide" { s.wanted = false }
+    while sys.next_datagram(s.inbox) is .Some(text) {
+        match message.read(text) {
+            .Some(.Order(.Show)) => s.wanted = true
+            .Some(.Order(.Toggle)) => s.wanted = !s.wanted
+            .Some(.Order(.Hide)) => s.wanted = false
+            _ => {}
+        }
     }
 }
 
-fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
-    let buf: [u8; 16] = [0; 16]
+fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
     // The rest is for the next window, when this one has to go.
     while !s.reopen {
-        let n = sys.recv_now(s.orders, mut buf) ?? break
-        let order = buf[..n]
-        if order == b"show" || order == b"toggle" && s.phase != .Shown { s.show(mut cmds) }
-        else if order == b"hide" || order == b"toggle" { s.hide(mut cmds) }
+        let text = sys.next_datagram(s.inbox) ?? break
+        match message.read(text) ?? continue {
+            .Order(.Show) => s.show(mut cmds)
+            .Order(.Hide) => s.hide(mut cmds)
+            .Order(.Toggle) => if s.phase == .Shown { s.hide(mut cmds) } else { s.show(mut cmds) }
+            .Order(.Ready) => {}
+            .Field(f) => s.model.suggest.look(f)
+            .Speaking(_) => {}
+        }
     }
     if s.wake is .Some(wake) { let _ = wake.rearm() }
 }
@@ -369,7 +364,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
     match msg {
         .Open => cmds.after(std.time.millis(0), .Start)
         .Start => if s.wanted { s.show(mut cmds) } else { s.rehearse(mut cmds) }
-        .Orders => s.obey(mut cmds)
+        .Inbox => s.receive(mut cmds)
         .Gone(turn) => if turn == s.turn { s.gone() }
         .Act(action) => {
             if s.phase != .Shown { return }
@@ -381,8 +376,6 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             if s.hovered is .None { s.sleep_later(mut cmds) }
         }
         .Enter(action) => {
-            // Before a click on a suggestion.
-            s.check_field()
             s.hovered = .Some(action)
             s.faded = false
             s.fade_turn += 1
@@ -396,11 +389,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.dwell_turn += 1
             s.sleep_later(mut cmds)
         }
-        .Unlight(turn) => {
-            // The app has had the time to take in the key.
-            s.check_field()
-            if turn == s.lit_turn { s.lit = .None }
-        }
+        .Unlight(turn) => if turn == s.lit_turn { s.lit = .None }
         .DwellTick(turn) => {
             if turn != s.dwell_turn || !s.dwelling() || s.phase != .Shown { return }
             let .Some(action) = s.hovered else { return }
@@ -412,12 +401,10 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             }
         }
         .RealModifiers => s.model.real = sys.C.real_mods()
-        .FieldCheck => s.check_field()
         .SpeechCheck(turn) => {
             if turn != s.turn { return }
             // Right after a click it may not have started or stopped yet.
             if s.asked { s.asked = false } else { s.speaking = instance.is_running(.Speech) }
-            s.check_field()
             cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck(turn))
         }
         .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }

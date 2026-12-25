@@ -113,6 +113,15 @@ pub fn send_datagram(path: str, text: str) needs { C } fails { std.os.Errno } {
     let _ = C.send(fd, text, std.os.MSG_NOSIGNAL | MSG_DONTWAIT)?
 }
 
+/// The next datagram that has arrived, or nothing when there is none.
+pub fn next_datagram(fd: i32) -> Option<str> needs { C } {
+    let buf: [u8; 256] = [0; 256]
+    let n = recv_now(fd, mut buf) ?? return .None
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(buf[..n])
+    .Some(text.into_str_lossy())
+}
+
 /// A stream connected to the Unix socket at `path`.
 pub fn connect_unix(path: str) -> i32 needs { C } fails { std.os.Errno } {
     let addr = unix_address(path)?
