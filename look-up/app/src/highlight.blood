@@ -2,10 +2,7 @@
 namespace highlight
 
 pub struct Highlight {
-    /// Four bytes per pixel.
-    pub pixels: Vec<u8>
-    pub w: u64
-    pub h: u64
+    pub picture: image.Image
     /// Where it goes on the screen, in points.
     pub place: line.Box
 }
@@ -56,7 +53,7 @@ pub fn draw(p: screen.Picture, b: line.Box) -> Option<Highlight> {
         pixels.push(255)
     }
     .Some(Highlight {
-        pixels: move pixels, w, h
+        picture: image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move pixels }
         place: line.Box { x: p.x + x0.to_f32() / p.scale, y: p.y + y0.to_f32() / p.scale, w: w.to_f32() / p.scale, h: h.to_f32() / p.scale }
     })
 }

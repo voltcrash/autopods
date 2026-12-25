@@ -9,12 +9,12 @@ fn picture() -> screen.Picture {
 
 test "letters turn black and the ground yellow" {
     let h = draw(picture(), line.Box { x: 104.0, y: 54.0, w: 3.0, h: 2.0 }) ?? { assert false; return }
-    assert h.w == 19 && h.h == 16
+    assert h.picture.w == 19 && h.picture.h == 16
     assert h.place == line.Box { x: 100.5, y: 51.0, w: 9.5, h: 8.0 }
     let at = (10u64 - (h.place.x * 2.0 - 200.0).to_u64()) * 4
-    assert h.pixels[at] == 0 && h.pixels[at + 3] == 255
-    assert h.pixels[at + 4] == 128
-    assert h.pixels[at + 8] == 255 && h.pixels[at + 10] == 0
+    assert h.picture.pixels[at] == 0 && h.picture.pixels[at + 3] == 255
+    assert h.picture.pixels[at + 4] == 128
+    assert h.picture.pixels[at + 8] == 255 && h.picture.pixels[at + 10] == 0
 }
 
 test "a word that isn't in the picture isn't drawn" {
