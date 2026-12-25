@@ -1,6 +1,6 @@
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -715,12 +715,42 @@
+@@ -715,6 +715,48 @@
  static WGPUInstance    g_instance;
  static uint32_t        g_instance_refs;
  
@@ -37,17 +37,19 @@
 +    return instance;
 +}
 +
++// Makes the instance that acquire_instance() then finds, unless there is one. Returns whether there is.
++static bool prepare_instance(void) {
++    pthread_mutex_lock(&g_instance_mu);
++    if (!g_instance) g_instance = first_instance();
++    bool ready = g_instance != NULL;
++    pthread_mutex_unlock(&g_instance_mu);
++    return ready;
++}
++
  static WGPUInstance acquire_instance(void) {
      pthread_mutex_lock(&g_instance_mu);
--    if (!g_instance) {
--        WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
--        g_instance = wgpuCreateInstance(&idesc);
--    }
-+    if (!g_instance) g_instance = first_instance();
-     WGPUInstance instance = g_instance;
-     if (instance) g_instance_refs++;
-     pthread_mutex_unlock(&g_instance_mu);
-@@ -736,7 +766,7 @@
+     if (!g_instance) {
+@@ -736,7 +778,7 @@
      pthread_mutex_unlock(&g_instance_mu);
  }
  
@@ -56,7 +58,16 @@
      UiGpu *g = calloc(1, sizeof(UiGpu));
      if (!g) return NULL;
      g->width_pt = width_pt > 0 ? width_pt : 1u;
-@@ -776,6 +806,8 @@
+@@ -746,7 +788,7 @@
+     g->surface_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
+     g->view_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
+ 
+-    g->instance = acquire_instance();
++    g->instance = prepare_instance() ? acquire_instance() : NULL;
+     if (!g->instance) { free(g); return NULL; }
+     if (!g->headless) {
+         WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
+@@ -776,6 +818,8 @@
      WGPURequestAdapterOptions aopts = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
      aopts.backendType = WGPUBackendType_Vulkan;
      aopts.compatibleSurface = g->surface;
@@ -65,7 +76,7 @@
      AdapterWait *aw = calloc(1, sizeof(*aw));
      if (!aw) { ui_gpu_destroy(g); return NULL; }
      atomic_init(&aw->refs, 2u);
-@@ -855,6 +887,13 @@
+@@ -855,6 +899,13 @@
      return g;
  }
  
