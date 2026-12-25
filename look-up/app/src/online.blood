@@ -10,7 +10,7 @@ enum Want {
     Site { visit: visit.Visit }
     Cover { visit: visit.Visit }
     Address { address: str }
-    Tiles { map: web.Map }
+    Tiles { map: maps.Map }
 }
 
 struct Errand { want: Want, job: job.Job }
@@ -49,7 +49,7 @@ fn Online.visit(mut o: Online, move to: visit.Visit, cover: bool) needs { sys.C 
     o.send(.Host { visit: move to, cover }, command)
 }
 
-pub fn Online.ask_address(mut o: Online, address: str) needs { sys.C } { o.send(.Address { address: address.clone() }, web.ask_place(address)) }
+pub fn Online.ask_address(mut o: Online, address: str) needs { sys.C } { o.send(.Address { address: address.clone() }, maps.ask_place(address)) }
 
 pub fn Online.is_busy(o: Online) -> bool { !o.errands.is_empty() }
 
@@ -114,7 +114,7 @@ fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
         }
         .Address { address } => {
             // At this size its writing is as large as the map means it to be, or a little smaller.
-            let spot = web.place(answer, address, if o.scale >= 1.5 { 17 } else { 16 }) ?? return
+            let spot = maps.place(answer, address, if o.scale >= 1.5 { 17 } else { 16 }) ?? return
             let map = spot.map((cards.WIDTH * o.scale).to_u64(), (MAP_HEIGHT * o.scale).to_u64())
             o.send(.Tiles { map }, map.ask())
         }
