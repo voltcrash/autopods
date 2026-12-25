@@ -4,7 +4,14 @@ namespace wire
 const TIMEOUT_MS: i32 = 2000
 
 const DISPLAY_ID: u32 = 1
-pub const REGISTRY_ID: u32 = 2
+const REGISTRY_ID: u32 = 2
+
+// How the interfaces number their requests and events: here, and in `screen` and `selection`.
+const DISPLAY_SYNC: u32 = 0
+const DISPLAY_GET_REGISTRY: u32 = 1
+const DISPLAY_ERROR: u32 = 0
+const REGISTRY_BIND: u32 = 0
+const REGISTRY_GLOBAL: u32 = 0
 
 @derive(Show)
 pub enum Problem {
@@ -59,6 +66,8 @@ pub fn text_at(body: [u8], at: u64) -> Option<str> {
     .Some(text.into_str() ?? return .None)
 }
 
+pub fn Event.is(e: Event, sender: u32, opcode: u32) -> bool { e.sender == sender && e.opcode == opcode }
+
 /// The number at place `i` of an event's body, or 0 past its end.
 pub fn Event.word(e: Event, i: u64) -> u32 {
     if 4 * i + 4 > e.body.len() { 0 } else { std.bytes.load_u32_le(e.body.view_of(), 4 * i) }
@@ -110,7 +119,7 @@ pub fn Wire.open() -> Wire needs { sys.C, std.sys.Env } fails { Problem } {
     let fd = try { sys.connect_unix(socket_path())? } catch { std.os.Errno { code } => fail Problem.Io { code } }
     errdefer sys.close_fd(fd)
     let w = Wire { fd, unread: std.bytes.Bytes.new(), last_id: REGISTRY_ID, globals: [] }
-    w.send(DISPLAY_ID, 1, [REGISTRY_ID])?
+    w.send(DISPLAY_ID, DISPLAY_GET_REGISTRY, [REGISTRY_ID])?
     w.roundtrip()?
     w
 }
@@ -148,7 +157,7 @@ pub fn Wire.bind(mut w: Wire, name: u32, interface: str, version: u32 = 1) -> u3
     push_text(mut body, interface)
     body.push_u32_le(version)
     body.push_u32_le(id)
-    w.send_bytes(REGISTRY_ID, 0, body.view_of())?
+    w.send_bytes(REGISTRY_ID, REGISTRY_BIND, body.view_of())?
     id
 }
 
@@ -181,10 +190,10 @@ pub fn Wire.fill(mut w: Wire) needs { sys.C } fails { Problem } {
 /// The next event read so far. Remembers new globals on the way.
 pub fn Wire.next(mut w: Wire) -> Option<Event> fails { Problem } {
     let event = take(mut w.unread)? ?? return .None
-    if event.sender == DISPLAY_ID && event.opcode == 0 {
+    if event.is(DISPLAY_ID, DISPLAY_ERROR) {
         fail Problem.Refused { why: text_at(event.body.view_of(), 8) ?? "no reason given" }
     }
-    if event.sender == REGISTRY_ID && event.opcode == 0 && text_at(event.body.view_of(), 4) is .Some(interface) {
+    if event.is(REGISTRY_ID, REGISTRY_GLOBAL) && text_at(event.body.view_of(), 4) is .Some(interface) {
         w.globals.push(Global { name: event.word(0), interface })
     }
     .Some(event)
@@ -199,18 +208,23 @@ pub fn Wire.wait_briefly(mut w: Wire, timeout_ms: i32) -> bool needs { sys.C } f
     true
 }
 
-/// Waits up to `timeout_ms` for events and reads them.
-pub fn Wire.wait(mut w: Wire, timeout_ms: i32) needs { sys.C } fails { Problem } {
-    try { sys.wait(w.fd, std.os.POLLIN, timeout_ms)? } catch { std.os.Errno { code } => fail Problem.Io { code } }
-    w.fill()?
+/// Waits for events and reads them. The compositor has to be quick with them.
+pub fn Wire.wait(mut w: Wire) needs { sys.C } fails { Problem } {
+    if !w.wait_briefly(TIMEOUT_MS)? { fail Problem.Io { code: sys.TIMED_OUT } }
+}
+
+/// Asks for an event once the compositor has handled everything sent so far. Returns its sender.
+pub fn Wire.sync(mut w: Wire) -> u32 needs { sys.C } fails { Problem } {
+    let callback = w.id()
+    w.send(DISPLAY_ID, DISPLAY_SYNC, [callback])?
+    callback
 }
 
 /// Waits until the compositor has handled everything sent so far. Drops the events meanwhile.
-pub fn Wire.roundtrip(mut w: Wire) needs { sys.C } fails { Problem } {
-    let callback = w.id()
-    w.send(DISPLAY_ID, 0, [callback])?
+fn Wire.roundtrip(mut w: Wire) needs { sys.C } fails { Problem } {
+    let done = w.sync()?
     loop {
-        while w.next()? is .Some(event) { if event.sender == callback { return } }
-        w.wait(TIMEOUT_MS)?
+        while w.next()? is .Some(event) { if event.sender == done { return } }
+        w.wait()?
     }
 }
