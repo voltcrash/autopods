@@ -107,7 +107,7 @@ pub fn main() -> u8 {
             while state.has_next() {
                 let window = open(mut state, serifs) ?? return fail_with(no_window() ?? "can't open a window")
                 let scene = ui.Scene.new<view.Msg>(state.wide, state.tall)
-                state.wake = window.watch_fd(state.watcher, EV_HOTKEY)
+                state.wake = .Some(window.watch_fd(state.watcher, EV_HOTKEY) ?? return fail_with("can't wait for orders"))
                 if state.show_next() {
                     window.run_with(mut scene, mut state, 16, popover.draw) { mut s, move msg, move cmds =>
                         s.update(msg, mut cmds)

@@ -91,7 +91,7 @@ pub fn State.new(orders: i32) -> State needs { System } fails { std.os.Errno } {
     let (watcher, alarm) = (sys.watcher()?, sys.alarm_clock()?)
     sys.watch(watcher, orders)?
     sys.watch(watcher, alarm)?
-    let s = State { config: config.load(), dictionary: dictionary.Dictionary.find(), orders, alarm, watcher, online: online.Online { watcher } }
+    let s = State { config: config.Config {}, dictionary: dictionary.Dictionary.find(), orders, alarm, watcher, online: online.Online { watcher } }
     s.enter(.Hidden)
     s
 }
