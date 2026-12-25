@@ -1,0 +1,17 @@
+namespace lookup
+
+test "without anything it looks" {
+    assert command([]) is .Give(.Look)
+}
+
+test "a text may have spaces" {
+    assert command(["word", "New", "York"]) is .Give(.Word { text }) && text == "New York"
+}
+
+test "what it doesn't know isn't an order" {
+    assert command(["quit"]) is .Quit
+    assert command(["-h"]) is .Help
+    assert command(["word"]) is .Unknown
+    assert command(["quit", "now"]) is .Unknown
+    assert command(["ready"]) is .Unknown
+}

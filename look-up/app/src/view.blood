@@ -22,8 +22,9 @@ enum Phase {
     Leaving
 }
 
-/// How long a phase lasts, or 0 when it isn't over by itself.
-fn Phase.ms(p: Phase) -> i64 { match p { .Clearing => 40, .Leaving => 110, _ => 0 } }
+/// How long a phase lasts, or 0 when it isn't over by itself. Hidden, look-up is there at once for
+/// the next look, but it takes memory, so it ends when none comes for a minute.
+fn Phase.ms(p: Phase) -> i64 { match p { .Hidden => 60_000, .Clearing => 40, .Shown => 0, .Leaving => 110 } }
 
 /// The bar with the tabs, and how far it is from the popover's edge.
 pub const BAR: f32 = 32.0
@@ -90,8 +91,13 @@ pub fn State.new(orders: i32) -> State needs { System } fails { std.os.Errno } {
     let (watcher, alarm) = (sys.watcher()?, sys.alarm_clock()?)
     sys.watch(watcher, orders)?
     sys.watch(watcher, alarm)?
-    State { config: config.load(), dictionary: dictionary.Dictionary.find(), orders, alarm, watcher, online: online.Online { watcher } }
+    let s = State { config: config.load(), dictionary: dictionary.Dictionary.find(), orders, alarm, watcher, online: online.Online { watcher } }
+    s.enter(.Hidden)
+    s
 }
+
+/// Whether something is still to be shown.
+pub fn State.has_next(s: State) -> bool { !(s.next is .Nothing) }
 
 fn State.enter(mut s: State, phase: Phase) needs { sys.C } {
     s.phase = phase
@@ -356,10 +362,16 @@ pub fn State.lose(mut s: State) needs { sys.C } {
     s.host = 0
 }
 
+pub fn State.close(mut s: State) needs { sys.C } {
+    s.stop_reading()
+    sys.close_fd(s.alarm)
+    sys.close_fd(s.watcher)
+}
+
 /// Does what the watcher has woken us up for.
 fn State.wake_up(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     let output = s.output
-    if instance.newest(s.orders) is .Some(order) { s.begin(move order) } else if sys.has_rung(s.alarm) { s.ring() }
+    if instance.newest(s.orders) is .Some(order) { s.begin(move order) } else if sys.has_rung(s.alarm) { s.ring(mut cmds) }
     // On another screen it takes another window.
     if s.output != output || !s.show_next() { cmds.quit() }
     if s.phase == .Shown { s.check() }
@@ -367,14 +379,15 @@ fn State.wake_up(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.Window
 }
 
 /// The phase is over.
-fn State.ring(mut s: State) needs { System, ui.WindowHost } {
+fn State.ring(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     match s.phase {
         .Clearing => {
             s.enter(.Hidden)
             s.look()
         }
         .Leaving => s.vanish()
-        _ => {}
+        .Hidden => cmds.quit()
+        .Shown => {}
     }
 }
 

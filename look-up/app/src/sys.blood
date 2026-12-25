@@ -17,6 +17,7 @@ pub extern service C {
     fn sendmsg(fd: i32, @ptr header: [u64], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg";
     fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv";
     fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read";
+    fn shutdown(fd: i32, how: i32) -> i32 fails { std.os.Errno } = "shutdown";
     fn socketpair(domain: i32, kind: i32, proto: i32, @ptr mut ends: [i32]) -> i32 fails { std.os.Errno } = "socketpair";
     fn memfd_create(@ptr name: [u8], flags: u32) -> i32 fails { std.os.Errno } = "memfd_create";
     fn poll(@ptr mut fds: [PollFd], count: u64, timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll";
@@ -52,6 +53,7 @@ pub const TIMED_OUT: i32 = -1
 
 const SOCK_STREAM: i32 = 1
 const SOCK_DGRAM: i32 = 2
+const SHUT_RD: i32 = 0
 const PR_SET_PDEATHSIG: i32 = 1
 const WNOHANG: i32 = 1
 const MSG_DONTWAIT: i32 = 0x40
@@ -94,6 +96,9 @@ pub fn listen_datagrams(path: str) -> i32 needs { C } fails { std.os.Errno } {
     C.bind(fd, addr.view_of(), addr.len().to_u32())?;
     fd
 }
+
+/// Takes no more of them, so that sending one fails. Those that have arrived can still be read.
+pub fn stop_listening(fd: i32) needs { C } { let _ = C.shutdown(fd, SHUT_RD) ?? 0 }
 
 /// Sends one datagram to the socket at `path`, or fails `EAGAIN` when too many wait there already.
 pub fn send_datagram(path: str, text: str) needs { C } fails { std.os.Errno } {

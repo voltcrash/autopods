@@ -1,4 +1,4 @@
-/// One look-up runs per session. It holds a lock on a file, which goes when it ends, and later ones
+/// One look-up runs per session, for as long as it is in use. It holds a lock on a file, which goes when it ends, and later ones
 /// send it their orders.
 namespace instance
 
@@ -74,6 +74,14 @@ pub fn newest(orders: i32) -> Option<Order> needs { sys.C } {
         let size = sys.recv_now(orders, mut buf) ?? return found
         if order_in(std.text.from_utf8_lossy(buf[..size])) is .Some(o) { found = .Some(move o) }
     }
+}
+
+/// Takes no more orders. Whoever gives one from now on waits until this look-up has ended, and does
+/// it instead. Returns one that came just before.
+pub fn close(orders: i32) -> Option<Order> needs { sys.C } {
+    sys.stop_listening(orders)
+    defer sys.close_fd(orders)
+    newest(orders)
 }
 
 /// Gives the running one an order. Returns whether there is one, which may only just have started

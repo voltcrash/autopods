@@ -6,7 +6,7 @@ const HELP: str = """
 
       look-up              show what the word, link, date or address under the pointer is
       look-up word TEXT    look up TEXT
-      look-up quit         end look-up. It keeps running while it is hidden
+      look-up quit         end look-up, which it does by itself a minute after it was used
 
     Settings are in ~/.config/look-up/config.toml.
 
@@ -52,6 +52,24 @@ fn no_window() -> Option<str> needs { sys.C, std.sys.Env } {
     .Some("this compositor can't show a window over all others (it has no layer-shell)")
 }
 
+enum Command { Help, Quit, Give(instance.Order), Unknown }
+
+fn command(args: Vec<str>) -> Command {
+    if args.is_empty() { return .Give(.Look) }
+    if args[0] == "word" && args.len() > 1 { return .Give(.Word { text: std.text.join([args[i].clone() for i in 1..args.len()], " ") }) }
+    if args.len() > 1 { return .Unknown }
+    match args[0] { "quit" => .Quit, "help" | "--help" | "-h" => .Help, _ => .Unknown }
+}
+
+/// Gives the order to the look-up that is running, or becomes that. Returns whether it did.
+fn take_over(order: instance.Order) -> bool needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    loop {
+        if instance.give(order)? { return false }
+        // Another one may have started in the meantime.
+        if instance.claim()? { return true }
+    }
+}
+
 fn fail_with(what: str) -> u8 needs { std.sys.Stdio } {
     std.sys.Stdio.eprintln("look-up: $what")
     1
@@ -59,51 +77,50 @@ fn fail_with(what: str) -> u8 needs { std.sys.Stdio } {
 
 pub fn main() -> u8 {
     provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.Unsafe, sys.C, ui.WindowHost, ui.WaylandHost } {
-        let args = std.os.args()
-        let wants_help = args.len() == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h")
-        let is_quit = args.len() == 1 && args[0] == "quit"
-        let order: instance.Order = if args.is_empty() || is_quit { .Look }
-            else if args.len() >= 2 && args[0] == "word" { .Word { text: std.text.join([args[i].clone() for i in 1..args.len()], " ") } }
-            else {
-                std.sys.Stdio.eprintln(HELP.trim_end())
-                return if wants_help { 0 } else { 2 }
-            }
-        let orders = try {
-            if is_quit {
-                instance.end()?
+        let order = match move command(std.os.args()) {
+            .Give(order) => move order
+            .Quit => {
+                instance.end() ?? return fail_with("can't end it")
                 return 0
             }
-            loop {
-                if instance.give(order)? { return 0 }
-                // Another one may have started in the meantime.
-                if instance.claim()? { break }
+            .Help => {
+                std.sys.Stdio.eprintln(HELP.trim_end())
+                return 0
             }
-            instance.orders()?
-        } catch {
-            std.os.Errno { code } => return fail_with(if code == std.os.EMSGSIZE { "that text is too long" } else { "can't take or give orders (error $code)" })
+            .Unknown => {
+                std.sys.Stdio.eprintln(HELP.trim_end())
+                return 2
+            }
         }
-        // What the window and the popover need gets ready at the same time.
-        let fonts: [Option<job.Job>; 3] = [font_for("serif"), font_for("serif:bold"), font_for("serif:italic")]
-        let state = try { view.State.new(orders)? } catch { std.os.Errno { code } => return fail_with("can't wait for orders (error $code)") }
-        state.begin(move order)
-        let serifs: [str; 3] = [name_of(fonts[0]), name_of(fonts[1]), name_of(fonts[2])]
+        let is_first = try { take_over(order)? } catch {
+            std.os.Errno { code } => return fail_with(if code == std.os.EMSGSIZE { "that text is too long" } else { "can't give orders (error $code)" })
+        }
+        if !is_first { return 0 }
         loop {
-            let window = open(mut state, serifs) ?? return fail_with(no_window() ?? "can't open a window")
-            let scene = ui.Scene.new<view.Msg>(state.wide, state.tall)
-            state.wake = window.watch_fd(state.watcher, EV_HOTKEY)
-            if state.show_next() {
-                window.run_with(mut scene, mut state, 16, popover.draw) { mut s, move msg, move cmds =>
-                    s.update(msg, mut cmds)
-                    move cmds
+            let orders = instance.orders() ?? return fail_with("can't take orders")
+            // What the window and the popover need gets ready at the same time.
+            let fonts: [Option<job.Job>; 3] = [font_for("serif"), font_for("serif:bold"), font_for("serif:italic")]
+            let state = view.State.new(orders) ?? return fail_with("can't wait for orders")
+            state.begin(move order)
+            let serifs: [str; 3] = [name_of(fonts[0]), name_of(fonts[1]), name_of(fonts[2])]
+            // More than one, when the next look is on another screen.
+            while state.has_next() {
+                let window = open(mut state, serifs) ?? return fail_with(no_window() ?? "can't open a window")
+                let scene = ui.Scene.new<view.Msg>(state.wide, state.tall)
+                state.wake = window.watch_fd(state.watcher, EV_HOTKEY)
+                if state.show_next() {
+                    window.run_with(mut scene, mut state, 16, popover.draw) { mut s, move msg, move cmds =>
+                        s.update(msg, mut cmds)
+                        move cmds
+                    }
                 }
+                if std.mem.replace(mut state.wake, .None) is .Some(wake) { wake.close() }
+                window.close()
+                state.lose()
             }
-            if state.wake is .Some(wake) {
-                let old = wake
-                old.close()
-            }
-            state.wake = .None
-            window.close()
-            state.lose()
+            state.close()
+            // An order that came just now is done from the start.
+            order = instance.close(orders) ?? return 0
         }
     }
 }
