@@ -63,7 +63,7 @@ pub struct State {
     pub wide: f32 = 1280.0
     pub tall: f32 = 800.0
     /// What to do once there is a window.
-    pub pending: Vec<str> = []
+    pub next: Option<instance.Order> = .None
     /// Open the window again, on another screen.
     pub reopen: bool = false
     phase: Phase = .Hidden
@@ -108,7 +108,7 @@ fn State.see(mut s: State, mut cmds: ui.Cmds<Msg>) -> Option<Seen> needs { Syste
     let spot = screens.pointer()?
     if spot.output != s.output {
         s.output = spot.output
-        s.pending.push("look")
+        s.next = .Some(.Look)
         s.reopen = true
         cmds.quit()
         return .None
@@ -121,7 +121,7 @@ fn State.see(mut s: State, mut cmds: ui.Cmds<Msg>) -> Option<Seen> needs { Syste
         std.sys.Clock.sleep(std.time.millis(CLEAR_MS))
         // The library has to go around once in between, or it shows nothing new afterwards. An order
         // brings it back at once, unlike a timer, which it leaves waiting while the window is hidden.
-        s.pending.push("look")
+        s.next = .Some(.Look)
         let _ = instance.nudge() ?? ()
         return .None
     }
@@ -352,31 +352,14 @@ pub fn State.lose(mut s: State) needs { sys.C } {
     s.reopen = false
 }
 
-/// Draws a page once without anyone seeing it. The first time takes much longer than the others,
-/// as the graphics driver and the letters have to be made ready.
-fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    if s.phase != .Hidden { return }
-    s.start(Shown { target: s.given("look", today()), now: today() })
-    s.compose()
-    let _ = ui.WindowHost.set_visible(s.host, 1)
-    s.phase = .Leaving
-    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
-}
-
 fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    let buf: [u8; 4096] = [0; 4096]
-    let all = std.mem.replace(mut s.pending, [])
-    // The rest is for the next window, when this one has to go.
-    while !s.reopen {
-        let n = sys.recv_now(s.orders, mut buf) ?? break
-        // An empty one only wakes us up. Of several in a row the last counts.
-        if n > 0 && (all.is_empty() || buf[..n] != b"ready") { all.push(std.text.from_utf8_lossy(buf[..n])) }
-    }
-    if !all.is_empty() {
-        let order = all[all.len() - 1]
-        if order == "look" { s.look(mut cmds) }
-        else if order == "ready" { s.rehearse(mut cmds) }
-        else if order.starts_with("word ") { s.look_text(order[5..], mut cmds) }
+    let last = std.mem.replace(mut s.next, .None)
+    if instance.newest(s.orders) is .Some(o) { last = .Some(move o) }
+    if last is .Some(order) {
+        match order {
+            .Look => s.look(mut cmds)
+            .Word { text } => s.look_text(text, mut cmds)
+        }
     }
     if s.wake is .Some(wake) { let _ = wake.rearm() }
 }

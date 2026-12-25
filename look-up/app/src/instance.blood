@@ -1,5 +1,5 @@
-/// One look-up runs per session and stays ready. It holds a lock on a file, which goes when it
-/// ends, and later ones send it their orders.
+/// One look-up runs per session. It holds a lock on a file, which goes when it ends, and later ones
+/// send it their orders.
 namespace instance
 
 // fcntl commands, and the lock type.
@@ -8,7 +8,25 @@ const SET_LOCK: i32 = 6
 const WRITE_LOCK: u64 = 1
 
 /// Longer orders aren't sent.
-pub const LONGEST: u64 = 4096
+const LONGEST: u64 = 4096
+
+/// What a look-up can be told to do.
+@derive(Eq, Show)
+pub enum Order {
+    /// Shows what the pointer is on.
+    Look
+    /// Shows what a text means.
+    Word { text: str }
+}
+
+/// The order as it is sent.
+fn Order.written(o: Order) -> str { match o { .Look => "look", .Word { text } => "word $text" } }
+
+/// The order that was sent, if it is one.
+fn order_in(sent: str) -> Option<Order> {
+    if sent == "look" { return .Some(.Look) }
+    if sent.starts_with("word ") { .Some(.Word { text: sent[5..].clone() }) } else { .None }
+}
 
 fn path(ending: str) -> str needs { std.sys.Env } {
     let display = std.sys.Env.var_non_empty("WAYLAND_DISPLAY") ?? "wayland-0"
@@ -48,14 +66,26 @@ pub fn claim() -> bool needs { sys.C, std.sys.Env } fails { std.os.Errno } {
 /// Where orders arrive.
 pub fn orders() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.listen_datagrams(path("sock"))? }
 
+/// The last of the orders that have arrived, as only that one is still of use.
+pub fn newest(orders: i32) -> Option<Order> needs { sys.C } {
+    let buf: [u8; 4096] = [0; 4096]
+    let found: Option<Order> = .None
+    loop {
+        let size = sys.recv_now(orders, mut buf) ?? return found
+        if order_in(std.text.from_utf8_lossy(buf[..size])) is .Some(o) { found = .Some(move o) }
+    }
+}
+
 /// Gives the running one an order. Returns whether there is one, which may only just have started
 /// and not listen yet.
-pub fn order(what: str) -> bool needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+pub fn give(o: Order) -> bool needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
+    let text = o.written()
+    if text.len() > LONGEST { fail std.os.Errno { code: std.os.EMSGSIZE } }
     let fd = file()?
     defer sys.close_fd(fd)
     for _ in 0..200u64 {
         if holder(fd)? is .None { return false }
-        if try { sys.send_datagram(path("sock"), what)?; true } catch { std.os.Errno { .. } => false } { return true }
+        if try { sys.send_datagram(path("sock"), text)?; true } catch { std.os.Errno { .. } => false } { return true }
         std.sys.Clock.sleep(std.time.millis(5))
     }
     fail std.os.Errno { code: std.os.EAGAIN }
@@ -73,5 +103,5 @@ pub fn end() needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } 
     }
 }
 
-/// Wakes this process up as an order would, for what is pending.
+/// Wakes this process up as an order would, by sending it an empty one.
 pub fn nudge() needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.send_datagram(path("sock"), "")? }

@@ -6,7 +6,6 @@ const HELP: str = """
 
       look-up              show what the word, link, date or address under the pointer is
       look-up word TEXT    look up TEXT
-      look-up ready        start without showing anything, to be there at once later
       look-up quit         end look-up. It keeps running while it is hidden
 
     Settings are in ~/.config/look-up/config.toml.
@@ -60,28 +59,30 @@ fn fail_with(what: str) -> u8 needs { std.sys.Stdio } {
 pub fn main() -> u8 {
     provide { std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemStdio, std.Unsafe, sys.C, ui.WindowHost, ui.WaylandHost } {
         let args = std.os.args()
-        let order = if args.is_empty() { "look" }
-            else if args.len() == 1 && (args[0] == "ready" || args[0] == "quit") { args[0].clone() }
-            else if args.len() >= 2 && args[0] == "word" { "word ${std.text.join([args[i].clone() for i in 1..args.len()], " ")}" }
+        let wants_help = args.len() == 1 && (args[0] == "help" || args[0] == "--help" || args[0] == "-h")
+        let is_quit = args.len() == 1 && args[0] == "quit"
+        let order: instance.Order = if args.is_empty() || is_quit { .Look }
+            else if args.len() >= 2 && args[0] == "word" { .Word { text: std.text.join([args[i].clone() for i in 1..args.len()], " ") } }
             else {
                 std.sys.Stdio.eprintln(HELP.trim_end())
-                return if args[0] == "help" || args[0] == "--help" || args[0] == "-h" { 0 } else { 2 }
+                return if wants_help { 0 } else { 2 }
             }
-        if order.len() > instance.LONGEST { return fail_with("that text is too long") }
         let orders = try {
-            if order == "quit" {
+            if is_quit {
                 instance.end()?
                 return 0
             }
             loop {
-                if instance.order(order)? { return 0 }
+                if instance.give(order)? { return 0 }
                 // Another one may have started in the meantime.
                 if instance.claim()? { break }
             }
             instance.orders()?
-        } catch { std.os.Errno { code } => return fail_with("can't take or give orders (error $code)") }
+        } catch {
+            std.os.Errno { code } => return fail_with(if code == std.os.EMSGSIZE { "that text is too long" } else { "can't take or give orders (error $code)" })
+        }
         let serifs: [str; 3] = [font_called("serif"), font_called("serif:bold"), font_called("serif:italic")]
-        let state = view.State { config: config.load(), dictionary: dictionary.Dictionary.find(), orders, pending: [order] }
+        let state = view.State { config: config.load(), dictionary: dictionary.Dictionary.find(), orders, next: .Some(move order) }
         loop {
             let window = match open(mut state, serifs) {
                 .Some(w) => move w
@@ -95,7 +96,7 @@ pub fn main() -> u8 {
             }
             let scene = ui.Scene.new<view.Msg>(state.wide, state.tall)
             state.wake = window.watch_fd(orders, EV_HOTKEY)
-            // Takes up what is pending. When this fails there are too many orders already.
+            // Takes up what is next. When this fails there are too many orders already.
             let _ = instance.nudge() ?? ()
             window.run_with(mut scene, mut state, 16, popover.draw) { mut s, move msg, move cmds =>
                 s.update(msg, mut cmds)
