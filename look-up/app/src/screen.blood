@@ -174,14 +174,15 @@ fn Screens.told(mut s: Screens, pointer: u32) -> Option<Spot> needs { sys.C, std
     }
     let done = s.wire.sync()?
     let found: Option<Spot> = .None
-    // Without the hardware it is wherever that last had it.
-    let is_there = false
+    // The screen it is on. Others may tell where the hardware last had it, as do all of them when
+    // the hardware doesn't draw it.
+    let entered: Option<u64> = .None
     loop {
         while s.wire.next()? is .Some(e) {
-            if e.sender == done { return if is_there { found } else { .None } }
+            if e.sender == done { return found }
             for i in 0..sessions.len() {
-                if e.is(sessions[i], CURSOR_ENTER) { is_there = true }
-                if e.is(sessions[i], CURSOR_POSITION) {
+                if e.is(sessions[i], CURSOR_ENTER) { entered = .Some(i) }
+                if e.is(sessions[i], CURSOR_POSITION) && entered == .Some(i) {
                     let scale = s.outputs[i].scale()
                     found = .Some(s.spot(i, e.signed(0) / scale, e.signed(1) / scale))
                 }
