@@ -346,6 +346,11 @@ fn State.check(mut s: State) needs { System } {
 
 fn State.appear(mut s: State) needs { System } fails { wire.Problem } {
     let spot = s.spot ?? return
+    if !s.popover.card.page.fonts.are_there() {
+        log("there is no font, or Fontconfig's fc-match is missing")
+        s.vanish()?
+        return
+    }
     s.compose()
     s.window.prepare(spot)?
     if s.phase != .Shown { s.enter(.Shown) }
