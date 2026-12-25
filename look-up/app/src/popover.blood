@@ -12,21 +12,20 @@ fn drawing(mut v: ui.View<view.Msg>, path: str, size: f32, ink: ui.Color) {
     v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => icons.draw(mut c, path, size, ink) }
 }
 
-fn arrow(mut v: ui.View<view.Msg>, up: bool, colours: paper.Colours) {
+fn arrow(mut v: ui.View<view.Msg>, up: bool) {
     v.canvas_static(if up { "up" } else { "down" }, ui.Size { w: place.ARROW_WIDTH, h: place.ARROW + paper.OVERLAP }) { mut c =>
-        paper.arrow(mut c, up, colours)
+        paper.arrow(mut c, up)
     }
 }
 
 fn page(mut v: ui.View<view.Msg>, s: view.State) {
     let p = s.card.page
-    let c = paper.DARK
     // The space below is under the tabs.
     v.stack("page", ui.Box { w: .Fixed(p.width), h: .Fixed(s.height()) }) { mut v =>
-        for r in p.rules { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, 1.0), fill: paper.rgb(c.rule) }) }
+        for r in p.rules { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, 1.0), fill: paper.rgb(paper.RULE) }) }
         for b in p.patches { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(b.at.x, b.at.y, b.at.w, b.at.h), fill: paper.rgb(b.rgb), radius: b.radius }) }
         for r in p.runs {
-            let _ = v.paint_text(r.text, ui.PaintText { at: ui.Rect.new(r.x, r.y, r.w + 4.0, r.h), color: c.ink(r.ink), font: ui.Font.sized(r.size, r.face) })
+            let _ = v.paint_text(r.text, ui.PaintText { at: ui.Rect.new(r.x, r.y, r.w + 4.0, r.h), color: paper.ink(r.ink), font: ui.Font.sized(r.size, r.face) })
         }
         for i in 0..p.images.len() {
             let m = p.images[i]
@@ -37,7 +36,7 @@ fn page(mut v: ui.View<view.Msg>, s: view.State) {
         for i in 0..p.hits.len() {
             let h = p.hits[i]
             at(mut v, "hit$i", h.at.x, h.at.y) { mut v =>
-                let look = if h.row { ui.Style { hover_bg: .Some(ui.Color.with_alpha(paper.rgb(c.dim), 0.13)), pressed_bg: .Some(ui.Color.with_alpha(paper.rgb(c.dim), 0.22)), bg: .Some(ui.Color.clear()), radius: 7.0 } } else { ui.Style {} }
+                let look = if h.row { ui.Style { hover_bg: .Some(ui.Color.with_alpha(paper.rgb(paper.DIM), 0.13)), pressed_bg: .Some(ui.Color.with_alpha(paper.rgb(paper.DIM), 0.22)), bg: .Some(ui.Color.clear()), radius: 7.0 } } else { ui.Style {} }
                 v.rect("hit", ui.Box { style: v.style(look), w: .Fixed(h.at.w), h: .Fixed(h.at.h) })
                 v.on_click(.Act(h.action))
             }
@@ -45,26 +44,25 @@ fn page(mut v: ui.View<view.Msg>, s: view.State) {
         for i in 0..p.icons.len() {
             let icon = p.icons[i]
             at(mut v, "icon$i", icon.at.x, icon.at.y) { mut v =>
-                drawing(mut v, icon.path, icon.at.w, c.ink(icon.ink))
+                drawing(mut v, icon.path, icon.at.w, paper.ink(icon.ink))
             }
         }
     }
 }
 
 fn tab(mut v: ui.View<view.Msg>, s: view.State, key: str, name: str, which: flow.Tab) {
-    let c = paper.DARK
     let on = s.shown.tab == which
     let style = v.style(ui.Style {
-        bg: .Some(paper.rgb(if on { c.tab_on } else { c.tab })), hover_bg: .Some(paper.rgb(c.tab_on)), pressed_bg: .Some(paper.rgb(c.tab_on)), radius: 5.0
+        bg: .Some(paper.rgb(if on { paper.TAB_ON } else { paper.TAB })), hover_bg: .Some(paper.rgb(paper.TAB_ON)), pressed_bg: .Some(paper.rgb(paper.TAB_ON)), radius: 5.0
     })
     v.col(key, ui.Box { style, w: .Fixed(72.0), h: .Fixed(19.0), align: .Center, justify: .Center }) { mut v =>
-        v.text("name", name, v.style(ui.Style { font: ui.Font.aligned(11.0, flow.SANS, .Center), color: .Some(paper.rgb(if on { c.title } else { c.dim })), text_trim: .Cap }))
+        v.text("name", name, v.style(ui.Style { font: ui.Font.aligned(11.0, flow.SANS, .Center), color: .Some(paper.rgb(if on { paper.TITLE } else { paper.DIM })), text_trim: .Cap }))
     }
     v.on_click(.Act(.Tab(which)))
 }
 
 fn tabs(mut v: ui.View<view.Msg>, s: view.State, w: f32) {
-    let bar = v.style(ui.Style { bg: .Some(paper.rgb(paper.DARK.bar)), radius: view.BAR / 2.0, shadow_blur: 10.0, shadow_dy: 1.0, shadow_alpha: 0.12 })
+    let bar = v.style(ui.Style { bg: .Some(paper.rgb(paper.BAR)), radius: view.BAR / 2.0, shadow_blur: 10.0, shadow_dy: 1.0, shadow_alpha: 0.12 })
     v.row("tabs", ui.Box { style: bar, w: .Fixed(w), h: .Fixed(view.BAR), align: .Center }) { mut v =>
         v.space()
         tab(mut v, s, "dictionary", "Dictionary", .Main)
@@ -76,10 +74,9 @@ fn tabs(mut v: ui.View<view.Msg>, s: view.State, w: f32) {
 
 /// The popover without its arrow.
 fn frame(mut v: ui.View<view.Msg>, s: view.State) {
-    let c = paper.DARK
     let b = s.place.at
     let body = v.style(ui.Style {
-        bg: .Some(paper.rgb(c.ground)), border: .Some(paper.rgb(c.edge)), border_w: 1.0, radius: RADIUS
+        bg: .Some(paper.rgb(paper.GROUND)), border: .Some(paper.rgb(paper.EDGE)), border_w: 1.0, radius: RADIUS
         shadow_blur: 26.0, shadow_dy: 8.0, shadow_alpha: 0.5
         clip_children: true
     })
@@ -94,14 +91,13 @@ fn frame(mut v: ui.View<view.Msg>, s: view.State) {
 }
 
 fn popover(mut v: ui.View<view.Msg>, s: view.State) {
-    let c = paper.DARK
     let b = s.place.at
     at(mut v, "body", b.x, b.y) { mut v => frame(mut v, s) }
     if s.place.side == .Nowhere { return }
     let up = s.place.side == .Top
     let y = if up { b.y - place.ARROW } else { b.bottom() - paper.OVERLAP }
     at(mut v, "arrow", b.x + s.place.tip - place.ARROW_WIDTH / 2.0, y) { mut v =>
-        arrow(mut v, up, c)
+        arrow(mut v, up)
     }
 }
 
