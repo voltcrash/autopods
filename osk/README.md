@@ -134,11 +134,15 @@ BLOOD_CC=$PWD/cc.sh blood test app/src
 `setup.sh` fetches Blood's `ui` library into `pkg/`, pinned by
 `ui/package.lock`. It exists because Blood can't build `ui` on Linux as an
 ordinary dependency yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)).
-It also applies five patches to that library: `ui/touch.patch` adds touchscreens,
-`ui/repeats.patch` ignores a press that arrives twice, `ui/modifiers.patch` tells
-which modifiers are held on a real keyboard, `ui/hidden.patch` lets a hidden window
-sleep, and `ui/unmap.patch` keeps a window that hides right after it showed from ending
-the program.
+It also applies these patches to that library:
+
+| Patch | |
+| --- | --- |
+| `ui/touch.patch` | Adds touchscreens |
+| `ui/repeats.patch` | Ignores a press that arrives twice |
+| `ui/modifiers.patch` | Tells which modifiers are held on a real keyboard |
+| `ui/unmap.patch` | Keeps a window that hides right after it showed from ending the program |
+| `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 
 Each file has its tests next to it in `<name>_tests.blood`.
 
