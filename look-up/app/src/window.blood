@@ -66,6 +66,8 @@ const HAS_POINTER: u32 = 1
 const HAS_KEYBOARD: u32 = 2
 const SEAT_GET_POINTER: u32 = 0
 const SEAT_GET_KEYBOARD: u32 = 1
+const POINTER_RELEASE: u32 = 1
+const KEYBOARD_RELEASE: u32 = 0
 const POINTER_ENTER: u32 = 0
 const POINTER_MOTION: u32 = 2
 const POINTER_BUTTON: u32 = 3
@@ -76,6 +78,7 @@ const WHEEL: u32 = 0
 const KEYBOARD_KEYMAP: u32 = 0
 const KEYBOARD_KEY: u32 = 3
 const CURSORS_GET_POINTER: u32 = 1
+const CURSOR_DESTROY: u32 = 0
 const CURSOR_SET_SHAPE: u32 = 1
 const ARROW: u32 = 1
 
@@ -95,17 +98,20 @@ const ROWS: i32 = 64
 /// Its objects, 0 for those there are not.
 pub struct Window {
     pub wire: wire.Wire
-    compositor: u32
-    subcompositor: u32
-    shm: u32
-    layers: u32
-    viewporter: u32
-    pointer: u32
-    keyboard: u32
-    cursor: u32
-    data: u32
-    device: u32
-    keys: keys.Keys
+    compositor: u32 = 0
+    subcompositor: u32 = 0
+    shm: u32 = 0
+    layers: u32 = 0
+    viewporter: u32 = 0
+    cursors: u32 = 0
+    seat: u32 = 0
+    data: u32 = 0
+    device: u32 = 0
+    /// These come and go with what is plugged in.
+    pointer: u32 = 0
+    cursor: u32 = 0
+    keyboard: u32 = 0
+    keys: keys.Keys = keys.Keys { list: [] }
 
     /// The cover, while there is one.
     cover: u32 = 0
@@ -138,45 +144,51 @@ pub struct Window {
 
 /// Connects, which shows nothing yet.
 pub fn open() -> Window needs { sys.C, std.Unsafe, std.sys.Env } fails { wire.Problem } {
-    let w = wire.Wire.open()?
+    let w = Window { wire: wire.Wire.open()? }
     errdefer w.close()
-    let compositor = w.bind_first("wl_compositor", 4)?
-    let subcompositor = w.bind_first("wl_subcompositor")?
-    let shm = w.bind_first("wl_shm")?
-    let layers = w.bind_first("zwlr_layer_shell_v1") ?? fail wire.Problem.Missing { what: "a way to show a window over all others (layer-shell)" }
-    let seat = w.bind_first("wl_seat", 5)?
-    let has = capabilities(mut w, seat)?
-    let (pointer, keyboard, cursor): (u32, u32, u32) = (0, 0, 0)
-    if has & HAS_KEYBOARD != 0 {
-        keyboard = w.id()
-        w.send(seat, SEAT_GET_KEYBOARD, [keyboard])?
-    }
-    if has & HAS_POINTER != 0 {
-        pointer = w.id()
-        w.send(seat, SEAT_GET_POINTER, [pointer])?
-        let cursors = w.bind_first("wp_cursor_shape_manager_v1") ?? 0
-        if cursors != 0 {
-            cursor = w.id()
-            w.send(cursors, CURSORS_GET_POINTER, [cursor, pointer])?
+    w.compositor = w.wire.bind_first("wl_compositor", 4)?
+    w.subcompositor = w.wire.bind_first("wl_subcompositor")?
+    w.shm = w.wire.bind_first("wl_shm")?
+    w.layers = w.wire.bind_first("zwlr_layer_shell_v1") ?? fail wire.Problem.Missing { what: "a way to show a window over all others (layer-shell)" }
+    w.viewporter = w.wire.bind_first("wp_viewporter") ?? 0
+    w.cursors = w.wire.bind_first("wp_cursor_shape_manager_v1") ?? 0
+    w.seat = w.wire.bind_first("wl_seat", 5)?
+    w.data = w.wire.bind_first("wl_data_device_manager")?
+    w.device = w.wire.id()
+    w.wire.send(w.data, DATA_GET_DEVICE, [w.device, w.seat])?
+    // By then it is known whether there are a pointer and a keyboard.
+    let known = w.wire.sync()?
+    loop {
+        while w.wire.next()? is .Some(e) {
+            if e.sender == known { return move w }
+            let _ = w.take(e)?
         }
+        w.wire.wait()?
     }
-    let data = w.bind_first("wl_data_device_manager")?
-    let device = w.id()
-    w.send(data, DATA_GET_DEVICE, [device, seat])?
-    let viewporter = w.bind_first("wp_viewporter") ?? 0
-    Window { wire: move w, compositor, subcompositor, shm, layers, viewporter, pointer, keyboard, cursor, data, device, keys: keys.usual() }
 }
 
-/// What the seat has. To ask it for anything else is an error.
-fn capabilities(mut w: wire.Wire, seat: u32) -> u32 needs { sys.C, std.Unsafe } fails { wire.Problem } {
-    let done = w.sync()?
-    let has: u32 = 0
-    loop {
-        while w.next()? is .Some(e) {
-            if e.sender == done { return has }
-            if e.is(seat, SEAT_CAPABILITIES) { has = e.word(0) }
+/// Listens to the pointer and the keyboard, if the seat has them. To ask it for others is an error.
+fn Window.listen(mut w: Window, has: u32) needs { sys.C } fails { wire.Problem } {
+    if has & HAS_KEYBOARD != 0 && w.keyboard == 0 {
+        w.keyboard = w.wire.id()
+        w.wire.send(w.seat, SEAT_GET_KEYBOARD, [w.keyboard])?
+        w.keys = keys.usual()
+    } else if has & HAS_KEYBOARD == 0 && w.keyboard != 0 {
+        w.wire.send(w.keyboard, KEYBOARD_RELEASE, [])?
+        w.keyboard = 0
+    }
+    if has & HAS_POINTER != 0 && w.pointer == 0 {
+        w.pointer = w.wire.id()
+        w.wire.send(w.seat, SEAT_GET_POINTER, [w.pointer])?
+        if w.cursors != 0 {
+            w.cursor = w.wire.id()
+            w.wire.send(w.cursors, CURSORS_GET_POINTER, [w.cursor, w.pointer])?
         }
-        w.wait()?
+    } else if has & HAS_POINTER == 0 && w.pointer != 0 {
+        if w.cursor != 0 { w.wire.send(w.cursor, CURSOR_DESTROY, [])? }
+        w.wire.send(w.pointer, POINTER_RELEASE, [])?
+        w.cursor = 0
+        w.pointer = 0
     }
 }
 
@@ -335,6 +347,7 @@ pub fn Window.next(mut w: Window) -> Option<Input> needs { sys.C, std.Unsafe } f
 /// Does what an event asks for, and returns what it means to the popover.
 fn Window.take(mut w: Window, e: wire.Event) -> Option<Input> needs { sys.C, std.Unsafe } fails { wire.Problem } {
     if e.sender == wire.DISPLAY_ID { return .None }
+    if e.is(w.seat, SEAT_CAPABILITIES) { w.listen(e.word(0))? }
     if e.sender == w.pointer { return w.pointed(e)? }
     if e.sender == w.keyboard { return w.typed(e) }
     if w.layer != 0 && w.cover != 0 && e.sender == w.layer {
