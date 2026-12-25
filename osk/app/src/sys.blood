@@ -46,6 +46,9 @@ pub extern service C {
 /// Everything osk uses of the system.
 pub bundle System = { C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
 
+/// What provides it.
+pub bundle Live = { C, std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio }
+
 /// Not an errno: a wait of our own ran out.
 pub const TIMED_OUT: i32 = -1
 

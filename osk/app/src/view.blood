@@ -39,6 +39,9 @@ pub enum Action {
 
 @derive(Copy, Eq, Show)
 pub enum Msg {
+    /// The first message to a new window, and the same again once its loop runs.
+    Open
+    Start
     Act(Action)
     Enter(Action)
     Leave
@@ -364,7 +367,6 @@ fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
         let order = buf[..n]
         if order == b"show" || order == b"toggle" && s.phase != .Shown { s.show(mut cmds) }
         else if order == b"hide" || order == b"toggle" { s.hide(mut cmds) }
-        else if order == b"rehearse" { s.rehearse(mut cmds) }
     }
     if s.wake is .Some(wake) { let _ = wake.rearm() }
 }
@@ -379,6 +381,8 @@ fn State.sleep_later(mut s: State, mut cmds: ui.Cmds<Msg>) {
 
 pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
     match msg {
+        .Open => cmds.after(std.time.millis(0), .Start)
+        .Start => if s.wanted { s.show(mut cmds) } else { s.rehearse(mut cmds) }
         .Orders => s.obey(mut cmds)
         .Gone(turn) => if turn == s.turn { s.gone() }
         .Act(action) => {
