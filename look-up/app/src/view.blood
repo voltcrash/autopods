@@ -333,6 +333,8 @@ fn State.compose(mut s: State) needs { System } {
 /// Takes in what has arrived from the internet.
 fn State.check(mut s: State) needs { System } {
     if !s.online.check() { return }
+    // Reading a picture takes much more memory than the picture.
+    defer sys.give_back()
     if s.online.portrait is .Some(_) { s.popover.portrait = std.mem.replace(mut s.online.portrait, .None) }
     if s.online.cover is .Some(_) { s.popover.cover = std.mem.replace(mut s.online.cover, .None) }
     s.compose()

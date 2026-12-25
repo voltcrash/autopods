@@ -56,6 +56,7 @@ pub fn main() -> u8 {
             std.os.Errno { code } => return fail_with(if code == std.os.EMSGSIZE { "that text is too long" } else { "can't give orders (error $code)" })
         }
         if !is_first { return 0 }
+        sys.keep_little()
         loop {
             let orders = instance.orders() ?? return fail_with("can't take orders")
             try {

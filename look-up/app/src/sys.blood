@@ -50,6 +50,8 @@ pub extern service C {
     fn kill(pid: i32, signal: i32) -> i32 = "kill";
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
     fn free(block: std.ffi.MutPtr<u8>) = "free";
+    fn malloc_trim(spare: u64) -> i32 = "malloc_trim";
+    fn mallopt(option: i32, value: i32) -> i32 = "mallopt";
 }
 
 /// Not an errno: a wait of our own ran out.
@@ -62,12 +64,23 @@ const PR_SET_PDEATHSIG: i32 = 1
 const WNOHANG: i32 = 1
 const MSG_DONTWAIT: i32 = 0x40
 const MSG_CMSG_CLOEXEC: i32 = 0x40000000
+const M_TRIM_THRESHOLD: i32 = -1
+const M_TOP_PAD: i32 = -2
+const M_MMAP_THRESHOLD: i32 = -3
 const SIGPIPE: i32 = 13
 const SIG_DFL: u64 = 0
 const SIG_IGN: u64 = 1
 const MFD_CLOEXEC: u32 = 1
 const CLOCK_MONOTONIC: i32 = 1
 const EPOLL_CTL_ADD: i32 = 1
+
+/// Has large blocks of memory go back to the system as soon as they are freed, instead of being
+/// kept for later.
+pub fn keep_little() needs { C } { for option in [M_TRIM_THRESHOLD, M_TOP_PAD, M_MMAP_THRESHOLD] { let _ = C.mallopt(option, 32768) } }
+
+/// Gives back memory that has been freed since and was kept nevertheless, as it was between other
+/// blocks.
+pub fn give_back() needs { C } { let _ = C.malloc_trim(0) }
 
 pub fn close_fd(fd: i32) needs { C } {
     let _ = C.close(fd)
