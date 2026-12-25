@@ -42,12 +42,30 @@ pub fn Part.number(p: Part) -> Option<i64> {
     .Some(std.num.parse_i64(p.text) ?? return .None)
 }
 
-pub fn Part.is(p: Part, text: str) -> bool { p.text == text }
-
 /// Whether `text` is one of the words in `list`, which are separated by single spaces.
 pub fn one_of(text: str, list: str) -> bool {
     for w in list.split(" ") { if w == text { return true } }
     false
+}
+
+/// Reads the parts of a text one after the other. What it is asked about is `ahead` parts further
+/// on, and past the end there is nothing.
+pub struct Reader { pub parts: Vec<Part>, pub at: u64 = 0 }
+
+pub fn Reader.of(text: str) -> Reader { Reader { parts: parts(text) } }
+
+pub fn Reader.has(r: Reader, ahead: u64) -> bool { r.at + ahead < r.parts.len() }
+pub fn Reader.word(r: Reader, ahead: u64) -> str { if r.has(ahead) { r.parts[r.at + ahead].text.clone() } else { "" } }
+pub fn Reader.number(r: Reader, ahead: u64) -> Option<i64> { if r.has(ahead) { r.parts[r.at + ahead].number() } else { .None } }
+pub fn Reader.is_kind(r: Reader, ahead: u64, k: Kind) -> bool { r.has(ahead) && r.parts[r.at + ahead].kind == k }
+pub fn Reader.capital(r: Reader, ahead: u64) -> bool { r.has(ahead) && r.parts[r.at + ahead].capital }
+pub fn Reader.joined(r: Reader, ahead: u64) -> bool { r.has(ahead) && r.parts[r.at + ahead].joined }
+
+/// Takes the next part when it is one of the words in `list`.
+pub fn Reader.take(mut r: Reader, list: str) -> bool {
+    if !r.has(0) || !one_of(r.parts[r.at].text, list) { return false }
+    r.at += 1
+    true
 }
 
 /// Where `needle` starts in `text`.
