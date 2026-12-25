@@ -1,0 +1,36 @@
+namespace keys
+
+const MAP: str = """
+    xkb_keymap {
+    xkb_keycodes "(unnamed)" {
+        minimum = 8;
+        <ESC>                = 9;
+        <CAPS>               = 66;
+        <LEFT>               = 113;
+        <AD01>               = 24;
+        indicator 1 = "Caps Lock";
+        alias <AE00> = <TLDE>;
+    };
+    xkb_symbols "(unnamed)" {
+        key <ESC>  {	[       Caps_Lock ] };
+        key <CAPS> {
+            type= "ALPHABETIC",
+            symbols[1]= [          Escape,       Caps_Lock ]
+        };
+        key <AD01> {	[               q,               Q ] };
+        key <LEFT> {	[            Left ] };
+    };
+    };
+    """
+
+test "keys are found by what they mean" {
+    let k = read(MAP)
+    assert k.of(58) == .Some(.Escape)
+    assert k.of(105) == .Some(.Left)
+    assert k.of(1) is .None && k.of(16) is .None
+}
+
+test "without a description it is an ordinary keyboard" {
+    let k = read("")
+    assert k.of(1) == .Some(.Escape) && k.of(106) == .Some(.Right) && k.of(30) is .None
+}

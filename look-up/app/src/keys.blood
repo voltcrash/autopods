@@ -1,0 +1,70 @@
+/// Which keys mean something to the popover. The compositor describes the keyboard in a text, in
+/// which Caps Lock may well be Escape.
+namespace keys
+
+@derive(Copy, Eq, Show)
+pub enum Key { Escape, Left, Right }
+
+/// The numbers of the keys, as the compositor sends them.
+pub struct Keys { list: Vec<(u32, Key)> }
+
+/// Those of an ordinary keyboard.
+pub fn usual() -> Keys { Keys { list: [(1, .Escape), (105, .Left), (106, .Right)] } }
+
+pub fn Keys.of(k: Keys, number: u32) -> Option<Key> {
+    for one in k.list { if one.0 == number { return .Some(one.1) } }
+    .None
+}
+
+/// What the symbol that a key has without any other key held means.
+fn meaning(symbol: str) -> Option<Key> {
+    match symbol { "Escape" => .Some(.Escape), "Left" => .Some(.Left), "Right" => .Some(.Right), _ => .None }
+}
+
+fn place_of(what: str, text: view str) -> Option<u64> { .Some(std.text.find(text, what) ?? return .None) }
+
+/// The number that comes after `at`, or 0.
+fn number_after(text: str, at: u64) -> u32 {
+    let out: u32 = 0
+    for i in at..std.num.min(text.len(), at + 8) { if letters.is_digit_byte(text.byte(i)) { out = out * 10 + (text.byte(i) - '0').to_u32() } }
+    out
+}
+
+/// The first symbol in what stands between a key's braces: `[ Escape ]` or `symbols[1]= [ a, A ]`.
+fn first_symbol(entry: view str) -> str {
+    let from = if place_of("]= [", entry) is .Some(at) { at + 4 } else { (place_of("[", entry) ?? return "") + 1 }
+    let to = from
+    while to < entry.len() && entry.byte(to) != ',' && entry.byte(to) != ']' { to += 1 }
+    entry[from..to].trim().clone()
+}
+
+/// Reads the numbers from the compositor's description, an XKB keymap.
+pub fn read(map: str) -> Keys {
+    let found: Vec<(str, Key)> = []
+    let numbers: Vec<(str, u32)> = []
+    let in_key = false
+    let name = ""
+    let entry = ""
+    for line in map.split("\n") {
+        let l = line.trim()
+        // <ESC> = 9;
+        if l.starts_with("<") && place_of("=", l) is .Some(at) {
+            let number = number_after(l, at + 1)
+            // XKB counts from 8.
+            if number >= 8 { numbers.push((l[..at].trim().clone(), number - 8)) }
+        }
+        // key <ESC> { [ Escape ] }; which may go on over several lines.
+        if l.starts_with("key <") && place_of(">", l) is .Some(at) {
+            in_key = true
+            name = l[4..at + 1].clone()
+            entry = l[at + 1..].clone()
+        } else if in_key { entry.push(l) }
+        if in_key && l.ends_with("};") {
+            in_key = false
+            if meaning(first_symbol(entry)) is .Some(k) { found.push((name.clone(), k)) }
+        }
+    }
+    let list: Vec<(u32, Key)> = []
+    for f in found { for n in numbers { if n.0 == f.0 { list.push((n.1, f.1)) } } }
+    if list.is_empty() { usual() } else { Keys { list } }
+}
