@@ -153,17 +153,21 @@ Each file has its tests next to it in `<name>_tests.blood`.
 
 | File | |
 | --- | --- |
-| `app/src/main.blood` | The commands, and opening the window |
-| `app/src/view.blood` | What the keyboard shows, and what clicks, hovering and time do |
-| `app/src/settings.blood` | The settings page |
+| `app/src/main.blood` | The commands |
+| `app/src/keyboard.blood` | The keyboard as a process: its window, and resting without one |
+| `app/src/state.blood` | What the keyboard shows, and what clicks, hovering, time and messages do |
+| `app/src/view.blood`, `settings.blood` | Drawing the keyboard, and the settings page |
+| `app/src/theme.blood` | Colours, and how controls look |
 | `app/src/watch.blood` | The helper that waits for the hot corner and text fields, a process of its own |
 | `app/src/corner.blood` | The hot corner |
 | `app/src/field.blood` | The text field you are in, as its app describes it |
+| `app/src/speaking.blood` | Speak Selection, a process of its own |
+| `app/src/player.blood` | Reading sentences one after another, and the orders for that |
 | `app/src/controls.blood` | The controls that show while it speaks |
-| `app/src/player.blood` | Speak Selection, a process of its own |
 | `app/src/speech.blood` | Splitting text into sentences, and the engines' commands |
-| `app/src/place.blood` | Where the windows go on the screen |
-| `app/src/instance.blood` | Keeps to one of each process, finds them, and gives the keyboard orders |
+| `app/src/panel.blood`, `place.blood` | Opening the windows, and where they go on the screen |
+| `app/src/instance.blood` | Keeps to one of each process, finds them, and delivers messages |
+| `app/src/message.blood` | What the other processes tell the keyboard |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words they come from, and which follow which |
@@ -174,4 +178,4 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/icons.blood`, `paint.blood` | The icons on the keys, as strokes, and drawing them |
 | `app/src/typist.blood` | Types keys through a Wayland virtual keyboard |
 | `app/src/wire.blood` | A small Wayland connection, for that, the hot corner and text fields |
-| `app/src/sys.blood` | libc calls |
+| `app/src/sys.blood`, `log.blood` | libc calls, and error messages |
