@@ -97,7 +97,7 @@ pub fn main() -> u8 {
             state.wake = window.watch_fd(orders, EV_HOTKEY)
             // Takes up what is pending. When this fails there are too many orders already.
             let _ = instance.nudge() ?? ()
-            window.run_with(mut scene, mut state, 16, view.draw) { mut s, move msg, move cmds =>
+            window.run_with(mut scene, mut state, 16, popover.draw) { mut s, move msg, move cmds =>
                 s.update(msg, mut cmds)
                 move cmds
             }

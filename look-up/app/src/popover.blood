@@ -1,0 +1,136 @@
+/// Draws the popover.
+namespace popover
+
+const RADIUS: f32 = 19.0
+
+/// Puts something at a place in the stack it is drawn in.
+fn at(mut v: ui.View<view.Msg>, key: str, x: f32, y: f32, body: |mut ui.View<view.Msg>| -> ()) {
+    v.col(key, ui.Box { w: .Hug, h: .Hug, pad: ui.Insets { left: x, top: y } }) { mut v => body(mut v) }
+}
+
+fn drawing(mut v: ui.View<view.Msg>, path: str, size: f32, ink: ui.Color) {
+    v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => icons.draw(mut c, path, size, ink) }
+}
+
+fn arrow(mut v: ui.View<view.Msg>, up: bool, colours: paper.Colours) {
+    v.canvas_static(if up { "up" } else { "down" }, ui.Size { w: place.ARROW_WIDTH, h: place.ARROW + paper.OVERLAP }) { mut c =>
+        paper.arrow(mut c, up, colours)
+    }
+}
+
+fn page(mut v: ui.View<view.Msg>, s: view.State) {
+    let p = s.card.page
+    let c = paper.DARK
+    // The space below is under the tabs.
+    v.stack("page", ui.Box { w: .Fixed(p.width), h: .Fixed(s.height()) }) { mut v =>
+        for r in p.rules { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(r.x, r.y, r.w, 1.0), fill: paper.rgb(c.rule) }) }
+        for b in p.patches { let _ = v.paint_rect(ui.PaintRect { at: ui.Rect.new(b.at.x, b.at.y, b.at.w, b.at.h), fill: paper.rgb(b.rgb), radius: b.radius }) }
+        for r in p.runs {
+            let _ = v.paint_text(r.text, ui.PaintText { at: ui.Rect.new(r.x, r.y, r.w + 4.0, r.h), color: c.ink(r.ink), font: ui.Font.sized(r.size, r.face) })
+        }
+        for i in 0..p.images.len() {
+            let m = p.images[i]
+            at(mut v, "image$i", m.at.x, m.at.y) { mut v =>
+                v.image_styled("image", ui.Size { w: m.at.w, h: m.at.h }, ui.ImageId { raw: m.image }, v.style(ui.Style { radius: m.radius }))
+            }
+        }
+        for i in 0..p.hits.len() {
+            let h = p.hits[i]
+            at(mut v, "hit$i", h.at.x, h.at.y) { mut v =>
+                let look = if h.row { ui.Style { hover_bg: .Some(ui.Color.with_alpha(paper.rgb(c.dim), 0.13)), pressed_bg: .Some(ui.Color.with_alpha(paper.rgb(c.dim), 0.22)), bg: .Some(ui.Color.clear()), radius: 7.0 } } else { ui.Style {} }
+                v.rect("hit", ui.Box { style: v.style(look), w: .Fixed(h.at.w), h: .Fixed(h.at.h) })
+                v.on_click(.Act(h.action))
+            }
+        }
+        for i in 0..p.icons.len() {
+            let icon = p.icons[i]
+            at(mut v, "icon$i", icon.at.x, icon.at.y) { mut v =>
+                drawing(mut v, icon.path, icon.at.w, c.ink(icon.ink))
+            }
+        }
+    }
+}
+
+fn tab(mut v: ui.View<view.Msg>, s: view.State, key: str, name: str, which: flow.Tab) {
+    let c = paper.DARK
+    let on = s.shown.tab == which
+    let style = v.style(ui.Style {
+        bg: .Some(paper.rgb(if on { c.tab_on } else { c.tab })), hover_bg: .Some(paper.rgb(c.tab_on)), pressed_bg: .Some(paper.rgb(c.tab_on)), radius: 5.0
+    })
+    v.col(key, ui.Box { style, w: .Fixed(72.0), h: .Fixed(19.0), align: .Center, justify: .Center }) { mut v =>
+        v.text("name", name, v.style(ui.Style { font: ui.Font.aligned(11.0, flow.SANS, .Center), color: .Some(paper.rgb(if on { c.title } else { c.dim })), text_trim: .Cap }))
+    }
+    v.on_click(.Act(.Tab(which)))
+}
+
+fn tabs(mut v: ui.View<view.Msg>, s: view.State, w: f32) {
+    let bar = v.style(ui.Style { bg: .Some(paper.rgb(paper.DARK.bar)), radius: view.BAR / 2.0, shadow_blur: 10.0, shadow_dy: 1.0, shadow_alpha: 0.12 })
+    v.row("tabs", ui.Box { style: bar, w: .Fixed(w), h: .Fixed(view.BAR), align: .Center }) { mut v =>
+        v.space()
+        tab(mut v, s, "dictionary", "Dictionary", .Main)
+        v.space()
+        tab(mut v, s, "wikipedia", "Wikipedia", .Wikipedia)
+        v.space()
+    }
+}
+
+/// The popover without its arrow.
+fn frame(mut v: ui.View<view.Msg>, s: view.State) {
+    let c = paper.DARK
+    let b = s.place.at
+    let body = v.style(ui.Style {
+        bg: .Some(paper.rgb(c.ground)), border: .Some(paper.rgb(c.edge)), border_w: 1.0, radius: RADIUS
+        shadow_blur: 26.0, shadow_dy: 8.0, shadow_alpha: 0.5
+        clip_children: true
+    })
+    v.stack("frame", ui.Box { style: body, w: .Fixed(b.w), h: .Fixed(b.h) }) { mut v =>
+        // Another page starts at its top.
+        let which = "${s.turn} ${s.shown.tab == .Main} ${s.shown.paging == .Card}"
+        v.scroll("scroll $which", ui.Box { w: .Fixed(b.w), h: .Fixed(b.h) }) { mut v => page(mut v, s) }
+        if s.has_tabs() {
+            at(mut v, "bar", view.BAR_EDGE, b.h - view.BAR - view.BAR_EDGE) { mut v => tabs(mut v, s, b.w - 2.0 * view.BAR_EDGE) }
+        }
+    }
+}
+
+fn popover(mut v: ui.View<view.Msg>, s: view.State) {
+    let c = paper.DARK
+    let b = s.place.at
+    at(mut v, "body", b.x, b.y) { mut v => frame(mut v, s) }
+    if s.place.side == .Nowhere { return }
+    let up = s.place.side == .Top
+    let y = if up { b.y - place.ARROW } else { b.bottom() - paper.OVERLAP }
+    at(mut v, "arrow", b.x + s.place.tip - place.ARROW_WIDTH / 2.0, y) { mut v =>
+        arrow(mut v, up, c)
+    }
+}
+
+pub fn draw(s: view.State, mut v: ui.View<view.Msg>) {
+    v.key(.Hotkey { id: s.orders.to_u32() }, ui.Mods {}, .Orders)
+    v.key(.Escape, ui.Mods {}, .Dismiss)
+    v.key(.Left, ui.Mods {}, .Act(.Tab(.Main)))
+    v.key(.Right, ui.Mods {}, .Act(.Tab(.Wikipedia)))
+    let (opacity, seconds): (f32, f32) = match s.phase {
+        .Hidden => (0.0, 0.0)
+        // Not quite nothing, which wouldn't be drawn at all.
+        .Leaving => (0.002, 0.1)
+        .Shown => (1.0, 0.12)
+    }
+    let whole = v.style(ui.Style { opacity, transition: if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) } })
+    v.stack("screen", ui.Box { style: whole, w: .Fill, h: .Fill }) { mut v =>
+        if s.phase == .Hidden { return }
+        if s.shown.highlight is .Some(h) {
+            at(mut v, "highlight", h.1.x, h.1.y) { mut v =>
+                v.image_styled("word", ui.Size { w: h.1.w, h: h.1.h }, h.0, v.style(ui.Style { radius: 3.0, shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.35 }))
+            }
+        }
+        popover(mut v, s)
+    }
+    let where = s.place
+    v.on_input { move e =>
+        match e.kind {
+            .Down { .. } | .Wheel { .. } => if where.holds(e.x, e.y) { .Pass } else { .Send(.Dismiss) }
+            _ => .Pass
+        }
+    }
+}
