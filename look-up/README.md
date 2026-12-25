@@ -98,7 +98,8 @@ dictionary is on your computer too. These go online, only for what you look up:
 - **Nothing stays running.** look-up starts with a press, which takes about a fifth of a second, and
   ends when it hasn't been used for a minute. Until then it waits without using the processor, to be
   a little quicker the next time. It takes about 100 MB of memory while it is there, and none after.
-  What you copy from it is handed out by look-up itself, so it stays until you copy something else.
+  While the clipboard has something that you copied from it, it doesn't end by itself, as it is what
+  hands that out.
 
 ## Settings
 
