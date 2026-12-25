@@ -1,0 +1,45 @@
+/// Web addresses.
+namespace url
+
+/// Where the name of the site is in a web address, with its port if it has one, or nothing when
+/// this isn't an address with a scheme.
+pub fn site(address: str) -> Option<(u64, u64)> {
+    let from = (address.find("://") ?? return .None) + 3
+    .Some((from, from + end_of_site(address[from..])))
+}
+
+/// How far the site goes in an address without its scheme.
+pub fn end_of_site(rest: str) -> u64 { rest.skip_bytes(0, { c => c != '/' && c != '?' && c != '#' }) }
+
+/// "docs.python.org" of a web address, to show.
+pub fn name(address: str) -> str {
+    let (from, to) = site(address) ?? (0, end_of_site(address))
+    address[if address[from..to].starts_with("www.") { from + 4 } else { from }..to].clone()
+}
+
+/// Text to go into an address: everything that isn't a plain letter or digit as %xx.
+pub fn escaped(text: str) -> str {
+    let hex = "0123456789ABCDEF"
+    let out = ""
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if letters.is_plain(c) || c == '-' || c == '_' || c == '.' || c == '~' {
+            out.push_scalar(c.to_u32())
+        } else {
+            let (high, low) = ((c / 16).to_u64(), (c % 16).to_u64())
+            out.push("%${hex[high..high + 1]}${hex[low..low + 1]}")
+        }
+    }
+    out
+}
+
+/// The address in full of a `link` on the page at `base`, or empty when there is none.
+pub fn absolute(link: str, base: str) -> str {
+    if link.is_empty() || link.starts_with("http://") || link.starts_with("https://") { return link.clone() }
+    let (start, site_end) = site(base) ?? return ""
+    if link.starts_with("//") { return "${base[..start - 2]}$link" }
+    if link.starts_with("/") { return "${base[..site_end]}$link" }
+    let end = base.skip_bytes(start, { c => c != '?' && c != '#' })
+    let folder = std.text.rfind(base[..end], "/") ?? end
+    "${base[..if folder > start { folder } else { site_end }]}/$link"
+}

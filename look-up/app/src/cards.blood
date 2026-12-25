@@ -55,22 +55,6 @@ fn Card.row(mut c: Card, text: str, icon: str, action: flow.Action) needs { ui.W
     c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: RIGHT - LEFT + 16.0, h: h - 1.0 }, action, row: true })
 }
 
-/// The text for a web address: everything that isn't a plain letter or digit as %xx.
-pub fn escaped(text: str) -> str {
-    let out = ""
-    let hex = "0123456789ABCDEF"
-    for i in 0..text.len() {
-        let c = text.byte(i)
-        if letters.is_plain(c) || c == '-' || c == '_' || c == '.' || c == '~' { out.push_scalar(c.to_u32()) }
-        else {
-            let high = (c / 16).to_u64()
-            let low = (c % 16).to_u64()
-            out.push("%${hex[high..high + 1]}${hex[low..low + 1]}")
-        }
-    }
-    out
-}
-
 // ── The dictionary ──────────────────────────────────────────────────────────
 
 /// How much of an entry shows before "more", in letters.
@@ -211,7 +195,7 @@ pub fn word(ruler: flow.Ruler, text: str, entries: Vec<dictionary.Entry>, how: S
     if how.thesaurus && has_synonyms(entries) { c.thesaurus(entries, how.all_synonyms) }
     c.page.space(6.0)
     let name = if entries.is_empty() { text.clone() } else { entries[0].word.clone() }
-    let open = c.task(.Open { url: "https://en.wiktionary.org/wiki/${escaped(name.replace(" ", "_"))}" })
+    let open = c.task(.Open { url: "https://en.wiktionary.org/wiki/${url.escaped(name.replace(" ", "_"))}" })
     c.row("Open in Wiktionary", icons.BOOK, open)
     c.row("Configure Dictionaries", icons.GEAR, .Settings)
     c
@@ -225,7 +209,7 @@ pub fn message(ruler: flow.Ruler, title: str, text: str, search: str) -> Card ne
     if !text.is_empty() { c.page.paragraph([sans(text, 13.0, .Dim)], LEFT, LEFT, RIGHT, 18.0) }
     c.page.space(12.0)
     if !search.is_empty() {
-        let go = c.task(.Open { url: "https://duckduckgo.com/?q=${escaped(search)}" })
+        let go = c.task(.Open { url: "https://duckduckgo.com/?q=${url.escaped(search)}" })
         c.row("Search the Web", icons.SEARCH, go)
     }
     c.row("Configure Dictionaries", icons.GEAR, .Settings)
@@ -334,22 +318,22 @@ pub struct Preview { pub title: str = "", pub text: str = "", pub picture: Optio
 pub fn thing(ruler: flow.Ruler, t: detect.Thing, text: str, around: str, now: dates.Now, halves: bool, p: Preview) -> Card needs { ui.WindowHost } {
     let c = Card.new(ruler)
     match t.kind {
-        .Link { url } => {
+        .Link { url: address } => {
             if p.picture is .Some(image) && image.w > 0.0 {
                 let h = std.num.min(WIDTH * image.h / image.w, 202.0)
                 c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, image: image.id, radius: 0.0 })
                 c.page.y = h - 4.0
             }
             c.page.space(16.0)
-            c.page.paragraph([bold(if p.title.is_empty() { host(url) } else { p.title.clone() }, 15.0, .Title)], LEFT, LEFT, RIGHT, 20.0)
-            c.page.line(sans(if p.title.is_empty() { url.clone() } else { host(url) }, 12.5, .Dim), LEFT, RIGHT, 18.0)
+            c.page.paragraph([bold(if p.title.is_empty() { url.name(address) } else { p.title.clone() }, 15.0, .Title)], LEFT, LEFT, RIGHT, 20.0)
+            c.page.line(sans(if p.title.is_empty() { address.clone() } else { url.name(address) }, 12.5, .Dim), LEFT, RIGHT, 18.0)
             if !p.text.is_empty() {
                 c.page.space(5.0)
                 c.page.paragraph([sans(p.text, 13.0, .Text)], LEFT, LEFT, RIGHT, 17.5)
             }
             c.page.space(11.0)
-            c.does("Open Link", icons.OPEN, .Open { url: url.clone() })
-            c.does("Copy Link", icons.COPY, .Copy { text: url.clone() })
+            c.does("Open Link", icons.OPEN, .Open { url: address.clone() })
+            c.does("Copy Link", icons.COPY, .Copy { text: address.clone() })
         }
         .Mail => {
             c.title(icons.MAIL, text, "Email address")
@@ -381,7 +365,7 @@ pub fn thing(ruler: flow.Ruler, t: detect.Thing, text: str, around: str, now: da
             } else { c.page.space(16.0) }
             c.page.paragraph([bold(text, 15.0, .Title)], LEFT, LEFT, RIGHT, 21.0)
             c.page.space(11.0)
-            c.does("Open in Maps", icons.PIN, .Open { url: "https://www.openstreetmap.org/search?query=${escaped(text)}" })
+            c.does("Open in Maps", icons.PIN, .Open { url: "https://www.openstreetmap.org/search?query=${url.escaped(text)}" })
             c.does("Copy Address", icons.COPY, .Copy { text: text.clone() })
         }
         .Flight { airline, code } => {
@@ -410,15 +394,6 @@ fn tracking(c: detect.Carrier, number: str) -> str {
         .FedEx => "https://www.fedex.com/fedextrack/?trknbr=$number"
         .Dhl => "https://www.dhl.com/en/express/tracking.html?AWB=$number"
     }
-}
-
-/// "docs.python.org" of a web address.
-pub fn host(url: str) -> str {
-    let from = if scan.index(url, "://") is .Some(i) { i + 3 } else { 0 }
-    let to = from
-    while to < url.len() && !(url.byte(to) == '/' || url.byte(to) == '?' || url.byte(to) == '#') { to += 1 }
-    let name = url[from..to].clone()
-    if name.starts_with("www.") { name[4..].clone() } else { name }
 }
 
 /// What the event is called: the rest of the line, when there is any.

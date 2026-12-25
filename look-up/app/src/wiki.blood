@@ -29,7 +29,7 @@ pub fn fetch(url: str, limit: u64) -> Vec<str> {
 
 /// The command that asks for the summary of the article called `text`.
 pub fn ask(text: str, language: str) -> Vec<str> {
-    fetch("https://$language.wikipedia.org/api/rest_v1/page/summary/${cards.escaped(text.replace(" ", "_"))}?redirect=true", 1_000_000)
+    fetch("https://$language.wikipedia.org/api/rest_v1/page/summary/${url.escaped(text.replace(" ", "_"))}?redirect=true", 1_000_000)
 }
 
 fn field(n: std.json.DocNode, key: str) -> str {

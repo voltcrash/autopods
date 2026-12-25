@@ -77,23 +77,8 @@ fn code(name: str) -> Option<str> {
     if n < 32 || n >= 0xd800 && n < 0xe000 { .None } else { .Some(std.text.from_scalar(n)) }
 }
 
-/// The picture's address in full, from the page it is on.
-fn absolute(link: str, base: str) -> str {
-    if link.is_empty() || link.starts_with("http://") || link.starts_with("https://") { return link.clone() }
-    let start = if scan.index(base, "://") is .Some(i) { i + 3 } else { return "" }
-    if link.starts_with("//") { return "${base[..start - 2]}$link" }
-    let end = start
-    while end < base.len() && base.byte(end) != '?' && base.byte(end) != '#' { end += 1 }
-    let slash = scan.index(base[start..end], "/")
-    if link.starts_with("/") || slash is .None {
-        let host = if slash is .Some(i) { start + i } else { end }
-        return "${base[..host]}${if link.starts_with("/") { "" } else { "/" }}$link"
-    }
-    "${base[..std.text.rfind(base[..end], "/") ?? end]}/$link"
-}
-
 /// Reads a page's title, description and picture. Only its start is looked at, where they are.
-pub fn read(html: [u8], url: str) -> Page {
+pub fn read(html: [u8], address: str) -> Page {
     let text = std.text.from_utf8_lossy(html[..std.num.min(html.len(), 600_000)])
     let out = Page { title: "", text: "", picture: "" }
     let fallback = ""
@@ -115,7 +100,7 @@ pub fn read(html: [u8], url: str) -> Page {
             "og:title" => if out.title.is_empty() { out.title = plain(value) }
             "og:description" => out.text = plain(value)
             "description" => if out.text.is_empty() { out.text = plain(value) }
-            "og:image" | "og:image:secure_url" | "twitter:image" => if out.picture.is_empty() { out.picture = absolute(plain(value), url) }
+            "og:image" | "og:image:secure_url" | "twitter:image" => if out.picture.is_empty() { out.picture = url.absolute(plain(value), address) }
             _ => {}
         }
     }
@@ -141,7 +126,7 @@ pub struct Spot { pub x: f64, pub y: f64, pub zoom: u32 }
 
 /// The command that asks where an address is.
 pub fn ask_place(address: str) -> Vec<str> {
-    wiki.fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&q=${cards.escaped(address)}", 200_000)
+    wiki.fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&q=${url.escaped(address)}", 200_000)
 }
 
 /// The place in the answer, on the map at `zoom`. A place somewhere else in the same city also

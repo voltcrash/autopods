@@ -21,13 +21,6 @@ test "codes that mean nothing stay" {
     assert plain("a &b; &#0; &#xffffffff; & c") == "a &b; &#0; &#xffffffff; & c"
 }
 
-test "pictures are found from where the page is" {
-    assert absolute("//cdn.example.com/a", "https://x.y/z") == "https://cdn.example.com/a"
-    assert absolute("a/b", "http://x.y/z") == "http://x.y/a/b" && absolute("a", "http://x.y") == "http://x.y/a"
-    assert absolute("a.jpg", "http://x.y/news/story?q=/1") == "http://x.y/news/a.jpg" && absolute("/a", "http://x.y/news/story") == "http://x.y/a"
-    assert absolute("", "http://x.y/z").is_empty()
-}
-
 test "a place becomes a spot on the map" {
     let s = place("[{\"lat\":\"51.5034\",\"lon\":\"-0.1276\",\"display_name\":\"London\"}]", "London", 16) ?? { assert false; return }
     assert s.x > 32744.7 && s.x < 32744.8 && s.y > 21793.5 && s.y < 21793.6

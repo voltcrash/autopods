@@ -77,8 +77,7 @@ fn link(text: str, at: u64) -> Option<Thing> {
     let low = letters.fold(found)
     let scheme = if low.starts_with("https://") { 8u64 } else if low.starts_with("http://") { 7 } else { 0 }
     let rest = found[scheme..].clone()
-    let host_end = rest.len()
-    for sign in ["/", "?", "#"] { if scan.index(rest, sign) is .Some(i) { host_end = std.num.min(host_end, i) } }
+    let host_end = url.end_of_site(rest)
     let host = rest[..host_end].clone()
     if scheme == 0 && scan.index(host, "@") is .Some(i) {
         if i > 0 && host_end == rest.len() && is_host(host[i + 1..].clone(), false) { return .Some(Thing { from, to, kind: .Mail }) }

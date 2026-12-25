@@ -18,14 +18,12 @@ struct Host { name: str, port: str }
 
 /// Which computer a web address names. Nothing for names that can't be public, or are written in a
 /// way that curl may understand differently.
-fn host(url: str) -> Option<Host> {
-    let port = if url.starts_with("https://") { "443" } else if url.starts_with("http://") { "80" } else { return .None }
-    let start = (scan.index(url, "://") ?? return .None) + 3
-    let end = start
-    while end < url.len() && !(url.byte(end) == '/' || url.byte(end) == '?' || url.byte(end) == '#') { end += 1 }
+fn host(address: str) -> Option<Host> {
+    let port = if address.starts_with("https://") { "443" } else if address.starts_with("http://") { "80" } else { return .None }
+    let (start, end) = url.site(address) ?? return .None
     // Before folding, which would turn other hyphens into plain ones.
-    for i in start..end { if url.byte(i) >= 128 { return .None } }
-    let name = letters.fold(url[start..end])
+    for i in start..end { if address.byte(i) >= 128 { return .None } }
+    let name = letters.fold(address[start..end])
     if scan.index(name, ":") is .Some(i) {
         port = name[i + 1..].clone()
         name = name[..i].clone()

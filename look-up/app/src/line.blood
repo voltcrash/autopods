@@ -78,11 +78,13 @@ fn joined(move words: Vec<ocr.Word>, place: u64, within: u64) -> Line {
 
 /// The byte of the word that is at `share` of its width.
 fn byte_at(word: str, share: f32) -> u64 {
+    let last: u64 = 0
     for p in letters.points(word) {
-        let (_, end) = letters.share(word, 0, p.1 + 1)
-        if share < end { return p.1 }
+        last = p.1
+        let (_, end) = letters.share(word, 0, last + 1)
+        if share < end { break }
     }
-    if word.is_empty() { 0 } else { letters.points(word)[letters.points(word).len() - 1].1 }
+    last
 }
 
 /// The line with the pointer on one of its words, or nothing when it is on none.
