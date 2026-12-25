@@ -147,7 +147,7 @@ pub fn run() -> u8 needs { sys.System, std.Unsafe } {
                 w.keyboard = true
                 w.told = .None
                 w.failures = 0
-            } else if w.keyboard && !w.config.open_in_fields {
+            } else if w.keyboard {
                 w.keyboard = instance.is_running(.Shown)
             }
             if !w.corners.is_empty() && w.corners[0].pointed()? {
