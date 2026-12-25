@@ -1,0 +1,20 @@
+/// The commands that ask the internet for something. They don't tell who we are, and give up early.
+namespace curl
+
+/// How each of them starts. It answers with at most `limit` bytes. Settings of the user's own could
+/// change what it does, so they are left out.
+pub fn start(limit: u64) -> Vec<str> {
+    [
+        "curl", "--disable", "--globoff", "--silent", "--fail", "--proto", "=http,https"
+        "--connect-timeout", "4", "--max-time", "8", "--max-filesize", "$limit", "--compressed", "--user-agent", "look-up/0.1"
+    ]
+}
+
+/// Asks one of the few sites that look-up knows for `addresses`, one after the other. Sites that a
+/// text on the screen names are for `visit`.
+pub fn fetch(move addresses: Vec<str>, limit: u64) -> Vec<str> {
+    let out = start(limit)
+    out.append_move(["--location", "--max-redirs", "5", "--proto-redir", "=https", "--"])
+    out.append_move(move addresses)
+    out
+}

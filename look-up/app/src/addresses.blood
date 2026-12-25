@@ -12,21 +12,8 @@ const UNITS: str = "apt apartment suite ste unit floor fl room rm #"
 const STATES: str = "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc on qc bc ab mb sk ns nb nl pe"
 const COUNTRIES: str = "usa uk us canada germany france italy spain austria switzerland netherlands belgium ireland australia deutschland österreich schweiz"
 
-struct Reader { parts: Vec<scan.Part>, at: u64 }
-
-fn Reader.word(r: Reader, ahead: u64) -> str { if r.at + ahead < r.parts.len() { r.parts[r.at + ahead].text.clone() } else { "" } }
-fn Reader.is_kind(r: Reader, ahead: u64, k: scan.Kind) -> bool { r.at + ahead < r.parts.len() && r.parts[r.at + ahead].kind == k }
-fn Reader.capital(r: Reader, ahead: u64) -> bool { r.at + ahead < r.parts.len() && r.parts[r.at + ahead].capital }
-fn Reader.joined(r: Reader, ahead: u64) -> bool { r.at + ahead < r.parts.len() && r.parts[r.at + ahead].joined }
-
-fn Reader.take(mut r: Reader, list: str) -> bool {
-    if r.at >= r.parts.len() || !scan.one_of(r.word(0), list) { return false }
-    r.at += 1
-    true
-}
-
 /// A house number: 1600, 221B, 12-14.
-fn Reader.house(mut r: Reader) -> bool {
+fn house(mut r: scan.Reader) -> bool {
     if !r.is_kind(0, .Number) || r.word(0).len() > 5 || r.word(0) == "0" { return false }
     r.at += 1
     if r.joined(0) && r.is_kind(0, .Word) && r.word(0).len() == 1 { r.at += 1 }
@@ -35,7 +22,7 @@ fn Reader.house(mut r: Reader) -> bool {
 }
 
 /// "Pennsylvania Avenue NW", "5th Ave", "Martin Luther King Jr. Blvd".
-fn Reader.english_street(mut r: Reader) -> bool {
+fn english_street(mut r: scan.Reader) -> bool {
     let start = r.at
     let names: u64 = 0
     while names < 6 {
@@ -60,7 +47,7 @@ fn Reader.english_street(mut r: Reader) -> bool {
 }
 
 /// "rue de Rivoli", "Via Roma": up to the last word with a capital letter.
-fn Reader.led_street(mut r: Reader) -> bool {
+fn led_street(mut r: scan.Reader) -> bool {
     let start = r.at
     if !r.take(LEADS) { return false }
     let end: u64 = 0
@@ -80,28 +67,28 @@ fn is_tailed(word: str) -> bool {
 }
 
 /// "Hauptstraße 5", "Unter-den-Linden-Straße 12": the number comes last.
-fn Reader.street_then_number(mut r: Reader) -> bool {
+fn street_then_number(mut r: scan.Reader) -> bool {
     let start = r.at
     while r.is_kind(0, .Word) && r.capital(0) && r.at < start + 6 {
         let tailed = is_tailed(r.word(0)) || r.word(0) is "straße" | "strasse" | "platz" | "allee"
         r.at += 1
         if tailed || r.word(0) == "." && r.joined(0) && r.parts[r.at - 1].text.ends_with("str") {
             let _ = r.take(".")
-            if r.house() { return true }
+            if house(mut r) { return true }
             break
         }
         if r.word(0) == "-" && r.joined(0) { r.at += 1 }
     }
     r.at = start
-    let led = r.led_street()
+    let led = led_street(mut r)
     let _ = r.take(",")
-    if led && r.house() { return true }
+    if led && house(mut r) { return true }
     r.at = start
     false
 }
 
 /// A postal code: 20500, 20500-0003, SW1A 2AA, 10115, 1012 AB, K1A 0B1.
-fn Reader.code(mut r: Reader) -> bool {
+fn code(mut r: scan.Reader) -> bool {
     let start = r.at
     if r.is_kind(0, .Number) && r.word(0).len() is 4 | 5 {
         let short = r.word(0).len() == 4
@@ -125,9 +112,9 @@ fn Reader.code(mut r: Reader) -> bool {
 }
 
 /// One to four words with capital letters: the name of a town.
-fn Reader.town(mut r: Reader) -> bool {
+fn town(mut r: scan.Reader) -> bool {
     let n: u64 = 0
-    while n < 4 && r.is_kind(0, .Word) && r.capital(0) && !(n > 0 && (r.at_state() || r.at_code())) {
+    while n < 4 && r.is_kind(0, .Word) && r.capital(0) && !(n > 0 && (at_state(r) || at_code(mut r))) {
         r.at += 1
         n += 1
         if r.joined(0) && r.word(0) is "." | "-" | "'" { r.at += 1 }
@@ -135,21 +122,21 @@ fn Reader.town(mut r: Reader) -> bool {
     n > 0
 }
 
-fn Reader.at_code(mut r: Reader) -> bool {
+fn at_code(mut r: scan.Reader) -> bool {
     let start = r.at
-    let found = r.code()
+    let found = code(mut r)
     r.at = start
     found
 }
 
 /// Whether a state comes next, in capital letters or with a postal code after it.
-fn Reader.at_state(r: Reader) -> bool {
+fn at_state(r: scan.Reader) -> bool {
     r.is_kind(0, .Word) && r.word(0).len() == 2 && r.capital(0) && scan.one_of(r.word(0), STATES)
 }
 
 /// What comes after the street: the flat, the town, the state, the postal code and the country.
 /// Takes as much as it is sure about.
-fn Reader.rest(mut r: Reader) {
+fn rest(mut r: scan.Reader) {
     let sure = r.at
     let _ = r.take(",")
     if r.take(UNITS) {
@@ -163,16 +150,16 @@ fn Reader.rest(mut r: Reader) {
         let _ = r.take(",")
     }
     // The code comes before the town in most of Europe.
-    if r.code() {
+    if code(mut r) {
         sure = r.at
-        if r.town() { sure = r.at }
-    } else if r.town() {
+        if town(mut r) { sure = r.at }
+    } else if town(mut r) {
         let after_town = r.at
         let comma = r.take(",")
-        let state = r.at_state()
-        if state { r.at += 1; sure = r.at } else if comma && r.town() && !r.is_kind(0, .Number) { r.at = after_town }
+        let state = at_state(r)
+        if state { r.at += 1; sure = r.at } else if comma && town(mut r) && !r.is_kind(0, .Number) { r.at = after_town }
         let _ = r.take(",")
-        if r.code() { sure = r.at }
+        if code(mut r) { sure = r.at }
     }
     r.at = sure
     let _ = r.take(",")
@@ -184,21 +171,21 @@ fn Reader.rest(mut r: Reader) {
 
 /// The address that the byte at `at` is part of.
 pub fn find(text: str, at: u64) -> Option<(u64, u64)> {
-    let r = Reader { parts: scan.parts(text), at: 0 }
+    let r = scan.Reader.of(text)
     for i in 0..r.parts.len() {
         if r.parts[i].from > at { return .None }
         if i > 0 && r.parts[i].joined && r.parts[i - 1].kind != .Sign { continue }
         r.at = i
-        let found = r.house() && {
+        let found = house(mut r) && {
             let _ = r.take(",")
-            r.english_street() || r.led_street()
+            english_street(mut r) || led_street(mut r)
         }
         if !found {
             r.at = i
-            found = r.street_then_number()
+            found = street_then_number(mut r)
         }
         if !found { continue }
-        r.rest()
+        rest(mut r)
         let to = r.parts[r.at - 1].to
         if at < to { return .Some((r.parts[i].from, to)) }
     }

@@ -1,0 +1,13 @@
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -718,7 +718,10 @@
+ static WGPUInstance acquire_instance(void) {
+     pthread_mutex_lock(&g_instance_mu);
+     if (!g_instance) {
++        // Without being told, wgpu starts OpenGL next to Vulkan, which takes memory for nothing.
++        WGPUInstanceExtras extras = { .chain = { .sType = (WGPUSType)WGPUSType_InstanceExtras }, .backends = WGPUInstanceBackend_Vulkan };
+         WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
++        idesc.nextInChain = &extras.chain;
+         g_instance = wgpuCreateInstance(&idesc);
+     }
+     WGPUInstance instance = g_instance;

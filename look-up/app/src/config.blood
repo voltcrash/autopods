@@ -41,7 +41,7 @@ fn setting(line: str) -> Option<(str, str)> {
 fn is_plain(text: str) -> bool {
     for i in 0..text.len() {
         let c = text.byte(i)
-        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '+' || c == '/') { return false }
+        if !(letters.is_plain(c) || c == '-' || c == '_' || c == '+' || c == '/') { return false }
     }
     !text.is_empty() && !text.starts_with("-")
 }

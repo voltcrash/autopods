@@ -26,7 +26,7 @@ pub struct Entry {
     pub blocks: Vec<Block>
 }
 
-/// Where the dictionary is. It is only in memory while something is looked up.
+/// Where the dictionary is.
 pub struct Dictionary { path: str }
 
 fn beside_program() -> str needs { std.sys.Fs } {
@@ -42,7 +42,9 @@ pub fn Dictionary.find() -> Dictionary needs { std.sys.Env, std.sys.Fs } {
 
 pub fn Dictionary.is_there(d: Dictionary) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(d.path) ?? false }
 
-fn Dictionary.map(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
+/// Its contents, for the functions below, or nothing when it isn't there. Only the parts that are
+/// looked at are read from the disk.
+pub fn Dictionary.open(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
     std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.path)) ?? std.ReadMap.empty()
 }
 
@@ -171,23 +173,19 @@ fn Entry.has(e: Entry, part: str) -> bool {
     false
 }
 
-fn look(data: [u8], text: str) -> Vec<Entry> {
+/// The entries for a word, or for what it is a form of, such as "ran".
+fn look_word(data: [u8], text: str) -> Vec<Entry> {
     let found = exact(data, text)
     if !found.is_empty() { return found }
     for (word, part) in origins(letters.fold(text)) {
-        for e in exact(data, word) { if e.has(part) { return exact(data, word) } }
+        let found = exact(data, word)
+        for e in found { if e.has(part) { return found } }
     }
-    found
+    []
 }
 
-/// What is known about `text`, which may be a form of a word or term, such as "ran" or "kicked the bucket".
-pub fn Dictionary.look(d: Dictionary, text: str) -> Vec<Entry> needs { std.sys.Fs } {
-    let map = d.map()
-    let words: Vec<str> = [w.clone() for w in text.split(" ")]
-    let found = if words.len() > 1 { look_term(map.view_of(), words) } else { look(map.view_of(), text) }
-    map.close() ?? ()
-    found
-}
+/// What is known about a word or term, or what it is a form of: "ran", or "kicked the bucket".
+pub fn look(data: [u8], text: str) -> Vec<Entry> { look_term(data, text.split(" ")) }
 
 /// A term of several words, and whether it may be there by accident: "run in" in "run in the park".
 @derive(Copy, Eq, Show)
@@ -209,7 +207,7 @@ fn fits(term: str, text: str) -> bool {
 }
 
 /// The longest term around the word at `at`, as macOS picks "New York" for either word.
-fn term(data: [u8], words: Vec<str>, at: u64) -> Option<Term> {
+pub fn term(data: [u8], words: Vec<str>, at: u64) -> Option<Term> {
     let size = LONGEST
     while size >= 2 {
         let first = if at + 1 >= size { at + 1 - size } else { 0 }
@@ -232,27 +230,13 @@ fn term(data: [u8], words: Vec<str>, at: u64) -> Option<Term> {
 
 /// Looks up a term whose first or last word may be a form: "kicked the bucket", "traffic lights".
 fn look_term(data: [u8], parts: Vec<str>) -> Vec<Entry> {
-    let found = look(data, std.text.join(parts, " "))
-    if !found.is_empty() { return found }
-    let rest: Vec<str> = [parts[i].clone() for i in 1..parts.len()]
-    for e in look(data, parts[0]) {
+    let text = std.text.join(parts, " ")
+    let found = look_word(data, text)
+    if !found.is_empty() || parts.len() < 2 { return found }
+    for e in look_word(data, parts[0]) {
         if !e.has("verb") { continue }
-        let found = exact(data, "${e.word} ${std.text.join(rest, " ")}")
+        let found = exact(data, "${e.word}${text[parts[0].len()..]}")
         if !found.is_empty() { return found }
     }
     []
-}
-
-pub fn Dictionary.term(d: Dictionary, words: Vec<str>, at: u64) -> Option<Term> needs { std.sys.Fs } {
-    let map = d.map()
-    let found = term(map.view_of(), words, at)
-    map.close() ?? ()
-    found
-}
-
-pub fn Dictionary.look_term(d: Dictionary, parts: Vec<str>) -> Vec<Entry> needs { std.sys.Fs } {
-    let map = d.map()
-    let found = look_term(map.view_of(), parts)
-    map.close() ?? ()
-    found
 }

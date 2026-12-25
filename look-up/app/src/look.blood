@@ -1,0 +1,75 @@
+/// Looks at the screen. What is there is taken in at once, and what it means is found out in a
+/// second step, as reading takes a while and other things can be done in the meantime.
+namespace look
+
+/// The part of the screen that is read, in points. An address goes on in the next line.
+const WIDE: f32 = 1000.0
+const TALL: f32 = 110.0
+
+/// Why nothing can be looked up, to be shown instead.
+pub struct Trouble {
+    pub title: str
+    pub text: str
+    /// What it is about, when that is on the screen.
+    pub place: Option<line.Box> = .None
+}
+
+/// What there is around the pointer.
+pub struct Glance {
+    spot: screen.Spot
+    /// Pixels per point.
+    pub scale: f32
+    picture: screen.Picture
+    reading: ocr.Reading
+    /// What is selected, wherever that is.
+    selected: Option<str>
+}
+
+/// What the pointer is on.
+pub struct Found {
+    pub target: target.Target
+    /// What marks it on the screen.
+    pub mark: Option<highlight.Highlight> = .None
+}
+
+fn why(p: wire.Problem) -> str {
+    match p {
+        .Io { code } => "The connection to the compositor failed (error $code)"
+        .Missing { what } => "This compositor lacks $what"
+        .Refused { why } => "The compositor refused: $why"
+    }
+}
+
+pub fn blind(p: wire.Problem) -> Trouble { Trouble { title: "Can’t see the screen", text: "${why(p)}." } }
+
+pub fn unread(p: ocr.Problem, place: Option<line.Box> = .None) -> Trouble {
+    let (title, text): (str, str) = match p {
+        .Missing => ("Tesseract isn’t installed", "look-up reads the screen with it. Install the packages “tesseract” and “tesseract-langpack-eng”, or what they are called here.")
+        .Language(l) => ("Tesseract can’t read “$l”", "Install its data for that language, or change “reads” in ~/.config/look-up/config.toml.")
+        .Failed => ("Can’t read the screen", "Tesseract failed.")
+    }
+    Trouble { title, text, place }
+}
+
+/// The part of the screen around `spot` that is read.
+pub fn picture(mut screens: screen.Screens, spot: screen.Spot) -> screen.Picture needs { sys.C, std.Unsafe } fails { wire.Problem } { screens.picture(spot, WIDE, TALL)? }
+
+/// Gives the picture to be read, and takes in what is selected in the meantime. That isn't on the
+/// popover, so a look at that goes without.
+pub fn at(spot: screen.Spot, move picture: screen.Picture, move reading: ocr.Reading, popover: bool) -> Glance needs { sys.C, std.Unsafe, std.sys.Env } {
+    reading.give(picture, spot.x, spot.y)
+    Glance { spot, scale: picture.scale, picture: move picture, reading: move reading, selected: if popover { .None } else { selection.read() } }
+}
+
+/// Finds out what the pointer is on, by the dictionary in `book`. That may be nothing.
+pub fn Glance.read(g: Glance, book: [u8], now: dates.Now) -> Result<Option<Found>, Trouble> needs { sys.C } {
+    let (x, y) = (g.spot.x, g.spot.y)
+    let words = match g.reading.finish(g.picture) {
+        .Ok(words) => move words
+        .Err(problem) => return .Err(unread(problem, .Some(line.Box { x: x - 4.0, y: y - 8.0, w: 8.0, h: 16.0 })))
+    }
+    let l = line.find(words, x, y) ?? return .Ok(.None)
+    let t = target.on(l, line.around(words, l), g.selected, book, now) ?? return .Ok(.None)
+    let mark: Option<highlight.Highlight> = if t.place is .Some(b) { highlight.draw(g.picture, b) } else { .None }
+    .Ok(.Some(Found { target: move t, mark: move mark }))
+}

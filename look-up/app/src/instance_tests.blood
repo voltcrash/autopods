@@ -1,0 +1,11 @@
+namespace instance
+
+test "orders arrive as they were given" {
+    for text in ["bucket", "word  für word"] { assert order_in(Order.Word { text: text.clone() }.written()) == .Some(.Word { text: text.clone() }) }
+    assert order_in(Order.Look.written()) == .Some(.Look)
+}
+
+test "anything else is no order" {
+    assert order_in("") == .None
+    assert order_in("quit") == .None
+}

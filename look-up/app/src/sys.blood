@@ -1,4 +1,4 @@
-/// The libc calls look-up makes itself: sockets, files in memory, and the programs it runs.
+/// The libc calls look-up makes itself: sockets, files in memory, waiting, and the programs it runs.
 namespace sys
 
 /// `struct pollfd`.
@@ -17,7 +17,8 @@ pub extern service C {
     fn sendmsg(fd: i32, @ptr header: [u64], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg";
     fn recv(fd: i32, mut data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "recv";
     fn read(fd: i32, mut data: [u8]) -> i64 fails { std.os.Errno } = "read";
-    fn write(fd: i32, data: [u8]) -> i64 fails { std.os.Errno } = "write";
+    fn shutdown(fd: i32, how: i32) -> i32 fails { std.os.Errno } = "shutdown";
+    fn socketpair(domain: i32, kind: i32, proto: i32, @ptr mut ends: [i32]) -> i32 fails { std.os.Errno } = "socketpair";
     fn memfd_create(@ptr name: [u8], flags: u32) -> i32 fails { std.os.Errno } = "memfd_create";
     fn poll(@ptr mut fds: [PollFd], count: u64, timeout_ms: i32) -> i32 fails { std.os.Errno } = "poll";
     fn close(fd: i32) -> i32 = "close";
@@ -26,7 +27,6 @@ pub extern service C {
     fn bind(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "bind";
     fn unlink(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "unlink";
     fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate";
-    fn lseek(fd: i32, offset: i64, from: i32) -> i64 fails { std.os.Errno } = "lseek";
     fn pread(fd: i32, mut data: [u8], at: i64) -> i64 fails { std.os.Errno } = "pread";
     fn pipe2(@ptr mut ends: [i32], flags: i32) -> i32 fails { std.os.Errno } = "pipe2";
     fn fork() -> i32 fails { std.os.Errno } = "fork";
@@ -37,6 +37,11 @@ pub extern service C {
     fn dup2(from: i32, to: i32) -> i32 = "dup2";
     fn execvp(program: std.ffi.CStr, @ptr args: [u64]) -> i32 = "execvp";
     fn exit_now(status: i32) = "_exit";
+    fn pidfd_open(pid: i32, flags: u32) -> i32 fails { std.os.Errno } = "pidfd_open";
+    fn epoll_create1(flags: i32) -> i32 fails { std.os.Errno } = "epoll_create1";
+    fn epoll_ctl(epoll: i32, op: i32, fd: i32, @ptr event: [u32]) -> i32 fails { std.os.Errno } = "epoll_ctl";
+    fn timerfd_create(clock: i32, flags: i32) -> i32 fails { std.os.Errno } = "timerfd_create";
+    fn timerfd_settime(fd: i32, flags: i32, @ptr new: [i64], old: u64) -> i32 fails { std.os.Errno } = "timerfd_settime";
     fn waitpid(pid: i32, @ptr mut status: [i32], options: i32) -> i32 = "waitpid";
     fn kill(pid: i32, signal: i32) -> i32 = "kill";
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
@@ -48,10 +53,13 @@ pub const TIMED_OUT: i32 = -1
 
 const SOCK_STREAM: i32 = 1
 const SOCK_DGRAM: i32 = 2
+const SHUT_RD: i32 = 0
 const PR_SET_PDEATHSIG: i32 = 1
 const WNOHANG: i32 = 1
 const MSG_DONTWAIT: i32 = 0x40
 const MFD_CLOEXEC: u32 = 1
+const CLOCK_MONOTONIC: i32 = 1
+const EPOLL_CTL_ADD: i32 = 1
 
 pub fn close_fd(fd: i32) needs { C } {
     let _ = C.close(fd)
@@ -88,6 +96,9 @@ pub fn listen_datagrams(path: str) -> i32 needs { C } fails { std.os.Errno } {
     C.bind(fd, addr.view_of(), addr.len().to_u32())?;
     fd
 }
+
+/// Takes no more of them, so that sending one fails. Those that have arrived can still be read.
+pub fn stop_listening(fd: i32) needs { C } { let _ = C.shutdown(fd, SHUT_RD) ?? 0 }
 
 /// Sends one datagram to the socket at `path`, or fails `EAGAIN` when too many wait there already.
 pub fn send_datagram(path: str, text: str) needs { C } fails { std.os.Errno } {
@@ -129,17 +140,6 @@ pub fn recv_now(fd: i32, mut buf: [u8]) -> u64 needs { C } fails { std.os.Errno 
 /// An unnamed file in memory.
 pub fn memory_file() -> i32 needs { C } fails { std.os.Errno } { C.memfd_create(b"look-up\0", MFD_CLOEXEC)? }
 
-/// An unnamed file in memory that holds `data`, to be read from its start.
-pub fn memory_file_of(data: [u8]) -> i32 needs { C } fails { std.os.Errno } {
-    let fd = memory_file()?
-    errdefer close_fd(fd)
-    let at: u64 = 0
-    while at < data.len() { at += C.write(fd, data[at..])?.to_u64() }
-    // A program that gets this as its input starts where we stopped otherwise.
-    C.lseek(fd, 0, 0)?;
-    fd
-}
-
 /// A file that reads as zeros until something is written to it.
 pub fn blank_file(size: u64) -> i32 needs { C } fails { std.os.Errno } {
     let fd = memory_file()?
@@ -153,6 +153,38 @@ pub fn pipe() -> (i32, i32) needs { C } fails { std.os.Errno } {
     let ends: [i32; 2] = [-1, -1]
     C.pipe2(mut ends, std.os.O_CLOEXEC)?;
     (ends[0], ends[1])
+}
+
+/// Two sockets, each of which gets what is sent to the other. Unlike a pipe, one whose reader has
+/// gone fails, instead of ending us.
+pub fn socket_pair() -> (i32, i32) needs { C } fails { std.os.Errno } {
+    let ends: [i32; 2] = [-1, -1]
+    C.socketpair(std.os.AF_UNIX, SOCK_STREAM | std.os.SOCK_CLOEXEC, 0, mut ends)?;
+    (ends[0], ends[1])
+}
+
+/// Something that can be read from once one of the files that `watch` adds to it can be.
+pub fn watcher() -> i32 needs { C } fails { std.os.Errno } { C.epoll_create1(std.os.O_CLOEXEC)? }
+
+/// Adds a file, until that is closed.
+pub fn watch(watcher: i32, fd: i32) needs { C } fails { std.os.Errno } {
+    // struct epoll_event: what to wait for, and then a number for us, which isn't used.
+    let _ = C.epoll_ctl(watcher, EPOLL_CTL_ADD, fd, [std.os.POLLIN.to_u32(), 0, 0, 0])?
+}
+
+/// A clock that can be read from once it has rung.
+pub fn alarm_clock() -> i32 needs { C } fails { std.os.Errno } { C.timerfd_create(CLOCK_MONOTONIC, std.os.O_CLOEXEC | std.os.O_NONBLOCK)? }
+
+/// Sets the clock to ring in `ms`, once, instead of when it would have. With 0 it doesn't ring.
+pub fn set_alarm(clock: i32, ms: i64) needs { C } fails { std.os.Errno } {
+    // struct itimerspec: the time between rings, then the time until the first.
+    let _ = C.timerfd_settime(clock, 0, [0, 0, ms / 1000, ms % 1000 * 1_000_000], 0)?
+}
+
+/// Whether the clock has rung since this was last asked.
+pub fn has_rung(clock: i32) -> bool needs { C } {
+    let times: [u8; 8] = [0; 8]
+    (C.read(clock, mut times) ?? 0) == 8
 }
 
 /// Reads a pipe until its other end is closed, `limit` bytes have come, or nothing comes for
@@ -203,11 +235,14 @@ pub fn send_with_file(fd: i32, data: [u8], carried: i32) needs { C, std.Unsafe }
     let _ = C.sendmsg(fd, header, std.os.MSG_NOSIGNAL)?
 }
 
+/// A file that is empty, and stays empty whatever is written to it.
+pub fn nothing() -> i32 needs { C } fails { std.os.Errno } { C.open(b"/dev/null\0", std.os.O_RDWR | std.os.O_CLOEXEC, 0)? }
+
 /// Runs a program in a process group of its own. It reads `input` and writes to `output`, both
 /// open files, and what it complains about goes nowhere. It ends when we do. Returns its id.
 pub fn start(command: Vec<str>, input: i32, output: i32) -> i32 needs { C } fails { std.os.Errno } {
     if command.is_empty() { fail std.os.Errno { code: std.os.EINVAL } }
-    let null = C.open(b"/dev/null\0", std.os.O_WRONLY | std.os.O_CLOEXEC, 0)?
+    let null = nothing()?
     defer close_fd(null)
     provide { std.mem.Arena } {
         // Between fork and exec nothing may be allocated, so everything is ready before.
@@ -237,7 +272,7 @@ pub fn start(command: Vec<str>, input: i32, output: i32) -> i32 needs { C } fail
 
 /// Starts a program that goes on without us, such as a browser.
 pub fn launch(command: Vec<str>) needs { C } fails { std.os.Errno } {
-    let null = C.open(b"/dev/null\0", std.os.O_RDWR | std.os.O_CLOEXEC, 0)?
+    let null = nothing()?
     defer close_fd(null)
     let all: Vec<str> = ["setsid", "--fork"]
     for word in command { all.push(word.clone()) }
@@ -245,6 +280,9 @@ pub fn launch(command: Vec<str>) needs { C } fails { std.os.Errno } {
     let status: [i32; 1] = [0]
     let _ = C.waitpid(pid, mut status, 0)
 }
+
+/// Something that can be read from once a program we started has ended.
+pub fn end_of(pid: i32) -> i32 needs { C } fails { std.os.Errno } { C.pidfd_open(pid, 0)? }
 
 /// How a program we started ended, 0 when all went well, or nothing while it runs.
 pub fn ended(pid: i32) -> Option<i32> needs { C } {

@@ -30,7 +30,7 @@ sudo apt install tesseract-ocr tesseract-ocr-eng curl      # Debian, Ubuntu
 sudo pacman -S tesseract tesseract-data-eng curl           # Arch
 ```
 
-To uninstall, run `look-up quit`, then delete `~/.local/lib/look-up` and `~/.local/bin/look-up`.
+To uninstall, delete `~/.local/lib/look-up` and `~/.local/bin/look-up`.
 
 ## Pressing hard
 
@@ -49,15 +49,12 @@ Kernels that don't report it, and other trackpads, need something else to bind: 
 fingers if your compositor has that, which is the other way to look up on macOS, or a key such as
 Super+D. `wev` shows whether a hard press arrives as a key.
 
-Start `look-up ready` with your compositor to have the first look be as quick as the others.
-
 ## Using it
 
 ```sh
 look-up              # show what is under the pointer
 look-up word TEXT    # look up TEXT
-look-up ready        # start without showing anything
-look-up quit         # end it, instead of only hiding it
+look-up quit         # end it now, instead of a minute after its last use
 ```
 
 | On | It shows |
@@ -94,12 +91,15 @@ dictionary is on your computer too. These go online, only for what you look up:
 ## Good to know
 
 - **The app gets the click too.** A hard press starts as an ordinary click, so on a link it opens the
-  link as well. macOS apps wait for the harder press; on Linux nothing tells them to. look-up lets go of the button for the
-  app, so that you don't drag or select anything.
+  link as well. macOS apps wait for the harder press; on Linux nothing tells them to. look-up lets go
+  of the button for the app, so that you don't drag or select anything.
 - **Reading the screen has limits.** Very small, very decorated or faint text can be misread, and
   what is covered can't be read at all.
-- It takes about a quarter of a second, most of which is reading.
-- Hidden, look-up keeps running to be quick. That takes memory, but no processor time.
+- **Nothing stays running.** look-up starts with a press, which takes about a fifth of a second, and
+  ends when it hasn't been used for a minute. Until then it waits without using the processor, to be
+  a little quicker the next time. It takes about 100 MB of memory while it is there, and none after.
+  While the clipboard has something that you copied from it, it doesn't end by itself, as it is what
+  hands that out.
 
 ## Settings
 
@@ -134,24 +134,30 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | File | |
 | --- | --- |
 | `app/src/main.blood` | The commands, and opening the window |
-| `app/src/view.blood` | What happens from a press to the popover, and drawing it |
 | `app/src/instance.blood` | Keeps to one look-up, and gives it orders |
+| `app/src/look.blood` | Looks at the screen: puts together what the files up to `highlight.blood` do |
 | `app/src/screen.blood` | The picture of the screen, and where the pointer is |
 | `app/src/wire.blood` | A small Wayland connection, for that and the selection |
+| `app/src/selection.blood` | The selected text |
 | `app/src/ocr.blood` | Readies the picture for Tesseract, and reads its answer |
 | `app/src/line.blood` | The line of text under the pointer |
-| `app/src/selection.blood` | The selected text |
 | `app/src/target.blood` | What the pointer means on that line |
 | `app/src/detect.blood`, `dates.blood`, `addresses.blood` | Links, numbers, dates and addresses |
 | `app/src/scan.blood`, `letters.blood` | Text in parts, and characters |
 | `app/src/dictionary.blood` | Searching the dictionary |
-| `app/src/wiki.blood`, `web.blood`, `online.blood` | Wikipedia, link previews, maps, and asking for them |
+| `app/src/highlight.blood` | The yellow mark on the word |
+| `app/src/view.blood` | The popover's state: what orders, clicks, answers and time do to it |
+| `app/src/cards.blood`, `cards_words.blood`, `cards_things.blood` | What the popover says, by what it is about |
+| `app/src/flow.blood`, `place.blood` | Laying out its text, and where it goes |
+| `app/src/popover.blood`, `paper.blood`, `icons.blood` | Drawing it |
+| `app/src/online.blood` | Asks for what comes from the internet, and takes it in |
+| `app/src/wiki.blood`, `web.blood`, `maps.blood` | Wikipedia, link previews and maps |
 | `app/src/visit.blood` | Keeps previews from asking anything on your computer or home network |
-| `app/src/cards.blood`, `calendar.blood`, `flow.blood` | What the popover says, and laying out its text |
-| `app/src/paper.blood`, `highlight.blood`, `icons.blood` | Colours, the arrow, the highlight and the icons |
-| `app/src/place.blood` | Where the popover goes |
+| `app/src/curl.blood`, `url.blood` | How curl is asked, and the parts of a web address |
+| `app/src/calendar.blood` | Events for your calendar app |
 | `app/src/config.blood`, `locale.blood` | The settings, and how your country writes dates |
 | `app/src/job.blood`, `sys.blood` | Running other programs, and libc calls |
+| `ui/vulkan.patch` | A change to the interface library, on top of osk's |
 | `dictionary/build.py`, `small.txt` | Makes the dictionary, and the small words it needs besides |
 
 ## Thanks

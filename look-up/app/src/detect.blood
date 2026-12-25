@@ -30,7 +30,7 @@ pub struct Thing { pub from: u64, pub to: u64, pub kind: Kind }
 /// counts with http:// or www. before it.
 const ENDINGS: str = "com org net edu gov io dev app ai co uk de fr es it nl eu ch at be se no dk fi pl cz pt ie us ca au nz in jp kr cn br mx ru ua tr za info biz tv fm gg xyz me blog shop site online tech cloud wiki news"
 
-fn is_name_part(c: u32) -> bool { letters.is_letter(c) || letters.is_digit(c) || c == '-' }
+fn is_name_part(c: u32) -> bool { letters.is_word(c) || c == '-' }
 
 /// Whether this is a name such as "docs.example.com", with a port or not.
 fn is_host(host: str, any_ending: bool) -> bool {
@@ -42,7 +42,7 @@ fn is_host(host: str, any_ending: bool) -> bool {
     let labels: Vec<str> = [l.clone() for l in name.split(".")]
     for l in labels {
         if l.is_empty() { return false }
-        for c in letters.points(l) { if !is_name_part(c.0) { return false } }
+        for c in l.chars() { if !is_name_part(c) { return false } }
     }
     let last = letters.fold(labels[labels.len() - 1])
     if any_ending { return labels.len() > 1 || last == "localhost" }
@@ -58,10 +58,10 @@ fn chunk(text: str, at: u64) -> (u64, u64) {
     let p = letters.points(text[from..to])
     let a: u64 = 0
     let b = p.len()
-    while a < b && !letters.is_letter(p[a].0) && !letters.is_digit(p[a].0) && p[a].0 != '+' { a += 1 }
+    while a < b && !letters.is_word(p[a].0) && p[a].0 != '+' { a += 1 }
     while b > a {
         let c = p[b - 1].0
-        if letters.is_letter(c) || letters.is_digit(c) || c == '/' || c == '#' || c == '=' || c == '&' || c == '_' || c == '-' { break }
+        if letters.is_word(c) || c == '/' || c == '#' || c == '=' || c == '&' || c == '_' || c == '-' { break }
         // Closes a bracket that is part of the address, as on Wikipedia.
         if c == ')' && text[from + p[a].1..from + p[b - 1].1].contains("(") { break }
         b -= 1
@@ -77,8 +77,7 @@ fn link(text: str, at: u64) -> Option<Thing> {
     let low = letters.fold(found)
     let scheme = if low.starts_with("https://") { 8u64 } else if low.starts_with("http://") { 7 } else { 0 }
     let rest = found[scheme..].clone()
-    let host_end = rest.len()
-    for sign in ["/", "?", "#"] { if scan.index(rest, sign) is .Some(i) { host_end = std.num.min(host_end, i) } }
+    let host_end = url.end_of_site(rest)
     let host = rest[..host_end].clone()
     if scheme == 0 && scan.index(host, "@") is .Some(i) {
         if i > 0 && host_end == rest.len() && is_host(host[i + 1..].clone(), false) { return .Some(Thing { from, to, kind: .Mail }) }
@@ -94,7 +93,7 @@ fn digits(text: str) -> str {
     let out = ""
     for i in 0..text.len() {
         let b = text.byte(i)
-        if b >= '0' && b <= '9' { out.push_byte(b) }
+        if letters.is_digit_byte(b) { out.push_scalar(b.to_u32()) }
     }
     out
 }
@@ -112,7 +111,7 @@ fn run(text: str, at: u64, ok: u8 -> bool) -> (u64, u64) {
     (from, to)
 }
 
-fn is_edge(c: u8) -> bool { c == '+' || c == '(' || c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' }
+fn is_edge(c: u8) -> bool { c == '+' || c == '(' || letters.is_digit_byte(c) || c >= 'A' && c <= 'Z' }
 
 /// Whether the bytes next to a run belong to something larger.
 fn is_cut(text: str, from: u64, to: u64) -> bool {
@@ -126,14 +125,14 @@ fn groups(text: str) -> Vec<u64> {
     let out: Vec<u64> = []
     let n: u64 = 0
     for i in 0..text.len() {
-        if text.byte(i) >= '0' && text.byte(i) <= '9' { n += 1 } else { if n > 0 { out.push(n) }; n = 0 }
+        if letters.is_digit_byte(text.byte(i)) { n += 1 } else { if n > 0 { out.push(n) }; n = 0 }
     }
     if n > 0 { out.push(n) }
     out
 }
 
 fn phone(text: str, at: u64) -> Option<Thing> {
-    let (from, to) = run(text, at, { c => c >= '0' && c <= '9' || c == '+' || c == '(' || c == ')' || c == '-' || c == '.' || c == ' ' })
+    let (from, to) = run(text, at, { c => letters.is_digit_byte(c) || c == '+' || c == '(' || c == ')' || c == '-' || c == '.' || c == ' ' })
     if at < from || at >= to || is_cut(text, from, to) { return .None }
     let shown = text[from..to].clone()
     let number = digits(shown)
@@ -158,7 +157,7 @@ fn phone(text: str, at: u64) -> Option<Thing> {
 fn is_ups(code: str) -> bool {
     if code.len() != 18 || !code.starts_with("1Z") { return false }
     let sum: u64 = 0
-    if !(code.byte(17) >= '0' && code.byte(17) <= '9') { return false }
+    if !letters.is_digit_byte(code.byte(17)) { return false }
     for i in 2..17u64 {
         let c = code.byte(i).to_u64()
         let value = if c >= '0' && c <= '9' { c - 48 } else if c >= 'A' && c <= 'Z' { (c - 63) % 10 } else { return false }
@@ -185,7 +184,7 @@ fn is_fedex(number: str) -> bool {
 }
 
 fn parcel(text: str, at: u64) -> Option<Thing> {
-    let (from, to) = run(text, at, { c => c >= '0' && c <= '9' || c >= 'A' && c <= 'Z' || c == ' ' })
+    let (from, to) = run(text, at, { c => letters.is_digit_byte(c) || c >= 'A' && c <= 'Z' || c == ' ' })
     if at < from || at >= to { return .None }
     // Capital letters around it may be other words, so UPS's own start decides where it starts.
     let (a, b) = chunk(text, at)
@@ -193,7 +192,7 @@ fn parcel(text: str, at: u64) -> Option<Thing> {
     // A 1 is easily read as an I or l.
     if code.len() == 18 && (code.starts_with("IZ") || code.starts_with("lZ")) { code = "1${code[1..]}" }
     if is_ups(code) { return .Some(Thing { from: a, to: b, kind: .Parcel { carrier: .Ups, number: code } }) }
-    let (from, to) = run(text, at, { c => c >= '0' && c <= '9' || c == ' ' })
+    let (from, to) = run(text, at, { c => letters.is_digit_byte(c) || c == ' ' })
     if at < from || at >= to || is_cut(text, from, to) { return .None }
     let number = digits(text[from..to])
     let line = letters.fold(text)

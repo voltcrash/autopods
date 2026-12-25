@@ -18,14 +18,12 @@ struct Host { name: str, port: str }
 
 /// Which computer a web address names. Nothing for names that can't be public, or are written in a
 /// way that curl may understand differently.
-fn host(url: str) -> Option<Host> {
-    let port = if url.starts_with("https://") { "443" } else if url.starts_with("http://") { "80" } else { return .None }
-    let start = (scan.index(url, "://") ?? return .None) + 3
-    let end = start
-    while end < url.len() && !(url.byte(end) == '/' || url.byte(end) == '?' || url.byte(end) == '#') { end += 1 }
+fn host(address: str) -> Option<Host> {
+    let port = if address.starts_with("https://") { "443" } else if address.starts_with("http://") { "80" } else { return .None }
+    let (start, end) = url.site(address) ?? return .None
     // Before folding, which would turn other hyphens into plain ones.
-    for i in start..end { if url.byte(i) >= 128 { return .None } }
-    let name = letters.fold(url[start..end])
+    for i in start..end { if address.byte(i) >= 128 { return .None } }
+    let name = letters.fold(address[start..end])
     if scan.index(name, ":") is .Some(i) {
         port = name[i + 1..].clone()
         name = name[..i].clone()
@@ -34,7 +32,7 @@ fn host(url: str) -> Option<Host> {
     }
     for i in 0..name.len() {
         let c = name.byte(i)
-        if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.') { return .None }
+        if !(letters.is_plain(c) || c == '-' || c == '.') { return .None }
     }
     if name.starts_with("-") { return .None }
     for end in [".local", ".localhost", ".lan", ".internal", ".home.arpa"] { if name.ends_with(end) { return .None } }
@@ -74,7 +72,7 @@ pub fn Visit.ask(v: Visit, found: [u8]) -> Option<Vec<str>> {
         if !open.contains(written) { open.push(written) }
     }
     if open.is_empty() { return .None }
-    let out = wiki.curl(v.limit)
+    let out = curl.start(v.limit)
     // A proxy would look the name up again. What comes last is where it sends us on to.
     out.append_move(["--noproxy", "*", "--resolve", "${h.name}:${h.port}:${std.text.join(open, ",")}", "--write-out", "\\n%{redirect_url}", "--", v.url.clone()])
     .Some(move out)

@@ -1,0 +1,134 @@
+/// Maps of addresses, from OpenStreetMap.
+namespace maps
+
+/// Where on the map something is, in tiles.
+@derive(Copy)
+pub struct Spot { pub x: f64, pub y: f64, pub zoom: u32 }
+
+/// The command that asks where an address is.
+pub fn ask_place(address: str) -> Vec<str> {
+    curl.fetch(["https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&q=${url.escaped(address)}"], 200_000)
+}
+
+/// The place in the answer, on the map at `zoom`. A place somewhere else in the same city also
+/// answers, so it has to have the address's last number, which is the postcode if there is one.
+pub fn place(answer: [u8], address: str, zoom: u32) -> Option<Spot> {
+    let doc = std.json.Doc.parse_bytes(answer) ?? return .None
+    let wanted = numbers(address)
+    let i: u64 = 0
+    while doc.root().at(i) is .Some(found) {
+        i += 1
+        let name = (found.get("display_name") ?? continue).as_str() ?? continue
+        if !wanted.is_empty() {
+            let postcode = wanted[wanted.len() - 1].clone()
+            if !numbers(name).contains(postcode) { continue }
+        }
+        let lat = std.num.parse_f64((found.get("lat") ?? continue).as_str() ?? continue) ?? continue
+        let lon = std.num.parse_f64((found.get("lon") ?? continue).as_str() ?? continue) ?? continue
+        return spot(lat, lon, zoom)
+    }
+    .None
+}
+
+/// The words with a digit in them. Only the first half of "94043-1351", as maps leave out the rest.
+fn numbers(address: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for word in letters.fold(address).split(" ") {
+        let end = word.len()
+        let digit = false
+        for i in 0..word.len() { if word.byte(i) == ',' || word.byte(i) == ';' || word.byte(i) == '-' { end = i; break } }
+        for i in 0..end { if letters.is_digit(word.byte(i).to_u32()) { digit = true } }
+        if digit { out.push(word[..end].clone()) }
+    }
+    out
+}
+
+fn spot(lat: f64, lon: f64, zoom: u32) -> Option<Spot> {
+    if !(lat > -85.0 && lat < 85.0 && lon >= -180.0 && lon <= 180.0) { return .None }
+    let turn: f64 = 0.017453292519943295
+    let half: f64 = 3.141592653589793
+    let n = (1u64 << zoom.to_u64()).to_f64()
+    let s = std.f64.sin(lat * turn)
+    .Some(Spot { x: (lon + 180.0) / 360.0 * n, y: (1.0 - std.f64.ln((1.0 + s) / (1.0 - s)) / (2.0 * half)) / 2.0 * n, zoom })
+}
+
+const TILE: u64 = 256
+
+/// A map of `w` by `h` pixels with the place in the middle, made of tiles.
+@derive(Copy)
+pub struct Map { left: i64, top: i64, w: u64, h: u64, zoom: u32 }
+
+pub fn Spot.map(s: Spot, w: u64, h: u64) -> Map {
+    Map { left: (s.x * 256.0).to_i64() - (w / 2).to_i64(), top: (s.y * 256.0).to_i64() - (h / 2).to_i64(), w, h, zoom: s.zoom }
+}
+
+pub fn Map.size(m: Map) -> (u64, u64) { (m.w, m.h) }
+
+/// The columns and rows of tiles it needs.
+fn Map.tiles(m: Map) -> Vec<(i64, i64)> {
+    let out: Vec<(i64, i64)> = []
+    for y in m.top / 256..(m.top + m.h.to_i64() - 1) / 256 + 1 {
+        for x in m.left / 256..(m.left + m.w.to_i64() - 1) / 256 + 1 { out.push((x, y)) }
+    }
+    out
+}
+
+/// The command that asks for all tiles, one after the other.
+pub fn Map.ask(m: Map) -> Vec<str> {
+    let n = 1i64 << m.zoom.to_i64()
+    curl.fetch(["https://tile.openstreetmap.org/${m.zoom}/${(t.0 % n + n) % n}/${t.1}.png" for t in m.tiles()], 300_000)
+}
+
+/// The PNG files in `all`, which follow each other.
+fn files(all: [u8]) -> Vec<(u64, u64)> {
+    let out: Vec<(u64, u64)> = []
+    let at: u64 = 0
+    while at + 8 < all.len() && all[at] == 0x89 {
+        let i = at + 8
+        loop {
+            if i + 12 > all.len() { return out }
+            let size = (all[i].to_u64() << 24) | (all[i + 1].to_u64() << 16) | (all[i + 2].to_u64() << 8) | all[i + 3].to_u64()
+            let last = all[i + 4] == 'I' && all[i + 5] == 'E' && all[i + 6] == 'N' && all[i + 7] == 'D'
+            i += 12 + size
+            if last { break }
+        }
+        if i > all.len() { return out }
+        out.push((at, i))
+        at = i
+    }
+    out
+}
+
+/// A colour of the map for the dark: light becomes dark and the other way around, but red stays red.
+/// Nothing gets quite black or white.
+fn dark(red: u8, green: u8, blue: u8) -> [u8; 3] {
+    let (r, g, b) = (red.to_i64(), green.to_i64(), blue.to_i64())
+    let turn = 255 - std.num.max(r, std.num.max(g, b)) - std.num.min(r, std.num.min(g, b))
+    [((r + turn) * 3 / 4 + 32).to_u8(), ((g + turn) * 3 / 4 + 32).to_u8(), ((b + turn) * 3 / 4 + 32).to_u8()]
+}
+
+/// The map's pixels, four bytes each, or nothing when tiles are missing.
+pub fn Map.draw(m: Map, answer: [u8]) -> Option<Vec<u8>> {
+    let tiles = m.tiles()
+    let found = files(answer)
+    if found.len() != tiles.len() { return .None }
+    let out: Vec<u8> = Vec.with_capacity(m.w * m.h * 4)
+    for _ in 0..m.w * m.h * 4 { out.push(255) }
+    for i in 0..tiles.len() {
+        let tile = image.decode(answer[found[i].0..found[i].1], image.Caps { max_pixels: 1_000_000 }) ?? return .None
+        if tile.w.to_u64() != TILE || tile.h.to_u64() != TILE || tile.pixels.len() != TILE * TILE * 4 { return .None }
+        for y in 0..TILE {
+            let to_y = tiles[i].1 * 256 + y.to_i64() - m.top
+            if to_y < 0 || to_y >= m.h.to_i64() { continue }
+            for x in 0..TILE {
+                let to_x = tiles[i].0 * 256 + x.to_i64() - m.left
+                if to_x < 0 || to_x >= m.w.to_i64() { continue }
+                let to = (to_y.to_u64() * m.w + to_x.to_u64()) * 4
+                let from = (y * TILE + x) * 4
+                let c = dark(tile.pixels[from], tile.pixels[from + 1], tile.pixels[from + 2])
+                for k in 0..3u64 { out[to + k] = c[k] }
+            }
+        }
+    }
+    .Some(move out)
+}

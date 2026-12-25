@@ -46,25 +46,8 @@ fn date(year: i64, month: i64, day: i64) -> Option<std.time.Date> {
     .Some(std.time.date(year.to_i32(), m, std.time.Day(day.to_u8())) ?? return .None)
 }
 
-struct Reader {
-    parts: Vec<scan.Part>
-    at: u64
-    now: Now
-}
-
-fn Reader.word(r: Reader, ahead: u64) -> str { if r.at + ahead < r.parts.len() { r.parts[r.at + ahead].text.clone() } else { "" } }
-fn Reader.number(r: Reader, ahead: u64) -> Option<i64> { if r.at + ahead < r.parts.len() { r.parts[r.at + ahead].number() } else { .None } }
-fn Reader.joined(r: Reader, ahead: u64) -> bool { r.at + ahead < r.parts.len() && r.parts[r.at + ahead].joined }
-
-/// Takes the next part when it is one of these.
-fn Reader.take(mut r: Reader, list: str) -> bool {
-    if r.at >= r.parts.len() || !scan.one_of(r.word(0), list) { return false }
-    r.at += 1
-    true
-}
-
 /// A year of four digits, or of two when `short`.
-fn Reader.year(mut r: Reader, short: bool) -> Option<i64> {
+fn year(mut r: scan.Reader, short: bool) -> Option<i64> {
     let n = r.number(0) ?? return .None
     let digits = r.word(0).len()
     if digits == 4 && n >= 1000 { r.at += 1; return .Some(n) }
@@ -73,26 +56,26 @@ fn Reader.year(mut r: Reader, short: bool) -> Option<i64> {
 }
 
 /// The year that a date without one is in: this one, unless that is long past.
-fn Reader.nearest(r: Reader, month: i64, day: i64) -> Option<std.time.Date> {
-    let year = r.now.today.year.to_i64()
+fn nearest(now: Now, month: i64, day: i64) -> Option<std.time.Date> {
+    let year = now.today.year.to_i64()
     let found = date(year, month, day)
-    if found is .Some(d) && std.time.days_from_civil(d) > std.time.days_from_civil(r.now.today) - 120 { return found }
+    if found is .Some(d) && std.time.days_from_civil(d) > std.time.days_from_civil(now.today) - 120 { return found }
     let later = date(year + 1, month, day)
     if later is .None { found } else { later }
 }
 
 /// ", 2027" or " 2027" after a day and month.
-fn Reader.with_year(mut r: Reader, month: i64, day: i64) -> Option<std.time.Date> {
+fn with_year(mut r: scan.Reader, now: Now, month: i64, day: i64) -> Option<std.time.Date> {
     let back = r.at
     let _ = r.take(", .")
-    let told: Option<std.time.Date> = if r.year(false) is .Some(y) { date(y, month, day) } else { .None }
+    let told: Option<std.time.Date> = if year(mut r, false) is .Some(y) { date(y, month, day) } else { .None }
     if told is .Some(_) { return told }
     r.at = back
-    r.nearest(month, day)
+    nearest(now, month, day)
 }
 
 /// The day of a month, as in 14 or 14th.
-fn Reader.day(mut r: Reader) -> Option<i64> {
+fn day(mut r: scan.Reader) -> Option<i64> {
     let n = r.number(0) ?? return .None
     if n < 1 || n > 31 || r.word(0).len() > 2 { return .None }
     r.at += 1
@@ -100,7 +83,7 @@ fn Reader.day(mut r: Reader) -> Option<i64> {
     .Some(n)
 }
 
-fn Reader.month(mut r: Reader) -> Option<i64> {
+fn month(mut r: scan.Reader) -> Option<i64> {
     let m = named(r.word(0), MONTH_NAMES) ?? return .None
     r.at += 1
     let _ = r.take(".")
@@ -108,7 +91,7 @@ fn Reader.month(mut r: Reader) -> Option<i64> {
 }
 
 /// 2027-03-14, 3/14/2027, 14.3.27
-fn Reader.written_in_numbers(mut r: Reader) -> Option<std.time.Date> {
+fn written_in_numbers(mut r: scan.Reader, now: Now) -> Option<std.time.Date> {
     let a = r.number(0) ?? return .None
     let sign = r.word(1)
     let b = r.number(2) ?? return .None
@@ -119,7 +102,7 @@ fn Reader.written_in_numbers(mut r: Reader) -> Option<std.time.Date> {
     let found: Option<std.time.Date> = .None
     if first_len == 4 { found = date(a, b, c) } else if last_len == 4 || last_len == 2 && sign != "-" {
         let year = if last_len == 2 { 2000 + c } else { c }
-        let month_first = r.now.month_first && sign == "/"
+        let month_first = now.month_first && sign == "/"
         // Only one of the two makes sense when a number is over 12.
         found = if month_first { date(year, a, b) } else { date(year, b, a) }
         if found is .None { found = if month_first { date(year, b, a) } else { date(year, a, b) } }
@@ -130,9 +113,9 @@ fn Reader.written_in_numbers(mut r: Reader) -> Option<std.time.Date> {
 
 /// Any day: a date, "tomorrow", "next Friday". The second value is whether it says enough to be a
 /// date without a time.
-fn Reader.any_day(mut r: Reader) -> Option<(std.time.Date, bool)> {
-    let today = r.now.today
-    if r.written_in_numbers() is .Some(d) { return .Some((d, true)) }
+fn any_day(mut r: scan.Reader, now: Now) -> Option<(std.time.Date, bool)> {
+    let today = now.today
+    if written_in_numbers(mut r, now) is .Some(d) { return .Some((d, true)) }
     let word = r.word(0)
     match word {
         "today" | "tonight" => { r.at += 1; return .Some((today, false)) }
@@ -149,7 +132,7 @@ fn Reader.any_day(mut r: Reader) -> Option<(std.time.Date, bool)> {
         let after = r.at
         let _ = r.take(".")
         let _ = r.take(",")
-        if r.any_date() is .Some(d) { return .Some((d, true)) }
+        if any_date(mut r, now) is .Some(d) { return .Some((d, true)) }
         r.at = after
         let ahead = (w - day_number(std.time.weekday(today)) + 7) % 7
         // "Next Friday" is the one in the next week, which starts on Monday.
@@ -157,21 +140,21 @@ fn Reader.any_day(mut r: Reader) -> Option<(std.time.Date, bool)> {
         return .Some((std.time.add_days(today, days), next))
     }
     r.at = back
-    .Some((r.any_date() ?? return .None, true))
+    .Some((any_date(mut r, now) ?? return .None, true))
 }
 
 /// March 14, 2027 or 14 March 2027.
-fn Reader.any_date(mut r: Reader) -> Option<std.time.Date> {
+fn any_date(mut r: scan.Reader, now: Now) -> Option<std.time.Date> {
     let back = r.at
-    if r.written_in_numbers() is .Some(d) { return .Some(d) }
-    if r.month() is .Some(m) {
-        if r.day() is .Some(d) && r.with_year(m, d) is .Some(found) { return .Some(found) }
+    if written_in_numbers(mut r, now) is .Some(d) { return .Some(d) }
+    if month(mut r) is .Some(m) {
+        if day(mut r) is .Some(d) && with_year(mut r, now, m, d) is .Some(found) { return .Some(found) }
         r.at = back
     }
     let _ = r.take("the")
-    if r.day() is .Some(d) {
+    if day(mut r) is .Some(d) {
         let _ = r.take("of")
-        if r.month() is .Some(m) && r.with_year(m, d) is .Some(found) { return .Some(found) }
+        if month(mut r) is .Some(m) && with_year(mut r, now, m, d) is .Some(found) { return .Some(found) }
     }
     r.at = back
     .None
@@ -181,7 +164,7 @@ fn Reader.any_date(mut r: Reader) -> Option<std.time.Date> {
 @derive(Copy)
 struct Clock { minutes: u32, half: Option<bool>, colon: bool }
 
-fn Reader.half(mut r: Reader) -> Option<bool> {
+fn half(mut r: scan.Reader) -> Option<bool> {
     let back = r.at
     let found: Option<bool> = match r.word(0) { "am" => .Some(false), "pm" => .Some(true), _ => .None }
     if found is .Some(_) { r.at += 1; return found }
@@ -196,7 +179,7 @@ fn Reader.half(mut r: Reader) -> Option<bool> {
     .None
 }
 
-fn Reader.clock(mut r: Reader) -> Option<Clock> {
+fn time_of_day(mut r: scan.Reader) -> Option<Clock> {
     if r.take("noon") { return .Some(Clock { minutes: 720, half: .Some(true), colon: true }) }
     if r.take("midnight") { return .Some(Clock { minutes: 0, half: .Some(false), colon: true }) }
     let h = r.number(0) ?? return .None
@@ -212,7 +195,7 @@ fn Reader.clock(mut r: Reader) -> Option<Clock> {
         // Seconds are of no use here.
         if r.word(0) == ":" && r.joined(0) && r.joined(1) && r.number(1) is .Some(_) { r.at += 2 }
     }
-    let half = r.half()
+    let half = half(mut r)
     if half is .Some(after) {
         if h < 1 || h > 12 { r.at = back; return .None }
         h = h % 12 + (if after { 12 } else { 0 })
@@ -221,12 +204,12 @@ fn Reader.clock(mut r: Reader) -> Option<Clock> {
 }
 
 /// A time, or from one to another. `sure` is when a date came before it, so that "at 9" is a time.
-fn Reader.times(mut r: Reader, sure: bool) -> Option<(u32, Option<u32>)> {
+fn hours(mut r: scan.Reader, sure: bool) -> Option<(u32, Option<u32>)> {
     let back = r.at
     let led = r.take("at from @")
-    let a = r.clock() ?? { r.at = back; return .None }
+    let a = time_of_day(mut r) ?? { r.at = back; return .None }
     let after = r.at
-    if r.take("- – — to until till") && r.clock() is .Some(b) && (b.half is .Some(_) || b.colon || a.colon) {
+    if r.take("- – — to until till") && time_of_day(mut r) is .Some(b) && (b.half is .Some(_) || b.colon || a.colon) {
         let start = a.minutes
         // "3–4 PM" starts in the afternoon too.
         if a.half is .None && b.half == .Some(true) && start < 720 && start + 720 < b.minutes { start += 720 }
@@ -240,14 +223,14 @@ fn Reader.times(mut r: Reader, sure: bool) -> Option<(u32, Option<u32>)> {
 }
 
 /// A date with or without a time, or a time with or without a date.
-fn Reader.moment(mut r: Reader) -> Option<Moment> {
+fn moment(mut r: scan.Reader, now: Now) -> Option<Moment> {
     let start = r.at
     let evening = r.word(0) == "tonight"
-    if r.any_day() is .Some(day) {
+    if any_day(mut r, now) is .Some(day) {
         let after = r.at
         let _ = r.take(",")
         let _ = r.take("-")
-        if r.times(true) is .Some(t) {
+        if hours(mut r, true) is .Some(t) {
             // "Tonight at 8".
             let late: u32 = if evening && t.0 < 720 && t.1 is .None { 720 } else { 0 }
             return .Some(Moment { date: day.0, start: .Some(t.0 + late), end: t.1 })
@@ -256,25 +239,25 @@ fn Reader.moment(mut r: Reader) -> Option<Moment> {
         if day.1 { return .Some(Moment { date: day.0 }) }
     }
     r.at = start
-    let t = r.times(false) ?? return .None
+    let t = hours(mut r, false) ?? return .None
     let after = r.at
     let _ = r.take(",")
     let _ = r.take("on")
-    if r.any_day() is .Some(day) { return .Some(Moment { date: day.0, start: .Some(t.0), end: t.1 }) }
+    if any_day(mut r, now) is .Some(day) { return .Some(Moment { date: day.0, start: .Some(t.0), end: t.1 }) }
     r.at = after
-    .Some(Moment { date: r.now.today, start: .Some(t.0), end: t.1 })
+    .Some(Moment { date: now.today, start: .Some(t.0), end: t.1 })
 }
 
 /// The longest date or time in the text that the byte at `at` is part of.
 pub fn find(text: str, at: u64, now: Now) -> Option<Found> {
-    let r = Reader { parts: scan.parts(text), at: 0, now }
+    let r = scan.Reader.of(text)
     let best: Option<Found> = .None
     for i in 0..r.parts.len() {
         if r.parts[i].from > at { break }
         // Not in the middle of a number such as 1.2.2020.4.
         if i > 0 && r.parts[i].joined && r.parts[i - 1].kind != .Word && !scan.one_of(r.parts[i - 1].text, "( \" ' “ ‘ [") { continue }
         r.at = i
-        let moment = r.moment() ?? continue
+        let moment = moment(mut r, now) ?? continue
         if r.at < r.parts.len() && r.parts[r.at].joined && r.parts[r.at].kind != .Sign { continue }
         let from = r.parts[i].from
         let to = r.parts[r.at - 1].to
@@ -292,7 +275,7 @@ pub fn clock(minutes: u32, halves: bool) -> str {
     "${if h % 12 == 0 { 12 } else { h % 12 }}:$mm ${if h < 12 { "AM" } else { "PM" }}"
 }
 
-fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
+pub fn two(n: i64) -> str { if n < 10 { "0$n" } else { "$n" } }
 
 /// The date as calendars write it: 20270314.
 pub fn compact(d: std.time.Date) -> str { "${d.year}${two(d.month.to_i64())}${two(d.day.to_i64())}" }

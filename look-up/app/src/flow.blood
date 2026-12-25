@@ -4,7 +4,6 @@ namespace flow
 
 /// The fonts. The numbers are the library's.
 pub const SANS: u8 = 0
-pub const SANS_MEDIUM: u8 = 1
 pub const SANS_BOLD: u8 = 2
 pub const SERIF: u8 = 16
 pub const SERIF_BOLD: u8 = 17
