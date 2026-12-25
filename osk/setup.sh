@@ -19,4 +19,4 @@ chmod -R u+w pkg
 find pkg -name '*_tests.blood' -delete
 find pkg -name package.blood -exec sed -i -E '/^ *test_deps:/d; /marks: \[\.Test/d' {} +
 # What each patch is for is in README.md, under Building. The later ones build on the earlier ones.
-for patch in touch repeats modifiers unmap idle gpu; do git apply "ui/$patch.patch"; done
+for patch in touch repeats modifiers unmap idle gpu atlas; do git apply "ui/$patch.patch"; done
