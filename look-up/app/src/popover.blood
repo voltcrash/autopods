@@ -230,9 +230,9 @@ fn Popover.shadow(p: Popover, a: canvas.Area, look: (f32, f32, f32), radius: f32
     canvas.Shadow.new(a, p.scale_up(look.1), look.0 * p.scale, look.2, radius * p.scale)
 }
 
-/// Where the word is. Its picture has the screen's pixels.
+/// Where the word is, and as large as its picture, which has the screen's pixels.
 fn Popover.mark_area(p: Popover, m: highlight.Highlight) -> canvas.Area {
-    canvas.Area { x: p.scale_up(m.place.x), y: p.scale_up(m.place.y), w: m.picture.w.to_i32(), h: m.picture.h.to_i32() }
+    canvas.Area { x: p.scale_up(m.place.x), y: p.scale_up(m.place.y), w: p.scale_up(m.place.w), h: p.scale_up(m.place.h) }
 }
 
 /// Draws the part of it that `c` is for, in pixels of the screen.

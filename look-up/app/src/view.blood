@@ -298,7 +298,7 @@ fn size_of(p: Option<image.Image>) -> Option<cards.Size> {
 fn State.compose(mut s: State) needs { System } {
     let spot = s.spot ?? return
     let fonts = std.mem.replace(mut s.popover.card.page.fonts, font.Fonts {})
-    fonts.scale = spot.scale
+    fonts.scale = s.window.scale_on(spot)
     let shown = s.shown
     let t = shown.target
     let article = s.online.article is .Some(_)

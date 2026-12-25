@@ -213,6 +213,10 @@ fn Window.viewport(mut w: Window, surface: u32) -> u32 needs { sys.C } fails { w
     id
 }
 
+/// How many pixels a point has in a picture on that screen. Without viewports there can't be more
+/// pixels than points.
+pub fn Window.scale_on(w: Window, on: screen.Spot) -> f32 { if w.viewporter == 0 { 1.0 } else { on.scale } }
+
 /// Gets the cover ready on a screen. It comes with the first picture, and until then nothing is in
 /// the way of anything.
 pub fn Window.prepare(mut w: Window, on: screen.Spot) needs { sys.C } fails { wire.Problem } {
@@ -223,8 +227,7 @@ pub fn Window.prepare(mut w: Window, on: screen.Spot) needs { sys.C } fails { wi
         output = w.wire.bind(on.output, "wl_output")?
         w.outputs.push((on.output, output))
     }
-    // Without viewports pictures can't have more pixels than points.
-    w.scale = if w.viewporter == 0 { 1.0 } else { on.scale }
+    w.scale = w.scale_on(on)
     w.cover = w.surface()?
     w.layer = w.wire.id()
     let body = wire.words([w.layer, w.cover, output, OVERLAY])
