@@ -160,7 +160,10 @@ fn State.look(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHos
     let l = line.find(words, v.spot.x, v.spot.y) ?? return
     let now = today()
     let selected: Option<str> = if v.inside { .None } else { selection.read() }
-    let t = target.on(l, line.around(words, l), selected, s.dictionary, now) ?? return
+    let book = s.dictionary.open()
+    let meant = target.on(l, line.around(words, l), selected, book.view_of(), now)
+    book.close() ?? ()
+    let t = move meant ?? return
     if v.inside {
         // The popover moves on to the word, and stays where it is.
         t.place = .None
@@ -183,7 +186,14 @@ fn State.look_text(mut s: State, text: str, mut cmds: ui.Cmds<Msg>) needs { Syst
     if text.trim().is_empty() { return }
     s.config = config.load()
     let now = today()
-    s.show(target.given(text, s.dictionary, now), now, .None, .None, mut cmds)
+    s.show(s.given(text, now), now, .None, .None, mut cmds)
+}
+
+/// What a text means that isn't on the screen.
+fn State.given(s: State, text: str, now: dates.Now) -> target.Target needs { std.sys.Fs } {
+    let book = s.dictionary.open()
+    defer book.close() ?? ()
+    target.given(text, book.view_of(), now)
 }
 
 /// Lets go of what was shown, for `next`.
@@ -347,7 +357,7 @@ pub fn State.lose(mut s: State) needs { sys.C } {
 /// as the graphics driver and the letters have to be made ready.
 fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     if s.phase != .Hidden { return }
-    s.start(Shown { target: target.given("look", s.dictionary, today()), now: today() })
+    s.start(Shown { target: s.given("look", today()), now: today() })
     s.compose()
     let _ = ui.WindowHost.set_visible(s.host, 1)
     s.phase = .Leaving
