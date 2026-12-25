@@ -76,6 +76,8 @@ pub struct State {
     pub output: u64 = 0
     pub wide: f32 = 1280.0
     pub tall: f32 = 800.0
+    /// What was copied last. Other apps get it from us, for as long as it is on the clipboard.
+    copied: str = ""
     next: Next = .Nothing
     /// Tesseract, started for a look that is waiting for the popover to go.
     reading: Option<ocr.Reading> = .None
@@ -379,6 +381,13 @@ fn State.wake_up(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.Window
     if s.wake is .Some(wake) { let _ = wake.rearm() }
 }
 
+/// Whether what was copied last still is what the clipboard has.
+fn State.is_on_clipboard(s: State) -> bool needs { ui.WindowHost } {
+    if s.copied.is_empty() { return false }
+    let there: Vec<u8> = [0 for _ in 0..s.copied.len()]
+    ui.WindowHost.clipboard_read(s.host, mut there) == there.len() && std.text.from_utf8_lossy(there.view_of()) == s.copied
+}
+
 /// The phase is over.
 fn State.ring(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     match s.phase {
@@ -387,7 +396,7 @@ fn State.ring(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHos
             s.look()
         }
         .Leaving => s.vanish()
-        .Hidden => cmds.quit()
+        .Hidden => if s.is_on_clipboard() { s.enter(.Hidden) } else { cmds.quit() }
         .Shown => {}
     }
 }
@@ -418,11 +427,11 @@ fn State.act(mut s: State, action: flow.Action, mut cmds: ui.Cmds<Msg>) needs { 
     s.compose()
 }
 
-fn State.perform(s: State, t: cards.Task) needs { System, ui.WindowHost } {
+fn State.perform(mut s: State, t: cards.Task) needs { System, ui.WindowHost } {
     match t {
         .Open { url } => open(url)
         .Copy { text } => {
-            if ui.WindowHost.clipboard_write(s.host, text) == 0 { log("can't copy") }
+            if ui.WindowHost.clipboard_write(s.host, text) == 0 { log("can't copy") } else { s.copied = text.clone() }
         }
         .Event { moment, title } => {
             let path = "${std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") ?? "/tmp"}/look-up-event.ics"
