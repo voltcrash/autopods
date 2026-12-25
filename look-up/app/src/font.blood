@@ -92,6 +92,7 @@ pub fn Fonts.are_there(mut f: Fonts) -> bool needs { sys.C, C } { f.face(.Sans) 
 
 /// Opens our fonts and has a letter drawn in each, as the first takes the longest.
 pub fn Fonts.warm_up(mut f: Fonts) needs { sys.C, C } {
+    if !f.are_there() { return }
     let out: Vec<Placed> = []
     for face in [Face.Sans, Face.SansBold, Face.Serif, Face.SerifBold, Face.SerifItalic] { f.place(face, 13.0, "a", 0.0, 0.0, 0, mut out) }
 }
