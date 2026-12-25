@@ -2,7 +2,7 @@
 namespace cards
 
 /// A line in large letters with a smaller one below it, next to an icon.
-fn Card.title(mut c: Card, icon: str, title: str, below: str) needs { ui.WindowHost } {
+fn Card.title(mut c: Card, icon: str, title: str, below: str) needs { sys.C, font.C } {
     c.page.space(18.0)
     let top = c.page.y
     c.page.patches.push(flow.Patch { at: line.Box { x: LEFT, y: top, w: 40.0, h: 40.0 }, radius: 10.0, rgb: 0x0a7aff })
@@ -22,7 +22,7 @@ fn away(days: i64) -> str {
 }
 
 /// The month with the day in it, as a small calendar.
-fn Card.month(mut c: Card, day: std.time.Date, today: std.time.Date) needs { ui.WindowHost } {
+fn Card.month(mut c: Card, day: std.time.Date, today: std.time.Date) needs { sys.C, font.C } {
     c.page.paragraph([bold(std.time.month_long(day.month), 13.0, .Title), sans(" ${day.year}", 13.0, .Dim)], LEFT + 4.0, LEFT, RIGHT, 24.0)
     let cell = (RIGHT - LEFT) / 7.0
     let first = std.time.add_days(day, 1 - day.day.to_i64())
@@ -47,10 +47,10 @@ fn Card.month(mut c: Card, day: std.time.Date, today: std.time.Date) needs { ui.
 }
 
 /// Text in the middle of a box. The page isn't filled any further.
-fn Card.centred(mut c: Card, s: flow.Span, x: f32, w: f32, h: f32) needs { ui.WindowHost } {
+fn Card.centred(mut c: Card, s: flow.Span, x: f32, w: f32, h: f32) needs { sys.C, font.C } {
     let y = c.page.y
     c.page.y += (h - s.size * 1.36) / 2.0
-    c.page.line(s, x + (w - c.page.ruler.width(s.text, s.face, s.size)) / 2.0, x + w + 20.0, h)
+    c.page.line(s, x + (w - c.page.fonts.width(s.face, s.size, s.text)) / 2.0, x + w + 20.0, h)
     c.page.y = y
 }
 
@@ -64,16 +64,16 @@ pub fn when(m: dates.Moment, halves: bool) -> (str, str) {
 }
 
 /// What is known about something online, once it is.
-pub struct Preview { pub title: str = "", pub text: str = "", pub picture: Option<Picture> = .None }
+pub struct Preview { pub title: str = "", pub text: str = "", pub picture: Option<Size> = .None }
 
 /// A link, date or other thing. `around` is the text it was found in.
-pub fn thing(ruler: flow.Ruler, t: detect.Thing, text: str, around: str, now: dates.Now, halves: bool, p: Preview) -> Card needs { ui.WindowHost } {
-    let c = Card.new(ruler)
+pub fn thing(move fonts: font.Fonts, t: detect.Thing, text: str, around: str, now: dates.Now, halves: bool, p: Preview) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts)
     match t.kind {
         .Link { url: address } => {
             if p.picture is .Some(image) && image.w > 0.0 {
                 let h = std.num.min(WIDTH * image.h / image.w, 202.0)
-                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, image: image.id, radius: 0.0 })
+                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, picture: .Cover, radius: 0.0 })
                 c.page.y = h - 4.0
             }
             c.page.space(16.0)
@@ -109,7 +109,7 @@ pub fn thing(ruler: flow.Ruler, t: detect.Thing, text: str, around: str, now: da
         .Address => {
             if p.picture is .Some(image) && image.w > 0.0 {
                 let h = WIDTH * image.h / image.w
-                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, image: image.id, radius: 0.0 })
+                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, picture: .Cover, radius: 0.0 })
                 c.page.icons.push(flow.Icon { at: line.Box { x: WIDTH / 2.0 - 15.0, y: h / 2.0 - 28.0, w: 30.0, h: 30.0 }, path: icons.PIN, ink: .Accent })
                 c.page.y = h
                 c.page.line(sans("© OpenStreetMap contributors", 9.5, .Faint), LEFT, RIGHT, 14.0)
