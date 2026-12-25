@@ -82,7 +82,7 @@ fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
     match move want {
         .Article => {
             let a = wiki.read(answer) ?? return
-            if !a.picture.is_empty() { o.send(.Portrait, wiki.fetch(a.picture, LARGEST_PICTURE)) }
+            if !a.picture.is_empty() { o.send(.Portrait, curl.fetch([a.picture.clone()], LARGEST_PICTURE)) }
             o.article = .Some(move a)
         }
         .Portrait => o.portrait = within(answer, PORTRAIT * o.scale)

@@ -126,7 +126,7 @@ pub struct Spot { pub x: f64, pub y: f64, pub zoom: u32 }
 
 /// The command that asks where an address is.
 pub fn ask_place(address: str) -> Vec<str> {
-    wiki.fetch("https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&q=${url.escaped(address)}", 200_000)
+    curl.fetch(["https://nominatim.openstreetmap.org/search?format=jsonv2&limit=10&q=${url.escaped(address)}"], 200_000)
 }
 
 /// The place in the answer, on the map at `zoom`. A place somewhere else in the same city also
@@ -195,10 +195,7 @@ fn Map.tiles(m: Map) -> Vec<(i64, i64)> {
 /// The command that asks for all tiles, one after the other.
 pub fn Map.ask(m: Map) -> Vec<str> {
     let n = 1i64 << m.zoom.to_i64()
-    let out = wiki.fetch("", 300_000)
-    out.truncate(out.len() - 1)
-    for t in m.tiles() { out.push("https://tile.openstreetmap.org/${m.zoom}/${(t.0 % n + n) % n}/${t.1}.png") }
-    out
+    curl.fetch(["https://tile.openstreetmap.org/${m.zoom}/${(t.0 % n + n) % n}/${t.1}.png" for t in m.tiles()], 300_000)
 }
 
 /// The PNG files in `all`, which follow each other.

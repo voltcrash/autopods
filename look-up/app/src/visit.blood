@@ -72,7 +72,7 @@ pub fn Visit.ask(v: Visit, found: [u8]) -> Option<Vec<str>> {
         if !open.contains(written) { open.push(written) }
     }
     if open.is_empty() { return .None }
-    let out = wiki.curl(v.limit)
+    let out = curl.start(v.limit)
     // A proxy would look the name up again. What comes last is where it sends us on to.
     out.append_move(["--noproxy", "*", "--resolve", "${h.name}:${h.port}:${std.text.join(open, ",")}", "--write-out", "\\n%{redirect_url}", "--", v.url.clone()])
     .Some(move out)
