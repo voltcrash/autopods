@@ -295,7 +295,13 @@ fn step(scale: f32) -> (f32, i32) {
 /// Shows a picture of an area of the screen. `draw` is called for some rows of it at a time.
 pub fn Window.show(mut w: Window, a: canvas.Area, draw: (mut canvas.Canvas) -> ()) needs { sys.C, std.Unsafe } fails { wire.Problem } {
     while !w.is_ready {
-        while w.wire.next()? is .Some(e) { if w.take(e)? is .Some(input) { w.waiting.push(input) } }
+        while w.wire.next()? is .Some(e) {
+            if w.take(e)? is .Some(input) {
+                w.waiting.push(input)
+                // The screen went away before there was anything on it.
+                if input == .Gone { return }
+            }
+        }
         if !w.is_ready { w.wire.wait()? }
     }
     let file = try { sys.blank_file(4 * a.w.to_u64() * a.h.to_u64())? } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
