@@ -224,6 +224,8 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
         .Text(text) => s.show(s.given(text, now), now, .None)?
         .Trouble(t) => s.tell(move t, now)?
         .Glance(g) => {
+            // Tesseract isn't done yet, so this takes no extra time.
+            s.popover.card.page.fonts.warm_up()
             let book = s.dictionary.open()
             let read = g.read(book.view_of(), now)
             book.close() ?? ()
