@@ -8,8 +8,8 @@ Package {
     ffi: Ffi {
         symbols: [
             "_exit", "bind", "close", "connect", "dup2", "epoll_create1", "epoll_ctl", "execvp", "fcntl", "fork", "free", "ftruncate", "getpid",
-            "getppid", "kill", "malloc", "memfd_create", "open", "pidfd_open", "pipe2", "poll", "prctl", "pread", "read", "recv", "send", "sendmsg",
-            "setpgid", "shutdown", "socket", "socketpair", "timerfd_create", "timerfd_settime", "unlink", "waitpid",
+            "getppid", "kill", "malloc", "memfd_create", "open", "pidfd_open", "pipe2", "poll", "prctl", "pread", "pwrite", "read", "recv", "recvmsg", "send", "sendmsg",
+            "setpgid", "shutdown", "signal", "socket", "socketpair", "timerfd_create", "timerfd_settime", "unlink", "waitpid", "write",
         ]
     }
     batches: [
