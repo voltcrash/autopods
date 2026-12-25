@@ -15,9 +15,7 @@ const NO_SCREEN: str = "can't open the keyboard. Is the screen off?"
 fn no_panel() -> str needs { sys.C, std.sys.Env } {
     let w = wire.Wire.open() ?? return "can't reach a Wayland compositor"
     defer w.close()
-    for g in w.globals {
-        if g.interface == "zwlr_layer_shell_v1" { return NO_SCREEN }
-    }
+    if w.count("zwlr_layer_shell_v1") > 0 { return NO_SCREEN }
     "this compositor can't float a panel over other windows (it has no layer-shell)"
 }
 

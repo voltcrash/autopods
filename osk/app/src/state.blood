@@ -265,7 +265,7 @@ fn State.outdated(mut s: State) -> bool needs { sys.System, ui.WindowHost } {
     let moved = now.position != s.config.position || now.size != s.config.size || now.suggestions != s.config.suggestions
     s.config = move now
     // A window stays on its screen, and only a new one goes to the screen in use.
-    moved || s.fitting() != s.unit || system.screens() > 1
+    moved || s.fitting() != s.unit || s.typist.screens() > 1
 }
 
 fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {

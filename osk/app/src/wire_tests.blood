@@ -33,3 +33,20 @@ test "events are taken whole, one at a time" {
     assert take(mut unread)? is .None
     assert unread.len() == 8
 }
+
+test "what the compositor offers comes and goes" {
+    let w = Wire { fd: -1, unread: std.bytes.Bytes.new(), last_id: REGISTRY_ID, globals: [] }
+    for name in [7u32, 9] {
+        let body = words([name])
+        push_text(mut body, "wl_output")
+        body.push_u32_le(4)
+        w.unread.push_bytes(request(REGISTRY_ID, 0, body.view_of()).view_of())
+    }
+    w.unread.push_bytes(request(REGISTRY_ID, 1, words([7]).view_of()).view_of())
+    w.next()?
+    w.next()?
+    assert w.count("wl_output") == 2
+    w.next()?
+    assert w.count("wl_output") == 1 && w.count("wl_seat") == 0
+    assert w.next()? is .None
+}
