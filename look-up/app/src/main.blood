@@ -19,8 +19,8 @@ const EV_HOTKEY: u32 = 11
 const SCREEN_MS: i32 = 5000
 
 /// The name of the font that the system uses for text of this kind, for the interface library.
-fn font_called(pattern: str) -> str needs { sys.C, std.sys.Clock } {
-    let j = job.start(["fc-match", "-f", "%{postscriptname}", pattern.clone()], []) ?? return ""
+fn font_called(pattern: str) -> str needs { sys.C } {
+    let j = job.start(["fc-match", "-f", "%{postscriptname}", pattern.clone()]) ?? return ""
     let name = j.finish(3000) ?? return ""
     std.text.from_utf8_lossy(name.view_of()).trim().clone()
 }

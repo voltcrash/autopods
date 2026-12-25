@@ -22,7 +22,7 @@ pub enum Problem {
     Failed
 }
 
-const LIMIT_MS: u64 = 5000
+const LIMIT_MS: i32 = 5000
 /// Letters come out best about this many pixels per point.
 const WANTED_SCALE: f32 = 1.4
 
@@ -86,9 +86,8 @@ fn words(table: str, x: f32, y: f32, scale: f32) -> Vec<Word> {
 }
 
 /// Why Tesseract didn't work.
-fn diagnose(language: str) -> Problem needs { sys.C, std.sys.Clock } {
-    let command: Vec<str> = ["tesseract", "--list-langs"]
-    let list = job.start(command, []) ?? return .Failed
+fn diagnose(language: str) -> Problem needs { sys.C } {
+    let list = job.start(["tesseract", "--list-langs"]) ?? return .Failed
     let said = list.finish(LIMIT_MS) ?? return .Missing
     let known: str = std.text.from_utf8_lossy(said.view_of())
     for wanted in language.split("+") {
@@ -99,15 +98,53 @@ fn diagnose(language: str) -> Problem needs { sys.C, std.sys.Clock } {
     .Failed
 }
 
-/// The words in the picture, which has the pointer at `px`, `py`.
-pub fn read(p: screen.Picture, px: f32, py: f32, language: str) -> Result<Vec<Word>, Problem> needs { sys.C, std.sys.Clock } {
-    let grow: u64 = if p.scale < WANTED_SCALE { 2 } else { 1 }
+/// Tesseract at work. It takes a while to start, so that is done before there is a picture.
+pub struct Reading {
+    job: job.Job
+    /// Where it gets the picture from, until it has it.
+    input: Option<i32>
+    language: str
+}
+
+pub fn start(language: str) -> Option<Reading> needs { sys.C } {
     // One thread is faster for so little text than several that have to wait for each other.
-    let command: Vec<str> = [
-        "env", "OMP_THREAD_LIMIT=1", "tesseract", "-", "-", "-l", language.clone(), "--psm", "6", "-c", "tessedit_create_tsv=1",
-    ]
-    let picture = file(p, is_dark(p, px, py), grow)
-    let started = job.start(command, picture.view_of()) ?? return .Err(.Failed)
-    let table = started.finish(LIMIT_MS) ?? return .Err(diagnose(language))
-    .Ok(words(std.text.from_utf8_lossy(table.view_of()), p.x, p.y, p.scale * grow.to_f32()))
+    let (j, input) = job.start_reading([
+        "env", "OMP_THREAD_LIMIT=1", "tesseract", "-", "-", "-l", language.clone(), "--psm", "6", "-c", "tessedit_create_tsv=1"
+    ]) ?? return .None
+    .Some(Reading { job: j, input: .Some(input), language: language.clone() })
+}
+
+/// How many times as large the picture has to be for the letters to come out well.
+fn growth(p: screen.Picture) -> u64 { if p.scale < WANTED_SCALE { 2 } else { 1 } }
+
+/// Gives it the picture, which has the pointer at `px`, `py`.
+pub fn Reading.give(mut r: Reading, p: screen.Picture, px: f32, py: f32) needs { sys.C } {
+    let input = r.input ?? return
+    // When it has ended already, `finish` finds out why.
+    sys.send_all(input, file(p, is_dark(p, px, py), growth(p)).view_of(), LIMIT_MS) ?? ()
+    r.hold_back()
+}
+
+/// Closes its input, which is the end of the picture.
+fn Reading.hold_back(mut r: Reading) needs { sys.C } {
+    if r.input is .Some(input) { sys.close_fd(input) }
+    r.input = .None
+}
+
+/// Waits for the words in `p`, the picture it was given.
+pub fn Reading.finish(r: Reading, p: screen.Picture) -> Result<Vec<Word>, Problem> needs { sys.C } {
+    let table = r.job.finish(LIMIT_MS) ?? return .Err(diagnose(r.language))
+    .Ok(words(std.text.from_utf8_lossy(table.view_of()), p.x, p.y, p.scale * growth(p).to_f32()))
+}
+
+pub fn Reading.stop(mut r: Reading) needs { sys.C } {
+    r.hold_back()
+    r.job.stop()
+}
+
+/// The words in a picture that has the pointer at `px`, `py`.
+pub fn read(p: screen.Picture, px: f32, py: f32, language: str) -> Result<Vec<Word>, Problem> needs { sys.C } {
+    let r = start(language) ?? return .Err(.Failed)
+    r.give(p, px, py)
+    r.finish(p)
 }

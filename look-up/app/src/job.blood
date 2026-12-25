@@ -5,18 +5,40 @@ namespace job
 const LIMIT: u64 = 16_000_000
 
 @derive(Copy)
-pub struct Job { pid: i32, output: i32 }
+pub struct Job {
+    pid: i32
+    /// Can be read from once the program has ended.
+    pub end: i32
+    output: i32
+}
 
-/// Starts a program with `input` to read, or nothing when it can't be.
-pub fn start(command: Vec<str>, input: [u8]) -> Option<Job> needs { sys.C } {
-    let given = sys.memory_file_of(input) ?? return .None
-    defer sys.close_fd(given)
+/// Starts a program that reads the open file `input`, or nothing when it can't be. Takes the input.
+fn start_with(command: Vec<str>, input: i32) -> Option<Job> needs { sys.C } {
+    defer sys.close_fd(input)
     let output = sys.memory_file() ?? return .None
-    let pid = sys.start(command, given, output) ?? {
+    let pid = sys.start(command, input, output) ?? {
         sys.close_fd(output)
         return .None
     }
-    .Some(Job { pid, output })
+    let end = sys.end_of(pid) ?? {
+        sys.stop_group(pid)
+        sys.close_fd(output)
+        return .None
+    }
+    .Some(Job { pid, end, output })
+}
+
+/// Starts a program that gets nothing to read.
+pub fn start(command: Vec<str>) -> Option<Job> needs { sys.C } { start_with(command, sys.nothing() ?? return .None) }
+
+/// Starts a program that reads what is sent to the socket that comes with it, until that is closed.
+pub fn start_reading(command: Vec<str>) -> Option<(Job, i32)> needs { sys.C } {
+    let (ours, theirs) = sys.socket_pair() ?? return .None
+    let j = start_with(command, theirs) ?? {
+        sys.close_fd(ours)
+        return .None
+    }
+    .Some((j, ours))
 }
 
 /// How a program went.
@@ -29,26 +51,29 @@ pub enum Outcome {
 /// Looks whether it is done. After anything but `Working` the job is over, and not to be asked again.
 pub fn Job.look(j: Job) -> Outcome needs { sys.C } {
     let status = sys.ended(j.pid) ?? return .Working
-    defer sys.close_fd(j.output)
+    defer j.close()
     if status != 0 { return .Failed }
     .Done(sys.contents(j.output, LIMIT) ?? return .Failed)
 }
 
 /// Waits for it, but no longer than `limit_ms`.
-pub fn Job.finish(j: Job, limit_ms: u64) -> Option<std.bytes.Bytes> needs { sys.C, std.sys.Clock } {
-    for _ in 0..limit_ms {
-        match move j.look() {
-            .Working => std.sys.Clock.sleep(std.time.millis(1))
-            .Failed => return .None
-            .Done(output) => return .Some(move output)
-        }
+pub fn Job.finish(j: Job, limit_ms: i32) -> Option<std.bytes.Bytes> needs { sys.C } {
+    sys.wait(j.end, std.os.POLLIN, limit_ms) ?? ()
+    match move j.look() {
+        .Working => j.stop()
+        .Failed => {}
+        .Done(output) => return .Some(move output)
     }
-    j.stop()
     .None
 }
 
 /// Ends it, with everything it started.
 pub fn Job.stop(j: Job) needs { sys.C } {
     sys.stop_group(j.pid)
+    j.close()
+}
+
+fn Job.close(j: Job) needs { sys.C } {
+    sys.close_fd(j.end)
     sys.close_fd(j.output)
 }
