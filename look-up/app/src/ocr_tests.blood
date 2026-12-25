@@ -1,7 +1,7 @@
 namespace ocr
 
 test "words come out of the table in points" {
-    let table = "level\tpage_num\n5\t1\t2\t1\t3\t1\t70\t35\t140\t28\t96.1\tfresh\n5\t1\t2\t1\t3\t2\t0\t0\t9\t9\t95\t \n4\t1\t2\t1\t3\t0\t0\t0\t9\t9\t-1\t\n"
+    let table = "level\tpage_num\n5\t1\t2\t1\t3\t1\t70\t35\t140\t28\t96.1\tfresh\n5\t1\t2\t1\t3\t2\t0\t0\t9\t9\t95\t \n5\t1\t2\t1\t3\t3\t0\t0\t9\t9\t7.8\t(iia\n4\t1\t2\t1\t3\t0\t0\t0\t9\t9\t-1\t\n"
     let found = words(table, 100.0, 50.0, 1.75)
     assert found.len() == 1
     assert found[0].text == "fresh"
