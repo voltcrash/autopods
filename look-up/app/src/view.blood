@@ -367,6 +367,8 @@ fn State.vanish(mut s: State) needs { System } fails { wire.Problem } {
     s.window.hide()?
     s.enter(.Hidden)
     s.forget()
+    // It may stay for a long time, only for what was copied.
+    if s.window.has_copied() { sys.give_back() }
 }
 
 /// Lets go of what was shown, and of its pictures.
