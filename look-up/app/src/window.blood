@@ -26,6 +26,7 @@ pub enum Input {
 
 const COMPOSITOR_CREATE_SURFACE: u32 = 0
 const COMPOSITOR_CREATE_REGION: u32 = 1
+const REGION_DESTROY: u32 = 0
 const SURFACE_DESTROY: u32 = 0
 const SURFACE_ATTACH: u32 = 1
 const SURFACE_DAMAGE: u32 = 2
@@ -248,6 +249,7 @@ pub fn Window.prepare(mut w: Window, on: screen.Spot) needs { sys.C } fails { wi
     let none = w.wire.id()
     w.wire.send(w.compositor, COMPOSITOR_CREATE_REGION, [none])?
     w.wire.send(w.picture, SURFACE_SET_INPUT_REGION, [none])?
+    w.wire.send(none, REGION_DESTROY, [])?
     w.wire.send(w.cover, SURFACE_COMMIT, [])?
 }
 
