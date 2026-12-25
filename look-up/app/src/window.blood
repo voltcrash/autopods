@@ -112,6 +112,8 @@ pub struct Window {
     cursor: u32 = 0
     keyboard: u32 = 0
     keys: keys.Keys = keys.Keys { list: [] }
+    /// Which events of whom bring a file. Those of what has gone still may.
+    carriers: Vec<(u32, u32)> = []
 
     /// The cover, while there is one.
     cover: u32 = 0
@@ -172,6 +174,7 @@ fn Window.listen(mut w: Window, has: u32) needs { sys.C } fails { wire.Problem }
     if has & HAS_KEYBOARD != 0 && w.keyboard == 0 {
         w.keyboard = w.wire.id()
         w.wire.send(w.seat, SEAT_GET_KEYBOARD, [w.keyboard])?
+        w.carriers.push((w.keyboard, KEYBOARD_KEYMAP))
         w.keys = keys.usual()
     } else if has & HAS_KEYBOARD == 0 && w.keyboard != 0 {
         w.wire.send(w.keyboard, KEYBOARD_RELEASE, [])?
@@ -350,9 +353,11 @@ pub fn Window.next(mut w: Window) -> Option<Input> needs { sys.C, std.Unsafe } f
 /// Does what an event asks for, and returns what it means to the popover.
 fn Window.take(mut w: Window, e: wire.Event) -> Option<Input> needs { sys.C, std.Unsafe } fails { wire.Problem } {
     if e.sender == wire.DISPLAY_ID { return .None }
+    let file: Option<i32> = if w.carriers.contains((e.sender, e.opcode)) { w.wire.file() } else { .None }
+    defer { if file is .Some(f) { sys.close_fd(f) } }
     if e.is(w.seat, SEAT_CAPABILITIES) { w.listen(e.word(0))? }
     if e.sender == w.pointer { return w.pointed(e)? }
-    if e.sender == w.keyboard { return w.typed(e) }
+    if e.sender == w.keyboard { return w.typed(e, file) }
     if w.layer != 0 && w.cover != 0 && e.sender == w.layer {
         if e.opcode == LAYER_CLOSED { return .Some(.Gone) }
         w.wire.send(w.layer, LAYER_ACK_CONFIGURE, [e.word(0)])?
@@ -365,7 +370,7 @@ fn Window.take(mut w: Window, e: wire.Event) -> Option<Input> needs { sys.C, std
         w.frame = 0
         return .Some(.Shown)
     }
-    if w.source != 0 && e.sender == w.source { return w.asked_for_copied(e)? }
+    if w.source != 0 && e.sender == w.source { return w.asked_for_copied(e, file)? }
     if e.opcode == BUFFER_RELEASE && w.buffers.find_index({ b => b == e.sender }) is .Some(i) {
         w.wire.send(e.sender, BUFFER_DESTROY, [])?
         let _ = w.buffers.swap_remove(i) ?? 0
@@ -394,11 +399,9 @@ fn Window.pointed(mut w: Window, e: wire.Event) -> Option<Input> needs { sys.C }
     }
 }
 
-fn Window.typed(mut w: Window, e: wire.Event) -> Option<Input> needs { sys.C } {
+fn Window.typed(mut w: Window, e: wire.Event, file: Option<i32>) -> Option<Input> needs { sys.C } {
     if e.opcode == KEYBOARD_KEYMAP {
-        let file = w.wire.file() ?? return .None
-        defer sys.close_fd(file)
-        let map = sys.contents(file, std.num.min(e.word(1).to_u64(), LARGEST_KEYMAP)) ?? return .None
+        let map = sys.contents(file ?? return .None, std.num.min(e.word(1).to_u64(), LARGEST_KEYMAP)) ?? return .None
         w.keys = keys.read(std.text.from_utf8_lossy(map.view_of()))
     }
     if e.opcode != KEYBOARD_KEY || e.word(3) != 1 { return .None }
@@ -417,6 +420,7 @@ pub fn Window.put_on_clipboard(mut w: Window, text: str) needs { sys.C } fails {
     w.source = w.wire.id()
     w.copied = text.clone()
     w.wire.send(w.data, DATA_CREATE_SOURCE, [w.source])?
+    w.carriers.push((w.source, SOURCE_SEND))
     for kind in TEXT_TYPES {
         let body = std.bytes.Bytes.new()
         wire.push_text(mut body, kind)
@@ -426,12 +430,10 @@ pub fn Window.put_on_clipboard(mut w: Window, text: str) needs { sys.C } fails {
 }
 
 /// Hands out what was copied, or notices that something else was.
-fn Window.asked_for_copied(mut w: Window, e: wire.Event) -> Option<Input> needs { sys.C } fails { wire.Problem } {
+fn Window.asked_for_copied(mut w: Window, e: wire.Event, file: Option<i32>) -> Option<Input> needs { sys.C } fails { wire.Problem } {
     if e.opcode == SOURCE_SEND {
-        let to = w.wire.file() ?? return .None
-        defer sys.close_fd(to)
         // Who asks and goes away has only itself to blame.
-        sys.write_all(to, w.copied) ?? ()
+        sys.write_all(file ?? return .None, w.copied) ?? ()
     }
     if e.opcode != SOURCE_CANCELLED { return .None }
     w.wire.send(w.source, SOURCE_DESTROY, [])?
