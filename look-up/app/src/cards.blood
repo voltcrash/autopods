@@ -1,4 +1,5 @@
-/// What the popover says about each kind of thing, set the way macOS does it.
+/// What the popover says, set the way macOS does it: the parts that every card has, and those
+/// that go with nothing else.
 namespace cards
 
 /// What a row or a link does.
@@ -11,15 +12,14 @@ pub enum Task {
 
 pub struct Card { pub page: flow.Page, pub tasks: Vec<Task> = [] }
 
+/// A picture that was loaded, and its size.
+@derive(Copy)
+pub struct Picture { pub id: u32, pub w: f32, pub h: f32 }
+
 /// As wide as on macOS.
 pub const WIDTH: f32 = 385.0
 const LEFT: f32 = 25.0
 const RIGHT: f32 = 359.0
-/// Where entries start, their meanings, and meanings with a number before them.
-const ENTRY: f32 = 37.0
-const BODY: f32 = 52.0
-const SENSE: f32 = 67.0
-const PITCH: f32 = 20.5
 
 fn Card.new(ruler: flow.Ruler) -> Card { Card { page: flow.Page.new(ruler, WIDTH) } }
 
@@ -30,18 +30,6 @@ fn Card.task(mut c: Card, move t: Task) -> flow.Action {
 
 fn sans(text: str, size: f32, ink: flow.Ink) -> flow.Span { flow.Span { text: text.clone(), face: flow.SANS, size, ink } }
 fn bold(text: str, size: f32, ink: flow.Ink) -> flow.Span { flow.Span { text: text.clone(), face: flow.SANS_BOLD, size, ink } }
-fn serif(text: str) -> flow.Span { flow.Span { text: text.clone() } }
-fn quote(text: str) -> flow.Span { flow.Span { text: text.clone(), face: flow.SERIF_ITALIC, ink: .Dim } }
-fn more(s: flow.Section) -> flow.Span { flow.Span { text: "more", face: flow.SANS_BOLD, size: 13.0, ink: .Accent, action: .Some(.More(s)) } }
-
-/// The name of a section, with a line up to the edge.
-fn Card.heading(mut c: Card, text: str) needs { ui.WindowHost } {
-    c.page.space(6.0)
-    let end = c.page.line(sans(text, 19.0, .Title), LEFT, RIGHT, 26.0)
-    c.page.y -= 12.0
-    c.page.rule(end + 6.0, RIGHT)
-    c.page.space(16.0)
-}
 
 /// A line of its own at the end of a page, with an icon, that does something.
 fn Card.row(mut c: Card, text: str, icon: str, action: flow.Action) needs { ui.WindowHost } {
@@ -55,150 +43,10 @@ fn Card.row(mut c: Card, text: str, icon: str, action: flow.Action) needs { ui.W
     c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: RIGHT - LEFT + 16.0, h: h - 1.0 }, action, row: true })
 }
 
-// ── The dictionary ──────────────────────────────────────────────────────────
-
-/// How much of an entry shows before "more", in letters.
-const SHORT: u64 = 150
-
-/// The headword with how it is said.
-fn Card.headword(mut c: Card, e: dictionary.Entry, british: bool) needs { ui.WindowHost } {
-    let spans: Vec<flow.Span> = [flow.Span { text: if e.syllables.is_empty() { e.word.clone() } else { e.syllables.clone() }, face: flow.SERIF_BOLD, size: 17.0 }]
-    let said = ""
-    for b in e.blocks {
-        let s = if british && !b.gb.is_empty() || b.us.is_empty() { b.gb.clone() } else { b.us.clone() }
-        // "Lead" is said in two ways.
-        if !s.is_empty() && !scan.one_of(s, said.replace(",", "")) { said = if said.is_empty() { s } else { "$said, $s" } }
-    }
-    if !said.is_empty() { spans.push(flow.Span { text: "  | $said |", size: 15.0, ink: .Dim }) }
-    c.page.paragraph(spans, ENTRY, BODY, RIGHT, 24.0)
-}
-
-/// Whether there is anything to say about a part of speech besides its senses.
-fn part_line(b: dictionary.Block) -> Vec<flow.Span> {
-    let out: Vec<flow.Span> = [sans(b.part, 14.5, .Dim)]
-    if !b.forms.is_empty() {
-        out.push(sans(" (", 14.5, .Dim))
-        out.push(flow.Span { text: std.text.join(b.forms, ", "), face: flow.SERIF_BOLD, size: 14.0 })
-        out.push(sans(")", 14.5, .Dim))
-    }
-    out
-}
-
-fn meaning(s: dictionary.Sense) -> Vec<flow.Span> {
-    let out: Vec<flow.Span> = [serif(s.meaning)]
-    if !s.examples.is_empty() {
-        out.push(serif(": "))
-        out.push(quote("${std.text.join(s.examples, " | ")}."))
-    }
-    out
-}
-
-/// A number, then text that stays to the right of it.
-fn Card.numbered(mut c: Card, n: u64, numbered: bool, spans: Vec<flow.Span>) needs { ui.WindowHost } {
-    if numbered {
-        let y = c.page.y
-        c.page.line(bold("$n", 13.5, .Dim), BODY - 3.0, SENSE + 8.0, PITCH)
-        c.page.y = y
-    }
-    let x = if numbered { SENSE + (if n > 9 { 5.0 } else { 0.0 }) } else { BODY }
-    c.page.paragraph(spans, x, x, RIGHT, PITCH)
-}
-
-fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) needs { ui.WindowHost } {
-    c.heading("Dictionary")
-    let count: u64 = 0
-    for e in entries { for b in e.blocks { count += b.senses.len() } }
-    let shown: u64 = 0
-    let letters: u64 = 0
-    for e in entries {
-        c.headword(e, how.british)
-        for b in e.blocks {
-            c.page.paragraph(part_line(b), ENTRY + 3.0, BODY, RIGHT, PITCH)
-            for i in 0..b.senses.len() {
-                let spans = meaning(b.senses[i])
-                shown += 1
-                for s in spans { letters += s.text.len() }
-                let last = !how.all_meanings && letters > SHORT && shown < count
-                if last {
-                    spans.push(serif(" "))
-                    spans.push(more(.Dictionary))
-                }
-                c.numbered(i + 1, b.senses.len() > 1, spans)
-                if last { return }
-            }
-            c.page.space(3.0)
-        }
-        c.page.space(4.0)
-    }
-}
-
-/// The words that mean the same, the first in capitals as in a printed thesaurus.
-fn synonyms(s: dictionary.Sense, limit: u64) -> Vec<flow.Span> {
-    let out: Vec<flow.Span> = []
-    if !s.examples.is_empty() { out.push(quote("${s.examples[0]}. ")) }
-    let rest: Vec<str> = []
-    for i in 1..std.num.min(s.synonyms.len(), limit) { rest.push(s.synonyms[i].clone()) }
-    out.push(flow.Span { text: capitals(s.synonyms[0]), face: flow.SERIF_BOLD, size: 13.0 })
-    if !rest.is_empty() { out.push(serif(", ${std.text.join(rest, ", ")}")) }
-    out
-}
-
-fn capitals(text: str) -> str {
-    let out = ""
-    for c in text.chars() { out.push_scalar(if c >= 'a' && c <= 'z' || c >= 0xe0 && c < 0xff && c != 0xf7 { c - 32 } else { c }) }
-    out
-}
-
-fn has_synonyms(entries: Vec<dictionary.Entry>) -> bool {
-    for e in entries { for b in e.blocks { for s in b.senses { if !s.synonyms.is_empty() { return true } } } }
-    false
-}
-
-fn Card.thesaurus(mut c: Card, entries: Vec<dictionary.Entry>, all: bool) needs { ui.WindowHost } {
-    c.heading("Thesaurus")
-    for e in entries {
-        for b in e.blocks {
-            let n: u64 = 0
-            for s in b.senses { if !s.synonyms.is_empty() { n += 1 } }
-            if n == 0 { continue }
-            c.page.paragraph([flow.Span { text: "${e.word}  ", face: flow.SERIF_BOLD, size: 17.0 }, sans(b.part, 14.5, .Dim)], ENTRY, BODY, RIGHT, 24.0)
-            let at: u64 = 0
-            for s in b.senses {
-                if s.synonyms.is_empty() { continue }
-                at += 1
-                let spans = synonyms(s, if all { 40 } else { 10 })
-                if !all {
-                    spans.push(serif(" "))
-                    spans.push(more(.Thesaurus))
-                    c.numbered(at, false, spans)
-                    return
-                }
-                c.numbered(at, n > 1, spans)
-            }
-            if !b.opposites.is_empty() {
-                c.page.paragraph([bold("ANTONYMS ", 11.0, .Dim), serif(std.text.join(b.opposites, ", "))], BODY, BODY, RIGHT, PITCH)
-            }
-            c.page.space(4.0)
-        }
-    }
-}
-
-/// How a word is shown.
-@derive(Copy)
-pub struct Shown { pub all_meanings: bool = false, pub all_synonyms: bool = false, pub british: bool = false, pub thesaurus: bool = true }
-
-/// A word's entries, and where to go from there.
-pub fn word(ruler: flow.Ruler, text: str, entries: Vec<dictionary.Entry>, how: Shown) -> Card needs { ui.WindowHost } {
-    let c = Card.new(ruler)
-    c.page.space(10.0)
-    c.definitions(entries, how)
-    if how.thesaurus && has_synonyms(entries) { c.thesaurus(entries, how.all_synonyms) }
-    c.page.space(6.0)
-    let name = if entries.is_empty() { text.clone() } else { entries[0].word.clone() }
-    let open = c.task(.Open { url: "https://en.wiktionary.org/wiki/${url.escaped(name.replace(" ", "_"))}" })
-    c.row("Open in Wiktionary", icons.BOOK, open)
-    c.row("Configure Dictionaries", icons.GEAR, .Settings)
-    c
+/// Such a line that does one of the tasks.
+fn Card.does(mut c: Card, text: str, icon: str, move t: Task) needs { ui.WindowHost } {
+    let action = c.task(move t)
+    c.row(text, icon, action)
 }
 
 /// When there is nothing about a word, or something went wrong.
@@ -209,203 +57,11 @@ pub fn message(ruler: flow.Ruler, title: str, text: str, search: str) -> Card ne
     if !text.is_empty() { c.page.paragraph([sans(text, 13.0, .Dim)], LEFT, LEFT, RIGHT, 18.0) }
     c.page.space(12.0)
     if !search.is_empty() {
-        let go = c.task(.Open { url: "https://duckduckgo.com/?q=${url.escaped(search)}" })
-        c.row("Search the Web", icons.SEARCH, go)
+        c.does("Search the Web", icons.SEARCH, .Open { url: "https://duckduckgo.com/?q=${url.escaped(search)}" })
     }
     c.row("Configure Dictionaries", icons.GEAR, .Settings)
     c
 }
-
-// ── Wikipedia ───────────────────────────────────────────────────────────────
-
-/// A picture that was loaded, and its size.
-@derive(Copy)
-pub struct Picture { pub id: u32, pub w: f32, pub h: f32 }
-
-pub fn wikipedia(ruler: flow.Ruler, a: wiki.Article, picture: Option<Picture>) -> Card needs { ui.WindowHost } {
-    let c = Card.new(ruler)
-    c.page.space(16.0)
-    c.page.paragraph([sans(a.title, 19.0, .Title)], LEFT, LEFT, RIGHT, 25.0)
-    if !a.about.is_empty() { c.page.paragraph([sans(a.about, 12.5, .Dim)], LEFT, LEFT, RIGHT, 17.0) }
-    c.page.space(9.0)
-    c.page.rule(LEFT, RIGHT)
-    c.page.space(10.0)
-    let top = c.page.y
-    let x = LEFT
-    let bottom = top
-    if picture is .Some(p) && p.w > 0.0 && p.h > 0.0 {
-        // At most as large as on macOS, in its own shape.
-        let k = std.num.min(84.0 / p.w, 116.0 / p.h)
-        c.page.images.push(flow.Image { at: line.Box { x: LEFT, y: top + 3.0, w: p.w * k, h: p.h * k }, image: p.id, radius: 5.0 })
-        x = LEFT + p.w * k + 13.0
-        bottom = top + p.h * k + 8.0
-    }
-    c.page.paragraph([sans(a.text, 13.0, .Text)], x, x, RIGHT, 17.5)
-    c.page.y = std.num.max(c.page.y, bottom) + 12.0
-    let open = c.task(.Open { url: a.url.clone() })
-    c.row("Open in Wikipedia", icons.OPEN, open)
-    c
-}
-
-// ── Links, dates and the others ─────────────────────────────────────────────
-
-/// A line in large letters with a smaller one below it, next to an icon.
-fn Card.title(mut c: Card, icon: str, title: str, below: str) needs { ui.WindowHost } {
-    c.page.space(18.0)
-    let top = c.page.y
-    c.page.patches.push(flow.Patch { at: line.Box { x: LEFT, y: top, w: 40.0, h: 40.0 }, radius: 10.0, rgb: 0x0a7aff })
-    c.page.icons.push(flow.Icon { at: line.Box { x: LEFT + 9.0, y: top + 9.0, w: 22.0, h: 22.0 }, path: icon.clone(), ink: .OnAccent })
-    if below.is_empty() { c.page.space(9.0) }
-    c.page.line(bold(title, 16.0, .Title), LEFT + 52.0, RIGHT, 22.0)
-    if !below.is_empty() { c.page.line(sans(below, 13.0, .Dim), LEFT + 52.0, RIGHT, 18.0) }
-    c.page.y = top + 40.0 + 14.0
-}
-
-/// "in 3 days", "Tomorrow"
-fn away(days: i64) -> str {
-    if days == 0 { return "Today" }
-    if days == 1 { return "Tomorrow" }
-    if days == -1 { return "Yesterday" }
-    if days > 0 { "In $days days" } else { "${-days} days ago" }
-}
-
-/// The month with the day in it, as a small calendar.
-fn Card.month(mut c: Card, day: std.time.Date, today: std.time.Date) needs { ui.WindowHost } {
-    c.page.paragraph([bold(std.time.month_long(day.month), 13.0, .Title), sans(" ${day.year}", 13.0, .Dim)], LEFT + 4.0, LEFT, RIGHT, 24.0)
-    let cell = (RIGHT - LEFT) / 7.0
-    let first = std.time.add_days(day, 1 - day.day.to_i64())
-    let place = std.time.days_from_civil(first)
-    // 1970 began on a Thursday; weeks here begin on Sunday.
-    let column = ((place + 4) % 7 + 7) % 7
-    let names: [str; 7] = ["S", "M", "T", "W", "T", "F", "S"]
-    for i in 0..7u64 { c.centred(sans(names[i], 11.0, .Faint), LEFT + cell * i.to_f32(), cell, 18.0) }
-    c.page.space(18.0)
-    let days = std.time.days_in_month(day.year, day.month).to_i64()
-    for n in 1..days + 1 {
-        let x = LEFT + cell * column.to_f32()
-        let ink: flow.Ink = if n == day.day.to_i64() {
-            c.page.patches.push(flow.Patch { at: line.Box { x: x + cell / 2.0 - 12.0, y: c.page.y, w: 24.0, h: 24.0 }, radius: 12.0, rgb: 0xff3b30 })
-            .OnAccent
-        } else if place + n - 1 == std.time.days_from_civil(today) { .Accent } else { .Text }
-        c.centred(sans("$n", 13.0, ink), x, cell, 24.0)
-        column += 1
-        if column == 7 && n < days { column = 0; c.page.space(25.0) }
-    }
-    c.page.space(36.0)
-}
-
-/// Text in the middle of a box. The page isn't filled any further.
-fn Card.centred(mut c: Card, s: flow.Span, x: f32, w: f32, h: f32) needs { ui.WindowHost } {
-    let y = c.page.y
-    c.page.y += (h - s.size * 1.36) / 2.0
-    c.page.line(s, x + (w - c.page.ruler.width(s.text, s.face, s.size)) / 2.0, x + w + 20.0, h)
-    c.page.y = y
-}
-
-/// The day and times in words.
-pub fn when(m: dates.Moment, halves: bool) -> (str, str) {
-    let day = "${std.time.weekday_long(std.time.weekday(m.date))}, ${std.time.month_long(m.date.month)} ${m.date.day.to_u32()}, ${m.date.year}"
-    let start = m.start ?? return (day, "")
-    let times = dates.clock(start, halves)
-    if m.end is .Some(end) { times = "$times – ${dates.clock(end, halves)}" }
-    (day, times)
-}
-
-/// What is known about something online, once it is.
-pub struct Preview { pub title: str = "", pub text: str = "", pub picture: Option<Picture> = .None }
-
-/// A link, date or other thing. `around` is the text it was found in.
-pub fn thing(ruler: flow.Ruler, t: detect.Thing, text: str, around: str, now: dates.Now, halves: bool, p: Preview) -> Card needs { ui.WindowHost } {
-    let c = Card.new(ruler)
-    match t.kind {
-        .Link { url: address } => {
-            if p.picture is .Some(image) && image.w > 0.0 {
-                let h = std.num.min(WIDTH * image.h / image.w, 202.0)
-                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, image: image.id, radius: 0.0 })
-                c.page.y = h - 4.0
-            }
-            c.page.space(16.0)
-            c.page.paragraph([bold(if p.title.is_empty() { url.name(address) } else { p.title.clone() }, 15.0, .Title)], LEFT, LEFT, RIGHT, 20.0)
-            c.page.line(sans(if p.title.is_empty() { address.clone() } else { url.name(address) }, 12.5, .Dim), LEFT, RIGHT, 18.0)
-            if !p.text.is_empty() {
-                c.page.space(5.0)
-                c.page.paragraph([sans(p.text, 13.0, .Text)], LEFT, LEFT, RIGHT, 17.5)
-            }
-            c.page.space(11.0)
-            c.does("Open Link", icons.OPEN, .Open { url: address.clone() })
-            c.does("Copy Link", icons.COPY, .Copy { text: address.clone() })
-        }
-        .Mail => {
-            c.title(icons.MAIL, text, "Email address")
-            c.does("New Email", icons.MAIL, .Open { url: "mailto:$text" })
-            c.does("Copy Address", icons.COPY, .Copy { text: text.clone() })
-        }
-        .Phone { number } => {
-            c.title(icons.PHONE, text, "Phone number")
-            c.does("Call", icons.PHONE, .Open { url: "tel:$number" })
-            c.does("Send Message", icons.MESSAGE, .Open { url: "sms:$number" })
-            c.does("Copy Number", icons.COPY, .Copy { text: text.clone() })
-        }
-        .When(m) => {
-            let (day, times) = when(m, halves)
-            let days = std.time.days_from_civil(m.date) - std.time.days_from_civil(now.today)
-            c.title(icons.CALENDAR, day, if times.is_empty() { away(days) } else { "$times  ·  ${away(days)}" })
-            c.month(m.date, now.today)
-            c.does("Create Event", icons.CALENDAR, .Event { moment: m, title: event_title(around, t) })
-            c.does("Copy", icons.COPY, .Copy { text: text.clone() })
-        }
-        .Address => {
-            if p.picture is .Some(image) && image.w > 0.0 {
-                let h = WIDTH * image.h / image.w
-                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, image: image.id, radius: 0.0 })
-                c.page.icons.push(flow.Icon { at: line.Box { x: WIDTH / 2.0 - 15.0, y: h / 2.0 - 28.0, w: 30.0, h: 30.0 }, path: icons.PIN, ink: .Accent })
-                c.page.y = h
-                c.page.line(sans("© OpenStreetMap contributors", 9.5, .Faint), LEFT, RIGHT, 14.0)
-                c.page.space(4.0)
-            } else { c.page.space(16.0) }
-            c.page.paragraph([bold(text, 15.0, .Title)], LEFT, LEFT, RIGHT, 21.0)
-            c.page.space(11.0)
-            c.does("Open in Maps", icons.PIN, .Open { url: "https://www.openstreetmap.org/search?query=${url.escaped(text)}" })
-            c.does("Copy Address", icons.COPY, .Copy { text: text.clone() })
-        }
-        .Flight { airline, code } => {
-            c.title(icons.PLANE, "$airline ${code[..2]} ${code[2..]}", "Flight")
-            c.does("Track Flight", icons.PLANE, .Open { url: "https://www.flightaware.com/live/flight/$code" })
-            c.does("Copy Flight Number", icons.COPY, .Copy { text: code.clone() })
-        }
-        .Parcel { carrier, number } => {
-            c.title(icons.PARCEL, "${carrier.name()} parcel", number)
-            c.does("Track Package", icons.PARCEL, .Open { url: tracking(carrier, number) })
-            c.does("Copy Tracking Number", icons.COPY, .Copy { text: number.clone() })
-        }
-    }
-    c
-}
-
-fn Card.does(mut c: Card, text: str, icon: str, move t: Task) needs { ui.WindowHost } {
-    let action = c.task(move t)
-    c.row(text, icon, action)
-}
-
-fn tracking(c: detect.Carrier, number: str) -> str {
-    match c {
-        .Ups => "https://www.ups.com/track?tracknum=$number"
-        .Usps => "https://tools.usps.com/go/TrackConfirmAction?tLabels=$number"
-        .FedEx => "https://www.fedex.com/fedextrack/?trknbr=$number"
-        .Dhl => "https://www.dhl.com/en/express/tracking.html?AWB=$number"
-    }
-}
-
-/// What the event is called: the rest of the line, when there is any.
-fn event_title(around: str, t: detect.Thing) -> str {
-    let before = around[..t.from].trim_bytes({ c => c == ' ' || c == ',' || c == ':' || c == '-' || c == '(' || c == '.' })
-    for word in [" on", " at", " by", " from", " is", " until"] { if before.ends_with(word) { before = before[..before.len() - word.len()].clone() } }
-    if before.len() > 2 { return before }
-    let after = around[t.to..].trim_bytes({ c => c == ' ' || c == ',' || c == ':' || c == '-' || c == ')' || c == '.' })
-    if after.len() > 2 { after } else { "New Event" }
-}
-
-// ── The settings ────────────────────────────────────────────────────────────
 
 pub fn settings(ruler: flow.Ruler, s: config.Config) -> Card needs { ui.WindowHost } {
     let c = Card.new(ruler)

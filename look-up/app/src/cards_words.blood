@@ -1,0 +1,188 @@
+/// What the dictionary and Wikipedia say about a word.
+namespace cards
+
+/// Where entries start, their meanings, and meanings with a number before them.
+const ENTRY: f32 = 37.0
+const BODY: f32 = 52.0
+const SENSE: f32 = 67.0
+const PITCH: f32 = 20.5
+
+fn serif(text: str) -> flow.Span { flow.Span { text: text.clone() } }
+fn quote(text: str) -> flow.Span { flow.Span { text: text.clone(), face: flow.SERIF_ITALIC, ink: .Dim } }
+fn more(s: flow.Section) -> flow.Span { flow.Span { text: "more", face: flow.SANS_BOLD, size: 13.0, ink: .Accent, action: .Some(.More(s)) } }
+
+/// The name of a section, with a line up to the edge.
+fn Card.heading(mut c: Card, text: str) needs { ui.WindowHost } {
+    c.page.space(6.0)
+    let end = c.page.line(sans(text, 19.0, .Title), LEFT, RIGHT, 26.0)
+    c.page.y -= 12.0
+    c.page.rule(end + 6.0, RIGHT)
+    c.page.space(16.0)
+}
+
+/// How much of an entry shows before "more", in letters.
+const SHORT: u64 = 150
+
+/// The headword with how it is said.
+fn Card.headword(mut c: Card, e: dictionary.Entry, british: bool) needs { ui.WindowHost } {
+    let spans: Vec<flow.Span> = [flow.Span { text: if e.syllables.is_empty() { e.word.clone() } else { e.syllables.clone() }, face: flow.SERIF_BOLD, size: 17.0 }]
+    let said = ""
+    for b in e.blocks {
+        let s = if british && !b.gb.is_empty() || b.us.is_empty() { b.gb.clone() } else { b.us.clone() }
+        // "Lead" is said in two ways.
+        if !s.is_empty() && !scan.one_of(s, said.replace(",", "")) { said = if said.is_empty() { s } else { "$said, $s" } }
+    }
+    if !said.is_empty() { spans.push(flow.Span { text: "  | $said |", size: 15.0, ink: .Dim }) }
+    c.page.paragraph(spans, ENTRY, BODY, RIGHT, 24.0)
+}
+
+/// Whether there is anything to say about a part of speech besides its senses.
+fn part_line(b: dictionary.Block) -> Vec<flow.Span> {
+    let out: Vec<flow.Span> = [sans(b.part, 14.5, .Dim)]
+    if !b.forms.is_empty() {
+        out.push(sans(" (", 14.5, .Dim))
+        out.push(flow.Span { text: std.text.join(b.forms, ", "), face: flow.SERIF_BOLD, size: 14.0 })
+        out.push(sans(")", 14.5, .Dim))
+    }
+    out
+}
+
+fn meaning(s: dictionary.Sense) -> Vec<flow.Span> {
+    let out: Vec<flow.Span> = [serif(s.meaning)]
+    if !s.examples.is_empty() {
+        out.push(serif(": "))
+        out.push(quote("${std.text.join(s.examples, " | ")}."))
+    }
+    out
+}
+
+/// A number, then text that stays to the right of it.
+fn Card.numbered(mut c: Card, n: u64, numbered: bool, spans: Vec<flow.Span>) needs { ui.WindowHost } {
+    if numbered {
+        let y = c.page.y
+        c.page.line(bold("$n", 13.5, .Dim), BODY - 3.0, SENSE + 8.0, PITCH)
+        c.page.y = y
+    }
+    let x = if numbered { SENSE + (if n > 9 { 5.0 } else { 0.0 }) } else { BODY }
+    c.page.paragraph(spans, x, x, RIGHT, PITCH)
+}
+
+fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) needs { ui.WindowHost } {
+    c.heading("Dictionary")
+    let count: u64 = 0
+    for e in entries { for b in e.blocks { count += b.senses.len() } }
+    let shown: u64 = 0
+    let letters: u64 = 0
+    for e in entries {
+        c.headword(e, how.british)
+        for b in e.blocks {
+            c.page.paragraph(part_line(b), ENTRY + 3.0, BODY, RIGHT, PITCH)
+            for i in 0..b.senses.len() {
+                let spans = meaning(b.senses[i])
+                shown += 1
+                for s in spans { letters += s.text.len() }
+                let last = !how.all_meanings && letters > SHORT && shown < count
+                if last {
+                    spans.push(serif(" "))
+                    spans.push(more(.Dictionary))
+                }
+                c.numbered(i + 1, b.senses.len() > 1, spans)
+                if last { return }
+            }
+            c.page.space(3.0)
+        }
+        c.page.space(4.0)
+    }
+}
+
+/// The words that mean the same, the first in capitals as in a printed thesaurus.
+fn synonyms(s: dictionary.Sense, limit: u64) -> Vec<flow.Span> {
+    let out: Vec<flow.Span> = []
+    if !s.examples.is_empty() { out.push(quote("${s.examples[0]}. ")) }
+    let rest: Vec<str> = []
+    for i in 1..std.num.min(s.synonyms.len(), limit) { rest.push(s.synonyms[i].clone()) }
+    out.push(flow.Span { text: capitals(s.synonyms[0]), face: flow.SERIF_BOLD, size: 13.0 })
+    if !rest.is_empty() { out.push(serif(", ${std.text.join(rest, ", ")}")) }
+    out
+}
+
+fn capitals(text: str) -> str {
+    let out = ""
+    for c in text.chars() { out.push_scalar(if c >= 'a' && c <= 'z' || c >= 0xe0 && c < 0xff && c != 0xf7 { c - 32 } else { c }) }
+    out
+}
+
+fn has_synonyms(entries: Vec<dictionary.Entry>) -> bool {
+    for e in entries { for b in e.blocks { for s in b.senses { if !s.synonyms.is_empty() { return true } } } }
+    false
+}
+
+fn Card.thesaurus(mut c: Card, entries: Vec<dictionary.Entry>, all: bool) needs { ui.WindowHost } {
+    c.heading("Thesaurus")
+    for e in entries {
+        for b in e.blocks {
+            let n: u64 = 0
+            for s in b.senses { if !s.synonyms.is_empty() { n += 1 } }
+            if n == 0 { continue }
+            c.page.paragraph([flow.Span { text: "${e.word}  ", face: flow.SERIF_BOLD, size: 17.0 }, sans(b.part, 14.5, .Dim)], ENTRY, BODY, RIGHT, 24.0)
+            let at: u64 = 0
+            for s in b.senses {
+                if s.synonyms.is_empty() { continue }
+                at += 1
+                let spans = synonyms(s, if all { 40 } else { 10 })
+                if !all {
+                    spans.push(serif(" "))
+                    spans.push(more(.Thesaurus))
+                    c.numbered(at, false, spans)
+                    return
+                }
+                c.numbered(at, n > 1, spans)
+            }
+            if !b.opposites.is_empty() {
+                c.page.paragraph([bold("ANTONYMS ", 11.0, .Dim), serif(std.text.join(b.opposites, ", "))], BODY, BODY, RIGHT, PITCH)
+            }
+            c.page.space(4.0)
+        }
+    }
+}
+
+/// How a word is shown.
+@derive(Copy)
+pub struct Shown { pub all_meanings: bool = false, pub all_synonyms: bool = false, pub british: bool = false, pub thesaurus: bool = true }
+
+/// A word's entries, and where to go from there.
+pub fn word(ruler: flow.Ruler, text: str, entries: Vec<dictionary.Entry>, how: Shown) -> Card needs { ui.WindowHost } {
+    let c = Card.new(ruler)
+    c.page.space(10.0)
+    c.definitions(entries, how)
+    if how.thesaurus && has_synonyms(entries) { c.thesaurus(entries, how.all_synonyms) }
+    c.page.space(6.0)
+    let name = if entries.is_empty() { text.clone() } else { entries[0].word.clone() }
+    c.does("Open in Wiktionary", icons.BOOK, .Open { url: "https://en.wiktionary.org/wiki/${url.escaped(name.replace(" ", "_"))}" })
+    c.row("Configure Dictionaries", icons.GEAR, .Settings)
+    c
+}
+
+pub fn wikipedia(ruler: flow.Ruler, a: wiki.Article, picture: Option<Picture>) -> Card needs { ui.WindowHost } {
+    let c = Card.new(ruler)
+    c.page.space(16.0)
+    c.page.paragraph([sans(a.title, 19.0, .Title)], LEFT, LEFT, RIGHT, 25.0)
+    if !a.about.is_empty() { c.page.paragraph([sans(a.about, 12.5, .Dim)], LEFT, LEFT, RIGHT, 17.0) }
+    c.page.space(9.0)
+    c.page.rule(LEFT, RIGHT)
+    c.page.space(10.0)
+    let top = c.page.y
+    let x = LEFT
+    let bottom = top
+    if picture is .Some(p) && p.w > 0.0 && p.h > 0.0 {
+        // At most as large as on macOS, in its own shape.
+        let k = std.num.min(84.0 / p.w, 116.0 / p.h)
+        c.page.images.push(flow.Image { at: line.Box { x: LEFT, y: top + 3.0, w: p.w * k, h: p.h * k }, image: p.id, radius: 5.0 })
+        x = LEFT + p.w * k + 13.0
+        bottom = top + p.h * k + 8.0
+    }
+    c.page.paragraph([sans(a.text, 13.0, .Text)], x, x, RIGHT, 17.5)
+    c.page.y = std.num.max(c.page.y, bottom) + 12.0
+    c.does("Open in Wikipedia", icons.OPEN, .Open { url: a.url.clone() })
+    c
+}

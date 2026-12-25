@@ -1,0 +1,153 @@
+/// What a link, a date, an address or another such thing is, and what can be done with it.
+namespace cards
+
+/// A line in large letters with a smaller one below it, next to an icon.
+fn Card.title(mut c: Card, icon: str, title: str, below: str) needs { ui.WindowHost } {
+    c.page.space(18.0)
+    let top = c.page.y
+    c.page.patches.push(flow.Patch { at: line.Box { x: LEFT, y: top, w: 40.0, h: 40.0 }, radius: 10.0, rgb: 0x0a7aff })
+    c.page.icons.push(flow.Icon { at: line.Box { x: LEFT + 9.0, y: top + 9.0, w: 22.0, h: 22.0 }, path: icon.clone(), ink: .OnAccent })
+    if below.is_empty() { c.page.space(9.0) }
+    c.page.line(bold(title, 16.0, .Title), LEFT + 52.0, RIGHT, 22.0)
+    if !below.is_empty() { c.page.line(sans(below, 13.0, .Dim), LEFT + 52.0, RIGHT, 18.0) }
+    c.page.y = top + 40.0 + 14.0
+}
+
+/// "in 3 days", "Tomorrow"
+fn away(days: i64) -> str {
+    if days == 0 { return "Today" }
+    if days == 1 { return "Tomorrow" }
+    if days == -1 { return "Yesterday" }
+    if days > 0 { "In $days days" } else { "${-days} days ago" }
+}
+
+/// The month with the day in it, as a small calendar.
+fn Card.month(mut c: Card, day: std.time.Date, today: std.time.Date) needs { ui.WindowHost } {
+    c.page.paragraph([bold(std.time.month_long(day.month), 13.0, .Title), sans(" ${day.year}", 13.0, .Dim)], LEFT + 4.0, LEFT, RIGHT, 24.0)
+    let cell = (RIGHT - LEFT) / 7.0
+    let first = std.time.add_days(day, 1 - day.day.to_i64())
+    let place = std.time.days_from_civil(first)
+    // 1970 began on a Thursday; weeks here begin on Sunday.
+    let column = ((place + 4) % 7 + 7) % 7
+    let names: [str; 7] = ["S", "M", "T", "W", "T", "F", "S"]
+    for i in 0..7u64 { c.centred(sans(names[i], 11.0, .Faint), LEFT + cell * i.to_f32(), cell, 18.0) }
+    c.page.space(18.0)
+    let days = std.time.days_in_month(day.year, day.month).to_i64()
+    for n in 1..days + 1 {
+        let x = LEFT + cell * column.to_f32()
+        let ink: flow.Ink = if n == day.day.to_i64() {
+            c.page.patches.push(flow.Patch { at: line.Box { x: x + cell / 2.0 - 12.0, y: c.page.y, w: 24.0, h: 24.0 }, radius: 12.0, rgb: 0xff3b30 })
+            .OnAccent
+        } else if place + n - 1 == std.time.days_from_civil(today) { .Accent } else { .Text }
+        c.centred(sans("$n", 13.0, ink), x, cell, 24.0)
+        column += 1
+        if column == 7 && n < days { column = 0; c.page.space(25.0) }
+    }
+    c.page.space(36.0)
+}
+
+/// Text in the middle of a box. The page isn't filled any further.
+fn Card.centred(mut c: Card, s: flow.Span, x: f32, w: f32, h: f32) needs { ui.WindowHost } {
+    let y = c.page.y
+    c.page.y += (h - s.size * 1.36) / 2.0
+    c.page.line(s, x + (w - c.page.ruler.width(s.text, s.face, s.size)) / 2.0, x + w + 20.0, h)
+    c.page.y = y
+}
+
+/// The day and times in words.
+pub fn when(m: dates.Moment, halves: bool) -> (str, str) {
+    let day = "${std.time.weekday_long(std.time.weekday(m.date))}, ${std.time.month_long(m.date.month)} ${m.date.day.to_u32()}, ${m.date.year}"
+    let start = m.start ?? return (day, "")
+    let times = dates.clock(start, halves)
+    if m.end is .Some(end) { times = "$times – ${dates.clock(end, halves)}" }
+    (day, times)
+}
+
+/// What is known about something online, once it is.
+pub struct Preview { pub title: str = "", pub text: str = "", pub picture: Option<Picture> = .None }
+
+/// A link, date or other thing. `around` is the text it was found in.
+pub fn thing(ruler: flow.Ruler, t: detect.Thing, text: str, around: str, now: dates.Now, halves: bool, p: Preview) -> Card needs { ui.WindowHost } {
+    let c = Card.new(ruler)
+    match t.kind {
+        .Link { url: address } => {
+            if p.picture is .Some(image) && image.w > 0.0 {
+                let h = std.num.min(WIDTH * image.h / image.w, 202.0)
+                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, image: image.id, radius: 0.0 })
+                c.page.y = h - 4.0
+            }
+            c.page.space(16.0)
+            c.page.paragraph([bold(if p.title.is_empty() { url.name(address) } else { p.title.clone() }, 15.0, .Title)], LEFT, LEFT, RIGHT, 20.0)
+            c.page.line(sans(if p.title.is_empty() { address.clone() } else { url.name(address) }, 12.5, .Dim), LEFT, RIGHT, 18.0)
+            if !p.text.is_empty() {
+                c.page.space(5.0)
+                c.page.paragraph([sans(p.text, 13.0, .Text)], LEFT, LEFT, RIGHT, 17.5)
+            }
+            c.page.space(11.0)
+            c.does("Open Link", icons.OPEN, .Open { url: address.clone() })
+            c.does("Copy Link", icons.COPY, .Copy { text: address.clone() })
+        }
+        .Mail => {
+            c.title(icons.MAIL, text, "Email address")
+            c.does("New Email", icons.MAIL, .Open { url: "mailto:$text" })
+            c.does("Copy Address", icons.COPY, .Copy { text: text.clone() })
+        }
+        .Phone { number } => {
+            c.title(icons.PHONE, text, "Phone number")
+            c.does("Call", icons.PHONE, .Open { url: "tel:$number" })
+            c.does("Send Message", icons.MESSAGE, .Open { url: "sms:$number" })
+            c.does("Copy Number", icons.COPY, .Copy { text: text.clone() })
+        }
+        .When(m) => {
+            let (day, times) = when(m, halves)
+            let days = std.time.days_from_civil(m.date) - std.time.days_from_civil(now.today)
+            c.title(icons.CALENDAR, day, if times.is_empty() { away(days) } else { "$times  ·  ${away(days)}" })
+            c.month(m.date, now.today)
+            c.does("Create Event", icons.CALENDAR, .Event { moment: m, title: event_title(around, t) })
+            c.does("Copy", icons.COPY, .Copy { text: text.clone() })
+        }
+        .Address => {
+            if p.picture is .Some(image) && image.w > 0.0 {
+                let h = WIDTH * image.h / image.w
+                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, image: image.id, radius: 0.0 })
+                c.page.icons.push(flow.Icon { at: line.Box { x: WIDTH / 2.0 - 15.0, y: h / 2.0 - 28.0, w: 30.0, h: 30.0 }, path: icons.PIN, ink: .Accent })
+                c.page.y = h
+                c.page.line(sans("© OpenStreetMap contributors", 9.5, .Faint), LEFT, RIGHT, 14.0)
+                c.page.space(4.0)
+            } else { c.page.space(16.0) }
+            c.page.paragraph([bold(text, 15.0, .Title)], LEFT, LEFT, RIGHT, 21.0)
+            c.page.space(11.0)
+            c.does("Open in Maps", icons.PIN, .Open { url: "https://www.openstreetmap.org/search?query=${url.escaped(text)}" })
+            c.does("Copy Address", icons.COPY, .Copy { text: text.clone() })
+        }
+        .Flight { airline, code } => {
+            c.title(icons.PLANE, "$airline ${code[..2]} ${code[2..]}", "Flight")
+            c.does("Track Flight", icons.PLANE, .Open { url: "https://www.flightaware.com/live/flight/$code" })
+            c.does("Copy Flight Number", icons.COPY, .Copy { text: code.clone() })
+        }
+        .Parcel { carrier, number } => {
+            c.title(icons.PARCEL, "${carrier.name()} parcel", number)
+            c.does("Track Package", icons.PARCEL, .Open { url: tracking(carrier, number) })
+            c.does("Copy Tracking Number", icons.COPY, .Copy { text: number.clone() })
+        }
+    }
+    c
+}
+
+fn tracking(c: detect.Carrier, number: str) -> str {
+    match c {
+        .Ups => "https://www.ups.com/track?tracknum=$number"
+        .Usps => "https://tools.usps.com/go/TrackConfirmAction?tLabels=$number"
+        .FedEx => "https://www.fedex.com/fedextrack/?trknbr=$number"
+        .Dhl => "https://www.dhl.com/en/express/tracking.html?AWB=$number"
+    }
+}
+
+/// What the event is called: the rest of the line, when there is any.
+fn event_title(around: str, t: detect.Thing) -> str {
+    let before = around[..t.from].trim_bytes({ c => c == ' ' || c == ',' || c == ':' || c == '-' || c == '(' || c == '.' })
+    for word in [" on", " at", " by", " from", " is", " until"] { if before.ends_with(word) { before = before[..before.len() - word.len()].clone() } }
+    if before.len() > 2 { return before }
+    let after = around[t.to..].trim_bytes({ c => c == ' ' || c == ',' || c == ':' || c == '-' || c == ')' || c == '.' })
+    if after.len() > 2 { after } else { "New Event" }
+}
