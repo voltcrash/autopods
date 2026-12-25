@@ -143,6 +143,7 @@ It also applies these patches to that library:
 | `ui/modifiers.patch` | Tells which modifiers are held on a real keyboard |
 | `ui/unmap.patch` | Keeps a window that hides right after it showed from ending the program |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
+| `ui/gpu.patch` | Draws with graphics drivers that don't claim to conform to Vulkan, and only loads the one that draws on the processor when no other works |
 
 Each file has its tests next to it in `<name>_tests.blood`.
 

@@ -1,0 +1,72 @@
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -715,12 +715,42 @@
+ static WGPUInstance    g_instance;
+ static uint32_t        g_instance_refs;
+ 
++// Only Vulkan: wgpu would also start OpenGL, which is never drawn with. And any driver there is: wgpu hides
++// one that doesn't claim to conform, as Mesa's own builds do, and would draw every frame on the CPU instead.
++// NULL when it has no driver, as wgpu then aborts on making a surface.
++// A later wgpu-native can also be told to take less than 64 MB of graphics memory at a time (`memoryHints`).
++static WGPUInstance create_instance(void) {
++    WGPUInstanceExtras extras = {
++        .chain = { .sType = (WGPUSType)WGPUSType_InstanceExtras },
++        .backends = WGPUInstanceBackend_Vulkan,
++        .flags = WGPUInstanceFlag_AllowUnderlyingNoncompliantAdapter,
++    };
++    WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
++    idesc.nextInChain = &extras.chain;
++    WGPUInstance instance = wgpuCreateInstance(&idesc);
++    if (instance && wgpuInstanceEnumerateAdapters(instance, NULL, NULL) == 0) {
++        wgpuInstanceRelease(instance);
++        instance = NULL;
++    }
++    return instance;
++}
++
++// Whether drawing on the CPU is allowed, once nothing else has worked.
++static bool g_software;
++
++static WGPUInstance first_instance(void) {
++    // Mesa's CPU driver loads all of LLVM, just to be listed. Someone who sets this knows which to use.
++    static const char *const skip = "VK_LOADER_DRIVERS_DISABLE";
++    if (g_software || getenv(skip)) return create_instance();
++    setenv(skip, "lvp_*", 1);
++    WGPUInstance instance = create_instance();
++    unsetenv(skip);
++    return instance;
++}
++
+ static WGPUInstance acquire_instance(void) {
+     pthread_mutex_lock(&g_instance_mu);
+-    if (!g_instance) {
+-        WGPUInstanceDescriptor idesc = WGPU_INSTANCE_DESCRIPTOR_INIT;
+-        g_instance = wgpuCreateInstance(&idesc);
+-    }
++    if (!g_instance) g_instance = first_instance();
+     WGPUInstance instance = g_instance;
+     if (instance) g_instance_refs++;
+     pthread_mutex_unlock(&g_instance_mu);
+@@ -736,7 +766,7 @@
+     pthread_mutex_unlock(&g_instance_mu);
+ }
+ 
+-UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
++static UiGpu *create_gpu(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
+     UiGpu *g = calloc(1, sizeof(UiGpu));
+     if (!g) return NULL;
+     g->width_pt = width_pt > 0 ? width_pt : 1u;
+@@ -855,6 +885,13 @@
+     return g;
+ }
+ 
++UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
++    UiGpu *g = create_gpu(surf, width_pt, height_pt, scale);
++    if (g || g_software) return g;
++    g_software = true;
++    return create_gpu(surf, width_pt, height_pt, scale);
++}
++
+ void ui_gpu_enable_transparency(UiGpu *g) {
+     if (!g) return;
+     if (g->panel_alpha_mode != WGPUCompositeAlphaMode_Auto && g->alpha_mode != g->panel_alpha_mode) {
