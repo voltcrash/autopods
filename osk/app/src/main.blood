@@ -60,14 +60,14 @@ fn open(mut s: view.State) -> Option<ui.Window> needs { ui.WindowHost, ui.Waylan
 /// Starts reading the selection aloud, or passes `order` to the osk that is doing so. Without one,
 /// it stops that osk. Returns the player and the socket for its orders, or an exit status when
 /// there is nothing more to do.
-fn begin_speaking(order: Option<player.Order>, c: config.Config) -> Result<(player.Player, i32), u8> needs { view.System } {
+fn begin_speaking(order: Option<player.Order>, c: config.Config) -> Result<(player.Player, i32), u8> needs { sys.System } {
     let running = try { instance.claim(.Speech)? } catch { std.os.Errno { code } => {
-        std.sys.Stdio.eprintln("osk: can't tell whether osk is speaking (error $code)")
+        log.failed("can't tell whether osk is speaking", code)
         return .Err(1)
     } }
     if running is .Some(_) {
         try { player.send(order ?? .Stop)? } catch { std.os.Errno { code } => {
-            std.sys.Stdio.eprintln("osk: can't reach the osk that is speaking (error $code)")
+            log.failed("can't reach the osk that is speaking", code)
             return .Err(1)
         } }
         return .Err(0)
@@ -76,7 +76,7 @@ fn begin_speaking(order: Option<player.Order>, c: config.Config) -> Result<(play
     if order is .Some(o) && o != .Pause { return .Err(0) }
     let orders = try { player.listen()? } catch { std.os.Errno { code } => {
         // Without orders nothing could stop the speech.
-        std.sys.Stdio.eprintln("osk: can't take orders while speaking (error $code)")
+        log.failed("can't take orders while speaking", code)
         return .Err(1)
     } }
     .Ok((player.Player.start(c) ?? return .Err(1), orders))
@@ -160,21 +160,21 @@ pub fn main() -> u8 {
                 if instance.claim(.Keyboard)? is .None { break }
             }
         } catch { std.os.Errno { code } => {
-            std.sys.Stdio.eprintln("osk: can't tell whether osk is running (error $code)")
+            log.failed("can't tell whether osk is running", code)
             return 1
         } }
         let (orders, mark) = try { (instance.orders()?, instance.Mark.open()?) } catch { std.os.Errno { code } => {
             // Without orders nothing could hide the keyboard.
-            std.sys.Stdio.eprintln("osk: can't take orders (error $code)")
+            log.failed("can't take orders", code)
             return 1
         } }
         let settings = config.load()
         let mailbox = try { sys.listen_datagrams(instance.mailbox(.Keyboard))? } catch { std.os.Errno { code } => {
-            std.sys.Stdio.eprintln("osk: can't hear about text fields (error $code)")
+            log.failed("can't hear about text fields", code)
             -1
         } }
         let t = try { typist.Typist.open()? } catch { e => {
-            std.sys.Stdio.eprintln("osk: can't type here: $e")
+            log.say("can't type here: $e")
             return 1
         } }
         let state = view.State {
@@ -187,7 +187,7 @@ pub fn main() -> u8 {
                 .None => {
                     let why = no_panel()
                     if state.wanted || why != NO_SCREEN || !state.typist.connected() {
-                        std.sys.Stdio.eprintln("osk: $why")
+                        log.say("$why")
                         return 2
                     }
                     sys.wait(orders, std.os.POLLIN, SCREEN_MS) ?? ()

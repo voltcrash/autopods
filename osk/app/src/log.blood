@@ -1,0 +1,7 @@
+/// What goes wrong ends up on the standard error, and so in the session's log.
+namespace log
+
+pub fn say(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("osk: $what") }
+
+/// For a libc call that failed.
+pub fn failed(what: str, code: i32) needs { std.sys.Stdio } { say("$what (error $code)") }

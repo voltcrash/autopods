@@ -43,6 +43,9 @@ pub extern service C {
     fn real_mods() -> u32 = "ui_linux_real_mods";
 }
 
+/// Everything osk uses of the system.
+pub bundle System = { C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
 /// Not an errno: a wait of our own ran out.
 pub const TIMED_OUT: i32 = -1
 

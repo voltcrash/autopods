@@ -59,13 +59,19 @@ pub fn screens() -> u64 needs { sys.C, std.sys.Env } {
 }
 
 /// Starts osk itself with another command, in the background.
-pub fn osk(command: str) needs { std.sys.Process } fails { std.sys.IoError } {
-    let path = std.sys.Process.self_path()?
-    run("exec '${path.replace("'", "'\\''")}' $command")?
+pub fn osk(command: str) needs { std.sys.Process, std.sys.Stdio } {
+    try {
+        let path = std.sys.Process.self_path()?
+        start("exec '${path.replace("'", "'\\''")}' $command")?
+    } catch { e => log.say("can't run osk $command: $e") }
 }
 
 /// Starts `command` in the background, without waiting for it.
-pub fn run(command: str) needs { std.sys.Process } fails { std.sys.IoError } {
+pub fn run(command: str) needs { std.sys.Process, std.sys.Stdio } {
+    try { start(command)? } catch { e => log.say("can't run a command: $e") }
+}
+
+fn start(command: str) needs { std.sys.Process } fails { std.sys.IoError } {
     let shell = std.sys.command("/bin/sh")
     std.sys.arg(mut shell, "-c")
     std.sys.arg(mut shell, "($command) >/dev/null 2>&1 </dev/null &")

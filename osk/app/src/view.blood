@@ -104,40 +104,30 @@ pub struct State {
     pub reopen: bool = false
 }
 
-pub bundle System = { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-
 // ── What happens ────────────────────────────────────────────────────────────
 
-fn log(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("osk: $what") }
-
 fn State.stroke(mut s: State, code: u32, mask: u32) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
-    try { s.typist.stroke(code, mask)? } catch { e => log("can't type: $e") }
-}
-
-fn run(command: str) needs { std.sys.Process, std.sys.Stdio } {
-    try { system.run(command)? } catch { e => log("can't run a command: $e") }
+    try { s.typist.stroke(code, mask)? } catch { e => log.say("can't type: $e") }
 }
 
 /// Starts the helper over, with the settings as they are saved now.
-fn renew_helper() needs { std.sys.Process, std.sys.Stdio } {
-    try { system.osk("watch")? } catch { e => log("can't wait for the hot corner and text fields: $e") }
-}
+fn renew_helper() needs { std.sys.Process, std.sys.Stdio } { system.osk("watch") }
 
 fn State.save(s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     try { config.save(s.config)? } catch {
-        std.sys.IoError { path, kind } => log("can't save the settings: $path: $kind")
-        std.Malformed { .. } => log("can't save the settings: the file isn't text")
+        std.sys.IoError { path, kind } => log.say("can't save the settings: $path: $kind")
+        std.Malformed { .. } => log.say("can't save the settings: the file isn't text")
     }
 }
 
-fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { System } {
+fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System } {
     match action {
         .Panel => return
         .Key { row, key } => {
             match s.model.press(s.rows[row].keys[key]) {
                 .Nothing => {}
                 .Stroke { code, mask } => s.stroke(code, mask)
-                .Control(c) => run(c.command())
+                .Control(c) => system.run(c.command())
                 .PowerMenu => s.menu = .Power
             }
         }
@@ -157,7 +147,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         }
         .Speak => {
             // The same command stops it.
-            try { system.osk("speak")? } catch { e => log("can't speak: $e") }
+            system.osk("speak")
             s.speaking = !s.speaking
             s.asked = true
         }
@@ -167,7 +157,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { Syste
         }
         .Session(which) => {
             s.menu = .Closed
-            run(which.command())
+            system.run(which.command())
         }
         .Size(size) => {
             s.reopen = s.config.size != size
@@ -281,7 +271,7 @@ pub fn State.fitting(s: State) -> f32 needs { ui.WindowHost } {
 }
 
 /// Whether the window that was made ready is no longer the right one.
-fn State.outdated(mut s: State) -> bool needs { System, ui.WindowHost } {
+fn State.outdated(mut s: State) -> bool needs { sys.System, ui.WindowHost } {
     let now = config.load()
     let moved = now.position != s.config.position || now.size != s.config.size || now.suggestions != s.config.suggestions
     s.config = move now
@@ -289,7 +279,7 @@ fn State.outdated(mut s: State) -> bool needs { System, ui.WindowHost } {
     moved || s.fitting() != s.unit || system.screens() > 1
 }
 
-fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
     if s.phase == .Shown { return }
     if s.phase == .Hidden {
         if !s.wanted && s.outdated() {
@@ -366,7 +356,7 @@ pub fn State.hear(mut s: State) needs { sys.C } {
     }
 }
 
-fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
     let buf: [u8; 16] = [0; 16]
     // The rest is for the next window, when this one has to go.
     while !s.reopen {
@@ -387,7 +377,7 @@ fn State.sleep_later(mut s: State, mut cmds: ui.Cmds<Msg>) {
     if s.config.fade_seconds > 0 { cmds.after(std.time.seconds(s.config.fade_seconds), .Fade(s.fade_turn)) }
 }
 
-pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
     match msg {
         .Orders => s.obey(mut cmds)
         .Gone(turn) => if turn == s.turn { s.gone() }
