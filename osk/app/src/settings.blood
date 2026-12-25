@@ -237,6 +237,17 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
     }
 }
 
+/// The chosen voice as the settings show it.
+fn State.voice_label(s: State) -> str {
+    let voice = s.config.speech_voice
+    if voice.is_empty() { return "Default" }
+    for v in s.voices { if v.id == voice { return v.label.clone() } }
+    // One from the settings file: a Piper voice is a path.
+    let name: str = voice.clone()
+    for part in voice.split("/") { name = part.clone() }
+    name
+}
+
 fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
     v.col("speech", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
         let sound = card(mut v, s, "sound", pair)
