@@ -6,23 +6,25 @@ namespace view
 pub enum Msg {
     Act(flow.Action)
     Dismiss
-    /// Another look-up has sent orders.
-    Orders
-    /// Looks whether something has arrived from the internet. Each carries the turn it was set in.
-    Check(u64)
-    /// The popover has faded away.
-    Gone(u64)
+    /// An order or an answer from the internet has arrived, or it is time for something.
+    Woken
 }
 
 pub bundle System = { sys.C, std.Unsafe, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio }
 
 @derive(Copy, Eq, Show)
-enum Phase { Hidden, Shown, Leaving }
+enum Phase {
+    Hidden
+    /// Hidden for a new look, which waits until the compositor shows the screen without us.
+    Clearing
+    Shown
+    /// Fading away.
+    Leaving
+}
 
-const CHECK_MS: i64 = 40
-const LEAVE_MS: i64 = 110
-/// How long the compositor takes to show the screen without us.
-const CLEAR_MS: i64 = 40
+/// How long a phase lasts, or 0 when it isn't over by itself.
+fn Phase.ms(p: Phase) -> i64 { match p { .Clearing => 40, .Leaving => 110, _ => 0 } }
+
 /// The part of the screen that is read, in points. An address goes on in the next line.
 const READ_WIDE: f32 = 1000.0
 const READ_TALL: f32 = 110.0
@@ -53,8 +55,12 @@ struct Shown {
 pub struct State {
     pub config: config.Config
     pub dictionary: dictionary.Dictionary
-    /// Where orders arrive, and what wakes us up for them.
-    pub orders: i32
+    /// Where orders arrive.
+    orders: i32
+    /// Rings when a phase is over.
+    pub alarm: i32
+    /// Watches those two and the programs at work, and wakes us up for them.
+    pub watcher: i32
     pub wake: Option<ui.FdWake> = .None
     /// The library's handle of the window.
     pub host: u64 = 0
@@ -69,9 +75,22 @@ pub struct State {
     phase: Phase = .Hidden
     turn: u64 = 0
     shown: Shown = Shown {}
-    online: online.Online = online.Online {}
+    online: online.Online
     card: cards.Card = cards.Card { page: flow.Page.new(flow.Ruler { host: 0 }, cards.WIDTH) }
     place: place.Place = place.middle(cards.WIDTH, 0.0, 0.0, 0.0)
+}
+
+pub fn State.new(orders: i32) -> State needs { System } fails { std.os.Errno } {
+    let (watcher, alarm) = (sys.watcher()?, sys.alarm_clock()?)
+    sys.watch(watcher, orders)?
+    sys.watch(watcher, alarm)?
+    State { config: config.load(), dictionary: dictionary.Dictionary.find(), orders, alarm, watcher, online: online.Online { watcher } }
+}
+
+fn State.enter(mut s: State, phase: Phase) needs { sys.C } {
+    s.phase = phase
+    // This fails only with a clock that isn't one.
+    sys.set_alarm(s.alarm, phase.ms()) ?? ()
 }
 
 fn log(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("look-up: $what") }
@@ -116,13 +135,9 @@ fn State.see(mut s: State, mut cmds: ui.Cmds<Msg>) -> Option<Seen> needs { Syste
     s.wide = spot.wide
     s.tall = spot.tall
     let inside = s.phase == .Shown && s.place.holds(spot.x, spot.y)
-    if s.phase != .Hidden && !inside {
+    if (s.phase == .Shown || s.phase == .Leaving) && !inside {
         s.vanish()
-        std.sys.Clock.sleep(std.time.millis(CLEAR_MS))
-        // The library has to go around once in between, or it shows nothing new afterwards. An order
-        // brings it back at once, unlike a timer, which it leaves waiting while the window is hidden.
-        s.next = .Some(.Look)
-        let _ = instance.nudge() ?? ()
+        s.enter(.Clearing)
         return .None
     }
     .Some(Seen { spot, picture: screens.picture(spot, READ_WIDE, READ_TALL)?, inside })
@@ -213,7 +228,6 @@ fn State.show(mut s: State, move t: target.Target, now: dates.Now, at: Option<pl
     s.compose()
     if at is .Some(p) { s.place = place.Place { at: line.Box { h: std.num.min(s.height(), p.at.h), ..p.at }, ..p } }
     s.appear(mut cmds)
-    if s.online.is_busy() { cmds.after(std.time.millis(CHECK_MS), .Check(s.turn)) }
 }
 
 /// Asks the internet for more about what is shown, as far as the settings allow it.
@@ -289,53 +303,47 @@ fn State.place_is_kept(s: State) -> bool {
     s.shown.target.place is .None && s.phase == .Shown
 }
 
-/// Takes in what has arrived.
-fn State.check(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    if s.online.check() {
-        if s.online.portrait is .Some(p) {
-            let id = s.upload(p)
-            s.online.portrait = .None
-            s.shown.portrait = id
-        }
-        if s.online.cover is .Some(p) {
-            let id = s.upload(p)
-            s.online.cover = .None
-            s.shown.cover = id
-        }
-        s.compose()
+/// Takes in what has arrived from the internet.
+fn State.check(mut s: State) needs { System, ui.WindowHost } {
+    if !s.online.check() { return }
+    if s.online.portrait is .Some(p) {
+        let id = s.upload(p)
+        s.online.portrait = .None
+        s.shown.portrait = id
     }
-    if s.online.is_busy() { cmds.after(std.time.millis(CHECK_MS), .Check(s.turn)) }
+    if s.online.cover is .Some(p) {
+        let id = s.upload(p)
+        s.online.cover = .None
+        s.shown.cover = id
+    }
+    s.compose()
 }
 
 // ── Coming and going ────────────────────────────────────────────────────────
 
-fn State.appear(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
-    let is_hidden = s.phase == .Hidden
-    s.phase = .Shown
+fn State.appear(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C, ui.WindowHost } {
+    let is_hidden = s.phase == .Hidden || s.phase == .Clearing
+    s.enter(.Shown)
     // Without its screen a window can't show, and another one may.
     if is_hidden && ui.WindowHost.set_visible(s.host, 1) == 0 { cmds.quit() }
 }
 
-fn State.dismiss(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
+fn State.dismiss(mut s: State) needs { sys.C } {
     if s.phase != .Shown { return }
     s.online.stop()
-    s.phase = .Leaving
-    s.turn += 1
-    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
+    s.enter(.Leaving)
 }
 
 /// Takes the window off the screen.
 fn State.vanish(mut s: State) needs { sys.C, ui.WindowHost } {
     let _ = ui.WindowHost.set_visible(s.host, 0)
-    s.phase = .Hidden
-    s.turn += 1
+    s.enter(.Hidden)
     s.forget()
 }
 
 /// Lets go of what was shown, and of its pictures.
 fn State.forget(mut s: State) needs { sys.C, ui.WindowHost } {
-    s.online.stop()
-    s.online = online.Online { scale: s.online.scale }
+    s.online.forget()
     let shown = std.mem.replace(mut s.shown, Shown {})
     if shown.highlight is .Some(h) { let _ = ui.WindowHost.release_image(s.host, h.0.raw.to_u64()) }
     if shown.portrait is .Some(p) { let _ = ui.WindowHost.release_image(s.host, p.id.to_u64()) }
@@ -344,23 +352,35 @@ fn State.forget(mut s: State) needs { sys.C, ui.WindowHost } {
 
 /// The window has gone, and its pictures with it.
 pub fn State.lose(mut s: State) needs { sys.C } {
-    s.online.stop()
-    s.online = online.Online {}
+    s.online.forget()
     s.shown = Shown {}
-    s.phase = .Hidden
+    s.enter(.Hidden)
     s.host = 0
     s.reopen = false
 }
 
-fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    let last = std.mem.replace(mut s.next, .None)
-    if instance.newest(s.orders) is .Some(o) { last = .Some(move o) }
-    if last is .Some(order) {
-        match order {
-            .Look => s.look(mut cmds)
-            .Word { text } => s.look_text(text, mut cmds)
+fn State.obey(mut s: State, order: instance.Order, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    match order {
+        .Look => s.look(mut cmds)
+        .Word { text } => s.look_text(text, mut cmds)
+    }
+}
+
+/// Does what the watcher has woken us up for.
+fn State.wake_up(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
+    if instance.newest(s.orders) is .Some(o) { s.next = .Some(move o) }
+    if sys.has_rung(s.alarm) {
+        match s.phase {
+            .Clearing => {
+                s.enter(.Hidden)
+                if s.next is .None { s.next = .Some(.Look) }
+            }
+            .Leaving => s.vanish()
+            _ => {}
         }
     }
+    if s.phase != .Clearing && std.mem.replace(mut s.next, .None) is .Some(order) { s.obey(order, mut cmds) }
+    if s.phase == .Shown { s.check() }
     if s.wake is .Some(wake) { let _ = wake.rearm() }
 }
 
@@ -369,7 +389,7 @@ fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHos
 fn State.act(mut s: State, action: flow.Action, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     if action is .Task(i) {
         if i < s.card.tasks.len() { s.perform(s.card.tasks[i]) }
-        s.dismiss(mut cmds)
+        s.dismiss()
         return
     }
     match action {
@@ -410,10 +430,8 @@ fn open(what: str) needs { sys.C, std.sys.Stdio } {
 
 pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
     match msg {
-        .Orders => s.obey(mut cmds)
-        .Dismiss => s.dismiss(mut cmds)
-        .Gone(turn) => if turn == s.turn { s.vanish() }
-        .Check(turn) => if turn == s.turn && s.phase == .Shown { s.check(mut cmds) }
+        .Woken => s.wake_up(mut cmds)
+        .Dismiss => s.dismiss()
         .Act(action) => if s.phase == .Shown {
             if action is .Tab(_) && !s.has_tabs() { return }
             s.act(action, mut cmds)

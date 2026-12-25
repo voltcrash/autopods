@@ -12,7 +12,7 @@ const HELP: str = """
 
     """
 
-/// Posted when an order has arrived. The library hands it to `view` as a key.
+/// Posted when the watcher has something. The library hands it to `view` as a key.
 const EV_HOTKEY: u32 = 11
 /// How often it looks for a screen, while there is none.
 const SCREEN_MS: i32 = 5000
@@ -82,7 +82,8 @@ pub fn main() -> u8 {
             std.os.Errno { code } => return fail_with(if code == std.os.EMSGSIZE { "that text is too long" } else { "can't take or give orders (error $code)" })
         }
         let serifs: [str; 3] = [font_called("serif"), font_called("serif:bold"), font_called("serif:italic")]
-        let state = view.State { config: config.load(), dictionary: dictionary.Dictionary.find(), orders, next: .Some(move order) }
+        let state = try { view.State.new(orders)? } catch { std.os.Errno { code } => return fail_with("can't wait for orders (error $code)") }
+        state.next = .Some(move order)
         loop {
             let window = match open(mut state, serifs) {
                 .Some(w) => move w
@@ -95,9 +96,9 @@ pub fn main() -> u8 {
                 }
             }
             let scene = ui.Scene.new<view.Msg>(state.wide, state.tall)
-            state.wake = window.watch_fd(orders, EV_HOTKEY)
-            // Takes up what is next. When this fails there are too many orders already.
-            let _ = instance.nudge() ?? ()
+            state.wake = window.watch_fd(state.watcher, EV_HOTKEY)
+            // It takes up what is next once it has woken up.
+            sys.set_alarm(state.alarm, 1) ?? ()
             window.run_with(mut scene, mut state, 16, popover.draw) { mut s, move msg, move cmds =>
                 s.update(msg, mut cmds)
                 move cmds

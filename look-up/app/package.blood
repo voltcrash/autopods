@@ -7,9 +7,9 @@ Package {
     deps: [Dep { name: "ui", allow_ffi: true }, Dep { name: "image", allow_ffi: true }]
     ffi: Ffi {
         symbols: [
-            "_exit", "bind", "close", "connect", "dup2", "execvp", "fcntl", "fork", "free", "ftruncate", "getpid",
+            "_exit", "bind", "close", "connect", "dup2", "epoll_create1", "epoll_ctl", "execvp", "fcntl", "fork", "free", "ftruncate", "getpid",
             "getppid", "kill", "malloc", "memfd_create", "open", "pidfd_open", "pipe2", "poll", "prctl", "pread", "read", "recv", "send", "sendmsg",
-            "setpgid", "socket", "socketpair", "unlink", "waitpid",
+            "setpgid", "socket", "socketpair", "timerfd_create", "timerfd_settime", "unlink", "waitpid",
         ]
     }
     batches: [

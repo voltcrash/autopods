@@ -16,6 +16,8 @@ enum Want {
 struct Errand { want: Want, job: job.Job }
 
 pub struct Online {
+    /// What notices that something has arrived.
+    watcher: i32
     errands: Vec<Errand> = []
     /// Pixels per point, for pictures as sharp as the screen.
     pub scale: f32 = 2.0
@@ -34,7 +36,9 @@ const PORTRAIT: f32 = 116.0
 const MAP_HEIGHT: f32 = 170.0
 
 fn Online.send(mut o: Online, move want: Want, command: Vec<str>) needs { sys.C } {
-    if job.start(command) is .Some(j) { o.errands.push(Errand { want: move want, job: j }) }
+    let j = job.start(command) ?? return
+    sys.watch(o.watcher, j.end) ?? ()
+    o.errands.push(Errand { want: move want, job: j })
 }
 
 /// Asks Wikipedia for the article about something.
@@ -50,8 +54,6 @@ fn Online.visit(mut o: Online, move to: visit.Visit, cover: bool) needs { sys.C 
 }
 
 pub fn Online.ask_address(mut o: Online, address: str) needs { sys.C } { o.send(.Address { address: address.clone() }, maps.ask_place(address)) }
-
-pub fn Online.is_busy(o: Online) -> bool { !o.errands.is_empty() }
 
 /// Whether the answer from Wikipedia is still to come.
 pub fn Online.asks_wikipedia(o: Online) -> bool {
@@ -155,4 +157,10 @@ fn cover(p: image.Image, scale: f32) -> Option<image.Image> {
 pub fn Online.stop(mut o: Online) needs { sys.C } {
     for e in o.errands { e.job.stop() }
     o.errands = []
+}
+
+/// Forgets what has arrived too.
+pub fn Online.forget(mut o: Online) needs { sys.C } {
+    o.stop()
+    o = Online { watcher: o.watcher, scale: o.scale }
 }

@@ -106,19 +106,19 @@ fn popover(mut v: ui.View<view.Msg>, s: view.State) {
 }
 
 pub fn draw(s: view.State, mut v: ui.View<view.Msg>) {
-    v.key(.Hotkey { id: s.orders.to_u32() }, ui.Mods {}, .Orders)
+    v.key(.Hotkey { id: s.watcher.to_u32() }, ui.Mods {}, .Woken)
     v.key(.Escape, ui.Mods {}, .Dismiss)
     v.key(.Left, ui.Mods {}, .Act(.Tab(.Main)))
     v.key(.Right, ui.Mods {}, .Act(.Tab(.Wikipedia)))
     let (opacity, seconds): (f32, f32) = match s.phase {
-        .Hidden => (0.0, 0.0)
+        .Hidden | .Clearing => (0.0, 0.0)
         // Not quite nothing, which wouldn't be drawn at all.
         .Leaving => (0.002, 0.1)
         .Shown => (1.0, 0.12)
     }
-    let whole = v.style(ui.Style { opacity, transition: if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) } })
+    let whole = v.style(ui.Style { opacity, transition: if seconds == 0.0 { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) } })
     v.stack("screen", ui.Box { style: whole, w: .Fill, h: .Fill }) { mut v =>
-        if s.phase == .Hidden { return }
+        if opacity == 0.0 { return }
         if s.shown.highlight is .Some(h) {
             at(mut v, "highlight", h.1.x, h.1.y) { mut v =>
                 v.image_styled("word", ui.Size { w: h.1.w, h: h.1.h }, h.0, v.style(ui.Style { radius: 3.0, shadow_blur: 5.0, shadow_dy: 1.0, shadow_alpha: 0.35 }))
