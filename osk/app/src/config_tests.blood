@@ -38,3 +38,13 @@ test "numbers go in even steps and stop at their limits" {
     assert c.repeat_ms == 0 && c.shown(.RepeatTime) == "Off"
     assert c.shown(.FadeAfter) == "Never" && c.shown(.DwellTime) == "5.0 s" && c.shown(.FadedOpacity) == "100%"
 }
+
+test "everything that is saved reads back" {
+    let c = Config {
+        size: .Large, position: .BottomLeft, hot_corner: .TopRight, suggestions: false, read_fields: false, open_in_fields: true
+        repeat_ms: 50, dwell: true, dwell_ms: 700, fade_seconds: 0, faded_percent: 60, speech_voice: "gmw/en-US"
+        speech_rate: -30, speech_controls: false
+    }
+    assert parse(c.written("")) == c
+    assert c.written("# mine\nsize = \"small\"\n").starts_with("# mine\nsize = \"large\"\n")
+}
