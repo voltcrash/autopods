@@ -142,8 +142,16 @@ fn State.look(mut s: State) needs { System, ui.WindowHost } {
     s.next = move next
 }
 
-/// Takes in what is around the pointer. When the popover has to go first, that is nothing yet.
-fn State.glance(mut s: State) -> Next needs { System, ui.WindowHost } fails { wire.Problem } {
+/// What is on the screen where the pointer is.
+struct Seen {
+    spot: screen.Spot
+    picture: screen.Picture
+    /// The pointer is on the popover itself.
+    inside: bool
+}
+
+/// Takes a picture around the pointer. When the popover has to go first, there is none yet.
+fn State.see(mut s: State) -> Option<Seen> needs { System, ui.WindowHost } fails { wire.Problem } {
     let screens = screen.Screens.open()?
     defer screens.close()
     let spot = screens.pointer()?
@@ -152,11 +160,17 @@ fn State.glance(mut s: State) -> Next needs { System, ui.WindowHost } fails { wi
     if is_up && !inside {
         s.vanish()
         s.enter(.Clearing)
-        return .Nothing
+        return .None
     }
     s.go_to(spot)
+    .Some(Seen { spot, picture: look.picture(mut screens, spot)?, inside })
+}
+
+/// Has what is around the pointer read.
+fn State.glance(mut s: State) -> Next needs { System, ui.WindowHost } fails { wire.Problem } {
+    let seen = s.see()? ?? return .Nothing
     let reading = std.mem.replace(mut s.reading, .None) ?? return .Trouble(look.unread(.Failed))
-    .Glance(look.at(mut screens, spot, move reading, inside)?)
+    .Glance(look.at(seen.spot, move seen.picture, move reading, seen.inside))
 }
 
 fn State.go_to(mut s: State, spot: screen.Spot) {

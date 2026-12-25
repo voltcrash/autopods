@@ -51,13 +51,12 @@ pub fn unread(p: ocr.Problem, place: Option<line.Box> = .None) -> Trouble {
     Trouble { title, text, place }
 }
 
-/// Takes in what is around `spot`. From then on it is being read. The popover, which has its own
-/// text selected by nobody, is looked at without the selection.
-pub fn at(mut screens: screen.Screens, spot: screen.Spot, move reading: ocr.Reading, popover: bool) -> Glance needs { sys.C, std.Unsafe, std.sys.Env } fails { wire.Problem } {
-    let picture = try { screens.picture(spot, WIDE, TALL)? } catch { p => {
-        reading.stop()
-        fail p
-    } }
+/// The part of the screen around `spot` that is read.
+pub fn picture(mut screens: screen.Screens, spot: screen.Spot) -> screen.Picture needs { sys.C, std.Unsafe } fails { wire.Problem } { screens.picture(spot, WIDE, TALL)? }
+
+/// Gives the picture to be read, and takes in what is selected in the meantime. That isn't on the
+/// popover, so a look at that goes without.
+pub fn at(spot: screen.Spot, move picture: screen.Picture, move reading: ocr.Reading, popover: bool) -> Glance needs { sys.C, std.Unsafe, std.sys.Env } {
     reading.give(picture, spot.x, spot.y)
     Glance { spot, scale: picture.scale, picture: move picture, reading: move reading, selected: if popover { .None } else { selection.read() } }
 }
