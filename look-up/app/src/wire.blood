@@ -1,12 +1,13 @@
-/// A connection to the Wayland compositor, for what look-up does without a window.
+/// A connection to the Wayland compositor.
 namespace wire
 
 const TIMEOUT_MS: i32 = 2000
 
-const DISPLAY_ID: u32 = 1
+pub const DISPLAY_ID: u32 = 1
 const REGISTRY_ID: u32 = 2
 
-// How the interfaces number their requests and events: here, and in `screen` and `selection`.
+// How the interfaces number their requests and events: here, and in `screen`, `selection` and
+// `window`.
 const DISPLAY_SYNC: u32 = 0
 const DISPLAY_GET_REGISTRY: u32 = 1
 const DISPLAY_ERROR: u32 = 0
@@ -31,7 +32,7 @@ pub struct Event {
 }
 
 /// Something the compositor offers.
-pub struct Global { pub name: u32, pub interface: str }
+pub struct Global { pub name: u32, pub interface: str, pub version: u32 }
 
 /// A request to `target`.
 pub fn request(target: u32, opcode: u32, body: [u8]) -> std.bytes.Bytes {
@@ -101,8 +102,10 @@ pub fn take(mut unread: std.bytes.Bytes) -> Option<Event> fails { Problem } {
 }
 
 pub struct Wire {
-    fd: i32,
+    pub fd: i32,
     unread: std.bytes.Bytes,
+    /// Open files that came with events, in the order of those.
+    files: Vec<i32>,
     /// The compositor requires ids to be created in order, without gaps.
     last_id: u32,
     pub globals: Vec<Global>,
@@ -115,16 +118,22 @@ fn socket_path() -> str needs { std.sys.Env } {
 }
 
 /// Connects, and learns what the compositor offers.
-pub fn Wire.open() -> Wire needs { sys.C, std.sys.Env } fails { Problem } {
+pub fn Wire.open() -> Wire needs { sys.C, std.Unsafe, std.sys.Env } fails { Problem } {
     let fd = try { sys.connect_unix(socket_path())? } catch { std.os.Errno { code } => fail Problem.Io { code } }
     errdefer sys.close_fd(fd)
-    let w = Wire { fd, unread: std.bytes.Bytes.new(), last_id: REGISTRY_ID, globals: [] }
+    let w = Wire { fd, unread: std.bytes.Bytes.new(), files: [], last_id: REGISTRY_ID, globals: [] }
     w.send(DISPLAY_ID, DISPLAY_GET_REGISTRY, [REGISTRY_ID])?
     w.roundtrip()?
     w
 }
 
-pub fn Wire.close(w: Wire) needs { sys.C } { sys.close_fd(w.fd) }
+pub fn Wire.close(w: Wire) needs { sys.C } {
+    for f in w.files { sys.close_fd(f) }
+    sys.close_fd(w.fd)
+}
+
+/// The open file that belongs to an event that comes with one.
+pub fn Wire.file(mut w: Wire) -> Option<i32> { .Some(w.files.remove(0) ?? return .None) }
 
 /// The id for a new object.
 pub fn Wire.id(mut w: Wire) -> u32 {
@@ -150,7 +159,7 @@ pub fn Wire.send_file(w: Wire, target: u32, opcode: u32, body: [u8], file: i32) 
     }
 }
 
-/// Binds the global called `name` and returns its new id.
+/// Binds the global called `name` and returns its new id. The compositor has to have that version.
 pub fn Wire.bind(mut w: Wire, name: u32, interface: str, version: u32 = 1) -> u32 needs { sys.C } fails { Problem } {
     let id = w.id()
     let body = words([name])
@@ -161,17 +170,17 @@ pub fn Wire.bind(mut w: Wire, name: u32, interface: str, version: u32 = 1) -> u3
     id
 }
 
-/// Binds the first global with this interface.
+/// Binds the first global with this interface, in that version or the latest before it.
 pub fn Wire.bind_first(mut w: Wire, interface: str, version: u32 = 1) -> u32 needs { sys.C } fails { Problem } {
-    for g in w.globals { if g.interface == interface { return w.bind(g.name, interface, version)? } }
+    for g in w.globals { if g.interface == interface { return w.bind(g.name, interface, std.num.min(version, g.version))? } }
     fail Problem.Missing { what: interface.clone() }
 }
 
 /// Reads what has arrived, without blocking.
-pub fn Wire.fill(mut w: Wire) needs { sys.C } fails { Problem } {
+pub fn Wire.fill(mut w: Wire) needs { sys.C, std.Unsafe } fails { Problem } {
     let buf: [u8; 4096] = [0; 4096]
     loop {
-        let n = try { sys.recv_now(w.fd, mut buf)? } catch {
+        let n = try { sys.recv_with_files(w.fd, mut buf, mut w.files)? } catch {
             std.os.Errno { code } => {
                 if code == std.os.EAGAIN { return }
                 if code == std.os.EINTR { continue }
@@ -194,13 +203,13 @@ pub fn Wire.next(mut w: Wire) -> Option<Event> fails { Problem } {
         fail Problem.Refused { why: text_at(event.body.view_of(), 8) ?? "no reason given" }
     }
     if event.is(REGISTRY_ID, REGISTRY_GLOBAL) && text_at(event.body.view_of(), 4) is .Some(interface) {
-        w.globals.push(Global { name: event.word(0), interface })
+        w.globals.push(Global { name: event.word(0), interface, version: event.word(event.body.len() / 4 - 1) })
     }
     .Some(event)
 }
 
 /// Waits up to `timeout_ms` for events and reads them. Returns whether there were any in time.
-pub fn Wire.wait_briefly(mut w: Wire, timeout_ms: i32) -> bool needs { sys.C } fails { Problem } {
+pub fn Wire.wait_briefly(mut w: Wire, timeout_ms: i32) -> bool needs { sys.C, std.Unsafe } fails { Problem } {
     try { sys.wait(w.fd, std.os.POLLIN, timeout_ms)? } catch {
         std.os.Errno { code } => if code == sys.TIMED_OUT { return false } else { fail Problem.Io { code } }
     }
@@ -209,7 +218,7 @@ pub fn Wire.wait_briefly(mut w: Wire, timeout_ms: i32) -> bool needs { sys.C } f
 }
 
 /// Waits for events and reads them. The compositor has to be quick with them.
-pub fn Wire.wait(mut w: Wire) needs { sys.C } fails { Problem } {
+pub fn Wire.wait(mut w: Wire) needs { sys.C, std.Unsafe } fails { Problem } {
     if !w.wait_briefly(TIMEOUT_MS)? { fail Problem.Io { code: sys.TIMED_OUT } }
 }
 
@@ -221,7 +230,7 @@ pub fn Wire.sync(mut w: Wire) -> u32 needs { sys.C } fails { Problem } {
 }
 
 /// Waits until the compositor has handled everything sent so far. Drops the events meanwhile.
-fn Wire.roundtrip(mut w: Wire) needs { sys.C } fails { Problem } {
+fn Wire.roundtrip(mut w: Wire) needs { sys.C, std.Unsafe } fails { Problem } {
     let done = w.sync()?
     loop {
         while w.next()? is .Some(event) { if event.sender == done { return } }
