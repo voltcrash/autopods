@@ -5,8 +5,7 @@ test "the keyboard is as wide as the original at every size" {
 }
 
 test "it shrinks to fit a small screen, and no further than it must" {
-    let rows = layout.rows()
-    assert fit(rows, 46.0, 1920.0, 1080.0) == 46.0
-    let u = fit(rows, 66.0, 800.0, 600.0)
-    assert width(u) <= 776.0 && height(rows, u, true) <= 576.0 && width(u + 1.0) > 776.0
+    assert fit(46.0, 1920.0, 1080.0) == 46.0
+    let u = fit(66.0, 800.0, 600.0)
+    assert width(u) <= 776.0 && height(u, true) <= 576.0 && width(u + 1.0) > 776.0
 }

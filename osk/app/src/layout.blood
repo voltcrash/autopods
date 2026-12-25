@@ -5,6 +5,8 @@
 namespace layout
 
 pub const ROW_UNITS: f32 = 14.5
+/// How tall each row is, in key units.
+pub const HEIGHTS: [f32; 6] = [0.75, 1.0, 1.0, 1.0, 1.0, 1.0]
 
 @derive(Copy, Eq, Show)
 pub enum Kind {
@@ -52,7 +54,7 @@ pub struct Key {
     pub place: Place = .Full
 }
 
-pub struct Row { pub height: f32 = 1.0, pub keys: Vec<Key> }
+pub struct Row { pub keys: Vec<Key> }
 
 /// The characters of `base` typed by the keycodes from `code` on.
 fn push_chars(mut keys: Vec<Key>, base: str, shifted: str, code: u32) {
@@ -76,7 +78,7 @@ fn function_row() -> Row {
         keys.push(Key { kind: .Function, code: codes[i], control: controls[i], icon: controls[i].icon(), fn_text: "F${i + 1}" })
     }
     keys.push(Key { kind: .Power, icon: icons.POWER })
-    Row { height: 0.75, keys: move keys }
+    Row { keys: move keys }
 }
 
 pub fn rows() -> Vec<Row> {

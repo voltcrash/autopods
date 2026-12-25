@@ -14,20 +14,17 @@ pub struct State {
     config: config.Config
     /// The keyboard shows, so the controls go next to it.
     beside: bool
-    /// The screen's width and height, once a window has been on it.
-    screen: Option<(f32, f32)> = .None
+    /// The key unit of the keyboard.
+    unit: f32
+    /// The screen's width and height. Until a window has been on it, that is a guess.
+    screen: (f32, f32)
     ticks: u64 = 0
     /// Open again, in another place.
     pub reopen: bool = false
 }
 
 pub fn State.new(move p: player.Player, c: config.Config) -> State needs { sys.C, std.sys.Env } {
-    State { player: move p, config: c.clone(), beside: instance.is_running(.Shown) }
-}
-
-fn State.unit(s: State) -> f32 {
-    let unit = s.config.size.unit()
-    if s.screen is .Some(size) { metrics.fit(layout.rows(), unit, size.0, size.1) } else { unit }
+    State { player: move p, config: c.clone(), beside: instance.is_running(.Shown), unit: c.size.unit(), screen: (1920.0, 1080.0) }
 }
 
 fn button(unit: f32) -> f32 { metrics.round(unit * 0.65) }
@@ -35,31 +32,33 @@ fn wide(unit: f32) -> f32 { metrics.round(unit * 1.13) }
 const GAP: f32 = 6.0
 const PAD: f32 = 7.0
 
-pub fn State.width(s: State) -> f32 { 4.0 * button(s.unit()) + wide(s.unit()) + 4.0 * GAP + 2.0 * PAD }
-pub fn State.height(s: State) -> f32 { button(s.unit()) + 2.0 * PAD }
+pub fn State.width(s: State) -> f32 { 4.0 * button(s.unit) + wide(s.unit) + 4.0 * GAP + 2.0 * PAD }
+pub fn State.height(s: State) -> f32 { button(s.unit) + 2.0 * PAD }
 
 pub fn State.place(s: State) -> ui.WaylandOptions {
-    // Until a window has been on the screen its size is a guess.
-    let screen = s.screen ?? (1920.0, 1080.0)
     if !s.beside { return place.at(s.config.position) }
-    place.beside(s.config.position, metrics.height(layout.rows(), s.unit(), s.config.suggestions), s.height(), screen.1)
+    place.beside(s.config.position, metrics.height(s.unit, s.config.suggestions), s.height(), s.screen.1)
 }
+
+fn State.fit(mut s: State) { s.unit = metrics.fit(s.config.size.unit(), s.screen.0, s.screen.1) }
 
 /// Learns the size of the screen. Returns whether the controls need another place or size on it.
 pub fn State.measure(mut s: State, w: f32, h: f32) -> bool {
     let place = s.place()
-    let unit = s.unit()
-    s.screen = .Some((w, h))
-    s.place() != place || s.unit() != unit
+    let unit = s.unit
+    s.screen = (w, h)
+    s.fit()
+    s.place() != place || s.unit != unit
 }
 
 /// Whether the keyboard came, went or changed.
 fn State.look(mut s: State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
     let now = config.load()
     let beside = instance.is_running(.Shown)
-    let moved = beside != s.beside || now.position != s.config.position || now.size != s.config.size || now.suggestions != s.config.suggestions
+    let moved = beside != s.beside || now.differs(s.config)
     s.beside = beside
     s.config = move now
+    s.fit()
     moved
 }
 
@@ -78,7 +77,7 @@ pub fn State.update(mut s: State, msg: Msg, orders: i32, mut cmds: ui.Cmds<Msg>)
 }
 
 fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: str) {
-    let h = button(s.unit())
+    let h = button(s.unit)
     let style = v.style(theme.button(theme.Look {}, true, h * 0.24, 0.0))
     v.col(name, ui.Box { style, w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
         if icon.is_empty() {
@@ -91,13 +90,13 @@ fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: 
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
-    let one = button(s.unit())
+    let one = button(s.unit)
     let panel = v.style(theme.panel(one * 0.4))
     v.row("panel", ui.Box { style: panel, w: .Fill, h: .Fill, gap: GAP, align: .Center, pad: ui.Insets.all(PAD) }) { mut v =>
         key(mut v, s, "back", .Back, one, icons.PREVIOUS)
         key(mut v, s, "pause", .Pause, one, if s.player.status == .Paused { icons.PLAY } else { icons.PAUSE })
         key(mut v, s, "forward", .Forward, one, icons.NEXT)
-        key(mut v, s, "speed", .Speed, wide(s.unit()), "")
+        key(mut v, s, "speed", .Speed, wide(s.unit), "")
         key(mut v, s, "stop", .Stop, one, icons.CLOSE)
     }
 }
