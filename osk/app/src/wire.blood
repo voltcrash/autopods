@@ -170,7 +170,14 @@ pub fn Wire.fill(mut w: Wire) needs { sys.C } fails { Problem } {
     }
 }
 
-/// The next event read so far. Remembers new globals on the way.
+/// How many of these the compositor offers now.
+pub fn Wire.count(w: Wire, interface: str) -> u64 {
+    let n: u64 = 0
+    for g in w.globals { if g.interface == interface { n += 1 } }
+    n
+}
+
+/// The next event read so far. Keeps `globals` up to date on the way.
 pub fn Wire.next(mut w: Wire) -> Option<Event> fails { Problem } {
     let event = take(mut w.unread)? ?? return .None
     if event.sender == DISPLAY_ID && event.opcode == 0 {
@@ -178,6 +185,10 @@ pub fn Wire.next(mut w: Wire) -> Option<Event> fails { Problem } {
     }
     if event.sender == REGISTRY_ID && event.opcode == 0 && text_at(event.body.view_of(), 4) is .Some(interface) {
         w.globals.push(Global { name: event.word(0), interface })
+    }
+    if event.sender == REGISTRY_ID && event.opcode == 1 {
+        let gone = event.word(0)
+        w.globals.retain { g => g.name != gone }
     }
     .Some(event)
 }

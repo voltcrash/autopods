@@ -33,21 +33,15 @@ struct Watch {
     left_at: Option<u64> = .None
 }
 
-fn log(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("osk: $what") }
-
 fn now_ms() -> u64 needs { std.sys.Clock } { std.sys.Clock.now() / 1_000_000 }
 
-fn osk(command: str) needs { std.sys.Process, std.sys.Stdio } {
-    try { system.osk(command)? } catch { e => log("can't run osk $command: $e") }
-}
-
 /// Gives the keyboard an order, and starts one when there is none.
-fn order(what: str) needs { view.System } {
-    let taken = try { instance.order(what)? } catch { std.os.Errno { code } => {
-        log("can't reach the keyboard (error $code)")
+fn order(o: message.Order) needs { sys.System } {
+    let taken = try { instance.order(o)? } catch { std.os.Errno { code } => {
+        log.failed("can't reach the keyboard", code)
         false
     } }
-    if !taken { osk(what) }
+    if !taken { system.osk(o.name()) }
 }
 
 fn Watch.unfollow(mut w: Watch) needs { sys.C } {
@@ -61,7 +55,7 @@ fn Watch.now(w: Watch) -> field.Field { if w.fields.is_empty() { .None } else { 
 /// Whether there is a use for the fields. Other input methods can work the rest of the time.
 fn Watch.wants_fields(w: Watch) -> bool { w.config.open_in_fields || w.config.reads() && w.keyboard }
 
-fn Watch.follow(mut w: Watch) needs { view.System } {
+fn Watch.follow(mut w: Watch) needs { sys.System } {
     if !w.wants_fields() || w.failures > RETRIES {
         w.unfollow()
         return
@@ -74,24 +68,24 @@ fn Watch.follow(mut w: Watch) needs { view.System } {
     } catch { e => {
         w.unfollow()
         w.failures = if e is .Refused(_) { w.failures + 1 } else { RETRIES + 1 }
-        if w.failures > RETRIES { log("can't follow text fields: $e") }
+        if w.failures > RETRIES { log.say("can't follow text fields: $e") }
     } }
 }
 
 /// Tells the keyboard about the field, if there is news. Returns whether it has to try again.
 /// Without a use for the text it still learns that there is a password.
-fn Watch.tell(mut w: Watch) -> bool needs { view.System } {
+fn Watch.tell(mut w: Watch) -> bool needs { sys.System } {
     if !w.keyboard { return false }
     let now = w.now()
     if now is .Text { .. } && !w.config.reads() { now = .Silent }
     if w.told is .Some(known) && known == now { return false }
-    try { field.tell(now)? } catch { std.os.Errno { code } => return code == std.os.EAGAIN }
+    try { instance.tell(.Field(now.clone()))? } catch { std.os.Errno { code } => return code == std.os.EAGAIN }
     w.told = .Some(move now)
     false
 }
 
 /// Opens the keyboard on entering a field, and closes it a moment after leaving.
-fn Watch.pop_up(mut w: Watch) needs { view.System } {
+fn Watch.pop_up(mut w: Watch) needs { sys.System } {
     if !w.config.open_in_fields { return }
     // Even when it was left at once: a compositor may move the focus around while the keyboard goes,
     // and only give it back when it comes again.
@@ -100,7 +94,7 @@ fn Watch.pop_up(mut w: Watch) needs { view.System } {
         w.left_at = .None
         if !instance.is_running(.Shown) {
             w.popup = .Asked
-            order("show")
+            order(.Show)
         }
     }
     if w.now() != .None || w.popup == .No || w.fields.is_empty() {
@@ -113,7 +107,7 @@ fn Watch.pop_up(mut w: Watch) needs { view.System } {
         w.popup = .No
         w.left_at = .None
         // Gone for sure, or the next field would find it still there and not ask for it.
-        try { instance.hide()? } catch { std.os.Errno { code } => log("can't hide the keyboard (error $code)") }
+        try { instance.hide()? } catch { std.os.Errno { code } => log.failed("can't hide the keyboard", code) }
     }
 }
 
@@ -126,12 +120,12 @@ fn Watch.patience(w: Watch, untold: bool) -> i32 needs { std.sys.Clock } {
 }
 
 /// Takes the place of the helper that ran before. Returns an exit status.
-pub fn run() -> u8 needs { view.System, std.Unsafe } {
+pub fn run() -> u8 needs { sys.System, std.Unsafe } {
     let mailbox = try {
         instance.replace(.Corner)?
         sys.listen_datagrams(instance.mailbox(.Corner))?
     } catch { std.os.Errno { code } => {
-        log("can't wait for the hot corner and text fields (error $code)")
+        log.failed("can't wait for the hot corner and text fields", code)
         return 1
     } }
     let c = config.load()
@@ -144,19 +138,21 @@ pub fn run() -> u8 needs { view.System, std.Unsafe } {
         }
         let w = Watch { config: c, corners: move corners, mailbox, keyboard: instance.is_running(.Shown) }
         // The first time it shows should be as quick as the others.
-        if w.config.hot_corner != .Off || w.config.open_in_fields { osk("ready") }
+        if w.config.hot_corner != .Off || w.config.open_in_fields { system.osk(message.Order.Ready.name()) }
         loop {
-            if field.greeted(w.mailbox) {
+            let greeted = false
+            while sys.next_datagram(w.mailbox) is .Some(_) { greeted = true }
+            if greeted {
                 w.popup = if w.popup == .Asked { .Shown } else { .No }
                 w.keyboard = true
                 w.told = .None
                 w.failures = 0
-            } else if w.keyboard && !w.config.open_in_fields {
+            } else if w.keyboard {
                 w.keyboard = instance.is_running(.Shown)
             }
             if !w.corners.is_empty() && w.corners[0].pointed()? {
                 w.popup = .No
-                order("toggle")
+                order(.Toggle)
             }
             w.follow()
             w.pop_up()
@@ -169,10 +165,10 @@ pub fn run() -> u8 needs { view.System, std.Unsafe } {
             sys.wait_any(sources, w.patience(untold))?
         }
     } catch {
-        std.os.Errno { code } => log("can't wait for the hot corner and text fields (error $code)")
-        wire.Problem.Io { code } => log("the hot corner lost the compositor (error $code)")
-        wire.Problem.Missing { what } => log("no hot corner here: this compositor has no $what")
-        wire.Problem.Refused { why } => log("the hot corner was refused: $why")
+        std.os.Errno { code } => log.failed("can't wait for the hot corner and text fields", code)
+        wire.Problem.Io { code } => log.failed("the hot corner lost the compositor", code)
+        wire.Problem.Missing { what } => log.say("no hot corner here: this compositor has no $what")
+        wire.Problem.Refused { why } => log.say("the hot corner was refused: $why")
     }
     1
 }

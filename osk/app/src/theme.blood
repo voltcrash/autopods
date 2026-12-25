@@ -1,0 +1,57 @@
+/// The colours, and how a control looks and moves. Shared by the keyboard, its settings and the speech
+/// controls.
+namespace theme
+
+pub const PANEL: u32 = 0x111113
+pub const PANEL_BORDER: u32 = 0x48484b
+pub const INK: u32 = 0xffffff
+/// For what matters less.
+pub const DIM: u32 = 0xb8b8bd
+pub const PRESSED: u32 = 0x7c7c81
+pub const ACCENT: u32 = 0x0a84ff
+pub const LINK: u32 = 0x64b2ff
+
+pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
+
+/// How a control looks when nothing touches it, and under the pointer.
+@derive(Copy)
+pub struct Look { pub fill: u32 = 0x2a2a2c, pub hover: u32 = 0x3d3d40, pub border: u32 = 0x636368, pub ink: u32 = INK }
+
+/// A modifier that waits for the next key, and one that stays down.
+pub const LATCHED: Look = Look { fill: 0x58585c, hover: 0x646468, border: 0xf2f2f7 }
+pub const LOCKED: Look = Look { fill: ACCENT, hover: 0x2b95ff, border: LINK }
+/// A button that ends the session.
+pub const DANGER: Look = Look { fill: 0xa8322d, hover: 0xc03a34, border: 0xe0605a }
+/// A button that only shows under the pointer, and one like it for something that is on.
+pub const PLAIN: Look = Look { fill: PANEL, hover: 0x38383b, border: PANEL }
+pub const PLAIN_ON: Look = Look { fill: 0x2f3b4a, hover: 0x38383b, border: PANEL, ink: LINK }
+
+/// How a colour or a place eases into the next one.
+pub const EASE: ui.motion.Spring = ui.motion.Spring { duration: 0.22, bounce: 0.0 }
+
+/// A button. `progress`, from 0 to 1, is how close it is to looking pressed by itself.
+pub fn button(look: Look, bordered: bool, radius: f32, progress: f32) -> ui.Style {
+    ui.Style {
+        bg: .Some(ui.Color.mix_srgb(rgb(look.fill), rgb(PRESSED), progress))
+        hover_bg: .Some(ui.Color.mix_srgb(rgb(look.hover), rgb(PRESSED), progress))
+        pressed_bg: .Some(rgb(PRESSED))
+        border: .Some(rgb(look.border))
+        border_w: if bordered { 1.0 } else { 0.0 }
+        radius
+        transition: .Curve(EASE)
+    }
+}
+
+/// The background of a window.
+pub fn panel(radius: f32) -> ui.Style {
+    ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(PANEL_BORDER)), border_w: 1.0, radius }
+}
+
+/// One line of text, centered by the height of its capitals.
+pub fn label(size: f32, ink: u32) -> ui.Style {
+    ui.Style { font: ui.Font.aligned(size, 0, .Center), color: .Some(rgb(ink)), text_trim: .Cap }
+}
+
+pub fn icon<Msg>(mut v: ui.View<Msg>, path: str, size: f32, ink: u32) {
+    v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => paint.icon(mut c, path, size, rgb(ink)) }
+}

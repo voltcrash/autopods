@@ -36,9 +36,10 @@ osk speak    # read the selected text aloud, or stop
 ```
 
 - **It is there at once.** Hidden, the keyboard keeps running, so that it shows within a
-  frame or two of asking. That takes memory, but no processor time. The first time after you
-  log in is as quick when the helper runs (`osk watch`, see below). With more than one screen
-  it takes a moment longer, to open on the one in use.
+  frame or two of asking. After a minute it lets go of its window and the memory that takes.
+  Then it needs a few frames more, and about 20 MB until you ask. It sleeps meanwhile, and takes
+  no processor time. The first time after you log in is as quick when the helper runs (`osk
+  watch`, see below). With more than one screen it takes a moment longer, to open on the one in use.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
@@ -134,11 +135,17 @@ BLOOD_CC=$PWD/cc.sh blood test app/src
 `setup.sh` fetches Blood's `ui` library into `pkg/`, pinned by
 `ui/package.lock`. It exists because Blood can't build `ui` on Linux as an
 ordinary dependency yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)).
-It also applies five patches to that library: `ui/touch.patch` adds touchscreens,
-`ui/repeats.patch` ignores a press that arrives twice, `ui/modifiers.patch` tells
-which modifiers are held on a real keyboard, `ui/hidden.patch` lets a hidden window
-sleep, and `ui/unmap.patch` keeps a window that hides right after it showed from ending
-the program.
+It also applies these patches to that library:
+
+| Patch | |
+| --- | --- |
+| `ui/touch.patch` | Adds touchscreens |
+| `ui/repeats.patch` | Ignores a press that arrives twice |
+| `ui/modifiers.patch` | Tells which modifiers are held on a real keyboard |
+| `ui/unmap.patch` | Keeps a window that hides right after it showed from ending the program |
+| `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
+| `ui/gpu.patch` | Draws with graphics drivers that don't claim to conform to Vulkan, and only loads the one that draws on the processor when no other works |
+| `ui/atlas.patch` | Doesn't clear the image of all letters before the first letter is drawn |
 
 Each file has its tests next to it in `<name>_tests.blood`.
 
@@ -146,17 +153,21 @@ Each file has its tests next to it in `<name>_tests.blood`.
 
 | File | |
 | --- | --- |
-| `app/src/main.blood` | The commands, and opening the window |
-| `app/src/view.blood` | What the keyboard shows, and what clicks, hovering and time do |
-| `app/src/settings.blood` | The settings page |
+| `app/src/main.blood` | The commands |
+| `app/src/keyboard.blood` | The keyboard as a process: its window, and resting without one |
+| `app/src/state.blood` | What the keyboard shows, and what clicks, hovering, time and messages do |
+| `app/src/view.blood`, `settings.blood` | Drawing the keyboard, and the settings page |
+| `app/src/theme.blood` | Colours, and how controls look |
 | `app/src/watch.blood` | The helper that waits for the hot corner and text fields, a process of its own |
 | `app/src/corner.blood` | The hot corner |
 | `app/src/field.blood` | The text field you are in, as its app describes it |
+| `app/src/speaking.blood` | Speak Selection, a process of its own |
+| `app/src/player.blood` | Reading sentences one after another, and the orders for that |
 | `app/src/controls.blood` | The controls that show while it speaks |
-| `app/src/player.blood` | Speak Selection, a process of its own |
 | `app/src/speech.blood` | Splitting text into sentences, and the engines' commands |
-| `app/src/place.blood` | Where the windows go on the screen |
-| `app/src/instance.blood` | Keeps to one of each process, finds them, and gives the keyboard orders |
+| `app/src/panel.blood`, `place.blood` | Opening the windows, and where they go on the screen |
+| `app/src/instance.blood` | Keeps to one of each process, finds them, and delivers messages |
+| `app/src/message.blood` | What the other processes tell the keyboard |
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words they come from, and which follow which |
@@ -167,4 +178,4 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/icons.blood`, `paint.blood` | The icons on the keys, as strokes, and drawing them |
 | `app/src/typist.blood` | Types keys through a Wayland virtual keyboard |
 | `app/src/wire.blood` | A small Wayland connection, for that, the hot corner and text fields |
-| `app/src/sys.blood` | libc calls |
+| `app/src/sys.blood`, `log.blood` | libc calls, and error messages |

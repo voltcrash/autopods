@@ -18,7 +18,5 @@ done
 chmod -R u+w pkg
 find pkg -name '*_tests.blood' -delete
 find pkg -name package.blood -exec sed -i -E '/^ *test_deps:/d; /marks: \[\.Test/d' {} +
-# The library has no touch support on Linux yet, takes a press that a trackpad reports twice for two, and
-# doesn't tell a window without the keyboard which modifiers are held. It also keeps waking up for a window
-# that is hidden, and gets thrown out for hiding a layer surface that was just told its size.
-git apply ui/touch.patch ui/repeats.patch ui/modifiers.patch ui/hidden.patch ui/unmap.patch
+# What each patch is for is in README.md, under Building. The later ones build on the earlier ones.
+for patch in touch repeats modifiers unmap idle gpu atlas; do git apply "ui/$patch.patch"; done

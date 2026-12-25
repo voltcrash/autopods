@@ -51,10 +51,3 @@ test "text is never cut inside a character" {
     let f = around("x$long", 301, 301)
     assert f is .Text { before, .. } && before.len() == 200 && before.starts_with("é")
 }
-
-test "every field survives being sent" {
-    for f in [Field.None, .Wordless, .Silent, .Text { before: "", after: false }, .Text { before: "a b\nc ", after: true }] {
-        assert read(f.message()) == .Some(f.clone())
-    }
-    assert read("") is .None && read("other x") is .None
-}

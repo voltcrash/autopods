@@ -9,7 +9,6 @@ namespace suggest
 const REACH: u64 = 200
 
 pub struct Suggest {
-    list: Vec<str>,
     /// The text before the cursor.
     before: str,
     /// Whether that is all there is before the cursor. Otherwise something unknown comes first.
@@ -22,7 +21,7 @@ pub struct Suggest {
 }
 
 pub fn Suggest.new() -> Suggest {
-    Suggest { list: [w.clone() for w in words.LIST.split(" ")], before: "", whole: false, after: false, wordless: false, on: true }
+    Suggest { before: "", whole: false, after: false, wordless: false, on: true }
 }
 
 /// Turned off, it doesn't follow what is typed at all.
@@ -134,13 +133,14 @@ pub fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
     let capitals = letters > 1 && typed.ascii_upper_str() == typed
     // What follows both words fits best, then what follows the last one.
     for i in 0..context.len() {
-        for word in followers(if i + 1 < context.len() { "${context[i]} ${context[i + 1]}" } else { context[i].clone() }).split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
+        let before = if i + 1 < context.len() { "${context[i]} ${context[i + 1]}" } else { context[i].clone() }
+        for word in followers(before).split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
     }
     if typed.is_empty() {
         if context.len() == 1 && context[0] == "^" { for word in mut out { word = capitalized(word) } }
         return out
     }
-    for word in s.list { offer(mut out, limit, word, typed, prefix, capitals) }
+    for word in words.LIST.split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
     out
 }
 

@@ -1,463 +1,7 @@
-/// The keyboard on screen: what it shows, and what clicks, hovering and time do to it.
+/// Draws the keyboard.
 namespace view
 
 const TITLE: str = "Keyboard"
-const MAX_SUGGESTIONS: u64 = 6
-/// How long a pressed key stays lit before it eases back.
-const FLASH_MS: i64 = 60
-const DWELL_FRAME_MS: i64 = 33
-const SPEECH_CHECK_MS: i64 = 500
-/// How long the keyboard takes to go. It has faded away by then.
-const LEAVE_MS: i64 = 110
-/// By this time all keys have come in.
-const ARRIVE_MS: u64 = 500
-
-@derive(Copy, Eq, Show)
-pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, SpeechOptions }
-
-/// Everything that can be clicked. `Panel` is the background, which only wakes the keyboard.
-@derive(Copy, Eq, Show)
-pub enum Action {
-    Panel
-    Key { row: u64, key: u64 }
-    Suggestion(u64)
-    Close
-    Dwell
-    Speak
-    Open(Menu)
-    Session(system.Session)
-    Suggestions
-    ReadFields
-    OpenInFields
-    Size(config.Size)
-    Position(config.Position)
-    HotCorner(config.Corner)
-    Step { number: config.Number, up: bool }
-    Voice { up: bool }
-    SpeechControls
-}
-
-@derive(Copy, Eq, Show)
-pub enum Msg {
-    Act(Action)
-    Enter(Action)
-    Leave
-    /// Timers. Each carries the turn it was set in, and does nothing once that has passed.
-    Unlight(u64)
-    DwellTick(u64)
-    Fade(u64)
-    /// Looks whether something is being read aloud. Goes on while the keyboard shows: other commands
-    /// start it too.
-    SpeechCheck(u64)
-    /// Other osk commands have sent orders.
-    Orders
-    /// The keyboard has faded away.
-    Gone(u64)
-    /// A modifier went down or up on a real keyboard.
-    RealModifiers
-    /// Looks what the helper says about the text field, soon after opening. Later that happens
-    /// along with other messages, as each one draws the whole keyboard again.
-    FieldCheck
-}
-
-/// A hidden keyboard keeps its window, without anything in it, so that it can show at once.
-@derive(Copy, Eq, Show)
-enum Phase { Hidden, Shown, Leaving }
-
-pub struct State {
-    pub rows: Vec<layout.Row>
-    pub model: model.Model
-    pub config: config.Config
-    pub typist: typist.Typist
-    pub unit: f32
-    /// Where the helper tells about the text field, or -1.
-    pub mailbox: i32
-    /// Where orders arrive, what wakes us up for them, and how others know that the keyboard shows.
-    pub orders: i32
-    pub wake: Option<ui.FdWake> = .None
-    pub mark: instance.Mark
-    /// The library's handle of the window.
-    pub host: u64 = 0
-    phase: Phase = .Hidden
-    /// Show as soon as there is a window.
-    pub wanted: bool
-    /// Counts how often the keyboard came or went.
-    turn: u64 = 0
-    /// The keys are only just coming in: until then, by the clock.
-    arriving_until: u64 = 0
-    pub menu: Menu = .Closed
-    hovered: Option<Action> = .None
-    /// When the pointer came to rest on `hovered`, and whether that was a click already.
-    since: u64 = 0
-    dwelt: bool = false
-    dwell_turn: u64 = 0
-    lit: Option<Action> = .None
-    lit_turn: u64 = 0
-    faded: bool = false
-    fade_turn: u64 = 0
-    speaking: bool = false
-    /// The speaker button was clicked since the last look.
-    asked: bool = false
-    /// What eSpeak NG offers for the language of the session, once the settings show it.
-    voices: Vec<speech.Voice> = []
-    /// Open again, with the new settings, after closing.
-    pub reopen: bool = false
-}
-
-pub bundle System = { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-
-// ── What happens ────────────────────────────────────────────────────────────
-
-fn log(what: str) needs { std.sys.Stdio } { std.sys.Stdio.eprintln("osk: $what") }
-
-fn State.stroke(mut s: State, code: u32, mask: u32) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
-    try { s.typist.stroke(code, mask)? } catch { e => log("can't type: $e") }
-}
-
-fn run(command: str) needs { std.sys.Process, std.sys.Stdio } {
-    try { system.run(command)? } catch { e => log("can't run a command: $e") }
-}
-
-/// Starts the helper over, with the settings as they are saved now.
-fn renew_helper() needs { std.sys.Process, std.sys.Stdio } {
-    try { system.osk("watch")? } catch { e => log("can't wait for the hot corner and text fields: $e") }
-}
-
-fn State.save(s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    try { config.save(s.config)? } catch {
-        std.sys.IoError { path, kind } => log("can't save the settings: $path: $kind")
-        std.Malformed { .. } => log("can't save the settings: the file isn't text")
-    }
-}
-
-fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { System } {
-    match action {
-        .Panel => return
-        .Key { row, key } => {
-            match s.model.press(s.rows[row].keys[key]) {
-                .Nothing => {}
-                .Stroke { code, mask } => s.stroke(code, mask)
-                .Control(c) => run(c.command())
-                .PowerMenu => s.menu = .Power
-            }
-        }
-        .Suggestion(i) => {
-            let words = s.model.suggest.completions(MAX_SUGGESTIONS)
-            if i < words.len() {
-                let rest = s.model.suggest.accept(words[i])
-                for at in 0..rest.len() {
-                    if layout.stroke_for(s.rows, rest.byte(at)) is .Some(k) { s.stroke(k.0, k.1) }
-                }
-            }
-        }
-        .Close => s.hide(mut cmds)
-        .Dwell => {
-            s.config.dwell = !s.config.dwell
-            s.save()
-        }
-        .Speak => {
-            // The same command stops it.
-            try { system.osk("speak")? } catch { e => log("can't speak: $e") }
-            s.speaking = !s.speaking
-            s.asked = true
-        }
-        .Open(menu) => {
-            if menu == .SpeechOptions && s.voices.is_empty() { s.voices = player.voices() }
-            s.menu = menu
-        }
-        .Session(which) => {
-            s.menu = .Closed
-            run(which.command())
-        }
-        .Size(size) => {
-            s.reopen = s.config.size != size
-            s.config.size = size
-        }
-        .Position(position) => {
-            s.reopen = s.config.position != position
-            s.config.position = position
-        }
-        .HotCorner(where) => {
-            s.config.hot_corner = where
-            s.save()
-            renew_helper()
-        }
-        .Step { number, up } => {
-            s.config.step(number, up)
-            sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
-            s.save()
-        }
-        .Voice { up } => {
-            s.config.speech_voice = s.next_voice(up)
-            s.save()
-        }
-        .SpeechControls => {
-            s.config.speech_controls = !s.config.speech_controls
-            s.save()
-        }
-        .ReadFields => {
-            s.config.read_fields = !s.config.read_fields
-            s.model.suggest.look(.None)
-            s.save()
-            renew_helper()
-        }
-        .OpenInFields => {
-            s.config.open_in_fields = !s.config.open_in_fields
-            s.save()
-            renew_helper()
-        }
-        .Suggestions => {
-            s.config.suggestions = !s.config.suggestions
-            s.model.suggest.turn(s.config.suggestions)
-            s.save()
-            renew_helper()
-            s.reopen = true
-        }
-    }
-    if s.reopen {
-        s.save()
-        cmds.quit()
-    }
-    // These take their own button away, and it can't say that the pointer left it.
-    if s.hovered is .Some(_) && action is .Suggestion(_) | .Open(_) | .Session(_) { s.hovered = .Some(.Panel) }
-    s.lit = .Some(action)
-    s.lit_turn += 1
-    cmds.after(std.time.millis(FLASH_MS), .Unlight(s.lit_turn))
-}
-
-/// The voice before or after the chosen one. The usual voice, which has no name, comes first.
-fn State.next_voice(s: State, up: bool) -> str {
-    let n = s.voices.len() + 1
-    let at: u64 = 0
-    for i in 0..s.voices.len() { if s.voices[i].id == s.config.speech_voice { at = i + 1 } }
-    let to = if up { (at + 1) % n } else { (at + n - 1) % n }
-    if to == 0 { "" } else { s.voices[to - 1].id.clone() }
-}
-
-/// The chosen voice as the settings show it.
-fn State.voice_label(s: State) -> str {
-    let voice = s.config.speech_voice
-    if voice.is_empty() { return "Default" }
-    for v in s.voices { if v.id == voice { return v.label.clone() } }
-    // One from the settings file: a Piper voice is a path.
-    let name: str = voice.clone()
-    for part in voice.split("/") { name = part.clone() }
-    name
-}
-
-/// Takes in what the helper has said about the text field.
-fn State.check_field(mut s: State) needs { sys.C } {
-    if field.told(s.mailbox) is .Some(f) { s.model.suggest.look(f) }
-}
-
-fn State.dwelling(s: State) -> bool {
-    s.config.dwell && !s.dwelt && s.hovered is .Some(a) && a != .Panel
-}
-
-/// How far the pointer's rest on `action` is towards a click, from 0 to 1.
-fn State.dwell_progress(s: State, action: Action, now: u64) -> f32 {
-    if !s.dwelling() || s.hovered != .Some(action) || now <= s.since { return 0.0 }
-    std.num.min(1.0, ((now - s.since) / 1_000_000).to_f32() / s.config.dwell_ms.to_f32())
-}
-
-/// Makes the keyboard ready to open again with the settings it has now. The timers and the pointer
-/// went away with the old window.
-pub fn State.renew(mut s: State) {
-    s.wanted = s.wanted || s.phase != .Hidden
-    s.reopen = false
-    s.phase = .Hidden
-    s.unit = s.config.size.unit()
-    s.hovered = .None
-    s.lit = .None
-}
-
-/// The key unit with which the keyboard fits on the screen it is on.
-pub fn State.fitting(s: State) -> f32 needs { ui.WindowHost } {
-    let unit = s.config.size.unit()
-    let screen: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
-    if ui.WindowHost.window_display(s.host, mut screen) != 1 { return unit }
-    let size = std.simd.f32x4.to_array(screen[0].frame)
-    metrics.fit(s.rows, unit, size[2], size[3])
-}
-
-/// Whether the window that was made ready is no longer the right one.
-fn State.outdated(mut s: State) -> bool needs { System, ui.WindowHost } {
-    let now = config.load()
-    let moved = now.position != s.config.position || now.size != s.config.size || now.suggestions != s.config.suggestions
-    s.config = move now
-    // A window stays on its screen, and only a new one goes to the screen in use.
-    moved || s.fitting() != s.unit || system.screens() > 1
-}
-
-fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    if s.phase == .Shown { return }
-    if s.phase == .Hidden {
-        if !s.wanted && s.outdated() {
-            s.wanted = true
-            s.reopen = true
-            cmds.quit()
-            return
-        }
-        s.wanted = false
-        let _ = ui.WindowHost.set_visible(s.host, 1)
-    }
-    s.arriving_until = std.sys.Clock.now() + ARRIVE_MS * 1_000_000
-    s.model.suggest.turn(s.config.suggestions)
-    sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
-    s.asked = false
-    cmds.after(std.time.millis(100), .FieldCheck)
-    s.phase = .Shown
-    s.turn += 1
-    cmds.after(std.time.millis(0), .SpeechCheck(s.turn))
-    s.faded = false
-    if s.hovered is .None { s.sleep_later(mut cmds) }
-    s.mark.set(true)
-    if instance.is_running(.Corner) { field.greet() ?? () } else if s.config.needs_helper() { renew_helper() }
-}
-
-/// Lets the keyboard fade away. Until it has, it can still come back.
-fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
-    if s.phase != .Shown { return }
-    s.phase = .Leaving
-    s.turn += 1
-    s.mark.set(false)
-    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
-}
-
-/// Draws the keyboard once without anyone seeing it. The first time takes much longer than the
-/// others, as the graphics driver and the letters have to be made ready.
-fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
-    if s.phase != .Hidden { return }
-    let _ = ui.WindowHost.set_visible(s.host, 1)
-    s.phase = .Leaving
-    s.turn += 1
-    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
-}
-
-/// Takes the window off the screen, and forgets what was going on.
-fn State.gone(mut s: State) needs { ui.WindowHost } {
-    let _ = ui.WindowHost.set_visible(s.host, 0)
-    s.forget()
-}
-
-/// The window has gone, together with its screen. The next one is only made ready.
-pub fn State.lose(mut s: State) needs { sys.C } {
-    s.mark.set(false)
-    s.wanted = false
-    s.forget()
-}
-
-fn State.forget(mut s: State) {
-    s.phase = .Hidden
-    s.model = model.Model.new()
-    s.menu = .Closed
-    s.hovered = .None
-    s.lit = .None
-    s.dwell_turn += 1
-}
-
-/// Takes orders while there is no window: only whether to show once there is one.
-pub fn State.hear(mut s: State) needs { sys.C } {
-    let buf: [u8; 16] = [0; 16]
-    loop {
-        let n = sys.recv_now(s.orders, mut buf) ?? break
-        if buf[..n] == b"show" || buf[..n] == b"toggle" { s.wanted = true }
-        if buf[..n] == b"hide" { s.wanted = false }
-    }
-}
-
-fn State.obey(mut s: State, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    let buf: [u8; 16] = [0; 16]
-    // The rest is for the next window, when this one has to go.
-    while !s.reopen {
-        let n = sys.recv_now(s.orders, mut buf) ?? break
-        let order = buf[..n]
-        if order == b"show" || order == b"toggle" && s.phase != .Shown { s.show(mut cmds) }
-        else if order == b"hide" || order == b"toggle" { s.hide(mut cmds) }
-        else if order == b"rehearse" { s.rehearse(mut cmds) }
-    }
-    if s.wake is .Some(wake) { let _ = wake.rearm() }
-}
-
-/// How tall the window is: the row above the keys is only there for suggestions.
-pub fn State.height(s: State) -> f32 { metrics.height(s.rows, s.unit, s.config.suggestions) }
-
-fn State.sleep_later(mut s: State, mut cmds: ui.Cmds<Msg>) {
-    s.fade_turn += 1
-    if s.config.fade_seconds > 0 { cmds.after(std.time.seconds(s.config.fade_seconds), .Fade(s.fade_turn)) }
-}
-
-pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { System, ui.WindowHost } {
-    match msg {
-        .Orders => s.obey(mut cmds)
-        .Gone(turn) => if turn == s.turn { s.gone() }
-        .Act(action) => {
-            if s.phase != .Shown { return }
-            // A click counts as the dwell, so the dwell doesn't click again.
-            s.dwelt = true
-            s.faded = false
-            s.act(action, mut cmds)
-            // A finger comes and goes without hovering.
-            if s.hovered is .None { s.sleep_later(mut cmds) }
-        }
-        .Enter(action) => {
-            // Before a click on a suggestion.
-            s.check_field()
-            s.hovered = .Some(action)
-            s.faded = false
-            s.fade_turn += 1
-            s.since = std.sys.Clock.now()
-            s.dwelt = false
-            s.dwell_turn += 1
-            if s.dwelling() { cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(s.dwell_turn)) }
-        }
-        .Leave => {
-            s.hovered = .None
-            s.dwell_turn += 1
-            s.sleep_later(mut cmds)
-        }
-        .Unlight(turn) => {
-            // The app has had the time to take in the key.
-            s.check_field()
-            if turn == s.lit_turn { s.lit = .None }
-        }
-        .DwellTick(turn) => {
-            if turn != s.dwell_turn || !s.dwelling() || s.phase != .Shown { return }
-            let .Some(action) = s.hovered else { return }
-            if s.dwell_progress(action, std.sys.Clock.now()) >= 1.0 {
-                s.dwelt = true
-                s.act(action, mut cmds)
-            } else {
-                cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
-            }
-        }
-        .RealModifiers => s.model.real = sys.C.real_mods()
-        .FieldCheck => s.check_field()
-        .SpeechCheck(turn) => {
-            if turn != s.turn { return }
-            // Right after a click it may not have started or stopped yet.
-            if s.asked { s.asked = false } else { s.speaking = instance.is_running(.Speech) }
-            s.check_field()
-            cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck(turn))
-        }
-        .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }
-    }
-}
-
-// ── Colours ─────────────────────────────────────────────────────────────────
-
-fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
-
-/// How a control looks when nothing touches it, and under the pointer.
-@derive(Copy)
-struct Look { fill: u32 = 0x2a2a2c, hover: u32 = 0x3d3d40, border: u32 = 0x636368, ink: u32 = 0xffffff }
-
-const PANEL: u32 = 0x111113
-const PRESSED: u32 = 0x7c7c81
-const DIM: u32 = 0xb8b8bd
-const ACCENT: u32 = 0x0a84ff
-
-// ── Drawing ─────────────────────────────────────────────────────────────────
 
 /// What is printed on a control.
 enum Face {
@@ -472,57 +16,39 @@ enum Face {
 }
 
 fn text(mut v: ui.View<Msg>, key: str, words: str, size: f32, ink: u32) {
-    let style = v.style(ui.Style { font: ui.Font.aligned(size, 0, .Center), color: .Some(rgb(ink)), text_trim: .Cap })
-    v.text(key, words, style)
-}
-
-fn icon(mut v: ui.View<Msg>, path: str, size: f32, ink: u32) {
-    v.canvas_static("icon", ui.Size { w: size, h: size }) { mut c => paint.icon(mut c, path, size, rgb(ink)) }
+    v.text(key, words, v.style(theme.label(size, ink)))
 }
 
 fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
     match f {
         .Text { text: words, size } => text(mut v, "text", words, size, ink)
-        .Icon { path, size } => icon(mut v, path, size, ink)
+        .Icon { path, size } => theme.icon(mut v, path, size, ink)
         .Pair { above, below } => {
             let half = std.f32.floor(h * 0.43)
             v.col("above", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
-                text(mut v, "text", above, unit * 0.28, DIM)
+                text(mut v, "text", above, unit * 0.28, theme.DIM)
             }
             v.col("below", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
                 text(mut v, "text", below, unit * 0.31, ink)
             }
         }
         .Spot { w, h: tall, on } => {
-            let spot = v.style(ui.Style { radius: tall * 0.25, bg: .Some(rgb(if on { ACCENT } else { 0x434347 })), transition: .Curve(EASE) })
+            let spot = v.style(ui.Style { radius: tall * 0.25, bg: .Some(theme.rgb(if on { theme.ACCENT } else { 0x434347 })), transition: .Curve(theme.EASE) })
             v.rect("spot", ui.Box { style: spot, w: .Fixed(w), h: .Fixed(tall) })
         }
         .Light { path, on } => {
             let dot = metrics.round(unit * 0.11)
-            let light = v.style(ui.Style { corners: .Circle, bg: .Some(rgb(if on { 0x30d158 } else { 0x545458 })), transition: .Curve(EASE) })
+            let light = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(if on { 0x30d158 } else { 0x545458 })), transition: .Curve(theme.EASE) })
             v.rect("light", ui.Box { style: light, w: .Fixed(dot), h: .Fixed(dot) })
-            icon(mut v, path, unit * 0.36, ink)
+            theme.icon(mut v, path, unit * 0.36, ink)
         }
     }
 }
 
-const EASE: ui.motion.Spring = ui.motion.Spring { duration: 0.22, bounce: 0.0 }
-
 /// Draws a control and makes it work. `w` 0 fits the face, at least 1.2 key units wide.
-fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: Look, bordered: bool, f: Face) {
-    let progress = s.dwell_progress(action, v.now_ns)
-    let lit = s.lit == .Some(action)
-    let rest = if lit { rgb(PRESSED) } else { ui.Color.mix_srgb(rgb(look.fill), rgb(PRESSED), progress) }
-    let hover = if lit { rgb(PRESSED) } else { ui.Color.mix_srgb(rgb(look.hover), rgb(PRESSED), progress) }
-    let style = v.style(ui.Style {
-        bg: .Some(rest)
-        hover_bg: .Some(hover)
-        pressed_bg: .Some(rgb(PRESSED))
-        border: .Some(rgb(look.border))
-        border_w: if bordered { 1.0 } else { 0.0 }
-        radius: std.num.min(s.unit * 0.15, h * 0.3)
-        transition: .Curve(EASE)
-    })
+fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: theme.Look, bordered: bool, f: Face) {
+    let progress = if s.lit == .Some(action) { 1.0 } else { s.dwell_progress(action, v.now_ns) }
+    let style = v.style(theme.button(look, bordered, std.num.min(s.unit * 0.15, h * 0.3), progress))
     let side = std.f32.floor(s.unit * 0.3)
     let box = ui.Box {
         style, h: .Fixed(h), align: .Center, justify: .Center
@@ -578,14 +104,14 @@ fn key_face(s: State, key: layout.Key, h: f32) -> Face {
     }
 }
 
-fn key_look(s: State, key: layout.Key) -> Look {
-    if key.kind != .Modifier { return Look {} }
+fn key_look(s: State, key: layout.Key) -> theme.Look {
+    if key.kind != .Modifier { return theme.Look {} }
     let held = s.model.held(key.modifier)
     let hold = if held.right == key.right { held.hold } else { model.Hold.Off }
-    if hold == .Locked { return Look { fill: 0x0a84ff, hover: 0x2b95ff, border: 0x64b2ff } }
+    if hold == .Locked { return theme.LOCKED }
     // A real one lights up on both sides: the compositor doesn't say which it is.
-    if hold == .Latched || s.model.pressed(key.modifier) { return Look { fill: 0x58585c, hover: 0x646468, border: 0xf2f2f7 } }
-    Look {}
+    if hold == .Latched || s.model.pressed(key.modifier) { return theme.LATCHED }
+    theme.Look {}
 }
 
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
@@ -609,7 +135,7 @@ fn State.entrance(s: State, now: u64, x: f32, y: f32) -> ui.Style {
 }
 
 fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
-    let h = metrics.row_height(s.rows[row].height, s.unit)
+    let h = metrics.row_height(layout.HEIGHTS[row], s.unit)
     let half = std.f32.floor((h - 2.0) / 2.0)
     let y = (row + 1).to_f32() / s.rows.len().to_f32()
     v.row("row$row", ui.Box { h: .Fixed(h), gap: metrics.gap(s.unit) }) { mut v =>
@@ -638,7 +164,7 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
     }
 }
 
-fn pill(mut v: ui.View<Msg>, s: State, key: str, words: str, action: Action, look: Look) {
+fn pill(mut v: ui.View<Msg>, s: State, key: str, words: str, action: Action, look: theme.Look) {
     control(mut v, s, key, action, 0.0, s.extra_height(), look, true, .Text { text: words.clone(), size: s.unit * 0.31 })
 }
 
@@ -649,39 +175,37 @@ fn State.extra_height(s: State) -> f32 {
 /// The row above the keys: suggestions, or the open menu. Without suggestions there is no such row,
 /// and a menu takes the title bar's place.
 fn extra_row(mut v: ui.View<Msg>, s: State) {
-    let danger = Look { fill: 0xa8322d, hover: 0xc03a34, border: 0xe0605a }
     let clip = v.style(ui.Style { clip_children: true })
     let box = ui.Box { style: clip, h: .Fixed(s.extra_height()), gap: metrics.gap(s.unit), align: .Center }
     v.row("extra", box) { mut v =>
         match s.menu {
             .Closed => {
                 let words = s.model.suggest.completions(MAX_SUGGESTIONS)
-                for i in 0..words.len() { pill(mut v, s, "word$i", words[i], .Suggestion(i), Look {}) }
+                for i in 0..words.len() { pill(mut v, s, "word$i", words[i], .Suggestion(i), theme.Look {}) }
                 return
             }
             .Power => {
-                pill(mut v, s, "lock", "Lock", .Session(.Lock), Look {})
-                pill(mut v, s, "sleep", "Sleep", .Session(.Sleep), Look {})
-                pill(mut v, s, "restart", "Restart", .Open(.Confirm(.Restart)), Look {})
-                pill(mut v, s, "shutdown", "Shut Down", .Open(.Confirm(.ShutDown)), Look {})
+                pill(mut v, s, "lock", "Lock", .Session(.Lock), theme.Look {})
+                pill(mut v, s, "sleep", "Sleep", .Session(.Sleep), theme.Look {})
+                pill(mut v, s, "restart", "Restart", .Open(.Confirm(.Restart)), theme.Look {})
+                pill(mut v, s, "shutdown", "Shut Down", .Open(.Confirm(.ShutDown)), theme.Look {})
             }
             .Confirm(which) => {
                 let restart = which == .Restart
                 let question = if restart { "Restart now? Open apps will close." } else { "Shut down now? Open apps will close." }
-                text(mut v, "question", question, s.unit * 0.3, 0xffffff)
-                pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), danger)
+                text(mut v, "question", question, s.unit * 0.3, theme.INK)
+                pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), theme.DANGER)
             }
             .Options | .TypingOptions | .SpeechOptions => {}
         }
         v.space()
-        pill(mut v, s, "cancel", "Cancel", .Open(.Closed), Look {})
+        pill(mut v, s, "cancel", "Cancel", .Open(.Closed), theme.Look {})
     }
 }
 
 fn title_button(mut v: ui.View<Msg>, s: State, key: str, path: str, action: Action, on: bool) {
     let h = metrics.title_height(s.unit) - 4.0
-    let look = Look { fill: if on { 0x2f3b4a } else { PANEL }, hover: 0x38383b, border: PANEL, ink: if on { 0x64b2ff } else { 0xffffff } }
-    control(mut v, s, key, action, h + 4.0, h, look, false, .Icon { path: path.clone(), size: h * 0.72 })
+    control(mut v, s, key, action, h + 4.0, h, if on { theme.PLAIN_ON } else { theme.PLAIN }, false, .Icon { path: path.clone(), size: h * 0.72 })
 }
 
 fn title_bar(mut v: ui.View<Msg>, s: State) {
@@ -693,11 +217,11 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
         }
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-            text(mut v, "text", TITLE, h * 0.5, 0xffffff)
+            text(mut v, "text", TITLE, h * 0.5, theme.INK)
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "speak", icons.VOLUME_UP, .Speak, s.speaking)
-            title_button(mut v, s, "dwell", icons.CLOCK, .Dwell, s.config.dwell)
+            title_button(mut v, s, "dwell", icons.CLOCK, .Flip(.Dwell), s.config.dwell)
             title_button(mut v, s, "options", icons.DOTS, .Open(.Options), false)
         }
     }
@@ -711,20 +235,15 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         .Leaving => (0.002, 0.1)
         .Shown => if v.now_ns < s.arriving_until { (1.0, 0.08) } else if s.faded { (s.config.faded_percent.to_f32() / 100.0, 0.3) } else { (1.0, 0.3) }
     }
-    let panel = v.style(ui.Style {
-        bg: .Some(rgb(PANEL))
-        border: .Some(rgb(0x48484b))
-        border_w: 1.0
-        radius: u * 0.15 + metrics.padding_h(u) * 0.6
-        opacity
-        transition: if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) }
-    })
+    let panel = theme.panel(u * 0.15 + metrics.padding_h(u) * 0.6)
+    panel.opacity = opacity
+    panel.transition = if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) }
     let box = ui.Box {
-        style: panel, w: .Fill, h: .Fill, gap: metrics.gap(u)
+        style: v.style(panel), w: .Fill, h: .Fill, gap: metrics.gap(u)
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
-    v.key(.Hotkey { id: s.orders.to_u32() }, ui.Mods {}, .Orders)
+    v.key(.Hotkey { id: s.inbox.to_u32() }, ui.Mods {}, .Inbox)
     v.col("panel", box) { mut v =>
         if s.menu is .Options | .TypingOptions | .SpeechOptions { return settings(mut v, s) }
         if s.phase != .Hidden {

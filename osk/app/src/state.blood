@@ -1,0 +1,401 @@
+/// What the keyboard shows, and what clicks, hovering, time and other osk processes do to it.
+namespace view
+
+const MAX_SUGGESTIONS: u64 = 6
+/// How long a pressed key stays lit before it eases back.
+const FLASH_MS: i64 = 60
+const DWELL_FRAME_MS: i64 = 33
+const SPEECH_CHECK_MS: i64 = 1000
+/// How long the keyboard takes to go. It has faded away by then.
+const LEAVE_MS: i64 = 110
+/// How long a hidden keyboard keeps its window. After that it takes a moment longer to show.
+const KEEP_MS: i64 = 60_000
+/// By this time all keys have come in.
+const ARRIVE_MS: u64 = 500
+
+@derive(Copy, Eq, Show)
+pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, SpeechOptions }
+
+/// Everything that can be clicked. `Panel` is the background, which only wakes the keyboard.
+@derive(Copy, Eq, Show)
+pub enum Action {
+    Panel
+    Key { row: u64, key: u64 }
+    Suggestion(u64)
+    Close
+    Speak
+    Open(Menu)
+    Session(system.Session)
+    Flip(config.Switch)
+    Size(config.Size)
+    Position(config.Position)
+    HotCorner(config.Corner)
+    Step { number: config.Number, up: bool }
+    Voice { up: bool }
+}
+
+@derive(Copy, Eq, Show)
+pub enum Msg {
+    /// The first message to a new window, and the same again once its loop runs.
+    Open
+    Start
+    Act(Action)
+    Enter(Action)
+    Leave
+    /// Timers. Each carries the turn it was set in, and does nothing once that has passed.
+    Unlight(u64)
+    DwellTick(u64)
+    Fade(u64)
+    /// Looks whether something is being read aloud, once after each change and then for as long as it is.
+    /// The osk that does so tells when it starts and stops, unless something ends it first.
+    SpeechCheck(u64)
+    /// Other osk processes have sent messages.
+    Inbox
+    /// The keyboard has faded away.
+    Gone(u64)
+    /// It hasn't come back for a while.
+    Rest(u64)
+    /// A modifier went down or up on a real keyboard.
+    RealModifiers
+}
+
+/// A hidden keyboard keeps its window, without anything in it, so that it can show at once.
+@derive(Copy, Eq, Show)
+enum Phase { Hidden, Shown, Leaving }
+
+/// What comes after a window.
+@derive(Copy, Eq, Show)
+pub enum Next {
+    /// None, until the keyboard is wanted.
+    Rest
+    /// Another one, for the new settings or on another screen.
+    Reopen
+}
+
+pub struct State {
+    pub rows: Vec<layout.Row>
+    pub model: model.Model
+    pub config: config.Config
+    pub typist: typist.Typist
+    pub unit: f32
+    /// Where messages arrive, what wakes us up for them, and how others know that the keyboard shows.
+    pub inbox: i32
+    pub wake: Option<ui.FdWake> = .None
+    pub mark: instance.Mark
+    /// The library's handle of the window.
+    pub host: u64 = 0
+    phase: Phase = .Hidden
+    /// Show as soon as there is a window.
+    pub wanted: bool
+    /// Counts how often the keyboard came or went.
+    turn: u64 = 0
+    /// The keys are only just coming in: until then, by the clock.
+    arriving_until: u64 = 0
+    pub menu: Menu = .Closed
+    hovered: Option<Action> = .None
+    /// When the pointer came to rest on `hovered`, and whether that was a click already.
+    since: u64 = 0
+    dwelt: bool = false
+    dwell_turn: u64 = 0
+    lit: Option<Action> = .None
+    lit_turn: u64 = 0
+    faded: bool = false
+    fade_turn: u64 = 0
+    speaking: bool = false
+    speech_turn: u64 = 0
+    /// What eSpeak NG offers for the language of the session, once the settings show it.
+    voices: Vec<speech.Voice> = []
+    /// Set once this window has to go. Without it, the compositor closed the window.
+    pub next: Option<Next> = .None
+}
+
+fn State.stroke(mut s: State, code: u32, mask: u32) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
+    try { s.typist.stroke(code, mask)? } catch { e => log.say("can't type: $e") }
+}
+
+/// Starts the helper over, with the settings as they are saved now.
+fn renew_helper() needs { std.sys.Process, std.sys.Stdio } { system.osk("watch") }
+
+fn State.save(s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+    try { config.save(s.config)? } catch {
+        std.sys.IoError { path, kind } => log.say("can't save the settings: $path: $kind")
+        std.Malformed { .. } => log.say("can't save the settings: the file isn't text")
+    }
+}
+
+/// Saves the settings that a click has changed from `before`, and goes by them from now on.
+fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) needs { sys.System } {
+    s.save()
+    sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
+    if s.config.reads() != before.reads() { s.model.suggest.look(.None) }
+    if !s.config.same_helper(before) { renew_helper() }
+    if !s.config.same_window(before) {
+        s.next = .Some(.Reopen)
+        cmds.quit()
+    }
+}
+
+/// Does what was clicked.
+fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System } {
+    let before = s.config.clone()
+    match action {
+        .Panel => return
+        .Key { row, key } => {
+            match s.model.press(s.rows[row].keys[key]) {
+                .Nothing => {}
+                .Stroke { code, mask } => s.stroke(code, mask)
+                .Control(c) => system.run(c.command())
+                .PowerMenu => s.menu = .Power
+            }
+        }
+        .Suggestion(i) => {
+            let words = s.model.suggest.completions(MAX_SUGGESTIONS)
+            if i < words.len() {
+                let rest = s.model.suggest.accept(words[i])
+                for at in 0..rest.len() {
+                    if layout.stroke_for(s.rows, rest.byte(at)) is .Some(k) { s.stroke(k.0, k.1) }
+                }
+            }
+        }
+        .Close => s.hide(mut cmds)
+        .Speak => {
+            // The same command stops it.
+            system.osk("speak")
+            // Until the one that speaks says so itself.
+            s.speaks(!s.speaking, mut cmds)
+        }
+        .Open(menu) => {
+            if menu == .SpeechOptions && s.voices.is_empty() { s.voices = player.voices() }
+            s.menu = menu
+        }
+        .Session(which) => {
+            s.menu = .Closed
+            system.run(which.command())
+        }
+        .Flip(which) => s.config.turn(which, !s.config.is_on(which))
+        .Size(size) => s.config.size = size
+        .Position(position) => s.config.position = position
+        .HotCorner(where) => s.config.hot_corner = where
+        .Step { number, up } => s.config.step(number, up)
+        .Voice { up } => s.config.speech_voice = s.next_voice(up)
+    }
+    if s.config != before { s.settle(before, mut cmds) }
+    // These take their own button away, and it can't say that the pointer left it.
+    if s.hovered is .Some(_) && action is .Suggestion(_) | .Open(_) | .Session(_) { s.hovered = .Some(.Panel) }
+    s.lit = .Some(action)
+    s.lit_turn += 1
+    cmds.after(std.time.millis(FLASH_MS), .Unlight(s.lit_turn))
+}
+
+/// The voice before or after the chosen one. The usual voice, which has no name, comes first.
+fn State.next_voice(s: State, up: bool) -> str {
+    let n = s.voices.len() + 1
+    let at: u64 = 0
+    for i in 0..s.voices.len() { if s.voices[i].id == s.config.speech_voice { at = i + 1 } }
+    let to = if up { (at + 1) % n } else { (at + n - 1) % n }
+    if to == 0 { "" } else { s.voices[to - 1].id.clone() }
+}
+
+/// Shows whether something is being read aloud, and looks later whether that is so.
+fn State.speaks(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
+    s.speaking = on
+    s.speech_turn += 1
+    cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck(s.speech_turn))
+}
+
+fn State.dwelling(s: State) -> bool {
+    s.config.dwell && !s.dwelt && s.hovered is .Some(a) && a != .Panel
+}
+
+/// How far the pointer's rest on `action` is towards a click, from 0 to 1.
+fn State.dwell_progress(s: State, action: Action, now: u64) -> f32 {
+    if !s.dwelling() || s.hovered != .Some(action) || now <= s.since { return 0.0 }
+    std.num.min(1.0, ((now - s.since) / 1_000_000).to_f32() / s.config.dwell_ms.to_f32())
+}
+
+/// Makes the keyboard ready to open again with the settings it has now. The timers and the pointer
+/// went away with the old window.
+pub fn State.renew(mut s: State) {
+    s.wanted = s.wanted || s.phase != .Hidden
+    s.next = .None
+    s.phase = .Hidden
+    s.unit = s.config.size.unit()
+    s.hovered = .None
+    s.lit = .None
+}
+
+/// The key unit with which the keyboard fits on the screen it is on.
+pub fn State.fitting(s: State) -> f32 needs { ui.WindowHost } {
+    let unit = s.config.size.unit()
+    let screen: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+    if ui.WindowHost.window_display(s.host, mut screen) != 1 { return unit }
+    let size = std.simd.f32x4.to_array(screen[0].frame)
+    metrics.fit(unit, size[2], size[3])
+}
+
+/// Whether the window that was made ready is no longer the right one.
+fn State.outdated(mut s: State) -> bool needs { sys.System, ui.WindowHost } {
+    let now = config.load()
+    let moved = !now.same_window(s.config)
+    s.config = move now
+    // A window stays on its screen, and only a new one goes to the screen in use.
+    moved || s.fitting() != s.unit || s.typist.screens() > 1
+}
+
+fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
+    if s.phase == .Shown { return }
+    if s.phase == .Hidden {
+        if !s.wanted && s.outdated() {
+            s.wanted = true
+            s.next = .Some(.Reopen)
+            cmds.quit()
+            return
+        }
+        s.wanted = false
+        let _ = ui.WindowHost.set_visible(s.host, 1)
+    }
+    s.arriving_until = std.sys.Clock.now() + ARRIVE_MS * 1_000_000
+    s.model.suggest.turn(s.config.suggestions)
+    sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
+    s.speaks(instance.is_running(.Speech), mut cmds)
+    s.phase = .Shown
+    s.turn += 1
+    s.faded = false
+    if s.hovered is .None { s.fade_later(mut cmds) }
+    s.mark.set(true)
+    if instance.is_running(.Corner) { instance.greet() ?? () } else if s.config.needs_helper() { renew_helper() }
+}
+
+/// Lets the keyboard fade away. Until it has, it can still come back.
+fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
+    if s.phase != .Shown { return }
+    s.phase = .Leaving
+    s.turn += 1
+    s.mark.set(false)
+    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
+}
+
+/// Draws the keyboard once without anyone seeing it. The first time takes much longer than the
+/// others, as the graphics driver and the letters have to be made ready.
+fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
+    if s.phase != .Hidden { return }
+    let _ = ui.WindowHost.set_visible(s.host, 1)
+    s.phase = .Leaving
+    s.turn += 1
+    cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
+}
+
+/// Takes the window off the screen, and forgets what was going on.
+fn State.gone(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
+    let _ = ui.WindowHost.set_visible(s.host, 0)
+    s.forget()
+    cmds.after(std.time.millis(KEEP_MS), .Rest(s.turn))
+}
+
+/// There is no window any more. The next one waits until the keyboard is wanted again.
+pub fn State.lose(mut s: State) needs { sys.C } {
+    s.mark.set(false)
+    s.wanted = false
+    s.voices = []
+    s.forget()
+}
+
+fn State.forget(mut s: State) {
+    s.phase = .Hidden
+    s.model = model.Model.new()
+    s.menu = .Closed
+    s.hovered = .None
+    s.lit = .None
+    s.dwell_turn += 1
+}
+
+/// Takes orders while there is no window: only whether to show once there is one.
+pub fn State.hear(mut s: State) needs { sys.C } {
+    while sys.next_datagram(s.inbox) is .Some(text) {
+        match message.read(text) {
+            .Some(.Order(.Show)) => s.wanted = true
+            .Some(.Order(.Toggle)) => s.wanted = !s.wanted
+            .Some(.Order(.Hide)) => s.wanted = false
+            _ => {}
+        }
+    }
+}
+
+fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
+    // The rest is for the next window, when this one has to go.
+    while s.next is .None {
+        let text = sys.next_datagram(s.inbox) ?? break
+        match message.read(text) ?? continue {
+            .Order(.Show) => s.show(mut cmds)
+            .Order(.Hide) => s.hide(mut cmds)
+            .Order(.Toggle) => if s.phase == .Shown { s.hide(mut cmds) } else { s.show(mut cmds) }
+            .Order(.Ready) => {}
+            .Field(f) => s.model.suggest.look(f)
+            .Speaking(on) => s.speaks(on, mut cmds)
+        }
+    }
+    if s.wake is .Some(wake) { let _ = wake.rearm() }
+}
+
+/// How tall the window is: the row above the keys is only there for suggestions.
+pub fn State.height(s: State) -> f32 { metrics.height(s.unit, s.config.suggestions) }
+
+/// Fades the keyboard after a while, unless something happens before.
+fn State.fade_later(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.fade_turn += 1
+    if s.config.fade_seconds > 0 { cmds.after(std.time.seconds(s.config.fade_seconds), .Fade(s.fade_turn)) }
+}
+
+pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
+    match msg {
+        .Open => cmds.after(std.time.millis(0), .Start)
+        .Start => if s.wanted { s.show(mut cmds) } else { s.rehearse(mut cmds) }
+        .Inbox => s.receive(mut cmds)
+        .Gone(turn) => if turn == s.turn { s.gone(mut cmds) }
+        .Rest(turn) => if turn == s.turn && s.next is .None {
+            s.next = .Some(.Rest)
+            cmds.quit()
+        }
+        .Act(action) => {
+            if s.phase != .Shown { return }
+            // A click counts as the dwell, so the dwell doesn't click again.
+            s.dwelt = true
+            s.faded = false
+            s.act(action, mut cmds)
+            // A finger comes and goes without hovering.
+            if s.hovered is .None { s.fade_later(mut cmds) }
+        }
+        .Enter(action) => {
+            s.hovered = .Some(action)
+            s.faded = false
+            s.fade_turn += 1
+            s.since = std.sys.Clock.now()
+            s.dwelt = false
+            s.dwell_turn += 1
+            if s.dwelling() { cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(s.dwell_turn)) }
+        }
+        .Leave => {
+            s.hovered = .None
+            s.dwell_turn += 1
+            s.fade_later(mut cmds)
+        }
+        .Unlight(turn) => if turn == s.lit_turn { s.lit = .None }
+        .DwellTick(turn) => {
+            if turn != s.dwell_turn || !s.dwelling() || s.phase != .Shown { return }
+            let .Some(action) = s.hovered else { return }
+            if s.dwell_progress(action, std.sys.Clock.now()) >= 1.0 {
+                s.dwelt = true
+                s.act(action, mut cmds)
+            } else {
+                cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
+            }
+        }
+        .RealModifiers => s.model.real = sys.C.real_mods()
+        .SpeechCheck(turn) => {
+            if turn != s.speech_turn || s.phase != .Shown { return }
+            s.speaking = instance.is_running(.Speech)
+            if s.speaking { s.speaks(true, mut cmds) }
+        }
+        .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }
+    }
+}

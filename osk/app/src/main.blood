@@ -17,203 +17,49 @@ const HELP: str = """
 
     """
 
-/// How often the speech is looked after.
-const TICK_MS: i32 = 30
-
-/// Posted when an order for the keyboard has arrived. The library hands it to `view` as a key.
-const EV_HOTKEY: u32 = 11
-
-/// How often a keyboard that is to be ready looks for a screen, while there is none.
-const SCREEN_MS: i32 = 10_000
-/// How long it waits before that when its screen has gone.
-const LOST_MS: i32 = 1000
-const NO_SCREEN: str = "can't open the keyboard. Is the screen off?"
-
-/// Why there is no panel. Without one, `ui` tries an ordinary window, and doesn't say what went wrong.
-fn no_panel() -> str needs { sys.C, std.sys.Env } {
-    let w = wire.Wire.open() ?? return "can't reach a Wayland compositor"
-    defer w.close()
-    for g in w.globals {
-        if g.interface == "zwlr_layer_shell_v1" { return NO_SCREEN }
-    }
-    "this compositor can't float a panel over other windows (it has no layer-shell)"
-}
-
-/// Opens the keyboard's window, still hidden, in the size and place the settings ask for.
-fn open(mut s: view.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
-    let w = metrics.width(s.unit)
-    let h = s.height()
-    let window = ui.Window.open_layer(w, h, "osk", .Dark, .FloatingPanel { start_hidden: true, focus: .NoKey }, place.at(s.config.position))
-    if !window.is_open() || !window.uses_layer_shell() {
-        window.close()
-        return .None
-    }
-    s.host = window.host_handle()
-    let unit = s.fitting()
-    if unit != s.unit {
-        s.unit = unit
-        window.set_logical_size(metrics.width(unit).to_u32(), s.height().to_u32())
-    }
-    .Some(window)
-}
-
-/// Starts reading the selection aloud, or passes `order` to the osk that is doing so. Without one,
-/// it stops that osk. Returns the player and the socket for its orders, or an exit status when
-/// there is nothing more to do.
-fn begin_speaking(order: Option<player.Order>, c: config.Config) -> Result<(player.Player, i32), u8> needs { view.System } {
-    let running = try { instance.claim(.Speech)? } catch { std.os.Errno { code } => {
-        std.sys.Stdio.eprintln("osk: can't tell whether osk is speaking (error $code)")
-        return .Err(1)
-    } }
-    if running is .Some(_) {
-        try { player.send(order ?? .Stop)? } catch { std.os.Errno { code } => {
-            std.sys.Stdio.eprintln("osk: can't reach the osk that is speaking (error $code)")
-            return .Err(1)
-        } }
-        return .Err(0)
-    }
-    // Pausing nothing starts, as on a music player; the others have nothing to do.
-    if order is .Some(o) && o != .Pause { return .Err(0) }
-    let orders = try { player.listen()? } catch { std.os.Errno { code } => {
-        // Without orders nothing could stop the speech.
-        std.sys.Stdio.eprintln("osk: can't take orders while speaking (error $code)")
-        return .Err(1)
-    } }
-    .Ok((player.Player.start(c) ?? return .Err(1), orders))
-}
-
-/// Opens the speech controls where they belong.
-fn open_controls(mut s: controls.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
-    loop {
-        let window = ui.Window.open_layer(s.width(), s.height(), "osk-speech", .Dark, .FloatingPanel { focus: .NoKey }, s.place())
-        if !window.is_open() { return .None }
-        if !window.uses_layer_shell() {
-            window.close()
-            return .None
-        }
-        let screen = window.window_display() ?? return .Some(window)
-        let size = std.simd.f32x4.to_array(screen.frame)
-        // It takes a window to know the screen. At most one more try, as the size is known then.
-        if !s.measure(size[2], size[3]) { return .Some(window) }
-        window.close()
-    }
-}
-
-/// Speaks to the end without any controls on the screen.
-fn speak_unseen(mut p: player.Player, orders: i32) needs { sys.C } {
-    while p.is_busy() {
-        sys.wait(orders, std.os.POLLIN, TICK_MS) ?? ()
-        while player.next_order(orders) is .Some(o) { p.obey(o) }
-        p.tick()
-    }
-}
-
+/// What osk was asked to do.
 @derive(Copy)
-struct Ticker {}
+enum Command {
+    Keyboard(message.Order)
+    Speak(Option<player.Order>)
+    Watch
+    Quit
+    Help
+}
 
-impl ui.App<controls.Msg> for Ticker {
-    fn draw(_: Ticker, mut _v: ui.View<controls.Msg>) {}
-    fn on(mut _t: Ticker, msg: controls.Msg, mut cmds: ui.Cmds<controls.Msg>) { cmds.after(std.time.millis(0), msg) }
+/// Nothing when it makes no sense.
+fn command(args: [str]) -> Option<Command> {
+    if args.is_empty() { return .Some(.Keyboard(.Show)) }
+    let name = args[0]
+    if name == "speak" && args.len() == 2 { return .Some(.Speak(.Some(player.order(args[1]) ?? return .None))) }
+    if args.len() > 1 { return .None }
+    match name {
+        "speak" => .Some(.Speak(.None))
+        // "corner" is what it was called at first. Sessions still start it with that.
+        "watch" | "corner" => .Some(.Watch)
+        "quit" => .Some(.Quit)
+        "help" | "--help" | "-h" => .Some(.Help)
+        _ => .Some(.Keyboard(message.order(name) ?? return .None))
+    }
 }
 
 pub fn main() -> u8 {
     provide {
-        std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio
-        std.Unsafe, sys.C, ui.WindowHost, ui.WaylandHost
+        sys.Live, std.Unsafe, ui.WindowHost, ui.WaylandHost
     } {
-        let args = std.os.args()
-        let command = if args.is_empty() { "show" } else { args[0].clone() }
-        if command == "speak" && (args.len() == 1 || args.len() == 2 && player.order(args[1]) is .Some(_)) {
-            let order: Option<player.Order> = if args.len() == 2 { player.order(args[1]) } else { .None }
-            let c = config.load()
-            let (p, orders) = match move begin_speaking(order, c) { .Ok(both) => move both, .Err(status) => return status }
-            let s = controls.State.new(move p, c)
-            while c.speech_controls && s.player.is_busy() {
-                let window = open_controls(mut s) ?? break
-                let scene = ui.Scene.new<controls.Msg>(s.width(), s.height())
-                let ticker = Ticker {}
-                ui.dispatch(mut scene, mut ticker, .Tick)
-                scene.invalidate()
-                window.run_with(mut scene, mut s, 16, controls.draw) { mut s, move msg, move cmds =>
-                    s.update(msg, orders, mut cmds)
-                    move cmds
-                }
-                window.close()
-                if !s.reopen { s.player.obey(.Stop) }
-            }
-            speak_unseen(mut s.player, orders)
-            return s.player.finish()
-        }
-        if !(command is "show" | "hide" | "toggle" | "ready" | "quit" | "watch" | "corner") {
+        let asked = command(std.os.args()) ?? {
             std.sys.Stdio.eprintln(HELP.trim_end())
-            return if command == "help" || command == "--help" || command == "-h" { 0 } else { 2 }
+            return 2
         }
-        if command == "watch" || command == "corner" { return watch.run() }
-        try {
-            if command == "quit" {
-                instance.end(.Keyboard)?
-                return 0
-            }
-            loop {
-                if instance.order(command)? || command == "hide" { return 0 }
-                // Another one may have started in the meantime.
-                if instance.claim(.Keyboard)? is .None { break }
-            }
-        } catch { std.os.Errno { code } => {
-            std.sys.Stdio.eprintln("osk: can't tell whether osk is running (error $code)")
-            return 1
-        } }
-        let (orders, mark) = try { (instance.orders()?, instance.Mark.open()?) } catch { std.os.Errno { code } => {
-            // Without orders nothing could hide the keyboard.
-            std.sys.Stdio.eprintln("osk: can't take orders (error $code)")
-            return 1
-        } }
-        let settings = config.load()
-        let mailbox = try { sys.listen_datagrams(instance.mailbox(.Keyboard))? } catch { std.os.Errno { code } => {
-            std.sys.Stdio.eprintln("osk: can't hear about text fields (error $code)")
-            -1
-        } }
-        let t = try { typist.Typist.open()? } catch { e => {
-            std.sys.Stdio.eprintln("osk: can't type here: $e")
-            return 1
-        } }
-        let state = view.State {
-            rows: layout.rows(), model: model.Model.new(), typist: move t, mailbox, orders, mark
-            unit: settings.size.unit(), config: move settings, wanted: command != "ready"
-        }
-        loop {
-            let window = match open(mut state) {
-                .Some(w) => move w
-                .None => {
-                    let why = no_panel()
-                    if state.wanted || why != NO_SCREEN || !state.typist.connected() {
-                        std.sys.Stdio.eprintln("osk: $why")
-                        return 2
-                    }
-                    sys.wait(orders, std.os.POLLIN, SCREEN_MS) ?? ()
-                    state.hear()
-                    continue
-                }
-            }
-            let scene = ui.Scene.new<view.Msg>(metrics.width(state.unit), state.height())
-            state.wake = window.watch_fd(orders, EV_HOTKEY)
-            // When this fails there are too many orders already.
-            let _ = instance.order(if state.wanted { "show" } else { "rehearse" }) ?? true
-            window.run_with(mut scene, mut state, 16, view.draw) { mut s, move msg, move cmds =>
-                s.update(msg, mut cmds)
-                move cmds
-            }
-            if state.wake is .Some(wake) {
-                let old = wake
-                old.close()
-            }
-            window.close()
-            if !state.reopen {
-                if !state.typist.connected() { return 0 }
-                state.lose()
-                sys.wait(orders, std.os.POLLIN, LOST_MS) ?? ()
-            }
-            state.renew()
+        match asked {
+            .Keyboard(order) => keyboard.run(order)
+            .Speak(order) => speaking.run(order)
+            .Watch => watch.run()
+            .Quit => try { instance.end(.Keyboard)?; 0 } catch { std.os.Errno { code } => {
+                log.failed("can't tell whether osk is running", code)
+                1
+            } }
+            .Help => { std.sys.Stdio.write_out(HELP.trim_end()) ?? (); 0 }
         }
     }
 }

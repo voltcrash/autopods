@@ -37,11 +37,19 @@ pub extern service C {
     fn kill(pid: i32, signal: i32) -> i32 = "kill";
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
     fn free(block: std.ffi.MutPtr<u8>) = "free";
+    /// Gives memory that isn't used any more back to the system, all but `keep` bytes.
+    fn malloc_trim(keep: u64) -> i32 = "malloc_trim";
     /// From ui/repeats.patch: a press this soon after the last one, in the same place, is ignored.
     fn ignore_repeats(ms: u32) = "ui_linux_ignore_repeats";
     /// From ui/modifiers.patch: the modifiers held on a real keyboard, as far as the compositor tells.
     fn real_mods() -> u32 = "ui_linux_real_mods";
 }
+
+/// Everything osk uses of the system.
+pub bundle System = { C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
+
+/// What provides it.
+pub bundle Live = { C, std.sys.Clock.Live, std.sys.SystemEnv, std.sys.SystemFs, std.sys.SystemProcess, std.sys.SystemStdio }
 
 /// Not an errno: a wait of our own ran out.
 pub const TIMED_OUT: i32 = -1
@@ -105,6 +113,15 @@ pub fn send_datagram(path: str, text: str) needs { C } fails { std.os.Errno } {
     defer close_fd(fd)
     C.connect(fd, addr.view_of(), addr.len().to_u32())?;
     let _ = C.send(fd, text, std.os.MSG_NOSIGNAL | MSG_DONTWAIT)?
+}
+
+/// The next datagram that has arrived, or nothing when there is none.
+pub fn next_datagram(fd: i32) -> Option<str> needs { C } {
+    let buf: [u8; 256] = [0; 256]
+    let n = recv_now(fd, mut buf) ?? return .None
+    let text = std.bytes.Bytes.new()
+    text.push_bytes(buf[..n])
+    .Some(text.into_str_lossy())
 }
 
 /// A stream connected to the Unix socket at `path`.

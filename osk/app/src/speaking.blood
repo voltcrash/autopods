@@ -1,0 +1,91 @@
+/// Speak Selection as a process: starts reading aloud, or passes an order to the osk that does so.
+namespace speaking
+
+/// How often the speech is looked after while there are no controls to do so.
+const TICK_MS: i32 = 30
+
+/// Becomes the osk that speaks. When there is one, that gets the order instead, or stops without one.
+/// Returns an exit status when there is nothing more to do.
+fn claim(order: Option<player.Order>) -> Option<u8> needs { sys.C, std.sys.Env, std.sys.Stdio } {
+    let running = try { instance.claim(.Speech)? } catch { std.os.Errno { code } => {
+        log.failed("can't tell whether osk is speaking", code)
+        return .Some(1)
+    } }
+    if running is .Some(_) {
+        try { player.send(order ?? .Stop)? } catch { std.os.Errno { code } => {
+            log.failed("can't reach the osk that is speaking", code)
+            return .Some(1)
+        } }
+        return .Some(0)
+    }
+    // Pausing nothing starts, as on a music player; the others have nothing to do.
+    if order is .Some(o) && o != .Pause { .Some(0) } else { .None }
+}
+
+/// Lets the keyboard show whether something is being read aloud. It may not be there.
+fn tell_keyboard(speaking: bool) needs { sys.C, std.sys.Env } { instance.tell(.Speaking(speaking)) ?? () }
+
+/// Opens the speech controls where they belong.
+fn open_controls(mut s: controls.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
+    loop {
+        let window = panel.open("osk-speech", s.width(), s.height(), s.place(), false) ?? return .None
+        let screen = window.window_display() ?? return .Some(window)
+        let size = std.simd.f32x4.to_array(screen.frame)
+        // It takes a window to know the screen. At most one more try, as the size is known then.
+        if !s.measure(size[2], size[3]) { return .Some(window) }
+        window.close()
+    }
+}
+
+/// Shows the controls for as long as they stay in one place. Returns whether they could open.
+fn show_controls(mut s: controls.State, orders: i32) -> bool needs { sys.System, ui.WindowHost, ui.WaylandHost } {
+    let window = open_controls(mut s) ?? return false
+    let scene = ui.Scene.new<controls.Msg>(s.width(), s.height())
+    provide { sys.Live, ui.WindowHost } {
+        ui.dispatch_with(mut scene, mut s, .Tick, controls.draw) { mut s, move msg, move cmds =>
+            s.update(msg, orders, mut cmds)
+            move cmds
+        }
+        window.run_with(mut scene, mut s, 16, controls.draw) { mut s, move msg, move cmds =>
+            s.update(msg, orders, mut cmds)
+            move cmds
+        }
+    }
+    window.close()
+    // The compositor took them away.
+    if !s.reopen { s.player.obey(.Stop) }
+    true
+}
+
+/// Speaks to the end without any controls on the screen.
+fn speak_unseen(mut p: player.Player, orders: i32) needs { sys.C } {
+    while p.is_busy() {
+        sys.wait(orders, std.os.POLLIN, TICK_MS) ?? ()
+        while player.next_order(orders) is .Some(o) { p.obey(o) }
+        p.tick()
+    }
+}
+
+/// Reads the selection aloud until its end, or until it is told to stop.
+fn speak(orders: i32) -> u8 needs { sys.System, ui.WindowHost, ui.WaylandHost } {
+    let c = config.load()
+    let p = player.Player.start(c) ?? return 1
+    let s = controls.State.new(move p, c)
+    while c.speech_controls && s.player.is_busy() && show_controls(mut s, orders) {}
+    speak_unseen(mut s.player, orders)
+    s.player.finish()
+}
+
+/// Returns an exit status.
+pub fn run(order: Option<player.Order>) -> u8 needs { sys.System, ui.WindowHost, ui.WaylandHost } {
+    if claim(order) is .Some(status) { return status }
+    let orders = try { player.listen()? } catch { std.os.Errno { code } => {
+        // Without orders nothing could stop the speech.
+        log.failed("can't take orders while speaking", code)
+        return 1
+    } }
+    tell_keyboard(true)
+    let status = speak(orders)
+    tell_keyboard(false)
+    status
+}

@@ -1,0 +1,64 @@
+/// What osk's processes tell the keyboard, one datagram each.
+namespace message
+
+@derive(Copy, Eq, Show)
+pub enum Order {
+    Show
+    Hide
+    Toggle
+    /// Only be there, to show at once later.
+    Ready
+}
+
+@derive(Eq, Show)
+pub enum Message {
+    Order(Order)
+    /// The text field that has the focus now, or what is in it.
+    Field(field.Field)
+    /// Whether something is being read aloud.
+    Speaking(bool)
+}
+
+pub const ORDERS: [Order; 4] = [.Show, .Hide, .Toggle, .Ready]
+
+pub fn Order.name(o: Order) -> str {
+    match o { .Show => "show", .Hide => "hide", .Toggle => "toggle", .Ready => "ready" }
+}
+
+pub fn order(name: str) -> Option<Order> {
+    for o in ORDERS { if o.name() == name { return .Some(o) } }
+    .None
+}
+
+pub fn Message.text(m: Message) -> str {
+    match m {
+        .Order(o) => o.name()
+        .Field(f) => match f {
+            .None => "field"
+            .Wordless => "wordless"
+            .Silent => "silent"
+            .Text { before, after } => "${if after { "inside" } else { "text" }} $before"
+        }
+        .Speaking(on) => if on { "speaking" } else { "quiet" }
+    }
+}
+
+/// Nothing when this osk doesn't know the message.
+pub fn read(text: str) -> Option<Message> {
+    if order(text) is .Some(o) { return .Some(.Order(o)) }
+    match text {
+        "field" => return .Some(.Field(.None))
+        "wordless" => return .Some(.Field(.Wordless))
+        "silent" => return .Some(.Field(.Silent))
+        "speaking" => return .Some(.Speaking(true))
+        "quiet" => return .Some(.Speaking(false))
+        _ => {}
+    }
+    let at = text.find(" ") ?? return .None
+    let before = text[at + 1..].clone()
+    match text[..at] {
+        "text" => .Some(.Field(.Text { before, after: false }))
+        "inside" => .Some(.Field(.Text { before, after: true }))
+        _ => .None
+    }
+}

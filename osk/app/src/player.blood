@@ -37,11 +37,9 @@ pub struct Player {
     child: i32 = 0
 }
 
-pub bundle System = { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Process, std.sys.Stdio }
-
 /// Tells the user something, as a notification and in the log.
 pub fn tell(what: str) needs { std.sys.Process, std.sys.Stdio } {
-    std.sys.Stdio.eprintln("osk: $what")
+    log.say(what)
     let note = std.sys.command("notify-send")
     for a in ["--app-name=osk", "Speak Selection", what.clone()] { std.sys.arg(mut note, a) }
     note.timeout_ns = 2_000_000_000
@@ -84,7 +82,7 @@ pub fn voices() -> Vec<speech.Voice> needs { std.sys.Env, std.sys.Process } {
 }
 
 /// Starts reading the selection, or tells why it can't.
-pub fn Player.start(c: config.Config) -> Option<Player> needs { System } {
+pub fn Player.start(c: config.Config) -> Option<Player> needs { sys.System } {
     let engine = pick_engine(c.speech_voice) ?? {
         tell("No speech engine found. Install espeak-ng to have text read aloud.")
         return .None
@@ -178,11 +176,7 @@ pub fn listen() -> i32 needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys
 
 /// The next order that has arrived.
 pub fn next_order(socket: i32) -> Option<Order> needs { sys.C } {
-    let buf: [u8; 16] = [0; 16]
-    let n = sys.recv_now(socket, mut buf) ?? return .None
-    let name = std.bytes.Bytes.new()
-    name.push_bytes(buf[..n])
-    order(name.into_str() ?? return .None)
+    order(sys.next_datagram(socket) ?? return .None)
 }
 
 pub fn send(o: Order) needs { sys.C, std.sys.Env } fails { std.os.Errno } { sys.send_datagram(instance.mailbox(.Speech), o.name())? }

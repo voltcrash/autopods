@@ -1,6 +1,7 @@
 namespace layout
 
 test "every row is as wide as the keyboard" {
+    assert rows().len() == HEIGHTS.len()
     for row in rows() {
         let units: f32 = 0.0
         for key in row.keys { if key.place != .Lower { units += key.width } }

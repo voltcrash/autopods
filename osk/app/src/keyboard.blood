@@ -1,0 +1,111 @@
+/// The keyboard as a process. There is one per session, and it keeps running while it is hidden: with
+/// its window ready at first, to show at once. When it isn't needed for a while it rests, without a
+/// window, as that takes most of the memory. Showing takes a few frames longer then.
+namespace keyboard
+
+/// Posted when a message has arrived. The library hands it to `view` as a key.
+const EV_HOTKEY: u32 = 11
+
+const NO_SCREEN: str = "can't open the keyboard. Is the screen off?"
+
+/// Why there is no panel. The library doesn't say what went wrong.
+fn no_panel() -> str needs { sys.C, std.sys.Env } {
+    let w = wire.Wire.open() ?? return "can't reach a Wayland compositor"
+    defer w.close()
+    if w.count("zwlr_layer_shell_v1") > 0 { return NO_SCREEN }
+    "this compositor can't float a panel over other windows (it has no layer-shell)"
+}
+
+/// Opens the window, still hidden, in the size and place the settings ask for.
+fn open(mut s: view.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
+    let window = panel.open("osk", metrics.width(s.unit), s.height(), place.at(s.config.position), true) ?? return .None
+    s.host = window.host_handle()
+    let unit = s.fitting()
+    if unit != s.unit {
+        s.unit = unit
+        window.set_logical_size(metrics.width(unit).to_u32(), s.height().to_u32())
+    }
+    .Some(window)
+}
+
+/// Runs the window until it closes.
+fn show(mut window: ui.Window, mut s: view.State) needs { sys.System, ui.WindowHost } {
+    let scene = ui.Scene.new<view.Msg>(metrics.width(s.unit), s.height())
+    s.wake = window.watch_fd(s.inbox, EV_HOTKEY)
+    provide { sys.Live, ui.WindowHost } {
+        ui.dispatch_with(mut scene, mut s, .Open, view.draw) { mut s, move msg, move cmds =>
+            s.update(msg, mut cmds)
+            move cmds
+        }
+        window.run_with(mut scene, mut s, 16, view.draw) { mut s, move msg, move cmds =>
+            s.update(msg, mut cmds)
+            move cmds
+        }
+    }
+    if std.mem.take(mut s.wake) is .Some(wake) { wake.close() }
+    window.close()
+}
+
+/// Waits without a window, and with little memory, until the keyboard is to show. Returns whether it
+/// is, and otherwise the session has ended.
+fn rest(mut s: view.State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
+    s.lose()
+    let _ = sys.C.malloc_trim(0)
+    while s.typist.connected() {
+        s.hear()
+        if s.wanted {
+            s.config = config.load()
+            return true
+        }
+        sys.wait_any([s.inbox, s.typist.source()], -1) ?? return false
+    }
+    false
+}
+
+/// Becomes the keyboard, unless one takes the order. Returns an exit status when there is nothing more
+/// to do.
+fn claim(order: message.Order) -> Option<u8> needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    try {
+        loop {
+            if instance.order(order)? || order == .Hide { return .Some(0) }
+            // Another one may have started in the meantime.
+            if instance.claim(.Keyboard)? is .None { return .None }
+        }
+    } catch { std.os.Errno { code } => {
+        log.failed("can't tell whether osk is running", code)
+        .Some(1)
+    } }
+}
+
+/// Gives the keyboard an order, and becomes it when there is none. Returns an exit status.
+pub fn run(order: message.Order) -> u8 needs { sys.System, std.Unsafe, ui.WindowHost, ui.WaylandHost } {
+    if claim(order) is .Some(status) { return status }
+    let (inbox, mark) = try { (instance.listen()?, instance.Mark.open()?) } catch { std.os.Errno { code } => {
+        // Without orders nothing could hide the keyboard.
+        log.failed("can't take orders", code)
+        return 1
+    } }
+    let t = try { typist.Typist.open()? } catch { e => {
+        log.say("can't type here: $e")
+        return 1
+    } }
+    let settings = config.load()
+    let state = view.State {
+        rows: layout.rows(), model: model.Model.new(), typist: move t, inbox, mark
+        unit: settings.size.unit(), config: move settings, wanted: order != .Ready
+    }
+    let opened = false
+    loop {
+        if open(mut state) is .Some(window) {
+            show(mut window, mut state)
+            opened = true
+        } else {
+            let why = no_panel()
+            if state.wanted || why != NO_SCREEN { log.say(why) }
+            // Once there has been a window, or when nobody waits for one, it can still come later.
+            if why != NO_SCREEN || state.wanted && !opened { return 2 }
+        }
+        if state.next != .Some(.Reopen) && !rest(mut state) { return 0 }
+        state.renew()
+    }
+}

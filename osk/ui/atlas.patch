@@ -1,0 +1,12 @@
+--- a/pkg/ui/linux/text_linux.c
++++ b/pkg/ui/linux/text_linux.c
+@@ -208,7 +208,8 @@
+         ui_text_destroy(t);
+         return NULL;
+     }
+-    forget_glyphs(t);
++    // The atlas and its texture start out blank, so there is nothing to clear or upload yet.
++    t->shelf_x = 1; t->shelf_y = 1;
+     return t;
+ }
+ 

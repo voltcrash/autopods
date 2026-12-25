@@ -1,0 +1,11 @@
+/// osk's windows: panels that float over the others and never take the focus from them.
+namespace panel
+
+/// Opens a panel. Nothing when there is no screen, or the compositor has no layer-shell: `ui` would
+/// make an ordinary window then.
+pub fn open(name: str, w: f32, h: f32, place: ui.WaylandOptions, hidden: bool) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
+    let window = ui.Window.open_layer(w, h, name, .Dark, .FloatingPanel { start_hidden: hidden, focus: .NoKey }, place)
+    if window.is_open() && window.uses_layer_shell() { return .Some(window) }
+    window.close()
+    .None
+}
