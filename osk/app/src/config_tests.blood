@@ -8,6 +8,7 @@ test "settings are read, and bad ones keep their defaults" {
     assert parse("size = \"huge\"") == Config {}
     assert parse("open_in_fields = true").open_in_fields && !parse("read_fields = false").read_fields
     assert parse("repeat_ms = 0").repeat_ms == 0 && parse("repeat_ms = 9999").repeat_ms == 1000
+    assert !parse("suggestions = false").suggestions && parse("suggestions = maybe").suggestions && !parse("dwell = maybe").dwell
     assert parse("") == Config {}
 }
 

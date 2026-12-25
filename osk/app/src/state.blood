@@ -23,19 +23,15 @@ pub enum Action {
     Key { row: u64, key: u64 }
     Suggestion(u64)
     Close
-    Dwell
     Speak
     Open(Menu)
     Session(system.Session)
-    Suggestions
-    ReadFields
-    OpenInFields
+    Flip(config.Switch)
     Size(config.Size)
     Position(config.Position)
     HotCorner(config.Corner)
     Step { number: config.Number, up: bool }
     Voice { up: bool }
-    SpeechControls
 }
 
 @derive(Copy, Eq, Show)
@@ -127,7 +123,20 @@ fn State.save(s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     }
 }
 
+/// Saves the settings that a click has changed from `before`, and goes by them from now on.
+fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) needs { sys.System } {
+    s.save()
+    sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
+    if s.config.reads() != before.reads() { s.model.suggest.look(.None) }
+    if !s.config.same_helper(before) { renew_helper() }
+    if !s.config.same_window(before) {
+        s.next = .Some(.Reopen)
+        cmds.quit()
+    }
+}
+
 fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System } {
+    let before = s.config.clone()
     match action {
         .Panel => return
         .Key { row, key } => {
@@ -148,10 +157,6 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             }
         }
         .Close => s.hide(mut cmds)
-        .Dwell => {
-            s.config.dwell = !s.config.dwell
-            s.save()
-        }
         .Speak => {
             // The same command stops it.
             system.osk("speak")
@@ -167,55 +172,14 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             s.menu = .Closed
             system.run(which.command())
         }
-        .Size(size) => {
-            if s.config.size != size { s.next = .Some(.Reopen) }
-            s.config.size = size
-        }
-        .Position(position) => {
-            if s.config.position != position { s.next = .Some(.Reopen) }
-            s.config.position = position
-        }
-        .HotCorner(where) => {
-            s.config.hot_corner = where
-            s.save()
-            renew_helper()
-        }
-        .Step { number, up } => {
-            s.config.step(number, up)
-            sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
-            s.save()
-        }
-        .Voice { up } => {
-            s.config.speech_voice = s.next_voice(up)
-            s.save()
-        }
-        .SpeechControls => {
-            s.config.speech_controls = !s.config.speech_controls
-            s.save()
-        }
-        .ReadFields => {
-            s.config.read_fields = !s.config.read_fields
-            s.model.suggest.look(.None)
-            s.save()
-            renew_helper()
-        }
-        .OpenInFields => {
-            s.config.open_in_fields = !s.config.open_in_fields
-            s.save()
-            renew_helper()
-        }
-        .Suggestions => {
-            s.config.suggestions = !s.config.suggestions
-            s.model.suggest.turn(s.config.suggestions)
-            s.save()
-            renew_helper()
-            s.next = .Some(.Reopen)
-        }
+        .Flip(which) => s.config.turn(which, !s.config.is_on(which))
+        .Size(size) => s.config.size = size
+        .Position(position) => s.config.position = position
+        .HotCorner(where) => s.config.hot_corner = where
+        .Step { number, up } => s.config.step(number, up)
+        .Voice { up } => s.config.speech_voice = s.next_voice(up)
     }
-    if s.next is .Some(_) {
-        s.save()
-        cmds.quit()
-    }
+    if s.config != before { s.settle(before, mut cmds) }
     // These take their own button away, and it can't say that the pointer left it.
     if s.hovered is .Some(_) && action is .Suggestion(_) | .Open(_) | .Session(_) { s.hovered = .Some(.Panel) }
     s.lit = .Some(action)
@@ -275,7 +239,7 @@ pub fn State.fitting(s: State) -> f32 needs { ui.WindowHost } {
 /// Whether the window that was made ready is no longer the right one.
 fn State.outdated(mut s: State) -> bool needs { sys.System, ui.WindowHost } {
     let now = config.load()
-    let moved = now.differs(s.config)
+    let moved = !now.same_window(s.config)
     s.config = move now
     // A window stays on its screen, and only a new one goes to the screen in use.
     moved || s.fitting() != s.unit || s.typist.screens() > 1

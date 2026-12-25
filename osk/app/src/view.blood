@@ -221,7 +221,7 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "speak", icons.VOLUME_UP, .Speak, s.speaking)
-            title_button(mut v, s, "dwell", icons.CLOCK, .Dwell, s.config.dwell)
+            title_button(mut v, s, "dwell", icons.CLOCK, .Flip(.Dwell), s.config.dwell)
             title_button(mut v, s, "options", icons.DOTS, .Open(.Options), false)
         }
     }

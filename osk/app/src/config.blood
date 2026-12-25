@@ -85,13 +85,48 @@ pub fn Position.right(p: Position) -> bool { p == .TopRight || p == .MiddleRight
 /// Whether the keyboard has a use for the text in the field.
 pub fn Config.reads(c: Config) -> bool { c.suggestions && c.read_fields }
 
-/// Whether the keyboard has another size or place than with `other`.
-pub fn Config.differs(c: Config, other: Config) -> bool {
-    c.size != other.size || c.position != other.position || c.suggestions != other.suggestions
+/// Whether the keyboard is as large and in the same place as with `other`.
+pub fn Config.same_window(c: Config, other: Config) -> bool {
+    c.size == other.size && c.position == other.position && c.suggestions == other.suggestions
+}
+
+/// Whether the helper has the same to do as with `other`.
+pub fn Config.same_helper(c: Config, other: Config) -> bool {
+    c.hot_corner == other.hot_corner && c.open_in_fields == other.open_in_fields && c.reads() == other.reads()
 }
 
 /// Whether something has to wait while the keyboard is hidden, or tell it about text fields.
 pub fn Config.needs_helper(c: Config) -> bool { c.hot_corner != .Off || c.open_in_fields || c.reads() }
+
+/// The settings that are on or off.
+@derive(Copy, Eq, Show)
+pub enum Switch { Suggestions, ReadFields, OpenInFields, Dwell, SpeechControls }
+
+const SWITCHES: [Switch; 5] = [.Suggestions, .ReadFields, .OpenInFields, .Dwell, .SpeechControls]
+
+fn Switch.name(w: Switch) -> str {
+    match w {
+        .Suggestions => "suggestions", .ReadFields => "read_fields", .OpenInFields => "open_in_fields"
+        .Dwell => "dwell", .SpeechControls => "speech_controls"
+    }
+}
+
+pub fn Config.is_on(c: Config, w: Switch) -> bool {
+    match w {
+        .Suggestions => c.suggestions, .ReadFields => c.read_fields, .OpenInFields => c.open_in_fields
+        .Dwell => c.dwell, .SpeechControls => c.speech_controls
+    }
+}
+
+pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
+    match w {
+        .Suggestions => c.suggestions = on
+        .ReadFields => c.read_fields = on
+        .OpenInFields => c.open_in_fields = on
+        .Dwell => c.dwell = on
+        .SpeechControls => c.speech_controls = on
+    }
+}
 
 /// The settings that are numbers, which the keyboard changes step by step.
 @derive(Copy, Eq, Show)
@@ -174,13 +209,11 @@ pub fn parse(text: str) -> Config {
             "size" => for s in SIZES { if s.name() == value { c.size = s } }
             "position" => for p in POSITIONS { if p.name() == value { c.position = p } }
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
-            "suggestions" => c.suggestions = value != "false"
-            "read_fields" => c.read_fields = value != "false"
-            "open_in_fields" => c.open_in_fields = value == "true"
-            "dwell" => c.dwell = value == "true"
             "speech_voice" => c.speech_voice = value.clone()
-            "speech_controls" => c.speech_controls = value != "false"
-            _ => for n in NUMBERS { if n.name() == key { c.set(n, std.num.parse_i64(value) ?? c.number(n)) } }
+            _ => {
+                for w in SWITCHES { if w.name() == key && (value == "true" || value == "false") { c.turn(w, value == "true") } }
+                for n in NUMBERS { if n.name() == key { c.set(n, std.num.parse_i64(value) ?? c.number(n)) } }
+            }
         }
     }
     c

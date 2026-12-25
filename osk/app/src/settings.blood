@@ -37,7 +37,9 @@ fn well(mut v: ui.View<Msg>, s: State, key: str) -> ui.Group {
     v.open_row(key, ui.Box { style, w: .Hug, h: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0) })
 }
 
-fn toggle(mut v: ui.View<Msg>, s: State, action: Action, on: bool) {
+fn toggle(mut v: ui.View<Msg>, s: State, which: config.Switch) {
+    let action: Action = .Flip(which)
+    let on = s.config.is_on(which)
     let h = metrics.round(s.unit * 0.52)
     let off: u32 = if s.hovered == .Some(action) { 0x4a4a4e } else { 0x39393d }
     let progress = s.dwell_progress(action, v.now_ns)
@@ -173,7 +175,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
 
             let hands_free = card(mut v, s, "dwell", pair)
             let dwell = line(mut v, s, "Dwell clicking", h)
-            toggle(mut v, s, .Dwell, s.config.dwell)
+            toggle(mut v, s, .Dwell)
             v.end(move dwell)
             hairline(mut v)
             let time = line(mut v, s, "Dwell time", h)
@@ -204,9 +206,9 @@ fn settings(mut v: ui.View<Msg>, s: State) {
 }
 
 /// A setting that is on or off, on a line of its own.
-fn switch(mut v: ui.View<Msg>, s: State, name: str, h: f32, action: Action, on: bool) {
+fn switch(mut v: ui.View<Msg>, s: State, name: str, h: f32, which: config.Switch) {
     let g = line(mut v, s, name, h)
-    toggle(mut v, s, action, on)
+    toggle(mut v, s, which)
     v.end(move g)
 }
 
@@ -220,13 +222,13 @@ fn hint(mut v: ui.View<Msg>, s: State, words: str, h: f32) {
 fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
     v.col("typing", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
         let words = card(mut v, s, "words", pair)
-        switch(mut v, s, "Suggestions", h, .Suggestions, s.config.suggestions)
+        switch(mut v, s, "Suggestions", h, .Suggestions)
         hairline(mut v)
-        switch(mut v, s, "Follow the text in the field", h, .ReadFields, s.config.read_fields)
+        switch(mut v, s, "Follow the text in the field", h, .ReadFields)
         v.end(move words)
 
         let fields = card(mut v, s, "fields", pair)
-        switch(mut v, s, "Open in text fields", h, .OpenInFields, s.config.open_in_fields)
+        switch(mut v, s, "Open in text fields", h, .OpenInFields)
         hairline(mut v)
         let repeats = line(mut v, s, "Ignore repeated clicks within", h)
         stepper(mut v, s, .RepeatTime)
@@ -261,7 +263,7 @@ fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
         v.end(move sound)
 
         let look = card(mut v, s, "controls", h)
-        switch(mut v, s, "Show controls while speaking", h, .SpeechControls, s.config.speech_controls)
+        switch(mut v, s, "Show controls while speaking", h, .SpeechControls)
         v.end(move look)
 
         hint(mut v, s, "Select text in any app, then click the speaker on the keyboard.", h)
