@@ -61,7 +61,7 @@ pub fn escaped(text: str) -> str {
     let hex = "0123456789ABCDEF"
     for i in 0..text.len() {
         let c = text.byte(i)
-        if c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_' || c == '.' || c == '~' { out.push_byte(c) }
+        if letters.is_plain(c) || c == '-' || c == '_' || c == '.' || c == '~' { out.push_scalar(c.to_u32()) }
         else {
             let high = (c / 16).to_u64()
             let low = (c % 16).to_u64()
@@ -161,9 +161,7 @@ fn synonyms(s: dictionary.Sense, limit: u64) -> Vec<flow.Span> {
 
 fn capitals(text: str) -> str {
     let out = ""
-    for p in letters.points(text) {
-        out.push_scalar(if p.0 >= 'a' && p.0 <= 'z' || p.0 >= 0xe0 && p.0 < 0xff && p.0 != 0xf7 { p.0 - 32 } else { p.0 })
-    }
+    for c in text.chars() { out.push_scalar(if c >= 'a' && c <= 'z' || c >= 0xe0 && c < 0xff && c != 0xf7 { c - 32 } else { c }) }
     out
 }
 

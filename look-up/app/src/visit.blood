@@ -34,7 +34,7 @@ fn host(url: str) -> Option<Host> {
     }
     for i in 0..name.len() {
         let c = name.byte(i)
-        if !(c >= 'a' && c <= 'z' || c >= '0' && c <= '9' || c == '-' || c == '.') { return .None }
+        if !(letters.is_plain(c) || c == '-' || c == '.') { return .None }
     }
     if name.starts_with("-") { return .None }
     for end in [".local", ".localhost", ".lan", ".internal", ".home.arpa"] { if name.ends_with(end) { return .None } }

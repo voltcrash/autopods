@@ -24,13 +24,19 @@ pub fn is_letter(c: u32) -> bool {
         || c >= 0xc0 && c < 0x2000 && c != 0xd7 && c != 0xf7 || c >= 0x2c00 && c < 0x3000 || c >= 0x3040 && c < 0xe000 || c >= 0xf900 && c < 0xfe00
 }
 
+/// What words are made of.
+pub fn is_word(c: u32) -> bool { is_letter(c) || is_digit(c) }
+
+/// Whether a byte is a digit, or a letter or digit, of ASCII.
+pub fn is_digit_byte(b: u8) -> bool { b >= '0' && b <= '9' }
+pub fn is_plain(b: u8) -> bool { b >= 'a' && b <= 'z' || b >= 'A' && b <= 'Z' || is_digit_byte(b) }
+
 pub fn is_upper(c: u32) -> bool { c >= 'A' && c <= 'Z' || c >= 0xc0 && c <= 0xde && c != 0xd7 }
 
 /// In lower case, with straight apostrophes and hyphens, as the dictionary is sorted.
 pub fn fold(s: str) -> str {
     let out = std.text.Builder.with_capacity(s.len())
-    for p in points(s) {
-        let c = p.0
+    for c in s.chars() {
         out.push_scalar(if is_upper(c) { c + 32 } else if c == 0x2018 || c == 0x2019 { '\'' } else if c == 0x2010 || c == 0x2011 { '-' } else { c })
     }
     out.finish()
@@ -50,9 +56,10 @@ pub fn share(s: str, from: u64, to: u64) -> (f32, f32) {
     let start: f32 = 0.0
     let end: f32 = 0.0
     for p in points(s) {
-        if p.1 < from { start += width(p.0) }
-        if p.1 < to { end += width(p.0) }
-        all += width(p.0)
+        let w = width(p.0)
+        if p.1 < from { start += w }
+        if p.1 < to { end += w }
+        all += w
     }
     if all > 0.0 { (start / all, end / all) } else { (0.0, 1.0) }
 }

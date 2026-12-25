@@ -39,7 +39,7 @@ fn piece(word: str, at: u64) -> (u64, u64) {
     let from: u64 = 0
     let to = word.len()
     for p in letters.points(word) {
-        if letters.is_letter(p.0) || letters.is_digit(p.0) { continue }
+        if letters.is_word(p.0) { continue }
         if p.1 <= at { from = p.1 + 1 } else { to = p.1; break }
     }
     while from < word.len() && !word.is_char_boundary(from) { from += 1 }
