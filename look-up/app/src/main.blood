@@ -14,13 +14,15 @@ const HELP: str = """
 
 /// Posted when the watcher has something. The library hands it to `view` as a key.
 const EV_HOTKEY: u32 = 11
-/// How often it looks for a screen, while there is none.
-const SCREEN_MS: i32 = 5000
+const FONT_MS: i32 = 3000
 
-/// The name of the font that the system uses for text of this kind, for the interface library.
-fn font_called(pattern: str) -> str needs { sys.C } {
-    let j = job.start(["fc-match", "-f", "%{postscriptname}", pattern.clone()]) ?? return ""
-    let name = j.finish(3000) ?? return ""
+/// Asks which font the system uses for text of this kind.
+fn font_for(pattern: str) -> Option<job.Job> needs { sys.C } { job.start(["fc-match", "-f", "%{postscriptname}", pattern.clone()]) }
+
+/// The answer, for the interface library. It takes its usual font for one without a name.
+fn name_of(font: Option<job.Job>) -> str needs { sys.C } {
+    let j = font ?? return ""
+    let name = j.finish(FONT_MS) ?? return ""
     std.text.from_utf8_lossy(name.view_of()).trim().clone()
 }
 
@@ -35,7 +37,6 @@ fn open(mut s: view.State, serifs: [str; 3]) -> Option<ui.Window> needs { ui.Win
         window.close()
         return .None
     }
-    // Without them the library takes its usual font.
     let _ = window.font(flow.SERIF, serifs[0], 0)
     let _ = window.font(flow.SERIF_BOLD, serifs[1], 3)
     let _ = window.font(flow.SERIF_ITALIC, serifs[2], 0)
@@ -81,27 +82,20 @@ pub fn main() -> u8 {
         } catch {
             std.os.Errno { code } => return fail_with(if code == std.os.EMSGSIZE { "that text is too long" } else { "can't take or give orders (error $code)" })
         }
-        let serifs: [str; 3] = [font_called("serif"), font_called("serif:bold"), font_called("serif:italic")]
+        // What the window and the popover need gets ready at the same time.
+        let fonts: [Option<job.Job>; 3] = [font_for("serif"), font_for("serif:bold"), font_for("serif:italic")]
         let state = try { view.State.new(orders)? } catch { std.os.Errno { code } => return fail_with("can't wait for orders (error $code)") }
-        state.next = .Some(move order)
+        state.begin(move order)
+        let serifs: [str; 3] = [name_of(fonts[0]), name_of(fonts[1]), name_of(fonts[2])]
         loop {
-            let window = match open(mut state, serifs) {
-                .Some(w) => move w
-                .None => {
-                    if no_window() is .Some(why) { return fail_with(why) }
-                    // The screen is off, or the one it was on has gone.
-                    if state.output == 0 { sys.wait(orders, std.os.POLLIN, SCREEN_MS) ?? () }
-                    state.output = 0
-                    continue
-                }
-            }
+            let window = open(mut state, serifs) ?? return fail_with(no_window() ?? "can't open a window")
             let scene = ui.Scene.new<view.Msg>(state.wide, state.tall)
             state.wake = window.watch_fd(state.watcher, EV_HOTKEY)
-            // It takes up what is next once it has woken up.
-            sys.set_alarm(state.alarm, 1) ?? ()
-            window.run_with(mut scene, mut state, 16, popover.draw) { mut s, move msg, move cmds =>
-                s.update(msg, mut cmds)
-                move cmds
+            if state.show_next() {
+                window.run_with(mut scene, mut state, 16, popover.draw) { mut s, move msg, move cmds =>
+                    s.update(msg, mut cmds)
+                    move cmds
+                }
             }
             if state.wake is .Some(wake) {
                 let old = wake

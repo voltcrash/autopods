@@ -142,6 +142,12 @@ fn Screens.spot(s: Screens, output: u64, x: f32, y: f32) -> Spot {
     Spot { output, x, y, wide: o.wide, tall: o.tall }
 }
 
+/// The middle of a screen, for what belongs to nothing on it, or of the first when it has gone.
+pub fn Screens.middle(s: Screens, output: u64) -> Spot {
+    let i = if output < s.outputs.len() { output } else { 0 }
+    s.spot(i, s.outputs[i].wide / 2.0, s.outputs[i].tall / 2.0)
+}
+
 /// Where the pointer is. Some compositors tell, when the graphics hardware draws the pointer. From
 /// the others it is found out with a window that can't be seen, which the pointer enters. It stays
 /// until `close`, and hides the pointer, which would be in the way in a picture.
