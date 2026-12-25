@@ -36,9 +36,10 @@ osk speak    # read the selected text aloud, or stop
 ```
 
 - **It is there at once.** Hidden, the keyboard keeps running, so that it shows within a
-  frame or two of asking. That takes memory, but no processor time. The first time after you
-  log in is as quick when the helper runs (`osk watch`, see below). With more than one screen
-  it takes a moment longer, to open on the one in use.
+  frame or two of asking. After a minute it lets go of its window and the memory that takes.
+  Then it needs a few frames more, and about 20 MB until you ask. It sleeps meanwhile, and takes
+  no processor time. The first time after you log in is as quick when the helper runs (`osk
+  watch`, see below). With more than one screen it takes a moment longer, to open on the one in use.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real

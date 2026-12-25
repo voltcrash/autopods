@@ -53,6 +53,9 @@ pub fn Typist.connected(mut t: Typist) -> bool needs { sys.C } {
     } catch { wire.Problem.Io { .. } | wire.Problem.Missing { .. } | wire.Problem.Refused { .. } => false }
 }
 
+/// What to wait on to notice that the compositor goes away.
+pub fn Typist.source(t: Typist) -> i32 { t.wire.source() }
+
 /// How many screens there are.
 pub fn Typist.screens(mut t: Typist) -> u64 needs { sys.C } { if t.connected() { t.wire.count("wl_output") } else { 0 } }
 

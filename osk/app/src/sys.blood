@@ -37,6 +37,8 @@ pub extern service C {
     fn kill(pid: i32, signal: i32) -> i32 = "kill";
     fn malloc(size: u64) -> std.ffi.MutPtr<u8> = "malloc";
     fn free(block: std.ffi.MutPtr<u8>) = "free";
+    /// Gives memory that isn't used any more back to the system, all but `keep` bytes.
+    fn malloc_trim(keep: u64) -> i32 = "malloc_trim";
     /// From ui/repeats.patch: a press this soon after the last one, in the same place, is ignored.
     fn ignore_repeats(ms: u32) = "ui_linux_ignore_repeats";
     /// From ui/modifiers.patch: the modifiers held on a real keyboard, as far as the compositor tells.

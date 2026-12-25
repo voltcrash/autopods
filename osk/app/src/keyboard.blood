@@ -1,14 +1,11 @@
-/// The keyboard as a process. There is one per session. It keeps running while it is hidden, with its
-/// window ready, so that it can show at once.
+/// The keyboard as a process. There is one per session, and it keeps running while it is hidden: with
+/// its window ready at first, to show at once. When it isn't needed for a while it rests, without a
+/// window, as that takes most of the memory. Showing takes a few frames longer then.
 namespace keyboard
 
 /// Posted when a message has arrived. The library hands it to `view` as a key.
 const EV_HOTKEY: u32 = 11
 
-/// How often a keyboard that is to be ready looks for a screen, while there is none.
-const SCREEN_MS: i32 = 10_000
-/// How long it waits before that when its screen has gone.
-const LOST_MS: i32 = 1000
 const NO_SCREEN: str = "can't open the keyboard. Is the screen off?"
 
 /// Why there is no panel. The library doesn't say what went wrong.
@@ -49,6 +46,22 @@ fn show(mut window: ui.Window, mut s: view.State) needs { sys.System, ui.WindowH
     window.close()
 }
 
+/// Waits without a window, and with little memory, until the keyboard is to show. Returns whether it
+/// is, and otherwise the session has ended.
+fn rest(mut s: view.State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
+    s.lose()
+    let _ = sys.C.malloc_trim(0)
+    while s.typist.connected() {
+        s.hear()
+        if s.wanted {
+            s.config = config.load()
+            return true
+        }
+        sys.wait_any([s.inbox, s.typist.source()], -1) ?? return false
+    }
+    false
+}
+
 /// Becomes the keyboard, unless one takes the order. Returns an exit status when there is nothing more
 /// to do.
 fn claim(order: message.Order) -> Option<u8> needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
@@ -81,24 +94,18 @@ pub fn run(order: message.Order) -> u8 needs { sys.System, std.Unsafe, ui.Window
         rows: layout.rows(), model: model.Model.new(), typist: move t, inbox, mark
         unit: settings.size.unit(), config: move settings, wanted: order != .Ready
     }
+    let opened = false
     loop {
         if open(mut state) is .Some(window) {
             show(mut window, mut state)
+            opened = true
         } else {
             let why = no_panel()
-            if state.wanted || why != NO_SCREEN || !state.typist.connected() {
-                log.say(why)
-                return 2
-            }
-            sys.wait(inbox, std.os.POLLIN, SCREEN_MS) ?? ()
-            state.hear()
-            continue
+            if state.wanted || why != NO_SCREEN { log.say(why) }
+            // Once there has been a window, or when nobody waits for one, it can still come later.
+            if why != NO_SCREEN || state.wanted && !opened { return 2 }
         }
-        if !state.reopen {
-            if !state.typist.connected() { return 0 }
-            state.lose()
-            sys.wait(inbox, std.os.POLLIN, LOST_MS) ?? ()
-        }
+        if state.next != .Some(.Reopen) && !rest(mut state) { return 0 }
         state.renew()
     }
 }
