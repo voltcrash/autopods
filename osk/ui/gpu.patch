@@ -56,7 +56,16 @@
      UiGpu *g = calloc(1, sizeof(UiGpu));
      if (!g) return NULL;
      g->width_pt = width_pt > 0 ? width_pt : 1u;
-@@ -855,6 +885,13 @@
+@@ -776,6 +806,8 @@
+     WGPURequestAdapterOptions aopts = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
+     aopts.backendType = WGPUBackendType_Vulkan;
+     aopts.compatibleSurface = g->surface;
++    // Not the same graphics card once more.
++    aopts.forceFallbackAdapter = g_software;
+     AdapterWait *aw = calloc(1, sizeof(*aw));
+     if (!aw) { ui_gpu_destroy(g); return NULL; }
+     atomic_init(&aw->refs, 2u);
+@@ -855,6 +887,13 @@
      return g;
  }
  
