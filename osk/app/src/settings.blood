@@ -11,18 +11,19 @@ fn flat(fill: u32) -> theme.Look { theme.Look { fill, hover: if fill == CHOSEN {
 
 fn State.rounding(s: State) -> f32 { s.unit * 0.17 }
 
-/// Opens a group of settings.
-fn card(mut v: ui.View<Msg>, s: State, key: str, h: f32) -> ui.Group {
+/// A group of settings.
+fn card(mut v: ui.View<Msg>, s: State, key: str, h: f32, body: |mut ui.View<Msg>| -> ()) {
     let style = v.style(ui.Style { bg: .Some(theme.rgb(CARD)), radius: s.unit * 0.24 })
-    v.open_col(key, ui.Box { style, w: .Fill, h: .Fixed(h), pad: ui.Insets.xy(s.unit * 0.3, 0.0) })
+    v.col(key, ui.Box { style, w: .Fill, h: .Fixed(h), pad: ui.Insets.xy(s.unit * 0.3, 0.0) }) { mut v => body(mut v) }
 }
 
-/// Opens a setting's line, with its name on the left. What follows goes on the right.
-fn line(mut v: ui.View<Msg>, s: State, name: str, h: f32) -> ui.Group {
-    let g = v.open_row(name, ui.Box { w: .Fill, h: .Fixed(h), align: .Center })
-    text(mut v, "name", name, s.unit * 0.29, theme.INK)
-    v.space()
-    g
+/// A setting's line, with its name on the left and `body` on the right.
+fn line(mut v: ui.View<Msg>, s: State, name: str, h: f32, body: |mut ui.View<Msg>| -> ()) {
+    v.row(name, ui.Box { w: .Fill, h: .Fixed(h), align: .Center }) { mut v =>
+        text(mut v, "name", name, s.unit * 0.29, theme.INK)
+        v.space()
+        body(mut v)
+    }
 }
 
 /// Two lines with a hairline between them make a card.
@@ -32,9 +33,9 @@ fn hairline(mut v: ui.View<Msg>) {
 }
 
 /// A sunken strip that holds buttons.
-fn well(mut v: ui.View<Msg>, s: State, key: str) -> ui.Group {
+fn well(mut v: ui.View<Msg>, s: State, key: str, body: |mut ui.View<Msg>| -> ()) {
     let style = v.style(ui.Style { bg: .Some(theme.rgb(WELL)), radius: s.rounding() })
-    v.open_row(key, ui.Box { style, w: .Hug, h: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0) })
+    v.row(key, ui.Box { style, w: .Hug, h: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0) }) { mut v => body(mut v) }
 }
 
 fn toggle(mut v: ui.View<Msg>, s: State, which: config.Switch) {
@@ -62,48 +63,50 @@ fn toggle(mut v: ui.View<Msg>, s: State, which: config.Switch) {
 
 fn sizes(mut v: ui.View<Msg>, s: State) {
     let u = s.unit
-    let g = well(mut v, s, "sizes")
-    for i in 0..config.SIZES.len() {
-        let size = config.SIZES[i]
-        let look = flat(if s.config.size == size { CHOSEN } else { WELL })
-        control(mut v, s, "size$i", .Size(size), u * 0.92, u * 0.54, look, false, .Text { text: size.letters(), size: u * 0.27 })
+    well(mut v, s, "sizes") { mut v =>
+        for i in 0..config.SIZES.len() {
+            let size = config.SIZES[i]
+            let look = flat(if s.config.size == size { CHOSEN } else { WELL })
+            control(mut v, s, "size$i", .Size(size), u * 0.92, u * 0.54, look, false, .Text { text: size.letters(), size: u * 0.27 })
+        }
     }
-    v.end(move g)
 }
 
 fn stepper(mut v: ui.View<Msg>, s: State, number: config.Number) {
     steps(mut v, s, .Step { number, up: false }, .Step { number, up: true }, s.config.shown(number), 1.2, icons.MINUS, icons.PLUS)
 }
 
+fn reading(mut v: ui.View<Msg>, value: str, w: f32, size: f32) {
+    v.row("value", ui.Box { w: .Fixed(w), align: .Center, justify: .Center }) { mut v => text(mut v, "text", value, size, theme.INK) }
+}
+
 /// A value between two buttons that change it. `wide` is in key units.
 fn steps(mut v: ui.View<Msg>, s: State, less: Action, more: Action, value: str, wide: f32, less_icon: str, more_icon: str) {
     let u = s.unit
     let h = u * 0.54
-    let g = well(mut v, s, "stepper")
-    control(mut v, s, "less", less, u * 0.8, h, flat(WELL), false, .Icon { path: less_icon.clone(), size: u * 0.3 })
-    v.row("value", ui.Box { w: .Fixed(u * wide), align: .Center, justify: .Center }) { mut v =>
-        text(mut v, "text", value, u * 0.27, theme.INK)
+    well(mut v, s, "stepper") { mut v =>
+        control(mut v, s, "less", less, u * 0.8, h, flat(WELL), false, .Icon { path: less_icon.clone(), size: u * 0.3 })
+        reading(mut v, value, u * wide, u * 0.27)
+        control(mut v, s, "more", more, u * 0.8, h, flat(WELL), false, .Icon { path: more_icon.clone(), size: u * 0.3 })
     }
-    control(mut v, s, "more", more, u * 0.8, h, flat(WELL), false, .Icon { path: more_icon.clone(), size: u * 0.3 })
-    v.end(move g)
 }
 
 fn corners(mut v: ui.View<Msg>, s: State) {
     let u = s.unit
-    let g = well(mut v, s, "corners")
-    for i in 0..config.CORNERS.len() {
-        let where = config.CORNERS[i]
-        let look = flat(if s.config.hot_corner == where { CHOSEN } else { WELL })
-        let shown: Face = match where {
-            .Off => .Text { text: "Off", size: u * 0.27 }
-            .TopLeft => .Icon { path: icons.TOP_LEFT, size: u * 0.42 }
-            .TopRight => .Icon { path: icons.TOP_RIGHT, size: u * 0.42 }
-            .BottomLeft => .Icon { path: icons.BOTTOM_LEFT, size: u * 0.42 }
-            .BottomRight => .Icon { path: icons.BOTTOM_RIGHT, size: u * 0.42 }
+    well(mut v, s, "corners") { mut v =>
+        for i in 0..config.CORNERS.len() {
+            let where = config.CORNERS[i]
+            let look = flat(if s.config.hot_corner == where { CHOSEN } else { WELL })
+            let shown: Face = match where {
+                .Off => .Text { text: "Off", size: u * 0.27 }
+                .TopLeft => .Icon { path: icons.TOP_LEFT, size: u * 0.42 }
+                .TopRight => .Icon { path: icons.TOP_RIGHT, size: u * 0.42 }
+                .BottomLeft => .Icon { path: icons.BOTTOM_LEFT, size: u * 0.42 }
+                .BottomRight => .Icon { path: icons.BOTTOM_RIGHT, size: u * 0.42 }
+            }
+            control(mut v, s, "corner$i", .HotCorner(where), u * 0.72, u * 0.54, look, false, shown)
         }
-        control(mut v, s, "corner$i", .HotCorner(where), u * 0.72, u * 0.54, look, false, shown)
     }
-    v.end(move g)
 }
 
 /// A small screen with a keyboard in each place it can go.
@@ -135,12 +138,12 @@ fn settings_bar(mut v: ui.View<Msg>, s: State) {
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
         }
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-            let strip = well(mut v, s, "tabs")
-            for tab in tabs {
-                let look = flat(if s.menu == tab.1 { CHOSEN } else { WELL })
-                control(mut v, s, tab.0, .Open(tab.1), s.unit * 1.9, h - 4.0, look, false, .Text { text: tab.0.clone(), size: h * 0.46 })
+            well(mut v, s, "tabs") { mut v =>
+                for tab in tabs {
+                    let look = flat(if s.menu == tab.1 { CHOSEN } else { WELL })
+                    control(mut v, s, tab.0, .Open(tab.1), s.unit * 1.9, h - 4.0, look, false, .Text { text: tab.0.clone(), size: h * 0.46 })
+                }
             }
-            v.end(move strip)
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End }) { mut v =>
             let look = theme.PLAIN
@@ -163,53 +166,37 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     if s.menu == .SpeechOptions { return speech_settings(mut v, s, pair, h, between) }
     v.row("settings", ui.Box { h: .Fixed(all), gap: between }) { mut v =>
         v.col("left", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
-            let look = card(mut v, s, "look", pair)
-            let size = line(mut v, s, "Size", h)
-            sizes(mut v, s)
-            v.end(move size)
-            hairline(mut v)
-            let hot = line(mut v, s, "Hot corner", h)
-            corners(mut v, s)
-            v.end(move hot)
-            v.end(move look)
-
-            let hands_free = card(mut v, s, "dwell", pair)
-            let dwell = line(mut v, s, "Dwell clicking", h)
-            toggle(mut v, s, .Dwell)
-            v.end(move dwell)
-            hairline(mut v)
-            let time = line(mut v, s, "Dwell time", h)
-            stepper(mut v, s, .DwellTime)
-            v.end(move time)
-            v.end(move hands_free)
-
-            let fading = card(mut v, s, "fade", pair)
-            let after = line(mut v, s, "Fade after", h)
-            stepper(mut v, s, .FadeAfter)
-            v.end(move after)
-            hairline(mut v)
-            let opacity = line(mut v, s, "Faded opacity", h)
-            stepper(mut v, s, .FadedOpacity)
-            v.end(move opacity)
-            v.end(move fading)
+            card(mut v, s, "look", pair) { mut v =>
+                line(mut v, s, "Size", h) { mut v => sizes(mut v, s) }
+                hairline(mut v)
+                line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
+            }
+            card(mut v, s, "dwell", pair) { mut v =>
+                line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }
+                hairline(mut v)
+                line(mut v, s, "Dwell time", h) { mut v => stepper(mut v, s, .DwellTime) }
+            }
+            card(mut v, s, "fade", pair) { mut v =>
+                line(mut v, s, "Fade after", h) { mut v => stepper(mut v, s, .FadeAfter) }
+                hairline(mut v)
+                line(mut v, s, "Faded opacity", h) { mut v => stepper(mut v, s, .FadedOpacity) }
+            }
         }
         v.col("right", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
-            let place = card(mut v, s, "place", all)
-            let position = line(mut v, s, "Position", h)
-            text(mut v, "value", s.config.position.label(), u * 0.27, theme.DIM)
-            v.end(move position)
-            let side = u * 0.3
-            screen(mut v, s, half - 2.0 * side, all - h - side)
-            v.end(move place)
+            card(mut v, s, "place", all) { mut v =>
+                line(mut v, s, "Position", h) { mut v =>
+                    text(mut v, "value", s.config.position.label(), u * 0.27, theme.DIM)
+                }
+                let side = u * 0.3
+                screen(mut v, s, half - 2.0 * side, all - h - side)
+            }
         }
     }
 }
 
 /// A setting that is on or off, on a line of its own.
 fn switch(mut v: ui.View<Msg>, s: State, name: str, h: f32, which: config.Switch) {
-    let g = line(mut v, s, name, h)
-    toggle(mut v, s, which)
-    v.end(move g)
+    line(mut v, s, name, h) { mut v => toggle(mut v, s, which) }
 }
 
 /// A remark below the cards.
@@ -221,20 +208,16 @@ fn hint(mut v: ui.View<Msg>, s: State, words: str, h: f32) {
 
 fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
     v.col("typing", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
-        let words = card(mut v, s, "words", pair)
-        switch(mut v, s, "Suggestions", h, .Suggestions)
-        hairline(mut v)
-        switch(mut v, s, "Follow the text in the field", h, .ReadFields)
-        v.end(move words)
-
-        let fields = card(mut v, s, "fields", pair)
-        switch(mut v, s, "Open in text fields", h, .OpenInFields)
-        hairline(mut v)
-        let repeats = line(mut v, s, "Ignore repeated clicks within", h)
-        stepper(mut v, s, .RepeatTime)
-        v.end(move repeats)
-        v.end(move fields)
-
+        card(mut v, s, "words", pair) { mut v =>
+            switch(mut v, s, "Suggestions", h, .Suggestions)
+            hairline(mut v)
+            switch(mut v, s, "Follow the text in the field", h, .ReadFields)
+        }
+        card(mut v, s, "fields", pair) { mut v =>
+            switch(mut v, s, "Open in text fields", h, .OpenInFields)
+            hairline(mut v)
+            line(mut v, s, "Ignore repeated clicks within", h) { mut v => stepper(mut v, s, .RepeatTime) }
+        }
         hint(mut v, s, "Some apps don't report their text fields. There, suggestions follow your clicks.", h)
     }
 }
@@ -252,19 +235,14 @@ fn State.voice_label(s: State) -> str {
 
 fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
     v.col("speech", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
-        let sound = card(mut v, s, "sound", pair)
-        let voice = line(mut v, s, "Voice", h)
-        steps(mut v, s, .Voice { up: false }, .Voice { up: true }, s.voice_label(), 6.2, icons.BACK, icons.FORWARD)
-        v.end(move voice)
-        hairline(mut v)
-        let rate = line(mut v, s, "Speaking rate", h)
-        stepper(mut v, s, .SpeechRate)
-        v.end(move rate)
-        v.end(move sound)
-
-        let look = card(mut v, s, "controls", h)
-        switch(mut v, s, "Show controls while speaking", h, .SpeechControls)
-        v.end(move look)
+        card(mut v, s, "sound", pair) { mut v =>
+            line(mut v, s, "Voice", h) { mut v =>
+                steps(mut v, s, .Voice { up: false }, .Voice { up: true }, s.voice_label(), 6.2, icons.BACK, icons.FORWARD)
+            }
+            hairline(mut v)
+            line(mut v, s, "Speaking rate", h) { mut v => stepper(mut v, s, .SpeechRate) }
+        }
+        card(mut v, s, "controls", h) { mut v => switch(mut v, s, "Show controls while speaking", h, .SpeechControls) }
 
         hint(mut v, s, "Select text in any app, then click the speaker on the keyboard.", h)
     }
