@@ -56,3 +56,25 @@ pub fn middle(w: f32, h: f32, wide: f32, tall: f32, tallest: f32 = TALLEST) -> P
     let height = std.num.min(h, std.num.min(tallest, tall - 2.0 * EDGE))
     Place { at: line.Box { x: std.f32.floor((wide - w) / 2.0), y: std.f32.floor(std.num.max(EDGE, (tall - tallest) / 2.5)), w, h: std.f32.floor(height) }, side: .Nowhere, tip: 0.0 }
 }
+
+/// Resize away from the word. Use the left corner when the right edge
+/// has less room, so even a card against the screen edge can grow.
+@derive(Copy)
+pub struct Drag { start: Place, x: f32, y: f32, left: bool }
+
+pub fn Place.left_grip(p: Place, wide: f32) -> bool { p.at.x > wide - p.at.right() + 1.0 }
+
+pub fn Place.drag(p: Place, wide: f32, x: f32, y: f32) -> Drag {
+    Drag { start: p, x, y, left: p.left_grip(wide) }
+}
+
+pub fn Drag.resize(d: Drag, x: f32, y: f32, wide: f32, tall: f32) -> Place {
+    let b = d.start.at
+    let up = d.start.side == .Bottom
+    let available_w = (if d.left { b.right() } else { wide - b.x }) - EDGE
+    let available_h = (if up { b.bottom() } else { tall - b.y }) - EDGE
+    let w = std.f32.floor(clamp(b.w + (if d.left { d.x - x } else { x - d.x }), 340.0, available_w))
+    let h = std.f32.floor(clamp(b.h + (if up { d.y - y } else { y - d.y }), 140.0, available_h))
+    let at = line.Box { x: if d.left { b.right() - w } else { b.x }, y: if up { b.bottom() - h } else { b.y }, w, h }
+    Place { at, side: d.start.side, tip: clamp(b.x + d.start.tip - at.x, CORNER, w - CORNER) }
+}
