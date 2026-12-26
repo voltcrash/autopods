@@ -327,13 +327,13 @@ fn State.navigate(mut s: State, forward: bool) needs { System } fails { wire.Pro
 
 /// Asks the internet for more about what is shown, as far as the settings allow it.
 fn State.ask(mut s: State) needs { sys.C } {
+    if s.config.offline { return }
     s.online.light = s.config.light
     let shown = s.shown
     if shown.target.thing is .Some(t) {
-        if !s.config.previews { return }
         match t.kind {
-            .Link { url } => s.online.ask_site(url)
-            .Address => s.online.ask_address(shown.target.text)
+            .Link { url } => if s.config.previews { s.online.ask_site(url) }
+            .Address => if s.config.maps { s.online.ask_address(shown.target.text) }
             _ => {}
         }
         return
@@ -552,7 +552,8 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .Expand => s.expanded = !s.expanded
         .Change(setting) => {
             s.config.change(setting)
-            if setting == .Theme && s.shown.target.thing is .Some(t) && t.kind is .Address && s.config.previews {
+            if setting == .Offline && s.config.offline { s.online.stop() }
+            if setting == .Theme && !s.config.offline && s.shown.target.thing is .Some(t) && t.kind is .Address && s.config.maps {
                 s.online.light = s.config.light
                 s.popover.cover = .None
                 s.online.ask_address(s.shown.target.text)

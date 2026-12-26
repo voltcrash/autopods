@@ -6,8 +6,11 @@ pub struct Config {
     /// Whether words are also looked up on Wikipedia, and in which language.
     pub wikipedia: bool = true
     pub wikipedia_language: str = "en"
-    /// Whether links and addresses are looked at online to show more than their text.
+    /// Whether links are looked at online for previews, and addresses for OpenStreetMap maps.
     pub previews: bool = true
+    pub maps: bool = true
+    /// When true, blocks all network requests (Wikipedia, link previews, and maps).
+    pub offline: bool = false
     pub thesaurus: bool = true
     pub british: bool = false
     /// The languages Tesseract reads, as it calls them: "eng", or "eng+deu".
@@ -19,7 +22,7 @@ pub struct Config {
 
 /// What the popover can change.
 @derive(Copy, Eq, Show)
-pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Theme }
+pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Maps, Offline, Theme }
 
 pub fn Config.change(mut c: Config, s: Setting) {
     match s {
@@ -27,6 +30,8 @@ pub fn Config.change(mut c: Config, s: Setting) {
         .Pronunciation => c.british = !c.british
         .Wikipedia => c.wikipedia = !c.wikipedia
         .Previews => c.previews = !c.previews
+        .Maps => c.maps = !c.maps
+        .Offline => c.offline = !c.offline
         .Theme => c.light = !c.light
     }
 }
@@ -59,6 +64,8 @@ pub fn parse(text: str) -> Config {
             "wikipedia" => c.wikipedia = value != "false"
             "wikipedia_language" => if is_plain(value) && !value.contains("/") { c.wikipedia_language = value.clone() }
             "previews" => c.previews = value != "false"
+            "maps" => c.maps = value != "false"
+            "offline" => c.offline = value == "true"
             "thesaurus" => c.thesaurus = value != "false"
             "pronunciation" => c.british = value == "uk"
             "atspi" => c.atspi = value == "true"
@@ -105,6 +112,8 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "wikipedia", "${c.wikipedia}")
     t = put(t, "wikipedia_language", "\"${c.wikipedia_language}\"")
     t = put(t, "previews", "${c.previews}")
+    t = put(t, "maps", "${c.maps}")
+    t = put(t, "offline", "${c.offline}")
     t = put(t, "atspi", "${c.atspi}")
     t = put(t, "theme", if c.light { "\"light\"" } else { "\"dark\"" })
     put(t, "reads", "\"${c.reads}\"")
