@@ -22,7 +22,7 @@
  #endif
  
  #define WL_CLIP_MAX              (4u * 1024u * 1024u)
-@@ -1316,11 +1324,31 @@
+@@ -1316,11 +1324,40 @@
      else if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
  }
  
@@ -38,6 +38,15 @@
 +    const uint32_t top = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
 +    const uint32_t bottom = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
 +    bool down = (r->anchors & top) || (!(r->anchors & bottom) && s->ptr_y < s->h_pt / 2);
++    // On a short screen both placements can cover the same point.
++    UiDisplayMetrics display;
++    if (!fill_wayland_display(s, &display)) return;
++    double height = s->h_pt * ui_scale_of(s);
++    double space = display.frame[3] - height;
++    double start = (r->anchors & top) ? r->top : (r->anchors & bottom) ? space - r->bottom : space / 2;
++    double y = start + s->ptr_y * ui_scale_of(s);
++    if (down ? y >= space - r->top : y < r->bottom + height) return;
++
 +    uint32_t anchors = (r->anchors & ~(top | bottom)) | (down ? bottom : top);
 +    // Keep the original request intact. Remapping restores the saved position.
 +    zwlr_layer_surface_v1_set_anchor(reg->surface, anchors);
@@ -54,7 +63,7 @@
      if (!s->frame_skipped) return;
      s->frame_skipped = false;
      // The host counts a skipped frame as shown; only a resize makes it paint again.
-@@ -1370,6 +1398,7 @@
+@@ -1370,6 +1407,7 @@
  UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s) {
      WaylandRegistry *reg = wayland_registry(s);
      if (!ui_shell_core_is_visible(&s->core)) {
