@@ -128,7 +128,7 @@ pub fn run() -> u8 needs { sys.System, std.Unsafe } {
         log.failed("can't wait for the hot corner and text fields", code)
         return 1
     } }
-    let c = config.load()
+    let c = config.load("")
     try {
         let corners: Vec<corner.Corner> = []
         if c.hot_corner != .Off {

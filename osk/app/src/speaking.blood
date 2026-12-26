@@ -72,7 +72,7 @@ fn speak_unseen(mut p: player.Player, orders: i32) needs { sys.C } {
 
 /// Reads the selection aloud until its end, or until it is told to stop.
 fn speak(orders: i32) -> u8 needs { sys.System, ui.WindowHost, ui.WaylandHost } {
-    let c = config.load()
+    let c = config.load("")
     let p = player.Player.start(c) ?? return 1
     let s = controls.State.new(move p, c)
     while c.speech_controls && s.player.is_busy() && show_controls(mut s, orders) {}

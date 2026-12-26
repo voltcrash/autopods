@@ -62,7 +62,7 @@ fn rest(mut s: view.State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
     while s.typist.connected() {
         s.hear()
         if s.wanted {
-            s.config = config.load()
+            s.config = config.load("")
             return true
         }
         sys.wait_any([s.inbox, s.typist.source()], -1) ?? return false
@@ -97,7 +97,7 @@ pub fn run(order: message.Order) -> u8 needs { sys.System, std.Unsafe, ui.Window
         log.say("can't type here: $e")
         return 1
     } }
-    let settings = config.load()
+    let settings = config.load("")
     let state = view.State {
         rows: layout.rows(), model: model.Model.new(), typist: move t, inbox, mark
         unit: settings.size.unit(), config: move settings, wanted: order != .Ready, popup: order == .Popup

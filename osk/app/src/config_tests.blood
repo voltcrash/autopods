@@ -1,27 +1,27 @@
 namespace config
 
 test "settings are read, and bad ones keep their defaults" {
-    let c = parse("# mine\nsize = \"large\"  # big\nposition = \"center\"\nsuggestions = false\ndwell_ms = 50\nfade_seconds = soon\nspeech_voice = \"gmw/en-US\"\nspeech_rate = -20\nnonsense\n")
+    let c = parse("# mine\nsize = \"large\"  # big\nposition = \"center\"\nsuggestions = false\ndwell_ms = 50\nfade_seconds = soon\nspeech_voice = \"gmw/en-US\"\nspeech_rate = -20\nnonsense\n", "")
     assert c.size == .Large && c.position == Position { x: 500, y: 500 } && !c.suggestions
     assert c.speech_voice == "gmw/en-US" && c.speech_rate == -20
     assert c.dwell_ms == 200 && c.fade_seconds == 10
-    assert parse("size = \"huge\"") == Config {}
-    assert parse("open_in_fields = true").open_in_fields && !parse("read_fields = false").read_fields
-    assert parse("repeat_ms = 0").repeat_ms == 0 && parse("repeat_ms = 9999").repeat_ms == 1000
-    assert parse("suggestions = maybe").suggestions && !parse("dwell = maybe").dwell
-    assert parse("") == Config {}
+    assert parse("size = \"huge\"", "") == Config {}
+    assert parse("open_in_fields = true", "").open_in_fields && !parse("read_fields = false", "").read_fields
+    assert parse("repeat_ms = 0", "").repeat_ms == 0 && parse("repeat_ms = 9999", "").repeat_ms == 1000
+    assert parse("suggestions = maybe", "").suggestions && !parse("dwell = maybe", "").dwell
+    assert parse("", "") == Config {}
 }
 
 test "saving replaces one line and keeps the rest" {
     let text = "# mine\nsize = \"small\"\nfaded_percent = 50\n"
-    assert put(text, "size", "\"large\"") == "# mine\nsize = \"large\"\nfaded_percent = 50\n"
-    assert put(text, "dwell", "true") == "# mine\nsize = \"small\"\nfaded_percent = 50\ndwell = true\n"
-    assert put("", "dwell", "true") == "dwell = true\n"
+    assert put(text, "", ("size", "\"large\"")) == "# mine\nsize = \"large\"\nfaded_percent = 50\n"
+    assert put(text, "", ("dwell", "true")) == "# mine\nsize = \"small\"\nfaded_percent = 50\ndwell = true\n"
+    assert put("", "", ("dwell", "true")) == "dwell = true\n"
 }
 
 test "every choice reads back" {
-    for c in CORNERS { assert parse("hot_corner = \"${c.name()}\"").hot_corner == c }
-    for s in SIZES { assert parse("size = \"${s.name()}\"").size == s }
+    for c in CORNERS { assert parse("hot_corner = \"${c.name()}\"", "").hot_corner == c }
+    for s in SIZES { assert parse("size = \"${s.name()}\"", "").size == s }
 }
 
 test "numbers go in even steps and stop at their limits" {
@@ -45,26 +45,54 @@ test "everything that is saved reads back" {
         repeat_ms: 50, dwell: true, dwell_ms: 700, fade_seconds: 0, faded_percent: 60, speech_voice: "gmw/en-US"
         speech_rate: -30, speech_controls: false
     }
-    assert parse(c.written("")) == c
+    assert parse(c.written(""), "") == c
     assert c.written("# mine\nsize = \"small\"\n").starts_with("# mine\nsize = \"large\"\n")
 }
 
 test "a size the keyboard was dragged to reads back" {
     for unit in [23.0f32, 41.7, 100.0, 230.0] {
         let size = Size.of(unit)
-        assert parse("size = \"${size.name()}\"").size == size && (size.unit() - unit).abs() < 0.05
+        assert parse("size = \"${size.name()}\"", "").size == size && (size.unit() - unit).abs() < 0.05
     }
     assert Size.of(5.0) == .Free(500) && Size.of(900.0) == .Free(5000)
-    assert parse("size = \"120%\"").size == .Free(1200)
-    for bad in ["120", "49%", "501%", "x%"] { assert parse("size = \"$bad\"").size == .Medium }
+    assert parse("size = \"120%\"", "").size == .Free(1200)
+    for bad in ["120", "49%", "501%", "x%"] { assert parse("size = \"$bad\"", "").size == .Medium }
 }
 
 test "a place the keyboard was dragged to reads back" {
     for p in [Position { x: 0, y: 1000 }, Position { x: 405, y: 7 }] {
-        assert parse("position = \"${p.name()}\"").position == p
+        assert parse("position = \"${p.name()}\"", "").position == p
     }
-    assert parse("position = \"40% 12.5%\"").position == Position { x: 400, y: 125 }
+    assert parse("position = \"40% 12.5%\"", "").position == Position { x: 400, y: 125 }
     // As older settings have it.
-    assert parse("position = \"top_right\"").position == Position {} && parse("position = \"bottom_center\"").position == Position { x: 500, y: 968 }
-    for bad in ["40%", "40 12", "top", "101% 5%", "-1% 5%", "x% 5%"] { assert parse("position = \"$bad\"").position == Position {} }
+    assert parse("position = \"top_right\"", "").position == Position {} && parse("position = \"bottom_center\"", "").position == Position { x: 500, y: 968 }
+    for bad in ["40%", "40 12", "top", "101% 5%", "-1% 5%", "x% 5%"] { assert parse("position = \"$bad\"", "").position == Position {} }
+}
+
+test "each screen has its own size and position" {
+    let text = "size = \"small\"\ndwell = true\n\n[screen.DP-1]  # the big one\nsize = \"large\"\ndwell = false\n\n[screen.\"a b\"]\nposition = \"0.0% 0.0%\"\n"
+    let one = parse(text, "DP-1")
+    assert one.size == .Large && one.dwell && one.position == Position {}
+    assert parse(text, "a b").size == .Small && parse(text, "a b").position == Position { x: 0, y: 0 }
+    assert parse(text, "eDP-1").size == .Small && parse(text, "").size == .Small
+    // A change stays on its screen, and other settings go before the sections.
+    one.position = Position { x: 100, y: 200 }
+    one.suggestions = false
+    let now = one.written(text)
+    assert parse(now, "DP-1") == one && !parse(now, "a b").suggestions
+    assert parse(now, "a b").position == Position { x: 0, y: 0 } && parse(now, "eDP-1").position == Position {}
+    // Until it has one, a screen goes by what is there for all of them.
+    let other = parse(text, "eDP-1")
+    other.dwell = false
+    assert !other.written(text).contains("eDP-1")
+    other.size = .Medium
+    assert parse(other.written(text), "eDP-1") == other && parse(other.written(text), "HDMI-A-1").size == .Small
+}
+
+test "a new line goes to the end of its section" {
+    let text = "a = 1\n\n[screen.DP-1]\nsize = \"large\"\n\n[screen.DP-2]\nsize = \"small\"\n"
+    assert put(text, "", ("b", "2")) == "a = 1\nb = 2\n\n[screen.DP-1]\nsize = \"large\"\n\n[screen.DP-2]\nsize = \"small\"\n"
+    assert put(text, "[screen.DP-1]", ("b", "2")).contains("size = \"large\"\nb = 2\n\n[screen.DP-2]")
+    assert put("", "[screen.DP-1]", ("b", "2")) == "[screen.DP-1]\nb = 2\n"
+    assert put("[screen.DP-1]\nb = 2\n", "", ("a", "1")) == "a = 1\n[screen.DP-1]\nb = 2\n"
 }

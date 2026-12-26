@@ -59,7 +59,7 @@ pub fn State.measure(mut s: State, w: f32, h: f32) -> bool {
 
 /// Whether the keyboard came, went or changed.
 fn State.look(mut s: State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
-    let now = config.load()
+    let now = config.load("")
     let beside = instance.is_running(.Shown)
     let moved = beside != s.beside || !now.same_window(s.config)
     s.beside = beside
