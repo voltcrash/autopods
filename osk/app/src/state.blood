@@ -118,6 +118,8 @@ pub enum Msg {
     Drag(u32)
     Grow
     Dragged
+    /// Time to light up the next row or key.
+    Scan(u64)
     /// The screen was turned, or has another scale or resolution.
     Screen
 }
@@ -211,6 +213,17 @@ pub struct State {
     /// How far the wheel or a touchpad has scrolled since the page turned, and when that was.
     scrolled: i64 = 0
     turned: u64 = 0
+    /// How far a switch has come, what it chooses from, row by row, and which of that is lit now.
+    scan: Option<scanning.Scan> = .None
+    scan_turn: u64 = 0
+    targets: Vec<Vec<Action>> = []
+    marked: Vec<Action> = []
+    /// Start with that as soon as the keyboard shows.
+    pub scanning: bool = false
+    /// A second switch goes on to the next one, not the clock.
+    pub by_hand: bool = false
+    /// When the switch was pressed last.
+    switched: u64 = 0
     lit: Option<Action> = .None
     lit_turn: u64 = 0
     faded: bool = false
@@ -550,6 +563,8 @@ pub fn State.renew(mut s: State) {
     s.wanted = s.wanted || s.phase != .Hidden
     s.next = .None
     s.phase = .Hidden
+    s.scanning = s.scanning || s.scan is .Some(_)
+    s.stop_scan()
     s.unit = s.config.size.unit()
     s.lose_pointer(.None)
     s.edges = 0
@@ -606,6 +621,7 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
     s.mark.set(true)
     s.relistens = 0
     if s.listens() { cmds.after(std.time.millis(LISTEN_MS), .Listen { turn: s.turn, held: false }) }
+    if s.scanning { s.start_scan(mut cmds) }
     if instance.is_running(.Corner) { instance.greet() ?? () } else if s.config.needs_helper() { renew_helper() }
 }
 
@@ -617,6 +633,7 @@ fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     s.settle_key()
     s.mark.set(false)
     s.be_quiet()
+    s.stop_scan()
     cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
 }
 
@@ -655,6 +672,7 @@ pub fn State.lose(mut s: State) needs { sys.C } {
 fn State.forget(mut s: State) needs { sys.C } {
     s.phase = .Hidden
     s.be_quiet()
+    s.stop_scan()
     s.settle_key()
     s.model = model.Model.new()
     s.purpose = .None
@@ -674,6 +692,8 @@ pub fn State.hear(mut s: State) needs { sys.C } {
             .Some(.Order(o)) => {
                 if o == .Ready { continue }
                 s.popup = o == .Popup
+                s.scanning = o is .Switch | .Next
+                s.by_hand = o == .Next
                 s.wanted = if o == .Toggle { !s.wanted } else { o != .Hide }
             }
             _ => {}
@@ -681,7 +701,7 @@ pub fn State.hear(mut s: State) needs { sys.C } {
     }
 }
 
-fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.WindowHost } {
+fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe, ui.WindowHost } {
     // The rest is for the next window, when this one has to go.
     while s.next is .None {
         let text = sys.next_datagram(s.inbox) ?? break
@@ -691,7 +711,12 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Wi
             .Order(.Hide) => s.hide(mut cmds)
             .Order(.Toggle) => if s.phase == .Shown { s.hide(mut cmds) } else { s.show(mut cmds) }
             .Order(.Ready) => {}
-            .Field(f) => s.field_changed(f)
+            .Order(.Switch) => s.switch(true, mut cmds)
+            .Order(.Next) => s.switch(false, mut cmds)
+            .Field(f) => {
+                s.field_changed(f)
+                s.follow_page(mut cmds)
+            }
             .Speaking(on) => s.speaks(on, mut cmds)
         }
     }
@@ -723,6 +748,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.rest_clicked()
             s.faded = false
             s.act(action, mut cmds)
+            s.follow_page(mut cmds)
             // A finger comes and goes without hovering.
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
@@ -814,6 +840,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.follow_pointer(mut cmds)
             s.fade_later(mut cmds)
         }
+        .Scan(turn) => if turn == s.scan_turn { s.scan_on(mut cmds) }
         .Unlight(turn) => if turn == s.lit_turn { s.lit = .None }
         .DwellTick(turn) => {
             if turn != s.dwell_turn || !s.dwelling() || s.phase != .Shown { return }

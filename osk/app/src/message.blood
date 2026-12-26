@@ -10,6 +10,10 @@ pub enum Order {
     Toggle
     /// Only be there, to show at once later.
     Ready
+    /// A switch was pressed: choose what is lit, or start to light things up.
+    Switch
+    /// Light up the next one.
+    Next
 }
 
 @derive(Eq, Show)
@@ -21,10 +25,10 @@ pub enum Message {
     Speaking(bool)
 }
 
-pub const ORDERS: [Order; 5] = [.Show, .Popup, .Hide, .Toggle, .Ready]
+pub const ORDERS: [Order; 7] = [.Show, .Popup, .Hide, .Toggle, .Ready, .Switch, .Next]
 
 pub fn Order.name(o: Order) -> str {
-    match o { .Show => "show", .Popup => "popup", .Hide => "hide", .Toggle => "toggle", .Ready => "ready" }
+    match o { .Show => "show", .Popup => "popup", .Hide => "hide", .Toggle => "toggle", .Ready => "ready", .Switch => "switch", .Next => "next" }
 }
 
 pub fn order(name: str) -> Option<Order> {

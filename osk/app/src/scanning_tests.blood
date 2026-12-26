@@ -1,0 +1,54 @@
+namespace scanning
+
+fn closer(c: Choice) -> Scan { if c is .Closer(s) { s } else { Scan { stage: .Rows, row: 99, left: 0 } } }
+
+test "rows light up in turn, without the empty ones, and it ends after two rounds" {
+    let rows: Vec<u64> = [0, 14, 0, 3]
+    let s = start(rows)
+    for row in [1u64, 3, 1, 3] {
+        assert s is .Some(now) && now.row() == row && now.lit(rows) == (0, rows[row])
+        s = (s ?? break).next(rows)
+    }
+    assert s is .None && start([0, 0]) is .None
+}
+
+test "every key of a row can be reached, however long it is" {
+    for n in 1..20u64 {
+        let rows: Vec<u64> = [n]
+        let seen: Vec<bool> = Vec.filled(n, false)
+        let row = start(rows) ?? break
+        for b in 0..blocks(n) {
+            let s = row
+            if blocks(n) > 1 {
+                s = closer(s.choose(rows))
+                for _ in 0..b { s = s.next(rows) ?? break }
+            }
+            if n > 1 { s = closer(s.choose(rows)) }
+            let (from, to) = (first(n, b), first(n, b + 1))
+            assert to - from <= SHORT
+            for key in from..to {
+                assert s.choose(rows) == .Key { row: 0, key }
+                seen[key] = true
+                s = s.next(rows) ?? break
+            }
+        }
+        for there in seen { assert there }
+    }
+}
+
+test "without a press it goes back from the keys to the rows" {
+    let rows: Vec<u64> = [4, 2]
+    let s = closer((start(rows) ?? return).choose(rows))
+    for i in 0..8u64 {
+        assert s.lit(rows) == (i % 4, i % 4 + 1)
+        s = s.next(rows) ?? return
+    }
+    assert s.is_fresh(rows)
+}
+
+test "a key can be chosen again right away, and then it goes back to the rows" {
+    let rows: Vec<u64> = [1, 5]
+    let row = start(rows) ?? return
+    assert row.again().choose(rows) == .Key { row: 0, key: 0 }
+    assert (row.again().next(rows) ?? return).is_fresh(rows)
+}

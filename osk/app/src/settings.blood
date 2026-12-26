@@ -37,11 +37,11 @@ fn toggle(mut v: ui.View<Msg>, s: State, which: config.Switch) {
     let look = if on { s.colors().on } else { s.colors().off }
     let fill = if s.hovered == .Some(action) { look.hover } else { look.fill }
     let progress = s.dwell_progress(action, v.now_ns)
-    let track = v.style(ui.Style {
+    let track = v.style(s.marked_style(action, ui.Style {
         corners: .Capsule
         bg: .Some(ui.Color.mix_srgb(theme.rgb(fill), theme.rgb(look.pressed), progress))
         transition: .Curve(theme.EASE)
-    })
+    }))
     let knob = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(look.ink)), animate: true, transition: .Curve(theme.EASE) })
     let box = ui.Box {
         style: track, w: .Fixed(metrics.round(s.unit * 0.92)), h: .Fixed(h), pad: ui.Insets.all(2.0), align: .Center
@@ -156,8 +156,10 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     if s.menu == .WordOptions { return word_settings(mut v, s, pair, h, between) }
     if s.menu == .SpeechOptions { return speech_settings(mut v, s, pair, h, between) }
     v.col("general", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
-        card(mut v, s, "corner", h) { mut v =>
+        card(mut v, s, "corner", pair) { mut v =>
             line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
+            hairline(mut v, s)
+            line(mut v, s, "Switch scanning time", h) { mut v => stepper(mut v, s, .ScanTime) }
         }
         card(mut v, s, "dwell", pair) { mut v =>
             line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }

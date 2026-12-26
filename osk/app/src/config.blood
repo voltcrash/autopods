@@ -75,6 +75,8 @@ pub struct Config {
     pub dwell_extra_ms: i64 = 0
     /// How long the pointer may slip off a key before that counts. 0 is not at all.
     pub steady_ms: i64 = 0
+    /// How long each row and key is lit when a switch chooses them.
+    pub scan_ms: i64 = 1000
     /// 0 never fades.
     pub fade_seconds: i64 = 10
     pub faded_percent: i64 = 35
@@ -205,13 +207,13 @@ pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
 
 /// The settings that are numbers, which the keyboard changes step by step.
 @derive(Copy, Eq, Show)
-pub enum Number { RepeatTime, HoldTime, DwellTime, DwellExtra, Steady, FadeAfter, FadedOpacity, KeySpacing, LabelSize, SoundVolume, SpeechRate }
+pub enum Number { RepeatTime, HoldTime, DwellTime, DwellExtra, Steady, ScanTime, FadeAfter, FadedOpacity, KeySpacing, LabelSize, SoundVolume, SpeechRate }
 
-const NUMBERS: [Number; 11] = [.RepeatTime, .HoldTime, .DwellTime, .DwellExtra, .Steady, .FadeAfter, .FadedOpacity, .KeySpacing, .LabelSize, .SoundVolume, .SpeechRate]
+const NUMBERS: [Number; 12] = [.RepeatTime, .HoldTime, .DwellTime, .DwellExtra, .Steady, .ScanTime, .FadeAfter, .FadedOpacity, .KeySpacing, .LabelSize, .SoundVolume, .SpeechRate]
 
 fn Number.name(n: Number) -> str {
     match n {
-        .RepeatTime => "repeat_ms", .HoldTime => "hold_ms", .DwellTime => "dwell_ms", .DwellExtra => "dwell_extra_ms", .Steady => "steady_ms", .FadeAfter => "fade_seconds"
+        .RepeatTime => "repeat_ms", .HoldTime => "hold_ms", .DwellTime => "dwell_ms", .DwellExtra => "dwell_extra_ms", .Steady => "steady_ms", .ScanTime => "scan_ms", .FadeAfter => "fade_seconds"
         .FadedOpacity => "faded_percent", .KeySpacing => "key_spacing", .LabelSize => "label_size", .SoundVolume => "sound_volume", .SpeechRate => "speech_rate"
     }
 }
@@ -224,6 +226,7 @@ fn Number.scale(n: Number) -> (i64, i64, i64) {
         .DwellTime => (200, 5000, 100)
         .DwellExtra => (0, 3000, 100)
         .Steady => (0, 500, 50)
+        .ScanTime => (400, 5000, 200)
         .FadeAfter => (0, 3600, 5)
         .FadedOpacity => (10, 100, 5)
         .KeySpacing => (100, 300, 25)
@@ -235,7 +238,7 @@ fn Number.scale(n: Number) -> (i64, i64, i64) {
 
 pub fn Config.number(c: Config, n: Number) -> i64 {
     match n {
-        .RepeatTime => c.repeat_ms, .HoldTime => c.hold_ms, .DwellTime => c.dwell_ms, .DwellExtra => c.dwell_extra_ms, .Steady => c.steady_ms, .FadeAfter => c.fade_seconds
+        .RepeatTime => c.repeat_ms, .HoldTime => c.hold_ms, .DwellTime => c.dwell_ms, .DwellExtra => c.dwell_extra_ms, .Steady => c.steady_ms, .ScanTime => c.scan_ms, .FadeAfter => c.fade_seconds
         .FadedOpacity => c.faded_percent, .KeySpacing => c.key_spacing, .LabelSize => c.label_size, .SoundVolume => c.sound_volume, .SpeechRate => c.speech_rate
     }
 }
@@ -250,6 +253,7 @@ fn Config.set(mut c: Config, n: Number, value: i64) {
         .DwellTime => c.dwell_ms = v
         .DwellExtra => c.dwell_extra_ms = v
         .Steady => c.steady_ms = v
+        .ScanTime => c.scan_ms = v
         .FadeAfter => c.fade_seconds = v
         .FadedOpacity => c.faded_percent = v
         .KeySpacing => c.key_spacing = v
@@ -274,6 +278,7 @@ pub fn Config.shown(c: Config, n: Number) -> str {
         .DwellTime => "${c.dwell_ms / 1000}.${c.dwell_ms / 100 % 10} s"
         .DwellExtra => if c.dwell_extra_ms == 0 { "None" } else { "${c.dwell_extra_ms / 1000}.${c.dwell_extra_ms / 100 % 10} s" }
         .Steady => if c.steady_ms == 0 { "Off" } else { "${c.steady_ms} ms" }
+        .ScanTime => "${c.scan_ms / 1000}.${c.scan_ms / 100 % 10} s"
         .FadeAfter => if c.fade_seconds == 0 { "Never" } else { "${c.fade_seconds} s" }
         .FadedOpacity => "${c.faded_percent}%"
         .KeySpacing => "${c.key_spacing}%"
@@ -392,6 +397,7 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
         ("dwell_ms", "${c.dwell_ms}"),
         ("dwell_extra_ms", "${c.dwell_extra_ms}"),
         ("steady_ms", "${c.steady_ms}"),
+        ("scan_ms", "${c.scan_ms}"),
         ("fade_seconds", "${c.fade_seconds}"),
         ("faded_percent", "${c.faded_percent}"),
         ("key_spacing", "${c.key_spacing}"),

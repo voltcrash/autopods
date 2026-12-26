@@ -19,6 +19,8 @@ pub struct Colors {
     /// The light on caps lock.
     pub light: u32 = 0x30d158
     pub light_off: u32 = 0x545458
+    /// Around what a switch chooses.
+    pub scan: u32 = 0xffb340
 
     pub key: Look = Look { fill: 0x2a2a2c, hover: 0x3d3d40, border: 0x636368 }
     /// A key that isn't like the ones around it, such as delete on the number pad.
@@ -55,7 +57,7 @@ pub fn colors(high_contrast: bool) -> Colors {
     let white = bright(0xffffff, 0xdcdcdc)
     let yellow = bright(0xffd60a, 0xffe566)
     Colors {
-        panel: 0x000000, panel_border: 0xffffff, raised: 0x000000, dim: 0xffffff, link: 0xffd60a, light: 0x00ff66, light_off: 0x7a7a7a
+        panel: 0x000000, panel_border: 0xffffff, raised: 0x000000, dim: 0xffffff, link: 0xffd60a, light: 0x00ff66, light_off: 0x7a7a7a, scan: 0x00ffff
         key: dark(0x000000, 0xffffff), other: dark(0x303030, 0xffffff), latched: white, locked: yellow
         danger: Look { fill: 0x8a0000, hover: 0xa80000, pressed: 0x5c0000, border: 0xffffff, outline: 2.0 }
         plain: dark(0x000000, 0x000000), plain_on: yellow

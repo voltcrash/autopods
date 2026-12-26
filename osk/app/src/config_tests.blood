@@ -43,7 +43,7 @@ test "numbers go in even steps and stop at their limits" {
 test "everything that is saved reads back" {
     let c = Config {
         size: .Large, position: Position { x: 0, y: 1000 }, hot_corner: .TopRight, suggestions: false, read_fields: false, swipe: false
-        autocorrect: true, skin_tone: .MediumDark, recent_emoji: false, open_in_fields: true, hide_on_typing: true, repeat_ms: 50, hold_ms: 800, dwell: true, dwell_ms: 700, dwell_extra_ms: 400, steady_ms: 150, fade_seconds: 0, faded_percent: 60, key_spacing: 175, label_size: 130, high_contrast: true, speak_keys: true, sound_volume: 40, speech_voice: "gmw/en-US"
+        autocorrect: true, skin_tone: .MediumDark, recent_emoji: false, open_in_fields: true, hide_on_typing: true, repeat_ms: 50, hold_ms: 800, dwell: true, dwell_ms: 700, dwell_extra_ms: 400, steady_ms: 150, scan_ms: 600, fade_seconds: 0, faded_percent: 60, key_spacing: 175, label_size: 130, high_contrast: true, speak_keys: true, sound_volume: 40, speech_voice: "gmw/en-US"
         speech_rate: -30, speech_controls: false
     }
     assert parse(c.written(""), "") == c
