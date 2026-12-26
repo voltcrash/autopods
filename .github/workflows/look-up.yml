@@ -104,6 +104,11 @@ jobs:
           test "$(wc -l < dictionary.txt)" -gt 150000
           LC_ALL=C sort -c dictionary.txt
 
+      - name: Check offline OCR, rendered definitions and memory on private Sway
+        run: |
+          sudo apt-get install -y --no-install-recommends sway swaybg grim fonts-dejavu-core fontconfig python3-pil tesseract-ocr tesseract-ocr-eng
+          /usr/bin/python3 -B tests/sway.py
+
       - uses: actions/upload-artifact@v4
         with:
           name: look-up-${{ matrix.arch }}
