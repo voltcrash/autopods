@@ -395,6 +395,46 @@ def keys_heard(listener, name):
     return [keymap.rpartition(b"<" + name + b">")[2].partition(b"};")[0] for keymap in maps]
 
 
+def check_scan_back(env, settings, pointer):
+    settings.write_text("fade_seconds = 0\nread_fields = false\nrepeat_ms = 0\n")
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+
+    def switch(*args):
+        subprocess.run([OSK, "switch", *args], env=env, check=True, timeout=5)
+
+    def changed(before):
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            screen = capture(env)
+            if screen != before:
+                return screen
+        raise AssertionError("switch did not change the highlight")
+
+    switch("back")  # Must return even with no keyboard process.
+    with running(env, OSK, "show"):
+        plain = settled(env, empty, True)
+        switch("next")
+        row = changed(plain)
+        switch()
+        block = changed(row)
+        switch()
+        key = changed(block)
+        for parent in (block, row, plain):
+            switch("back")
+            key = changed(key)
+            if key != parent:
+                raise AssertionError("switch back did not restore the previous highlight")
+        subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+        settled(env, empty, False)
+        switch("back")
+        time.sleep(0.5)
+        if capture(env) != empty:
+            raise AssertionError("switch back opened a hidden keyboard")
+    print("switch back returns to the block, row and idle keyboard")
+
+
 def check_pointer_entry(root, env, settings, pointer):
     settings.write_text("fade_seconds = 0\nread_fields = false\ndwell = true\ndwell_ms = 300\n")
     # Count actual M presses on this isolated seat, including any on show.
@@ -613,6 +653,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_scan_back(env, settings, pointer)
         check_pointer_entry(root, env, settings, pointer)
         check_key_release(env, settings, pointer)
         check_accents(env, settings, pointer)
