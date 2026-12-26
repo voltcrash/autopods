@@ -99,3 +99,13 @@ test "a new line goes to the end of its section" {
     assert put("", "[screen.DP-1]", ("b", "2")) == "[screen.DP-1]\nb = 2\n"
     assert put("[screen.DP-1]\nb = 2\n", "", ("a", "1")) == "a = 1\n[screen.DP-1]\nb = 2\n"
 }
+
+test "key dwell times survive settings edits and stay separate from screen settings" {
+    let text = "dwell_ms = 900\n[dwell_keys]\nm = 200\nbackspace = 5000\nx = 199\ny = 5001\nz = bad\n[screen.DP-1]\nm = 800\nsize = \"large\"\n"
+    let c = parse(text, "DP-1")
+    assert c.dwell_ms == 900 && c.size == .Large
+    assert c.dwell_keys.len() == 2
+    assert c.dwell_keys[0] == ("m", 200) && c.dwell_keys[1] == ("backspace", 5000)
+    c.dwell = true
+    assert parse(c.written(text), "DP-1") == c
+}
