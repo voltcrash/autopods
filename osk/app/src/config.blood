@@ -82,6 +82,8 @@ pub struct Config {
     pub hold_ms: i64 = 500
     pub dwell: bool = false
     pub dwell_ms: i64 = 1000
+    /// Total times from the optional [dwell_keys] section, preserved when saving other settings.
+    pub dwell_keys: Vec<(str, i64)> = []
     /// How much longer it takes for what types nothing, like return, delete and the buttons in the title bar.
     pub dwell_extra_ms: i64 = 0
     /// How long the pointer may slip off a key before that counts. 0 is not at all.
@@ -333,6 +335,12 @@ pub fn parse(text: str, screen: str) -> Config {
     for line in text.split("\n") {
         if header(line) is .Some(name) { section = name.clone() }
         let (key, value) = setting(line) ?? continue
+        if section == "[dwell_keys]" {
+            let ms = std.num.parse_i64(value) ?? continue
+            let (low, high, _) = Number.DwellTime.scale()
+            if ms >= low && ms <= high { c.dwell_keys.push((key.clone(), ms)) }
+            continue
+        }
         if !section.is_empty() && (section != own || key != "size" && key != "position") { continue }
         match key {
             "size" => c.size = size(value) ?? c.size
