@@ -16,13 +16,37 @@ fn grey(light: u8) -> screen.Picture {
 test "light text on a dark ground is turned around" {
     assert is_dark(grey(30), 1.0, 1.0)
     assert !is_dark(grey(220), 1.0, 1.0)
-    assert file(grey(30), true, 1).view_of() == b"P5 2 2 255\n\xe1\xe1\xe1\xe1"
+    assert file(grey(30), true, 1, 0, 2).view_of() == b"P5 2 2 255\n\xe1\xe1\xe1\xe1"
 }
 
 test "a small picture grows smoothly" {
     let p = grey(0)
     p.light[1] = 100
     p.light[3] = 100
-    let big = file(p, false, 2)
+    let big = file(p, false, 2, 0, 2)
     assert big.view_range(11, 15) == b"\x00\x32\x64\x64"
+}
+
+test "only widely separated lines are dropped from the reading" {
+    let light: Vec<u8> = []
+    for y in 0..100u64 {
+        light.push(255)
+        light.push(if y >= 40 && y < 50 || y == 15 || y == 57 { 0 } else { 255 })
+    }
+    let p = screen.Picture { light: move light, w: 2, h: 100, x: 0.0, y: 20.0, scale: 1.0 }
+    assert rows(p, 65.0) == (35, 61)
+    assert rows(p, 55.0) == (0, 100)
+    assert rows(p, 35.0) == (0, 100)
+}
+
+test "a dense paragraph keeps the line on either side and its margins" {
+    let light: Vec<u8> = []
+    for y in 0..100u64 {
+        light.push(30)
+        light.push(if y % 20 < 10 { 230 } else { 30 })
+    }
+    let p = screen.Picture { light: move light, w: 2, h: 100, x: 0.0, y: 0.0, scale: 1.0 }
+    assert rows(p, 45.0) == (17, 73)
+    assert rows(p, 4.0) == (0, 33)
+    assert rows(p, 85.0) == (57, 100)
 }

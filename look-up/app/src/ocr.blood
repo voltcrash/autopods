@@ -50,10 +50,15 @@ fn is_dark(p: screen.Picture, px: f32, py: f32) -> bool {
 }
 
 /// The picture as a PGM file with dark text on a light ground, `grow` times as large.
-fn file(p: screen.Picture, dark: bool, grow: u64) -> std.bytes.Bytes {
-    let out = std.bytes.Bytes.with_capacity(p.w * p.h * grow * grow + 32)
-    out.push_str("P5 ${p.w * grow} ${p.h * grow} 255\n")
-    for y in 0..p.h * grow {
+fn file(p: screen.Picture, dark: bool, grow: u64, first: u64, end: u64) -> std.bytes.Bytes {
+    let height = end - first
+    let out = std.bytes.Bytes.with_capacity(p.w * height * grow * grow + 32)
+    out.push_str("P5 ${p.w * grow} ${height * grow} 255\n")
+    for y in first * grow..end * grow {
+        if grow == 1 && !dark {
+            out.push_bytes(p.light[y * p.w..(y + 1) * p.w])
+            continue
+        }
         for x in 0..p.w * grow {
             let light = if grow == 1 { p.light[y * p.w + x] } else { between(p, x, y, grow) }
             out.push_byte(if dark { 255 - light } else { light })
@@ -104,6 +109,7 @@ fn diagnose(language: str) -> Problem needs { sys.C } {
 /// Tesseract at work. It takes a while to start, so that is done before there is a picture.
 pub struct Reading {
     job: job.Job
+    first: u64 = 0
     /// Where it gets the picture from, until it has it.
     input: Option<i32>
     language: str
@@ -124,7 +130,9 @@ fn growth(p: screen.Picture) -> u64 { if p.scale < WANTED_SCALE { 2 } else { 1 }
 pub fn Reading.give(mut r: Reading, p: screen.Picture, px: f32, py: f32) needs { sys.C } {
     let input = r.input ?? return
     // When it has ended already, `finish` finds out why.
-    sys.send_all(input, file(p, is_dark(p, px, py), growth(p)).view_of(), LIMIT_MS) ?? ()
+    let (first, end) = rows(p, py)
+    r.first = first
+    sys.send_all(input, file(p, is_dark(p, px, py), growth(p), first, end).view_of(), LIMIT_MS) ?? ()
     r.hold_back()
 }
 
@@ -137,10 +145,64 @@ fn Reading.hold_back(mut r: Reading) needs { sys.C } {
 /// Waits for the words in `p`, the picture it was given.
 pub fn Reading.finish(r: Reading, p: screen.Picture) -> Result<Vec<Word>, Problem> needs { sys.C } {
     let table = r.job.finish(LIMIT_MS) ?? return .Err(diagnose(r.language))
-    .Ok(words(std.text.from_utf8_lossy(table.view_of()), p.x, p.y, p.scale * growth(p).to_f32()))
+    .Ok(words(std.text.from_utf8_lossy(table.view_of()), p.x, p.y + r.first.to_f32() / p.scale, p.scale * growth(p).to_f32()))
 }
 
 pub fn Reading.stop(mut r: Reading) needs { sys.C } {
     r.hold_back()
     r.job.stop()
+}
+
+/// A row with no contrast across the capture is safe to cut through.
+fn blank(p: screen.Picture, y: u64) -> bool {
+    let start = y * p.w
+    let low: u8 = 255
+    let high: u8 = 0
+    for x in start..start + p.w {
+        low = std.num.min(low, p.light[x])
+        high = std.num.max(high, p.light[x])
+        if high - low > 8 { return false }
+    }
+    true
+}
+
+/// Keep the whole line, including links and selections. Keep its neighbours
+/// too unless separated by more than the address join distance in line.around.
+fn rows(p: screen.Picture, py: f32) -> (u64, u64) {
+    let all = (0u64, p.h)
+    if p.h == 0 || py < p.y { return all }
+    let mid = ((py - p.y) * p.scale).to_u64()
+    if mid >= p.h || blank(p, mid) { return all }
+    let top = mid
+    let bottom = mid + 1
+    while top > 0 && !blank(p, top - 1) { top -= 1 }
+    while bottom < p.h && !blank(p, bottom) { bottom += 1 }
+    let height = (bottom - top).to_f32()
+    // A tiny band may be a disconnected accent or punctuation.
+    if height < 6.0 * p.scale { return all }
+    let gap = std.f32.ceil(height * 1.2).to_u64()
+    let pad = std.f32.ceil(5.0 * p.scale).to_u64()
+    let above = top
+    let below = bottom
+    while above > 0 && top - above <= gap && blank(p, above - 1) { above -= 1 }
+    while below < p.h && below - bottom <= gap && blank(p, below) { below += 1 }
+    let margin = std.f32.ceil(2.5 * p.scale).to_u64()
+    let first = if top - above > gap { top - pad } else { beyond(p, above, true, margin) }
+    let end = if below - bottom > gap { bottom + pad } else { beyond(p, below, false, margin) }
+    (first, end)
+}
+
+/// In dense paragraphs only the immediately neighbouring lines are useful.
+/// Leave a margin of blank rows so dots and accents stay with their letters.
+fn beyond(p: screen.Picture, start: u64, up: bool, pad: u64) -> u64 {
+    let edge = if up { 0 } else { p.h }
+    let at = start
+    let space: u64 = 0
+    while at != edge {
+        let y = if up { at - 1 } else { at }
+        space = if blank(p, y) { space + 1 } else { 0 }
+        at = if up { at - 1 } else { at + 1 }
+        if space >= pad { break }
+    }
+    at
 }
