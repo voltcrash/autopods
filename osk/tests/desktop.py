@@ -47,6 +47,21 @@ def capture(env):
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 
+def compare(empty, screen):
+    bounds = ImageChops.difference(empty, screen).getbbox()
+    expected = (587, 12, 1268, 356)
+    if bounds != expected:
+        raise AssertionError(f"keyboard bounds {bounds}, expected {expected}")
+    reference = Image.open(HERE / "keyboard.png").convert("RGB")
+    actual = screen.crop(expected)
+    diff = ImageChops.difference(reference, actual).convert("L")
+    # Allow small rasterizer differences between FreeType and Mesa versions.
+    changed = sum(diff.histogram()[33:])
+    print(f"{changed} pixels differ by more than 32 gray levels")
+    if changed > reference.width * reference.height * 0.015:
+        raise AssertionError("keyboard appearance changed")
+
+
 def run(root):
     env = desktop(root)
     config = root / "sway.conf"
@@ -69,6 +84,7 @@ def run(root):
             screen = capture(env)
             if keyboard.poll() is not None or screen == empty:
                 raise RuntimeError("keyboard did not appear")
+            compare(empty, screen)
 
 
 if __name__ == "__main__":
