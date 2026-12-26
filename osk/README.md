@@ -119,10 +119,13 @@ osk switch   # type with one button: bind this to a key, see below
 - **A shaky pointer** can be steadied: set in the settings for how long it may slip off a key. If it
   is back by then, a dwell click goes on, and a key it only brushes isn't clicked. A key on the keyboard you
   press also counts if you let go just off it. To type a letter twice by dwelling, stay away longer than that.
-- **One-handed typing.** In settings under *Look*, choose *Left* or *Right* beside *One hand*.
+- **One-handed typing.** In settings under *Look*, choose *Left* or *Right* under *Layout*.
   The keys move closer together on that side, keeping their height and order. Drag the title bar
   to place the keyboard within reach. The number pad and address shortcuts follow the same side.
   The window, suggestions and menus keep their width. Choose *Full* to switch back.
+- **Split keyboard.** Choose *Split* under *Look → Layout* to bring the two halves toward your
+  thumbs. Swipe across the gap or slide along the continuous space bar to move the cursor. The
+  address shortcuts split too. The number pad stays together.
 - **One switch** lets you type without pointing. Bind `osk switch` to what your switch
   sends, for example `bindsym --no-repeat F13 exec osk switch` in Sway. Press it to show the keyboard. Then
   rows light up in turn: press to choose one, then a part of a long row, and then a key. After two
@@ -204,7 +207,7 @@ you can also edit; osk reads it each time it shows.
 | `scan_ms` | `1000` | How long each row or key is lit for `osk switch`, 400 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
-| `hand` | `"full"` | `"left"` or `"right"` shortens the distance across the keys by 20%. Horizontal gaps are capped to keep labels readable. |
+| `hand` | `"full"` | `"left"` or `"right"` shortens reach by 20%. `"split"` puts the gap in the middle. Horizontal gaps are capped to keep labels readable. |
 | `key_spacing` | `100` | How wide the gaps between keys are, in percent of the usual, 100 to 300 |
 | `label_size` | `100` | How large what is printed on the keys is, in percent of the usual, 100 to 160 |
 | `high_contrast` | `false` | White on black, with thicker outlines |
