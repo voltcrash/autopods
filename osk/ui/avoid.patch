@@ -4,25 +4,34 @@
      uint32_t requested_w, requested_h;
      bool closed;
      bool unmapping;
-+    bool avoid_pointer;
++    bool avoid_pointer, displaced;
      char app_id[256]; // from the opening title: later titles do not rename the app
  } WaylandRegistry;
 
-@@ -53,6 +54,13 @@
+@@ -53,6 +54,22 @@
      WaylandRegistry *reg = wayland_registry(s);
      return reg && reg->surface;
  }
 +
-+void osk_avoid_pointer(uint64_t handle) {
++void osk_place_popup(uint64_t handle, uint32_t popup) {
 +    BORROW_SHELL(s, handle);
 +    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND) return;
 +    WaylandRegistry *reg = wayland_registry(s);
-+    if (reg && reg->surface) reg->avoid_pointer = true;
++    if (!reg || !reg->surface) return;
++    reg->avoid_pointer = popup != 0;
++    // Reopening during a fade skips the unmap that normally resets placement.
++    if (reg->displaced) {
++        const LayerRequest *r = &reg->request;
++        zwlr_layer_surface_v1_set_anchor(reg->surface, r->anchors);
++        zwlr_layer_surface_v1_set_margin(reg->surface, r->top, r->right, r->bottom, r->left);
++        wl_surface_commit(s->wl_surf);
++        reg->displaced = false;
++    }
 +}
  #endif
 
  #define WL_CLIP_MAX              (4u * 1024u * 1024u)
-@@ -1316,11 +1324,40 @@
+@@ -1316,11 +1333,41 @@
      else if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
  }
 
@@ -49,6 +58,7 @@
 +
 +    uint32_t anchors = (r->anchors & ~(top | bottom)) | (down ? bottom : top);
 +    // Keep the original request intact. Remapping restores the saved position.
++    reg->displaced = true;
 +    zwlr_layer_surface_v1_set_anchor(reg->surface, anchors);
 +    zwlr_layer_surface_v1_set_margin(reg->surface, r->bottom, r->right, r->top, r->left);
 +    wl_surface_commit(s->wl_surf);
@@ -63,11 +73,11 @@
      if (!s->frame_skipped) return;
      s->frame_skipped = false;
      // The host counts a skipped frame as shown; only a resize makes it paint again.
-@@ -1370,6 +1407,7 @@
+@@ -1370,6 +1417,7 @@
  UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s) {
      WaylandRegistry *reg = wayland_registry(s);
      if (!ui_shell_core_is_visible(&s->core)) {
-+        if (reg) reg->avoid_pointer = false;
++        if (reg) reg->avoid_pointer = reg->displaced = false;
          // Let the last presentation finish before unmapping. Otherwise the
          // Vulkan FIFO can wait forever for its frame callback on remap.
          // A window no output shows gets no callback: its swapchain cannot be used again.
