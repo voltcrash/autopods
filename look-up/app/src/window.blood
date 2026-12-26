@@ -131,6 +131,7 @@ pub struct Window {
     is_ready: bool = false
     is_covering: bool = false
     /// Answers once the last picture is on the screen.
+    interactive: bool = false
     frame: u32 = 0
     /// Memory that the compositor may still read.
     buffers: Vec<u32> = []
@@ -239,7 +240,6 @@ pub fn Window.prepare(mut w: Window, on: screen.Spot) needs { sys.C } fails { wi
     w.wire.send_bytes(w.layers, LAYERS_CREATE, body.view_of())?
     w.wire.send(w.layer, LAYER_SET_ANCHOR, [ALL_EDGES])?
     w.wire.send(w.layer, LAYER_SET_EXCLUSIVE_ZONE, [EVERYWHERE])?
-    w.wire.send(w.layer, LAYER_SET_KEYBOARD, [1])?
     w.cover_view = w.viewport(w.cover)?
     w.picture = w.surface()?
     w.place = w.wire.id()
@@ -249,6 +249,7 @@ pub fn Window.prepare(mut w: Window, on: screen.Spot) needs { sys.C } fails { wi
     let none = w.wire.id()
     w.wire.send(w.compositor, COMPOSITOR_CREATE_REGION, [none])?
     w.wire.send(w.picture, SURFACE_SET_INPUT_REGION, [none])?
+    w.wire.send(w.cover, SURFACE_SET_INPUT_REGION, [none])?
     w.wire.send(none, REGION_DESTROY, [])?
     w.wire.send(w.cover, SURFACE_COMMIT, [])?
 }
@@ -264,6 +265,7 @@ pub fn Window.hide(mut w: Window) needs { sys.C } fails { wire.Problem } {
     w.wire.send(w.cover, SURFACE_DESTROY, [])?
     for b in w.buffers { w.wire.send(b, BUFFER_DESTROY, [])? }
     w.buffers = []
+    w.interactive = false
     w.cover = 0
     w.frame = 0
     w.is_ready = false
@@ -293,7 +295,7 @@ fn step(scale: f32) -> (f32, i32) {
 }
 
 /// Shows a picture of an area of the screen. `draw` is called for some rows of it at a time.
-pub fn Window.show(mut w: Window, a: canvas.Area, draw: (mut canvas.Canvas) -> ()) needs { sys.C, std.Unsafe } fails { wire.Problem } {
+pub fn Window.show(mut w: Window, a: canvas.Area, interactive: bool, draw: (mut canvas.Canvas) -> ()) needs { sys.C, std.Unsafe } fails { wire.Problem } {
     while !w.is_ready {
         while w.wire.next()? is .Some(e) {
             if w.take(e)? is .Some(input) {
@@ -319,8 +321,15 @@ pub fn Window.show(mut w: Window, a: canvas.Area, draw: (mut canvas.Canvas) -> (
     let (x, y) = (w.points(a.x), w.points(a.y))
     w.wire.send(w.place, SUBSURFACE_SET_POSITION, [x.to_u32(), y.to_u32()])?
     if w.view != 0 { w.wire.send(w.view, VIEWPORT_SET_DESTINATION, [w.points(a.w).to_u32(), w.points(a.h).to_u32()])? }
-    w.frame = w.wire.id()
-    w.wire.send(w.picture, SURFACE_FRAME, [w.frame])?
+    if interactive {
+        if !w.interactive {
+            w.wire.send(w.layer, LAYER_SET_KEYBOARD, [1])?
+            w.wire.send(w.cover, SURFACE_SET_INPUT_REGION, [0])?
+            w.interactive = true
+        }
+        w.frame = w.wire.id()
+        w.wire.send(w.picture, SURFACE_FRAME, [w.frame])?
+    }
     w.wire.send(w.picture, SURFACE_COMMIT, [])?
     w.wire.send(w.cover, SURFACE_COMMIT, [])?
 }

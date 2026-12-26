@@ -398,7 +398,7 @@ fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
     s.is_stale = false
     let area = s.window.area(s.popover.reach())
     let popover = s.popover
-    s.window.show(area) { mut c => popover.draw(mut c) }?
+    s.window.show(area, true) { mut c => popover.draw(mut c) }?
     true
 }
 
