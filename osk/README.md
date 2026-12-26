@@ -175,6 +175,21 @@ It also applies these patches to that library:
 
 Each file has its tests next to it in `<name>_tests.blood`.
 
+### Desktop regression checks
+
+After a release build, run `python3 tests/desktop.py` from `osk/` as a regular user.
+It starts its own headless Sway session with a temporary home and runtime directory.
+It needs Sway, grim, Mesa Lavapipe, Python with Pillow and DejaVu Sans. Set
+`OSK_FONT_DIR` if the font is outside `/usr/share/fonts`.
+
+The test checks the default panel's bounds and compares its first show and warm
+reopen with `tests/keyboard.png`. More than 1% of pixels changing by over 32 gray
+levels fails the comparison. For intentional visual changes, inspect the new
+681×344 crop at (587, 12) before replacing the reference. The test also checks
+that hiding restores the desktop and that the same keyboard process stays alive.
+Each two-second idle sample allows 3% of one CPU and 15 voluntary main-thread
+context switches per second, enough headroom to catch a return to frame polling.
+
 ## Layout
 
 | File | |
