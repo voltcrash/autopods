@@ -62,14 +62,16 @@ def text_at(api, window, x, y):
         return
     # Preserve punctuation inside URLs and identifiers. Return screen boxes in
     # the same TSV columns as the OCR reader so both paths share hit testing.
+    # GTK measures between character starts. Its one-character ranges and
+    # character extents are empty, even for the last glyph on a line.
+    probe = node.get_range_extents(offset, offset + 1, coords)
+    extra = 1 if probe.width == 0 and node.get_character_extents(offset, coords).width == 0 else 0
     rows = []
     hit = False
     for token in re.finditer(r"\S+", line.content):
         start = line.start_offset + token.start()
         end = line.start_offset + token.end()
-        # GTK reports the start of the final character as the right edge.
-        stop = end + 1 if token.end() < len(line.content) and line.content[token.end()] == " " else end
-        box = node.get_range_extents(start, stop, coords)
+        box = node.get_range_extents(start, end + extra, coords)
         if box.width <= 0 or box.height <= 0:
             return
         if start <= offset < end:
