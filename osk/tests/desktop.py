@@ -395,6 +395,35 @@ def keys_heard(listener, name):
     return [keymap.rpartition(b"<" + name + b">")[2].partition(b"};")[0] for keymap in maps]
 
 
+def check_key_release(env, settings, pointer):
+    settings.write_text("fade_seconds = 0\nread_fields = false\n")
+    pointer.move_to(5, 715)
+    empty = capture(env)
+    with running(env, OSK, "show"):
+        before = settled(env, empty, True)
+        # Sample the fill left of each label, away from the pointer and the border.
+        m, a = (985, 283), (686, 237)
+        pointer.move_to(995, 283)
+        pointer.button(1)
+        time.sleep(0.15)
+        if capture(env).getpixel(m) == before.getpixel(m):
+            raise AssertionError("M did not light up")
+        pointer.button(0)
+        pointer.move_to(698, 237)
+        # Wait for the pointer move to reach the display, not a fixed frame rate.
+        deadline = time.monotonic() + 2
+        while time.monotonic() < deadline:
+            screen = capture(env)
+            if screen.getpixel(a) != before.getpixel(a):
+                if screen.getpixel(m) != before.getpixel(m):
+                    raise AssertionError("M stayed lit after moving to A")
+                break
+        else:
+            raise AssertionError("A did not show hover")
+        pointer.move_to(5, 715)
+    print("a released key goes dark as the pointer moves on")
+
+
 def check_accents(env, settings, pointer):
     settings.write_text("fade_seconds = 0\nread_fields = false\n")
     pointer.move_to(5, 715)
@@ -547,6 +576,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_key_release(env, settings, pointer)
         check_accents(env, settings, pointer)
         check_picker(root, env, settings, pointer)
         check_real_keyboard(env, settings, pointer, Keyboard(root / env["WAYLAND_DISPLAY"]))
