@@ -52,3 +52,25 @@ test "a key can be chosen again right away, and then it goes back to the rows" {
     assert row.again().choose(rows) == .Key { row: 0, key: 0 }
     assert (row.again().next(rows) ?? return).is_fresh(rows)
 }
+
+test "back keeps the current block and row and stops at the top" {
+    let rows: Vec<u64> = [0, 2, 14, 0]
+    let row = (start(rows) ?? return).next(rows) ?? return
+    let block = closer(row.choose(rows)).next(rows) ?? return
+    let key = closer(block.choose(rows)).next(rows) ?? return
+    let parent = key.back(rows) ?? return
+    assert parent.lit(rows) == (4, 9) && parent.left == 5
+    let whole = parent.back(rows) ?? return
+    assert whole.row() == 2 && whole.lit(rows) == (0, 14) && whole.left == 3
+    assert whole.back(rows) is .None
+    assert (whole.next(rows) ?? return).row() == 1
+}
+
+test "back skips the block level on short rows and leaves repeat mode" {
+    let rows: Vec<u64> = [4, 1]
+    let short = start(rows) ?? return
+    assert closer(short.choose(rows)).back(rows) == .Some(short)
+    let single = short.next(rows) ?? return
+    let whole = single.again().back(rows) ?? return
+    assert whole.row() == 1 && whole.back(rows) is .None
+}
