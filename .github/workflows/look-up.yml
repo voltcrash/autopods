@@ -111,6 +111,8 @@ jobs:
             look-up/look-up
             look-up/dictionary.txt
             look-up/dictionary/NOTICE.txt
+            look-up/dictionary/build.py
+            look-up/dictionary/packs.py
             look-up/install.sh
             look-up/accessible.py
             look-up/hard-press
