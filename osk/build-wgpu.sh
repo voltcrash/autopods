@@ -13,6 +13,11 @@ git checkout -q --detach "$rev"
 git submodule update --init --depth 1 ffi/webgpu-headers
 # Use the installed toolchain, without rustup downloading upstream's development tools.
 export RUSTUP_TOOLCHAIN="${RUSTUP_TOOLCHAIN:-stable}"
+# Match cc.sh when Clang was unpacked without its builtin headers.
+own=$(clang -print-resource-dir)
+if [ ! -f "$own/include/stddef.h" ] && [ -f "/usr/lib/clang/${own##*/}/include/stddef.h" ]; then
+    export BINDGEN_EXTRA_CLANG_ARGS="${BINDGEN_EXTRA_CLANG_ARGS:-} -isystem /usr/lib/clang/${own##*/}/include"
+fi
 CARGO_TARGET_DIR="$PWD/target" cargo build --locked --release --no-default-features --features vulkan,wgsl
 cp ffi/wgpu.h ffi/webgpu-headers/webgpu.h ../include/webgpu/
 install -m 755 target/release/libwgpu_native.so ../lib/
