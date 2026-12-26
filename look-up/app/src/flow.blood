@@ -21,6 +21,7 @@ pub enum Action {
     Expand
     ClearHistory
     Change(config.Setting)
+    HardPress(hardpress.Change)
 }
 
 @derive(Copy, Eq, Show)

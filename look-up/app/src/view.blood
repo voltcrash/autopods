@@ -37,6 +37,8 @@ enum Next {
     Glance(look.Glance)
     /// What a text means.
     Text(str)
+    /// Opens the in-window settings panel directly.
+    OpenSettings
     Trouble(look.Trouble)
 }
 
@@ -54,6 +56,7 @@ struct Shown {
 
 pub struct State {
     config: config.Config = config.Config {}
+    hardpress: hardpress.Settings = hardpress.Settings {}
     dictionary: dictionary.Dictionary
     window: window.Window
     popover: popover.Popover
@@ -156,6 +159,7 @@ fn today() -> dates.Now needs { std.sys.Clock, std.sys.Env } {
 /// Starts with what is asked for. `show_next` does the rest.
 fn State.begin(mut s: State, move order: instance.Order) needs { System } fails { wire.Problem } {
     s.config = config.load()
+    s.hardpress = hardpress.load()
     match move order {
         .Look => s.look()?
         .Word { text } => {
@@ -163,6 +167,11 @@ fn State.begin(mut s: State, move order: instance.Order) needs { System } fails 
             s.stop_reading()
             if s.phase == .Hidden { s.measure() }
             s.next = .Text(text)
+        }
+        .Settings => {
+            s.stop_reading()
+            if s.phase == .Hidden { s.measure() }
+            s.next = .OpenSettings
         }
     }
 }
@@ -235,6 +244,10 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
     match std.mem.replace(mut s.next, .Nothing) {
         .Nothing => {}
         .Text(text) => s.show(s.given(text, now), now, .None, true)?
+        .OpenSettings => {
+            s.start(Shown { now, paging: .Settings })
+            s.appear()?
+        }
         .Trouble(t) => s.tell(move t, now)?
         .Glance(g) => {
             // Tesseract isn't done yet, so this takes no extra time.
@@ -388,7 +401,8 @@ fn State.compose(mut s: State) needs { System } {
     let demand_tab = !s.config.offline && s.config.wikipedia && s.config.wikipedia_on_demand && t.thing is .None && !t.text.is_empty() && t.text.len() <= LONGEST_NAME
     s.popover.tab = if shown.paging == .Card && (article || demand_tab) && (!t.entries.is_empty() || demand_tab) { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Settings {
-        cards.settings(move fonts, s.config, width, history.has_entries())
+        let show_back = !t.text.is_empty() || shown.trouble is .Some(_)
+        cards.settings(move fonts, s.config, s.hardpress, cards.SettingsView { has_history: history.has_entries(), show_back }, width)
     } else if shown.trouble is .Some(trouble) {
         cards.message(move fonts, trouble.title, trouble.text, "", width)
     } else if t.thing is .Some(thing) {
@@ -571,7 +585,11 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .Tab(tab) => { s.turn_to(tab); return }
         .More(.Dictionary) => s.shown.all_meanings = true
         .More(.Thesaurus) => s.shown.all_synonyms = true
-        .Settings => { s.shown.paging = .Settings; s.popover.rewind() }
+        .Settings => {
+            s.hardpress = hardpress.load()
+            s.shown.paging = .Settings
+            s.popover.rewind()
+        }
         .Back => { s.shown.paging = .Card; s.popover.rewind() }
         .NavBack => { s.navigate(false)?; return }
         .NavForward => { s.navigate(true)?; return }
@@ -580,6 +598,12 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .ClearHistory => {
             try { history.clear()? } catch {
                 std.sys.IoError { path, kind } => log("can't clear history: $path: $kind")
+            }
+        }
+        .HardPress(change) => {
+            s.hardpress.apply(change)
+            try { hardpress.save(s.hardpress)? } catch {
+                std.os.Errno { code } => log("can't save hard-press settings (error $code)")
             }
         }
         .Change(setting) => {

@@ -64,44 +64,125 @@ pub fn message(move fonts: font.Fonts, title: str, text: str, search: str, width
     if !search.is_empty() {
         c.does("Search the Web", icons.SEARCH, .Open { url: "https://duckduckgo.com/?q=${url.escaped(search)}" })
     }
-    c.row("Configure Dictionaries", icons.GEAR, .Settings)
+    c.row("Settings", icons.GEAR, .Settings)
     c
 }
 
-pub fn settings(move fonts: font.Fonts, s: config.Config, width: f32 = WIDTH, has_history: bool = false) -> Card needs { sys.C, font.C } {
+fn Card.section(mut c: Card, title: str) needs { sys.C, font.C } {
+    c.page.space(10.0)
+    c.page.line(bold(title, 11.0, .Dim), LEFT + 4.0, c.right(), 16.0)
+    c.page.space(2.0)
+}
+
+/// Display flags for the in-window Settings view.
+@derive(Copy)
+pub struct SettingsView {
+    pub has_history: bool = false
+    pub show_back: bool = true
+}
+
+pub fn settings(move fonts: font.Fonts, s: config.Config, hp: hardpress.Settings, opts: SettingsView, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
     let right = c.right()
     c.page.space(34.0)
     let top = c.page.y
-    c.page.icons.push(flow.Icon { at: line.Box { x: LEFT - 7.0, y: top + 4.0, w: 18.0, h: 18.0 }, path: icons.BACK, ink: .Accent })
-    c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 12.0, y: top, w: 28.0, h: 26.0 }, action: .Back, row: true })
-    c.page.line(sans("Configure Dictionaries", 19.0, .Title), LEFT + 18.0, right, 26.0)
-    c.page.space(10.0)
+    if opts.show_back {
+        c.page.icons.push(flow.Icon { at: line.Box { x: LEFT - 7.0, y: top + 4.0, w: 18.0, h: 18.0 }, path: icons.BACK, ink: .Accent })
+        c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 12.0, y: top, w: 28.0, h: 26.0 }, action: .Back, row: true })
+        c.page.line(sans("Settings", 19.0, .Title), LEFT + 18.0, right, 26.0)
+    } else {
+        c.page.line(sans("Settings", 19.0, .Title), LEFT, right, 26.0)
+    }
+    c.section("APPEARANCE & DICTIONARY")
     c.setting("Theme", if s.light { "Light" } else { "Dark" }, .Theme)
     c.setting("Thesaurus", if s.thesaurus { "On" } else { "Off" }, .Thesaurus)
     c.setting("Pronunciation", if s.british { "British" } else { "American" }, .Pronunciation)
+
+    c.section("PRIVACY & ONLINE")
     c.setting("Offline Mode", if s.offline { "On" } else { "Off" }, .Offline)
     let wiki_label = if !s.wikipedia { "Off" } else if s.wikipedia_on_demand { "On demand" } else { "On" }
     c.setting("Wikipedia", wiki_label, .Wikipedia)
     c.setting("Link Previews", if s.previews { "On" } else { "Off" }, .Previews)
     c.setting("Address Maps", if s.maps { "On" } else { "Off" }, .Maps)
     c.setting("Lookup History", if s.history { "On" } else { "Off" }, .History)
-    if s.history || has_history { c.row("Clear Lookup History", icons.COPY, .ClearHistory) }
+    if s.history || opts.has_history { c.row("Clear Lookup History", icons.COPY, .ClearHistory) }
+
+    c.section("TEXT RECOGNITION")
+    c.setting("Application Text (AT-SPI)", if s.atspi { "On" } else { "Off" }, .AtSpi)
+    c.setting("OCR Languages", s.reads, .Reads)
+
+    if hp.available {
+        c.section("FORCE CLICK")
+        if hp.writable {
+            c.action_row("Sensitivity", hp.sensitivity, .HardPress(.Sensitivity))
+            c.stepper_row("Haptic Strength", "${hp.strength}", .HardPress(.StrengthDown), .HardPress(.StrengthUp))
+            c.action_row("Pulse Shape", hp.shape, .HardPress(.Shape))
+            c.action_row("Minimum Gap", "${hp.gap} ms", .HardPress(.Gap))
+            c.row("Reset Force Click Defaults", icons.BACK, .HardPress(.Reset))
+            c.page.rule(LEFT, right)
+            c.page.space(8.0)
+            c.page.paragraph([sans("Changes apply on the next click. Press hard on “serendipity” right here to feel it.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, right, 15.5)
+        } else {
+            c.info_row("Sensitivity", hp.sensitivity)
+            c.info_row("Haptic Strength", "${hp.strength}")
+            c.info_row("Pulse Shape", hp.shape)
+            c.info_row("Minimum Gap", "${hp.gap} ms")
+            c.page.rule(LEFT, right)
+            c.page.space(8.0)
+            c.page.paragraph([sans("Run sudo sh hard-press/install.sh 144 direct live once to adjust Force Click here.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, right, 15.5)
+        }
+    }
+
     c.page.rule(LEFT, right)
     c.page.space(10.0)
-    c.page.paragraph([sans("Words are looked up on this computer. Wikipedia and previews send what you look up to Wikipedia, OpenStreetMap or the site a link goes to.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, right, 15.5)
+    c.page.paragraph([sans("Words are looked up locally. Offline Mode blocks all network requests; Wikipedia, link previews and maps can be toggled independently.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, right, 15.5)
     c.page.space(16.0)
     c
 }
 
 fn Card.setting(mut c: Card, name: str, value: str, s: config.Setting) needs { sys.C, font.C } {
+    c.action_row(name, value, .Change(s))
+}
+
+fn Card.action_row(mut c: Card, name: str, value: str, action: flow.Action) needs { sys.C, font.C } {
     let right = c.right()
     let top = c.page.y
     c.page.rule(LEFT, right)
     c.page.space(8.0)
-    c.page.line(sans(name, 13.0, .Text), LEFT + 4.0, right - 80.0, 18.0)
+    c.page.line(sans(name, 13.0, .Text), LEFT + 4.0, right - 90.0, 18.0)
     c.page.y -= 18.0
     c.page.line(sans(value, 13.0, .Dim), right - 4.0 - c.page.fonts.width(.Sans, 13.0, value), right, 18.0)
     c.page.space(8.0)
-    c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: right - LEFT + 16.0, h: 33.0 }, action: .Change(s), row: true })
+    c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: right - LEFT + 16.0, h: 33.0 }, action, row: true })
+}
+
+fn Card.info_row(mut c: Card, name: str, value: str) needs { sys.C, font.C } {
+    let right = c.right()
+    c.page.rule(LEFT, right)
+    c.page.space(8.0)
+    c.page.line(sans(name, 13.0, .Dim), LEFT + 4.0, right - 90.0, 18.0)
+    c.page.y -= 18.0
+    c.page.line(sans(value, 13.0, .Faint), right - 4.0 - c.page.fonts.width(.Sans, 13.0, value), right, 18.0)
+    c.page.space(8.0)
+}
+
+fn Card.stepper_row(mut c: Card, name: str, value: str, minus: flow.Action, plus: flow.Action) needs { sys.C, font.C } {
+    let right = c.right()
+    let top = c.page.y
+    c.page.rule(LEFT, right)
+    c.page.space(8.0)
+    c.page.line(sans(name, 13.0, .Text), LEFT + 4.0, right - 104.0, 18.0)
+    c.page.y -= 18.0
+    let vw = c.page.fonts.width(.Sans, 13.0, value)
+    let plus_x = right - 26.0
+    let val_x = plus_x - 6.0 - vw
+    let minus_x = val_x - 28.0
+    c.page.line(bold("−", 14.0, .Accent), minus_x + 7.0, minus_x + 24.0, 18.0)
+    c.page.y -= 18.0
+    c.page.line(sans(value, 13.0, .Title), val_x, plus_x - 4.0, 18.0)
+    c.page.y -= 18.0
+    c.page.line(bold("+", 14.0, .Accent), plus_x + 7.0, right, 18.0)
+    c.page.space(8.0)
+    c.page.hits.push(flow.Hit { at: line.Box { x: minus_x, y: top + 3.0, w: 26.0, h: 28.0 }, action: minus, row: true })
+    c.page.hits.push(flow.Hit { at: line.Box { x: plus_x, y: top + 3.0, w: 26.0, h: 28.0 }, action: plus, row: true })
 }

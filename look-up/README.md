@@ -71,6 +71,7 @@ Super+D. `wev` shows whether a hard press arrives as a key.
 ```sh
 look-up              # show what is under the pointer
 look-up word TEXT    # look up TEXT
+look-up settings     # open settings inside the Look Up popover
 look-up quit         # close the popover, and forget what was copied from it
 ```
 
@@ -135,8 +136,12 @@ Wikipedia to *On demand* or *Off*, and toggle *Link Previews* and *Address Maps*
 
 ## Settings
 
-They are in *Configure Dictionaries*, except for two languages, and kept in
-`~/.config/look-up/config.toml`. look-up reads it each time it shows.
+All settings live inside the Look Up popover itself (click *Settings* at the bottom of any word
+card, or run `look-up settings`) — no separate settings window is opened. Look Up stores its own
+preferences in `~/.config/look-up/config.toml` and reads them on each lookup. When live Force Click
+settings are enabled (`sudo sh hard-press/install.sh 144 direct live`), the same popover also lets
+you adjust Force Click sensitivity, haptic strength, pulse shape and minimum gap immediately without
+sudo or restarting.
 
 | Setting | Default | |
 | --- | --- | --- |
