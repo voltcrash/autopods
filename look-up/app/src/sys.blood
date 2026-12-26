@@ -208,13 +208,16 @@ pub fn has_rung(clock: i32) -> bool needs { C } {
     (C.read(clock, mut times) ?? 0) == 8
 }
 
-/// Reads a pipe until its other end is closed, `limit` bytes have come, or nothing comes for
+/// Reads a pipe until its other end is closed, `limit` bytes have come, or the total wait reaches
 /// `timeout_ms`.
-pub fn read_to_end(fd: i32, limit: u64, timeout_ms: i32) -> std.bytes.Bytes needs { C } fails { std.os.Errno } {
+pub fn read_to_end(fd: i32, limit: u64, timeout_ms: i32) -> std.bytes.Bytes needs { C, std.sys.Clock } fails { std.os.Errno } {
+    let started = std.sys.Clock.now()
     let out = std.bytes.Bytes.new()
     let buf: [u8; 4096] = [0; 4096]
     while out.len() < limit {
-        wait(fd, std.os.POLLIN, timeout_ms)?
+        let elapsed = (std.sys.Clock.now() - started) / 1_000_000
+        if elapsed >= timeout_ms.to_u64() { fail std.os.Errno { code: TIMED_OUT } }
+        wait(fd, std.os.POLLIN, timeout_ms - elapsed.to_i32())?
         let n = C.read(fd, mut buf)?.to_u64()
         if n == 0 { break }
         out.push_bytes(buf[..n])

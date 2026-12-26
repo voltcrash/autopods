@@ -4,7 +4,8 @@ namespace selection
 
 /// Longer selections aren't something to look up.
 const LIMIT: u64 = 4096
-const WAIT_MS: i32 = 300
+// A stalled selection owner must not hold up an otherwise ready result.
+const WAIT_MS: i32 = 40
 /// What text may be called, the best first.
 const TEXT_TYPES: [str; 4] = ["text/plain;charset=utf-8", "UTF8_STRING", "text/plain", "TEXT"]
 
@@ -17,13 +18,13 @@ const OFFER_TYPE: u32 = 0
 struct Offer { id: u32, types: Vec<str> }
 
 /// The selected text, or nothing when there is none or the compositor doesn't tell.
-pub fn read() -> Option<str> needs { sys.C, std.Unsafe, std.sys.Env } {
+pub fn read() -> Option<str> needs { sys.C, std.sys.Clock, std.Unsafe, std.sys.Env } {
     let w = wire.Wire.open() ?? return .None
     defer w.close()
     ask(mut w) ?? .None
 }
 
-fn ask(mut w: wire.Wire) -> Option<str> needs { sys.C, std.Unsafe } fails { wire.Problem } {
+fn ask(mut w: wire.Wire) -> Option<str> needs { sys.C, std.sys.Clock, std.Unsafe } fails { wire.Problem } {
     let manager = w.bind_first("ext_data_control_manager_v1") ?? w.bind_first("zwlr_data_control_manager_v1", 2)?
     let seat = w.bind_first("wl_seat")?
     let device = w.id()
@@ -47,7 +48,7 @@ fn ask(mut w: wire.Wire) -> Option<str> needs { sys.C, std.Unsafe } fails { wire
     }
 }
 
-fn receive(w: wire.Wire, o: Offer) -> Option<str> needs { sys.C, std.Unsafe } fails { wire.Problem } {
+fn receive(w: wire.Wire, o: Offer) -> Option<str> needs { sys.C, std.sys.Clock, std.Unsafe } fails { wire.Problem } {
     for wanted in TEXT_TYPES {
         for kind in o.types {
             if kind != wanted { continue }
