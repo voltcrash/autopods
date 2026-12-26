@@ -125,6 +125,12 @@ fn host_count(body: [u8]) -> u8 {
     connected
 }
 
+/// Whether the AirPods connect to their other devices by themselves. Turning it off also makes them
+/// drop the ones they have.
+const AUTO_CONNECT: u8 = 0x20
+/// How long to leave it off. The AirPods drop the others within a third of a second.
+const APART_MS: u64 = 500
+
 /// The device the AirPods play for: its address, last byte first, then 1 for a call and 2 for
 /// anything else. Nothing while they are silent.
 fn source(body: [u8], own: Option<[u8; 6]>) -> Option<Source> {
@@ -176,6 +182,8 @@ pub struct Session {
     pub own: Option<[u8; 6]>,
     /// How many devices they are connected to. 0 until they say so.
     pub hosts: u8,
+    /// Whether they dropped their other devices for this computer (see `drop_others`).
+    pub alone: bool,
     pub source: Option<Source>,
     pub remembered: settings.Values,
     /// The broadcast keys, from `OP_KEYS` or saved from an earlier connection.
@@ -198,6 +206,7 @@ pub fn Session.new(move dev: Device) -> Session needs { std.sys.Env, std.sys.Fs 
         speaking: false,
         own: .None,
         hosts: 0,
+        alone: false,
         source: .None,
         remembered: store.load_settings(dev.address),
         keys: store.load_keys(dev.address),
@@ -221,6 +230,17 @@ pub fn Session.open(mut s: Session) needs { sys.C, std.sys.Clock } fails { std.o
 }
 
 pub fn Session.close(mut s: Session) needs { sys.C } { sys.close(mut s.fd) }
+
+/// Has the AirPods to this computer alone. They take two devices, and one that lost its place to
+/// this computer comes back half a minute later, which makes them drop this computer. Devices they
+/// drop on request don't come back before this computer lets go.
+pub fn Session.drop_others(mut s: Session) needs { sys.C, std.sys.Clock } fails { std.os.Errno } {
+    // Waits for room to send: the AirPods must not be left with it off.
+    l2cap.send_wait(s.fd, [4, 0, 4, 0, OP_CONTROL, 0, AUTO_CONNECT, 0x02, 0, 0, 0], OPEN_TIMEOUT_MS)?
+    sys.sleep_ms(APART_MS)
+    l2cap.send_wait(s.fd, [4, 0, 4, 0, OP_CONTROL, 0, AUTO_CONNECT, 0x01, 0, 0, 0], OPEN_TIMEOUT_MS)?
+    s.alone = true
+}
 
 /// Asks for the current state. A live channel answers at once with battery, ear and other packets.
 pub fn Session.ask_state(s: Session) needs { sys.C } fails { std.os.Errno } {

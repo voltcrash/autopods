@@ -156,6 +156,7 @@ pub fn Session.write(s: Session, mut w: std.json.Writer, case: Option<CaseShown>
     w.end_object()
     w.field_bool("speaking", s.speaking)
     w.field_u64("hosts", s.hosts.to_u64())
+    w.field_bool("alone", s.alone)
     w.key("source")
     if s.source is .Some(source) {
         w.begin_object()

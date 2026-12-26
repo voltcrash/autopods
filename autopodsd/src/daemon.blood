@@ -90,6 +90,8 @@ pub struct Daemon {
     pipewire: pw.Client,
     wpctl: str,
     bluez: requests.Requests,
+    /// The connect under way takes the place of another device.
+    crowded: bool,
     /// Why the last connect failed, shown until the next one.
     connect_error: str,
     /// The paired AirPods while none are connected.
@@ -148,9 +150,8 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         pipewire: pw.Client.new(),
         wpctl: "wpctl",
         bluez: requests.Requests.new([bluez.RESTARTED, bluez.ADAPTER_CHANGED]),
-
+        crowded: false,
         connect_error: "",
-
         paired: .None,
         locate_until: 0,
         located: 0,

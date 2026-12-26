@@ -1,7 +1,8 @@
 --!nonstrict
 -- Moves the AirPods between this computer and another device: here when something
 -- plays here, back when this computer has nothing to play. Next to an iPhone that
--- shares them with this computer, joins them and lets each device have its turn.
+-- shares them with this computer, joins them, lets each device have its turn, and
+-- comes back when a third device pushed this computer out.
 
 local common = require("../lib/common.luau")
 local ears = require("./ears.luau")
@@ -13,6 +14,9 @@ local M = {}
 local TAKE_MS = 15000
 -- How long moving them may take before playback goes on without them.
 local MOVE_MS = 15000
+-- How long to keep them after playback here when they dropped the other devices for
+-- it. Those only come back once this computer lets go.
+local ALONE_S = 5
 -- How long to leave them alone after they left or were asked to join.
 local JOIN_MS = 10000
 -- How often to ask the helper to watch. It stops after 150 seconds.
@@ -23,9 +27,10 @@ M.run = nil
 
 local wasPlaying = nil -- nil until the first look
 local takeSince = nil -- when playback started, while looking for the AirPods
-local move = nil -- the move in progress: player, from, deadline, connecting
+local move = nil -- the move in progress: player, from, deadline, connecting, waiting
 local silentSince = nil
-local wasAway = nil -- whether they last played for another device, nil until known
+local played = false -- something played on them since they connected
+local wasAway = nil -- whether they play for another device, nil while not connected
 local sentAway = false -- disconnected on request: don't join them again
 local joinAt = 0
 local locateAt = 0
@@ -46,11 +51,11 @@ local function moveHere(use)
 end
 
 -- Playback started here while the AirPods are elsewhere: take them, even if that
--- stops music there. Never during a call.
+-- stops music there. Never during a call. What was heard shortly before the start
+-- counts too: waiting for more would take seconds, with the sound on the speakers.
 local function considerTaking(state)
 	local near = state.nearby
-	-- Only news from after the start counts: a call may have begun since.
-	if takeSince == nil or state.connected or state.status ~= "no_device" or type(near) ~= "table" or near.at * 1000 < takeSince then
+	if takeSince == nil or state.connected or state.status ~= "no_device" or type(near) ~= "table" then
 		return
 	end
 	if near.worn ~= true then
@@ -72,13 +77,15 @@ local function finishMove(state, now)
 		move.connecting = true
 	end
 	local ready = state.connected and type(state.audio) == "table" and state.audio.codec ~= nil
-	local failed = move.connecting and state.status == "no_device"
+	local failed = state.status == "bluetooth_off" or (move.connecting and state.status == "no_device")
 	if not ready and not failed and now < move.deadline then
 		return
 	end
 	local done = move
 	move = nil
-	if done.player ~= nil then
+	if done.waiting and (common.elsewhere(state) == "music" or common.inCall(state)) then
+		wasPlaying = false -- in use there: stay paused
+	elseif done.player ~= nil then
 		if media.playing() ~= done.player then
 			media.play(done.player)
 		end
@@ -90,6 +97,30 @@ local function finishMove(state, now)
 			actions = { { id = "back", label = noctalia.tr("notify.move_back") } },
 			onAction = "onMoveBack",
 		})
+	end
+end
+
+-- They take two devices. When a third one comes back, such as a watch, they drop
+-- this computer, whatever it plays. If it plays, come back at once: the helper then
+-- has them drop the others. What plays waits, so it doesn't go on from the speakers.
+local function watchPlace(old, new, now)
+	local left = old.connected and not new.connected and new.status ~= "connecting" and not sentAway
+	local inUse = media.playing() ~= nil and type(old.audio) == "table" and old.audio.playing == true
+	if left and inUse and (ears.count(old) or 0) > 0 and new.shared == true and move == nil and mayTake() then
+		move = { from = "idle", deadline = now + MOVE_MS, player = media.pause(), waiting = true }
+		M.run({ "locate" })
+	end
+end
+
+-- Goes back as soon as they are heard again, unless they play for someone else by
+-- now.
+local function considerReturning(state, now)
+	local near = state.nearby
+	if move ~= nil and move.waiting and state.status == "no_device" and type(near) == "table"
+		and near.worn == true and (near.use == "idle" or near.use == "none") then
+		move.waiting = false
+		move.deadline = now + MOVE_MS
+		M.run({ "reconnect" })
 	end
 end
 
@@ -111,8 +142,7 @@ local function watchPlayback(state, now)
 		-- The other device's turn can leave a player's sound stuck.
 		M.run({ "audio", "revive" })
 	elseif not connected and mayTake() then
-		-- Whole seconds, like the helper's times.
-		takeSince = now - now % 1000
+		takeSince = now
 		sentAway = false
 		M.run({ "locate" })
 	end
@@ -138,14 +168,19 @@ local function watchSilence(state, now)
 	local seconds = tonumber(noctalia.getConfig("release_after")) or 0
 	local audio = state.audio
 	local quiet = common.isConnected(state) and type(audio) == "table" and audio.playing == false and #common.recording(state) == 0
+	played = common.isConnected(state) and (played or (type(audio) == "table" and audio.playing == true))
+	if state.alone and played then
+		seconds = math.min(seconds, ALONE_S)
+	end
 	-- Shared AirPods don't have to be let go.
-	if seconds <= 0 or state.shared or not quiet or wasPlaying or move ~= nil or ears.count(state) == 0 then
+	if seconds <= 0 or (state.shared and not state.alone) or not quiet or wasPlaying or move ~= nil or ears.count(state) == 0 then
 		silentSince = nil
 		return
 	end
 	silentSince = silentSince or now
 	if now - silentSince >= seconds * 1000 then
 		silentSince = nil
+		sentAway = true
 		M.run({ "release" })
 	end
 end
@@ -212,6 +247,8 @@ end
 -- The state changed from `old` to `new`.
 function M.changed(old, new, now)
 	finishMove(new, now)
+	watchPlace(old, new, now)
+	considerReturning(new, now)
 	considerTaking(new)
 	takeTurns(new)
 	considerJoining(new, now)

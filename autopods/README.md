@@ -63,6 +63,10 @@ Mac. That needs one line in BlueZ's settings and pairing them again; see
 [Share them with an iPhone](https://github.com/voltcrash/autopods#share-them-with-an-iphone). The plugin then joins them
 by itself, pauses your computer when the other device starts playing, and no longer lets them go after silence.
 
+**With a third device,** such as an Apple Watch, there is no room for your computer: AirPods take two. When you play
+something here, the plugin takes them and has them drop the others, so that those can't push your computer out. It lets
+go 5 seconds after playback ends, and the others pick them up again by themselves.
+
 While they are elsewhere, the panel shows what they are doing there and has a **Move here** button.
 
 ### Audio quality and the microphone
@@ -96,7 +100,7 @@ Plugin settings, in **Settings → Plugins**:
 | `osd_on_mode_change` | `bool` | `true` | Show an on-screen popup when the listening mode is cycled from the bar, the tile or a keybind. |
 | `connect_on_open` | `bool` | `true` | Connect the AirPods as soon as they turn up, for example when their case is opened, unless another device has them. While they are shared, one other device may. Never during a call. |
 | `take_on_play` | `bool` | `true` | Connect the AirPods when playback starts here while you wear them on another device, and pause what plays there. Never during a call. |
-| `release_after` | `int` | `30` | Disconnect the AirPods after this many seconds without sound from this computer while you wear them, so an iPhone can take them. `0` never does. Not used while they are shared. |
+| `release_after` | `int` | `30` | Disconnect the AirPods after this many seconds without sound from this computer while you wear them, so an iPhone can take them. `0` never does. Not used while they are shared, unless a third device is around: then it is 5 seconds after playback. |
 
 Bar widget settings, in **Settings → Bar**:
 
