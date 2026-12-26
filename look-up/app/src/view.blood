@@ -159,7 +159,6 @@ fn today() -> dates.Now needs { std.sys.Clock, std.sys.Env } {
 /// Starts with what is asked for. `show_next` does the rest.
 fn State.begin(mut s: State, move order: instance.Order) needs { System } fails { wire.Problem } {
     s.config = config.load()
-    s.hardpress = hardpress.load()
     match move order {
         .Look => s.look()?
         .Word { text } => {
@@ -170,6 +169,7 @@ fn State.begin(mut s: State, move order: instance.Order) needs { System } fails 
         }
         .Settings => {
             s.stop_reading()
+            s.hardpress = hardpress.load()
             if s.phase == .Hidden { s.measure() }
             s.next = .OpenSettings
         }
@@ -551,8 +551,17 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
         .Let => s.popover.let_go(between(s.scrolled, std.sys.Clock.now()))
         .Key(.Escape) => s.dismiss()
         .Key(.BackSpace) => {
-            if s.shown.paging == .Settings { s.shown.paging = .Card; s.popover.rewind(); s.compose() }
-            else { s.navigate(false)? }
+            if s.shown.paging == .Settings {
+                if !s.shown.target.text.is_empty() || s.shown.trouble is .Some(_) {
+                    s.shown.paging = .Card
+                    s.popover.rewind()
+                    s.compose()
+                } else {
+                    s.dismiss()
+                }
+            } else {
+                s.navigate(false)?
+            }
         }
         .Key(.Left) => s.turn_to(.Main)
         .Key(.Right) => s.turn_to(.Wikipedia)
@@ -601,9 +610,13 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
             }
         }
         .HardPress(change) => {
+            s.hardpress = hardpress.load()
             s.hardpress.apply(change)
             try { hardpress.save(s.hardpress)? } catch {
-                std.os.Errno { code } => log("can't save hard-press settings (error $code)")
+                std.os.Errno { code } => {
+                    log("can't save hard-press settings (error $code)")
+                    s.hardpress = hardpress.load()
+                }
             }
         }
         .Change(setting) => {

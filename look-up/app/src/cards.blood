@@ -109,7 +109,11 @@ pub fn settings(move fonts: font.Fonts, s: config.Config, hp: hardpress.Settings
 
     c.section("TEXT RECOGNITION")
     c.setting("Application Text (AT-SPI)", if s.atspi { "On" } else { "Off" }, .AtSpi)
-    c.setting("OCR Languages", s.reads, .Reads)
+    if s.reads is "eng" | "eng+hin" | "eng+deu" | "eng+fra" | "eng+spa" {
+        c.setting("OCR Languages", s.reads, .Reads)
+    } else {
+        c.info_row("OCR Languages", s.reads)
+    }
 
     if hp.available {
         c.section("FORCE CLICK")
