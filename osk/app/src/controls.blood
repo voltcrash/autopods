@@ -125,7 +125,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
     }
 }
 
-fn State.colors(s: State) -> theme.Colors { theme.Colors {} }
+fn State.colors(s: State) -> theme.Colors { theme.colors(s.config.high_contrast) }
 
 fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: str) {
     let h = button(s.unit)

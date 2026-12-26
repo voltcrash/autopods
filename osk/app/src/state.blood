@@ -31,7 +31,7 @@ const KEY_ECHO_MS: u32 = 50
 const NUDGE_ECHO_MS: u32 = 15
 
 @derive(Copy, Eq, Show)
-pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, WordOptions, SpeechOptions, Picker }
+pub enum Menu { Closed, Power, Confirm(system.Session), Options, LookOptions, TypingOptions, WordOptions, SpeechOptions, Picker }
 
 /// Everything that can be clicked. `Panel` is the background, which only wakes the keyboard.
 @derive(Copy, Eq, Show)

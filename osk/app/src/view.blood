@@ -25,7 +25,7 @@ enum Face {
     Light { path: str, on: bool }
 }
 
-fn State.colors(s: State) -> theme.Colors { theme.Colors {} }
+fn State.colors(s: State) -> theme.Colors { theme.colors(s.config.high_contrast) }
 
 fn text(mut v: ui.View<Msg>, key: str, words: str, size: f32, ink: u32) {
     v.text(key, words, v.style(theme.label(size, ink)))
@@ -378,7 +378,7 @@ fn extra_row(mut v: ui.View<Msg>, s: State) {
                 text(mut v, "question", question, s.unit * 0.3, s.colors().ink)
                 pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), s.colors().danger)
             }
-            .Options | .TypingOptions | .WordOptions | .SpeechOptions | .Picker => {}
+            .Options | .LookOptions | .TypingOptions | .WordOptions | .SpeechOptions | .Picker => {}
         }
         v.space()
         pill(mut v, s, "cancel", "Cancel", .Open(.Closed), s.colors().key)
@@ -452,7 +452,7 @@ fn draw_panel(mut v: ui.View<Msg>, s: State) {
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
     v.key(.Hotkey { id: s.inbox.to_u32() }, ui.Mods {}, .Inbox)
     v.col("panel", box) { mut v =>
-        if s.menu is .Options | .TypingOptions | .WordOptions | .SpeechOptions { return settings(mut v, s) }
+        if s.menu is .Options | .LookOptions | .TypingOptions | .WordOptions | .SpeechOptions { return settings(mut v, s) }
         if s.phase != .Hidden {
             if s.config.suggestions || s.menu is .Closed | .Picker { title_bar(mut v, s) }
             if s.menu == .Picker { return picker_page(mut v, s) }

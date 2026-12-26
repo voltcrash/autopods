@@ -121,7 +121,7 @@ fn tones(mut v: ui.View<Msg>, s: State) {
 fn settings_bar(mut v: ui.View<Msg>, s: State) {
     let h = metrics.title_height(s.unit)
     let side = 2.0 * h + metrics.gap(s.unit)
-    let tabs: [(str, Menu); 4] = [("General", .Options), ("Typing", .TypingOptions), ("Words", .WordOptions), ("Sound", .SpeechOptions)]
+    let tabs: [(str, Menu); 5] = [("General", .Options), ("Look", .LookOptions), ("Typing", .TypingOptions), ("Words", .WordOptions), ("Sound", .SpeechOptions)]
     v.row("title", ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         v.row("left", ui.Box { w: .Fixed(side), align: .Center }) { mut v =>
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
@@ -151,19 +151,28 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     let pair = std.f32.floor((all - 2.0 * between) / 3.0)
     let h = std.f32.floor((pair - 1.0) / 2.0)
     settings_bar(mut v, s)
+    if s.menu == .LookOptions { return look_settings(mut v, s, pair, h, between) }
     if s.menu == .TypingOptions { return typing_settings(mut v, s, pair, h, between) }
     if s.menu == .WordOptions { return word_settings(mut v, s, pair, h, between) }
     if s.menu == .SpeechOptions { return speech_settings(mut v, s, pair, h, between) }
     v.col("general", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
-        card(mut v, s, "look", pair) { mut v =>
-            line(mut v, s, "Size", h) { mut v => sizes(mut v, s) }
-            hairline(mut v, s)
+        card(mut v, s, "corner", h) { mut v =>
             line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
         }
         card(mut v, s, "dwell", pair) { mut v =>
             line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }
             hairline(mut v, s)
             line(mut v, s, "Dwell time", h) { mut v => stepper(mut v, s, .DwellTime) }
+        }
+    }
+}
+
+fn look_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
+    v.col("look", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
+        card(mut v, s, "size", pair) { mut v =>
+            line(mut v, s, "Size", h) { mut v => sizes(mut v, s) }
+            hairline(mut v, s)
+            switch(mut v, s, "High contrast", h, .HighContrast)
         }
         card(mut v, s, "fade", pair) { mut v =>
             line(mut v, s, "Fade after", h) { mut v => stepper(mut v, s, .FadeAfter) }
