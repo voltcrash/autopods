@@ -109,3 +109,12 @@ test "key dwell times survive settings edits and stay separate from screen setti
     c.dwell = true
     assert parse(c.written(text), "DP-1") == c
 }
+
+test "saving settings preserves the global scan list and ignores per-screen lists" {
+    let text = "scan_first = \"m j u 7 left equal\"\n[screen.DP-1]\nscan_first = \"a\"\n"
+    let c = parse(text, "DP-1")
+    assert c.scan_first == "m j u 7 left equal"
+    c.scan_ms = 800
+    assert parse(c.written(text), "DP-1") == c
+    assert parse("", "").scan_first.is_empty()
+}

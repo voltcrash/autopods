@@ -90,6 +90,8 @@ pub struct Config {
     pub steady_ms: i64 = 0
     /// How long each row and key is lit when a switch chooses them.
     pub scan_ms: i64 = 1000
+    /// Space-separated keyboard positions to scan before the regular rows.
+    pub scan_first: str = ""
     /// 0 never fades.
     pub fade_seconds: i64 = 10
     pub faded_percent: i64 = 35
@@ -348,6 +350,7 @@ pub fn parse(text: str, screen: str) -> Config {
             "hand" => for h in HANDS { if h.name() == value { c.hand = h } }
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
             "skin_tone" => for t in TONES { if t.name() == value { c.skin_tone = t } }
+            "scan_first" => c.scan_first = value.clone()
             "speech_voice" => c.speech_voice = value.clone()
             _ => {
                 for w in SWITCHES { if w.name() == key && (value == "true" || value == "false") { c.turn(w, value == "true") } }
