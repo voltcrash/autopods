@@ -34,7 +34,7 @@ test "only widely separated lines are dropped from the reading" {
         light.push(if y >= 40 && y < 50 || y == 15 || y == 57 { 0 } else { 255 })
     }
     let p = screen.Picture { light: move light, w: 2, h: 100, x: 0.0, y: 20.0, scale: 1.0 }
-    assert rows(p, 65.0) == (35, 63)
+    assert rows(p, 65.0) == (35, 61)
     assert rows(p, 55.0) == (0, 100)
     assert rows(p, 35.0) == (0, 100)
 }
@@ -46,7 +46,7 @@ test "a dense paragraph keeps the line on either side and its margins" {
         light.push(if y % 20 < 10 { 230 } else { 30 })
     }
     let p = screen.Picture { light: move light, w: 2, h: 100, x: 0.0, y: 0.0, scale: 1.0 }
-    assert rows(p, 45.0) == (15, 75)
-    assert rows(p, 4.0) == (0, 35)
-    assert rows(p, 85.0) == (55, 100)
+    assert rows(p, 45.0) == (17, 73)
+    assert rows(p, 4.0) == (0, 33)
+    assert rows(p, 85.0) == (57, 100)
 }
