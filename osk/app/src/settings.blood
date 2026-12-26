@@ -128,7 +128,7 @@ fn tones(mut v: ui.View<Msg>, s: State) {
 fn settings_bar(mut v: ui.View<Msg>, s: State) {
     let h = metrics.title_height(s.unit)
     let side = 2.0 * h + metrics.gap(s.unit)
-    let tabs: [(str, Menu); 4] = [("General", .Options), ("Typing", .TypingOptions), ("Words", .WordOptions), ("Speech", .SpeechOptions)]
+    let tabs: [(str, Menu); 4] = [("General", .Options), ("Typing", .TypingOptions), ("Words", .WordOptions), ("Sound", .SpeechOptions)]
     v.row("title", ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         v.row("left", ui.Box { w: .Fixed(side), align: .Center }) { mut v =>
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
@@ -241,6 +241,9 @@ fn State.voice_label(s: State) -> str {
 
 fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
     v.col("speech", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
+        card(mut v, s, "clicks", h) { mut v =>
+            line(mut v, s, "Key sounds", h) { mut v => stepper(mut v, s, .SoundVolume) }
+        }
         card(mut v, s, "sound", pair) { mut v =>
             line(mut v, s, "Voice", h) { mut v =>
                 steps(mut v, s, .Voice { up: false }, .Voice { up: true }, s.voice_label(), 6.2, icons.BACK, icons.FORWARD)
