@@ -8,7 +8,7 @@ Package {
     ffi: Ffi {
         symbols: [
             "_exit", "bind", "close", "connect", "dup2", "execv", "fcntl", "fork", "free", "getpid", "getppid", "kill", "lseek", "malloc", "malloc_trim", "memfd_create", "open",
-            "pidfd_open", "poll", "prctl", "recv", "send", "sendmsg", "setpgid", "shutdown", "socket", "ui_linux_ignore_repeats", "ui_linux_real_mods", "osk_drag", "osk_edges", "osk_fit", "osk_grown", "osk_place", "osk_place_popup", "osk_placed", "osk_resize", "osk_screen", "osk_layout_id", "osk_layout_text", "osk_legend", "unlink", "waitpid", "write",
+            "pidfd_open", "poll", "prctl", "recv", "send", "sendmsg", "setpgid", "shutdown", "socket", "ui_linux_ignore_repeats", "ui_linux_real_mods", "osk_drag", "osk_edges", "osk_fit", "osk_grown", "osk_place", "osk_place_popup", "osk_placed", "osk_resize", "osk_screen", "osk_sent", "osk_layout_id", "osk_layout_text", "osk_legend", "unlink", "waitpid", "write",
         ]
     }
     batches: [

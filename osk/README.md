@@ -66,6 +66,11 @@ osk speak    # read the selected text aloud, or stop
   not give osk the field’s screen position, so this works best when you click into a field.
   Touch or keyboard focus can leave the pointer elsewhere. Manual opens keep your position. See
   [Text fields](#text-fields).
+- **Typing on a real keyboard** can hide osk: turn on *Hide when typing on a real keyboard* in the
+  settings. The compositor only tells osk that another keyboard was used, never with which key.
+  So shortcuts and volume keys hide it too. A modifier you hold for a click on osk doesn't, where the
+  compositor tells about real modifiers. This was tried on Sway and umbriel. Other compositors may
+  not tell, and with Fcitx or IBus running osk may stay.
 - **Field layouts** show a keypad for numbers, digits and PINs. Email and URL fields get
   shortcuts such as `@`, `https://` and `.com`. Use **ABC** to return to the full keyboard
   and the same button to switch back. These layouts use the field type reported by the app
@@ -132,6 +137,7 @@ you can also edit; osk reads it each time it shows.
 | `suggestions` | `true` | |
 | `read_fields` | `true` | Whether suggestions go by the text in the field. Otherwise they only go by the keys you click. |
 | `open_in_fields` | `false` | Whether the keyboard comes and goes with text fields. To have it after you log in, start `osk watch` with your compositor. |
+| `hide_on_typing` | `false` | Whether typing on a real keyboard hides osk |
 | `repeat_ms` | `100` | Trackpads and touchscreens can report one press as two, which would type a letter twice. A second press in the same place within this time is ignored; `0` ignores none. Raise it if letters still double. |
 | `dwell` | `false` | Dwell clicking |
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
@@ -189,6 +195,7 @@ It also applies these patches to that library:
 | `ui/resize.patch` | Resizes the panel with the pointer or a finger while the opposite edge stays still |
 | `ui/screen.patch` | Finds out which screen the panel goes to before it shows |
 | `ui/output.patch` | Knows how large a screen is when it is turned or at a scale like 1.75, and tells when that changes |
+| `ui/typing.patch` | Tells when another keyboard was used after osk’s own |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |

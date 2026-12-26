@@ -45,6 +45,8 @@ pub extern service C {
     fn ignore_repeats(ms: u32) = "ui_linux_ignore_repeats";
     /// From ui/modifiers.patch: the modifiers held on a real keyboard, as far as the compositor tells.
     fn real_mods() -> u32 = "ui_linux_real_mods";
+    /// From ui/typing.patch: for `ms` from now, another keyboard may be an input method that passes on what osk typed.
+    fn sent(ms: u32) = "osk_sent";
     fn layout_id() -> u64 = "osk_layout_id";
     fn layout_text(offset: u64, mut buf: [u8]) -> u64 = "osk_layout_text";
     fn legend(code: u32, shift: u32, mut buf: [u8]) -> u64 = "osk_legend";

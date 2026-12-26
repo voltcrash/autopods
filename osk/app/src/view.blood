@@ -8,6 +8,8 @@ const DRAGGED: u32 = 0x6f736b
 const GROW: u32 = 0x6f736c
 /// What ui/output.patch sends when the screen has another size.
 const SCREEN: u32 = 0x6f736d
+const REAL_KEY: u32 = 0x6f736e
+const ECHO: u32 = 0x6f736f
 
 /// What is printed on a control.
 enum Face {
@@ -274,6 +276,8 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Hotkey { id: DRAGGED }, ui.Mods {}, .Dragged)
     v.key(.Hotkey { id: GROW }, ui.Mods {}, .Grow)
     v.key(.Hotkey { id: SCREEN }, ui.Mods {}, .Screen)
+    v.key(.Hotkey { id: REAL_KEY }, ui.Mods {}, .RealKey)
+    v.key(.Hotkey { id: ECHO }, ui.Mods {}, .Echo)
     v.key(.Hotkey { id: 2 }, ui.Mods {}, .Layout)
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
     v.key(.Hotkey { id: s.inbox.to_u32() }, ui.Mods {}, .Inbox)

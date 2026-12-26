@@ -137,8 +137,8 @@ def check_stall(root, env, empty, sway):
         print("hiding survived a stalled compositor")
 
 
-class Pointer:
-    """A virtual mouse. Headless Sway has none, and swaymsg can't stand in for one."""
+class Client:
+    """A bare Wayland connection, for what headless Sway lacks and swaymsg can't stand in for."""
 
     def __init__(self, path):
         self.socket = socket.socket(socket.AF_UNIX)
@@ -146,7 +146,7 @@ class Pointer:
         self.socket.connect(str(path))
         self.send(1, 1, struct.pack("=I", 2))  # get_registry
         self.send(1, 0, struct.pack("=I", 3))  # sync
-        names, data, done = {}, b"", False
+        self.names, data, done = {}, b"", False
         while not done:
             data += self.socket.recv(65536)
             while len(data) >= 8:
@@ -156,15 +156,50 @@ class Pointer:
                     break
                 if sender == 2:
                     name, length = struct.unpack_from("=II", data, 8)
-                    names[data[16:15 + length]] = name
+                    self.names[data[16:15 + length]] = name
                 done = done or sender == 3
                 data = data[size:]
-        manager = b"zwlr_virtual_pointer_manager_v1\0"
-        self.send(2, 0, struct.pack("=II", names[manager[:-1]], len(manager)) + manager + struct.pack("=II", 1, 4))
-        self.send(4, 0, struct.pack("=II", 0, 5))
 
-    def send(self, target, opcode, body=b""):
-        self.socket.sendall(struct.pack("=II", target, (len(body) + 8) << 16 | opcode) + body)
+    def bind(self, name, new):
+        text = name + bytes(4 - len(name) % 4)
+        self.send(2, 0, struct.pack("=II", self.names[name], len(name) + 1) + text + struct.pack("=II", 1, new))
+
+    def send(self, target, opcode, body=b"", files=()):
+        socket.send_fds(self.socket, [struct.pack("=II", target, (len(body) + 8) << 16 | opcode) + body], files)
+
+
+class Keyboard(Client):
+    """A virtual keyboard. To osk it is a real one, as only its own has its name in the keymap."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        self.bind(b"wl_seat", 4)
+        self.bind(b"zwp_virtual_keyboard_manager_v1", 5)
+        self.send(5, 0, struct.pack("=II", 4, 6))
+        keymap = b"""xkb_keymap {
+            xkb_keycodes { include "evdev+aliases(qwerty)" };
+            xkb_types { include "complete" };
+            xkb_compatibility { include "complete" };
+            xkb_symbols { include "pc+us+inet(evdev)" };
+        };\0"""
+        with tempfile.TemporaryFile() as file:
+            file.write(keymap)
+            file.flush()
+            self.send(6, 0, struct.pack("=II", 1, len(keymap)), [file.fileno()])
+
+    def type_a(self):
+        for down in 1, 0:
+            self.send(6, 1, struct.pack("=III", 0, 30, down))
+            time.sleep(0.03)
+
+
+class Pointer(Client):
+    """A virtual mouse."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        self.bind(b"zwlr_virtual_pointer_manager_v1", 4)
+        self.send(4, 0, struct.pack("=II", 0, 5))
 
     def act(self, opcode, *values):
         self.send(5, opcode, struct.pack("=I" + "i" * len(values), time.monotonic_ns() // 1000000 & 0xffffffff, *values))
@@ -338,6 +373,33 @@ def check_screens(root, env, settings):
     print("each screen has its own size and position")
 
 
+def check_real_keyboard(env, settings, pointer, keyboard):
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    for hides in "true", "false":
+        settings.write_text(f"fade_seconds = 0\nread_fields = false\nhide_on_typing = {hides}\n")
+        with running(env, OSK, "show"):
+            settled(env, empty, True)
+            # osk's own keys don't count.
+            pointer.drag(927, 250)
+            keyboard_stays = capture(env) != empty
+            keyboard.type_a()
+            time.sleep(0.5)
+            if not keyboard_stays or (capture(env) == empty) != (hides == "true"):
+                raise AssertionError(f"hide_on_typing = {hides}: wrong after a real key, or gone before it")
+            subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+            settled(env, empty, True)
+            # It has to listen without a click too.
+            time.sleep(0.5)
+            keyboard.type_a()
+            time.sleep(0.5)
+            if (capture(env) == empty) != (hides == "true"):
+                raise AssertionError(f"hide_on_typing = {hides}: wrong after a real key without a click")
+        settled(env, empty, False)
+    print("typing on a real keyboard hides it when it should")
+
+
 def check_speech(root, env, settings, empty):
     # Hold the first sentence until a command skips it. The next two must
     # advance on child exit alone, including when the engine exits immediately.
@@ -411,6 +473,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_real_keyboard(env, settings, pointer, Keyboard(root / env["WAYLAND_DISPLAY"]))
         check_turning(root, env, settings)
         check_screens(root, env, settings)
         check_speech(root, env, settings, empty)

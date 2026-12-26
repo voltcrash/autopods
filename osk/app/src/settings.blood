@@ -185,9 +185,12 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
         card(mut v, s, "fields", pair) { mut v =>
             switch(mut v, s, "Open in text fields", h, .OpenInFields)
             hairline(mut v)
+            switch(mut v, s, "Hide when typing on a real keyboard", h, .HideOnTyping)
+        }
+        card(mut v, s, "repeats", h) { mut v =>
             line(mut v, s, "Ignore repeated clicks within", h) { mut v => stepper(mut v, s, .RepeatTime) }
         }
-        hint(mut v, s, "Some apps don't report their text fields. There, suggestions follow your clicks.", h)
+        hint(mut v, s, "Some apps don't report their text fields. There, suggestions follow your clicks.", h - between)
     }
 }
 
