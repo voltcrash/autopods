@@ -58,3 +58,32 @@ static inline struct touch strongest(const struct contacts *c) {
     t.down = c->down;
     return t;
 }
+
+// Follow each finger from button down, including a resting finger that
+// starts moving while another one presses. Ignore palms throughout.
+struct motion {
+    struct contacts origin;
+};
+
+static inline bool gesture(struct motion *m, const struct contacts *c, int x_mm, int y_mm) {
+    if (!c->down) {
+        m->origin = (struct contacts){0};
+        return false;
+    }
+    int count = 0;
+    bool moved = false;
+    for (int i = 0; i < SLOTS; i++) {
+        const struct contact *f = &c->at[i];
+        struct contact *base = &m->origin.at[i];
+        if (!f->present || f->tool == MT_TOOL_PALM) {
+            base->present = false;
+            continue;
+        }
+        count++;
+        if (!base->present || base->touch.finger != f->touch.finger) *base = *f;
+        long dx = (long)f->touch.x - base->touch.x;
+        long dy = (long)f->touch.y - base->touch.y;
+        if (labs(dx) > 2L * x_mm || labs(dy) > 2L * y_mm) moved = true;
+    }
+    return count >= 3 || (count == 2 && moved);
+}

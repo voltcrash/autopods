@@ -53,6 +53,13 @@ static bool step(struct press *p, struct touch t, int x_mm, int y_mm) {
     return p->hard;
 }
 
+static bool decide(struct press *p, struct motion *m, const struct contacts *c, int x, int y) {
+    bool reject = gesture(m, c, x, y);
+    if (reject && !p->down) *p = (struct press){.down = true, .finger = -1};
+    if (reject) p->drag = true;
+    return step(p, strongest(c), x, y);
+}
+
 #ifndef TEST
 
 static void fail(const char *what) {
@@ -68,7 +75,7 @@ static int resolution(int pad, int axis) {
 }
 
 // More than the driver has.
-enum { FINGERS = 32 };
+enum { FINGERS = SLOTS };
 struct fingers {
     __u32 axis;
     int of[FINGERS];
@@ -82,18 +89,18 @@ static struct fingers fingers(int pad, int axis) {
     return f;
 }
 
-static struct touch now(int pad) {
+static struct contacts now(int pad) {
     unsigned char keys[KEY_CNT / 8] = {0};
     if (ioctl(pad, EVIOCGKEY(sizeof keys), keys) < 0) fail("can't ask for the button");
-    struct touch t = {.down = keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1, .finger = -1};
+    struct contacts t = {.down = keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1};
     if (!t.down) return t;
 
     struct fingers id = fingers(pad, ABS_MT_TRACKING_ID), tool = fingers(pad, ABS_MT_TOOL_TYPE);
     struct fingers pressure = fingers(pad, ABS_MT_PRESSURE);
     struct fingers x = fingers(pad, ABS_MT_POSITION_X), y = fingers(pad, ABS_MT_POSITION_Y);
     for (int i = 0; i < FINGERS; i++) {
-        if (id.of[i] < 0 || tool.of[i] == MT_TOOL_PALM || pressure.of[i] <= t.pressure) continue;
-        t = (struct touch){true, id.of[i], pressure.of[i], x.of[i], y.of[i]};
+        t.at[i] = (struct contact){id.of[i] >= 0, tool.of[i],
+                                  {true, id.of[i], pressure.of[i], x.of[i], y.of[i]}};
     }
     return t;
 }
@@ -157,19 +164,20 @@ int main(int argc, char **argv) {
         listen_for(pad, type, type == EV_KEY ? BTN_LEFT : -1);
 
 
+    struct motion motion = {0};
     struct press press = {0};
     long long started = 0;
     bool listening = false, hard = false;
     for (;;) {
         // The events only say when to look, so that none can be missed.
-        struct touch t = now(pad);
+        struct contacts t = now(pad);
         if (t.down != listening) {
             listen_for(pad, EV_ABS, t.down ? ABS_MT_PRESSURE : -1);
             if (t.down) started = milliseconds();
             listening = t.down;
             continue;
         }
-        if (step(&press, t, x_mm, y_mm) != hard) {
+        if (decide(&press, &motion, &t, x_mm, y_mm) != hard) {
             hard = !hard;
             feedback(key, motor, strength, hard, started);
         }
