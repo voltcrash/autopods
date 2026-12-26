@@ -180,24 +180,23 @@ class Pointer:
     def button(self, down):
         self.act(2, 0x110, down)
 
+    def drag(self, x, y, *steps):
+        self.move_to(x, y)
+        time.sleep(0.1)
+        self.button(1)
+        time.sleep(0.1)
+        for step in steps:
+            self.move_by(*step)
+        time.sleep(0.1)
+        self.button(0)
+        self.move_to(5, 715)
+        time.sleep(0.5)
 
-def check_drag(root, env, settings):
-    pointer = Pointer(root / env["WAYLAND_DISPLAY"])
+
+def check_drag(env, settings, pointer):
     pointer.move_to(5, 715)
     time.sleep(0.2)
     empty = capture(env)
-
-    def drag(x, y, *steps):
-        pointer.move_to(x, y)
-        time.sleep(0.1)
-        pointer.button(1)
-        time.sleep(0.1)
-        for step in steps:
-            pointer.move_by(*step)
-        time.sleep(0.1)
-        pointer.button(0)
-        pointer.move_to(5, 715)
-        time.sleep(0.5)
 
     def expect(what, x, y):
         bounds = ImageChops.difference(empty, settled(env, empty, True)).getbbox()
@@ -206,13 +205,13 @@ def check_drag(root, env, settings):
 
     with running(env, OSK, "show"):
         expect("before dragging", 587, 12)
-        drag(927, 30, *[(-20, 10)] * 15)
+        pointer.drag(927, 30, *[(-20, 10)] * 15)
         expect("after a drag", 287, 162)
-        drag(627, 180, (2, 1))
+        pointer.drag(627, 180, (2, 1))
         expect("after a shaky click", 287, 162)
-        drag(627, 180, *[(0, 60)] * 10)
+        pointer.drag(627, 180, *[(0, 60)] * 10)
         expect("after a drag past the edge", 287, 376)
-        drag(627, 394, *[(0, -20)] * 10)
+        pointer.drag(627, 394, *[(0, -20)] * 10)
         subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
         settled(env, empty, False)
         subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
@@ -223,6 +222,50 @@ def check_drag(root, env, settings):
     with running(env, OSK, "show"):
         expect("in a new process", 287, 176)
     print("dragging works, and the keyboard stays where it was put")
+
+
+def check_resize(env, settings, pointer):
+    settings.write_text('fade_seconds = 0\nread_fields = false\nposition = "50% 50%"\n')
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+
+    def bounds():
+        return ImageChops.difference(empty, settled(env, empty, True)).getbbox()
+
+    with running(env, OSK, "show"):
+        before = bounds()
+        pointer.move_to(before[0] + 4, 360)
+        time.sleep(0.1)
+        pointer.button(1)
+        time.sleep(0.1)
+        for step in range(20):
+            pointer.move_by(-5, 0)
+            if step % 4 == 3:
+                # The size and the place have to change in the same frame.
+                right = ImageChops.difference(empty, capture(env)).getbbox()[2]
+                if right != before[2]:
+                    raise AssertionError(f"right edge at {right} while the left one moves, expected {before[2]}")
+        time.sleep(0.1)
+        pointer.button(0)
+        pointer.move_to(5, 715)
+        time.sleep(0.5)
+        after = bounds()
+        if abs(after[0] - (before[0] - 100)) > 2 or after[2] != before[2] or after[3] - after[1] < 380:
+            raise AssertionError(f"left edge dragged by 100: {before} became {after}")
+        # Down past the smallest size.
+        pointer.drag(after[2] - 4, after[3] - 4, *[(-60, -40)] * 12)
+        smallest = bounds()
+        if smallest[2] - smallest[0] != 341 or abs(smallest[0] - after[0]) > 1 or abs(smallest[1] - after[1]) > 1:
+            raise AssertionError(f"corner dragged in: {after} became {smallest}")
+    settled(env, empty, False)
+    if 'size = "50.0%"' not in settings.read_text():
+        raise AssertionError(f"size not saved: {settings.read_text()}")
+    with running(env, OSK, "show"):
+        if bounds() != smallest:
+            raise AssertionError(f"keyboard bounds {bounds()} in a new process, expected {smallest}")
+    settled(env, empty, False)
+    print("resizing works, and the edge across from the pointer stays still")
 
 
 def check_speech(root, env, settings, empty):
@@ -295,7 +338,9 @@ def run(root):
         settled(env, empty, False)
         check_stall(root, env, empty, sway)
         settled(env, empty, False)
-        check_drag(root, env, settings)
+        pointer = Pointer(root / env["WAYLAND_DISPLAY"])
+        check_drag(env, settings, pointer)
+        check_resize(env, settings, pointer)
         check_speech(root, env, settings, empty)
 
 
