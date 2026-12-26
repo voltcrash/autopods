@@ -14,9 +14,9 @@ fn key(rows: Vec<layout.Row>, name: str) -> Option<Key> {
         "Right" | "→" => .Some(Key { label: "→", code: layout.RIGHT })
         "Up" | "↑" => .Some(Key { label: "↑", code: 103 })
         "Down" | "↓" => .Some(Key { label: "↓", code: 108 })
-        "Space" => .Some(Key { label: "␣", code: layout.SPACE })
-        "Backspace" => .Some(Key { label: "⌫", code: layout.BACKSPACE })
-        "Enter" => .Some(Key { label: "↵", code: layout.RETURN })
+        "Space" => .Some(Key { label: "M 3 9 L 3 15 L 21 15 L 21 9", code: layout.SPACE })
+        "Backspace" => .Some(Key { label: icons.BACKSPACE, code: layout.BACKSPACE })
+        "Enter" => .Some(Key { label: icons.RETURN, code: layout.RETURN })
         _ => {
             if name.len() != 1 { return .None }
             let c = name.byte(0)
@@ -60,6 +60,8 @@ fn width(count: u64, unit: f32) -> f32 {
     (count.to_f32() + 1.5) * unit + (count + 1).to_f32() * GAP + 2.0 * PAD
 }
 
+const GRIP: str = "R 9 5 0.7 0 360 R 15 5 0.7 0 360 R 9 12 0.7 0 360 R 15 12 0.7 0 360 R 9 19 0.7 0 360 R 15 19 0.7 0 360"
+
 fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Hotkey { id: view.DRAGGED }, ui.Mods {}, .Dropped)
     let u = s.unit
@@ -67,14 +69,18 @@ fn draw(s: State, mut v: ui.View<Msg>) {
     let side = ui.Box { w: .Fixed(u * 0.75), h: .Fixed(u), align: .Center, justify: .Center }
     v.row("mini", ui.Box { style, w: .Fill, h: .Fill, gap: GAP, align: .Center, pad: ui.Insets.all(PAD) }) { mut v =>
         v.col("grip", side) { mut v =>
-            theme.icon(mut v, "M 9 5 L 9 19 M 15 5 L 15 19", u * 0.52, s.colors.dim)
+            theme.icon(mut v, GRIP, u * 0.60, s.colors.dim)
         }
         v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Drag) } else { .Pass } }
         for i in 0..s.keys.len() {
             let key = s.keys[i]
             let look = v.style(theme.button(s.colors.key, true, u * 0.16, 0.0))
             v.col("key$i", ui.Box { style: look, w: .Fixed(u), h: .Fixed(u), align: .Center, justify: .Center }) { mut v =>
-                v.text("label", key.label, v.style(theme.label(u * 0.48, s.colors.ink)))
+                if key.code == layout.SPACE || key.code == layout.BACKSPACE || key.code == layout.RETURN {
+                    theme.icon(mut v, key.label, u * 0.56, s.colors.ink)
+                } else {
+                    v.text("label", key.label, v.style(theme.label(u * 0.48, s.colors.ink)))
+                }
             }
             v.on_click(.Type(i))
         }
