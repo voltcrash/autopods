@@ -1,0 +1,13 @@
+namespace look
+
+test "only confidence at the pointer matters, and a matching selection wins" {
+    let words: Vec<ocr.Word> = [
+        ocr.Word { text: "red", x: 5.0, y: 5.0, w: 25.0, h: 12.0, line: 1, confidence: 87.0 },
+        ocr.Word { text: "panda", x: 35.0, y: 5.0, w: 40.0, h: 12.0, line: 1, confidence: 39.0 }
+    ]
+    assert quality(words, 10.0, 10.0, .None) == 87.0
+    assert quality(words, 40.0, 10.0, .None) == 39.0
+    assert quality(words, 40.0, 10.0, .Some("red panda")) == 100.0
+    assert quality(words, 40.0, 10.0, .Some("red")) == 39.0
+    assert quality(words, 85.0, 10.0, .None) == 0.0
+}
