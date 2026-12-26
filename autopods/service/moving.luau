@@ -86,6 +86,9 @@ local function finishMove(state, now)
 	end
 	local done = move
 	move = nil
+	if not ready then
+		joinAt = now -- not again at once
+	end
 	local source = type(state.source) == "table" and state.source.here == false and state.source.use or nil
 	if done.pushed and not ready then
 		wasPlaying = false -- they are gone: don't go on from the speakers
@@ -267,12 +270,12 @@ function M.changed(old, new, now)
 	considerReturning(new, now)
 	considerTaking(new)
 	takeTurns(new)
-	considerJoining(new, now)
 	if new.connected and not old.connected then
 		sentAway = false
 	elseif old.connected and not new.connected then
 		joinAt = now
 	end
+	considerJoining(new, now)
 end
 
 -- Every second. What an old state didn't allow may be allowed by now.
