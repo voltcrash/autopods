@@ -54,7 +54,7 @@ pub fn picture(mut screens: screen.Screens, spot: screen.Spot) -> screen.Picture
 
 /// Gives the picture to be read, and takes in what is selected in the meantime. That isn't on the
 /// popover, so a look at that goes without.
-pub fn at(spot: screen.Spot, move picture: screen.Picture, move reading: ocr.Reading, popover: bool) -> Glance needs { sys.C, std.Unsafe, std.sys.Env } {
+pub fn at(spot: screen.Spot, move picture: screen.Picture, move reading: ocr.Reading, popover: bool) -> Glance needs { sys.C, std.sys.Clock, std.Unsafe, std.sys.Env } {
     reading.give(picture, spot.x, spot.y)
     Glance { spot, picture: move picture, reading: move reading, selected: if popover { .None } else { selection.read() } }
 }
