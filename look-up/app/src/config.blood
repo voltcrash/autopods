@@ -12,6 +12,7 @@ pub struct Config {
     pub british: bool = false
     /// The languages Tesseract reads, as it calls them: "eng", or "eng+deu".
     pub reads: str = "eng"
+    pub atspi: bool = false
 }
 
 /// What the popover can change.
@@ -57,6 +58,7 @@ pub fn parse(text: str) -> Config {
             "previews" => c.previews = value != "false"
             "thesaurus" => c.thesaurus = value != "false"
             "pronunciation" => c.british = value == "uk"
+            "atspi" => c.atspi = value == "true"
             "reads" => if is_plain(value) { c.reads = value.clone() }
             _ => {}
         }
@@ -99,6 +101,7 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "wikipedia", "${c.wikipedia}")
     t = put(t, "wikipedia_language", "\"${c.wikipedia_language}\"")
     t = put(t, "previews", "${c.previews}")
+    let t = put(t, "atspi", "${c.atspi}")
     put(t, "reads", "\"${c.reads}\"")
 }
 
