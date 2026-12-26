@@ -39,7 +39,7 @@ pub fn load_alias(address: str) -> Option<str> needs { std.sys.Env, std.sys.Fs }
 }
 
 pub fn save_alias(address: str, name: str) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
-    try { util.write_file(path(address, "alias"), name)? } catch { e => log_failure("the AirPods' alias", e) }
+    try { replace(path(address, "alias"), name)? } catch { e => log_failure("the AirPods' alias", e) }
 }
 
 // ── Broadcast keys ───────────────────────────────────────────────────────────

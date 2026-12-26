@@ -394,7 +394,7 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
 fn Daemon.sync_alias(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
     if d.session.connected() && d.session.alias_ours {
         if d.session.reported_name() is .Some(name) {
-            if d.session.shown_name != name && d.session.alias_asked != Option.Some(name.clone()) {
+            if (d.session.alias_asked ?? d.session.shown_name.clone()) != name {
                 d.aliases.queue(d.session.dev.address, name)
                 d.session.alias_asked = .Some(name)
             }
