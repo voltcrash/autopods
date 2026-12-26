@@ -91,9 +91,12 @@ fn key_face(s: State, key: layout.Key, h: f32) -> Face {
     }
     match key.kind {
         .Char => {
-            let shown = if s.model.shifted(key) { key.shifted } else { key.base }
-            if model.is_letter(key) || s.model.active(.Shift) { return .Text { text: character(shown), size: u * 0.4 } }
-            .Pair { above: character(key.shifted), below: character(key.base) }
+            let plain = if key.plain_label.is_empty() { character(key.base) } else { key.plain_label.clone() }
+            let upper = if key.shift_label.is_empty() { character(key.shifted) } else { key.shift_label.clone() }
+            if model.is_letter(key) || s.model.active(.Shift) || plain == upper {
+                return .Text { text: if s.model.shifted(key) { upper } else { plain }, size: u * 0.4 }
+            }
+            .Pair { above: upper, below: plain }
         }
         .Caps => .Light { path: key.icon.clone(), on: s.model.capital() }
         .Function | .Power => .Icon { path: key.icon.clone(), size: u * 0.36 }
@@ -246,6 +249,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         style: v.style(panel), w: .Fill, h: .Fill, gap: metrics.gap(u)
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
+    v.key(.Hotkey { id: 2 }, ui.Mods {}, .Layout)
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
     v.key(.Hotkey { id: s.inbox.to_u32() }, ui.Mods {}, .Inbox)
     v.col("panel", box) { mut v =>

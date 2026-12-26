@@ -118,3 +118,20 @@ test "a click undoes caps lock of a real keyboard" {
     assert !m.capital()
     assert press_char(mut m, rows, 'q') == .Stroke { code: 16, mask: 0 }
 }
+
+test "caps follows mapped letters but not a French digit key" {
+    let m = Model.new()
+    m.caps = true
+    let letter = layout.Key { kind: .Char, code: 39, base: ';', plain_label: "ö", shift_label: "Ö", letter: true }
+    let digit = layout.Key { kind: .Char, code: 3, base: '2', plain_label: "é", shift_label: "2" }
+    assert m.press(letter) == .Stroke { code: 39, mask: typist.SHIFT }
+    assert m.press(digit) == .Stroke { code: 3, mask: 0 }
+}
+
+test "suggestions follow the displayed letter while literal shortcuts keep US codes" {
+    let m = Model.new()
+    let key = layout.Key { kind: .Char, code: 21, base: 'y', plain_label: "t", shift_label: "T", letter: true }
+    assert m.press(key) == .Stroke { code: 21, mask: 0 }
+    assert m.suggest.completions(1)[0].starts_with("t")
+    assert layout.stroke_for(layout.rows(), '@') == .Some((3, typist.SHIFT))
+}

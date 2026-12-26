@@ -1,0 +1,97 @@
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -536,6 +536,74 @@
+     if (atomic_exchange_explicit(&g_real_mods, mods, memory_order_relaxed) == mods) return;
+     ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 1, .t_ns = mono_ns() });
+ }
++// Keep the last physical layout across window teardown and our own virtual keymap events.
++// The Wayland listener and osk's window update run on the same thread.
++static struct xkb_keymap *osk_map;
++static uint32_t osk_group, osk_revision;
++static char *osk_text;
++
++static void layout_changed(LinuxShell *s) {
++    ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 2, .t_ns = mono_ns() });
++}
++
++static void remember_layout(LinuxShell *s, const char *text, size_t size) {
++    struct xkb_keymap *map = parse_keymap(s->xkb_ctx, text, size);
++    if (!map) return;
++    char *copy = xkb_keymap_get_as_string(map, XKB_KEYMAP_FORMAT_TEXT_V1);
++    // Tag the symbols section just like the built-in map, so it can't feed back.
++    char *section = copy ? strstr(copy, "xkb_symbols ") : NULL;
++    char *body = section ? strchr(section, '{') : NULL;
++    const char tag[] = "xkb_symbols \"osk\" ";
++    size_t cap = body ? (size_t)(section - copy) + sizeof tag + strlen(body) : 0;
++    char *tagged = body ? malloc(cap) : NULL;
++    if (tagged) snprintf(tagged, cap, "%.*s%s%s", (int)(section - copy), copy, tag, body);
++    free(copy);
++    if (!tagged || (osk_text && !strcmp(osk_text, tagged))) {
++        free(tagged);
++        xkb_keymap_unref(map);
++        return;
++    }
++    free(osk_text);
++    xkb_keymap_unref(osk_map);
++    osk_text = tagged;
++    osk_map = map;
++    osk_revision++;
++    osk_group = 0;
++    layout_changed(s);
++}
++
++uint64_t osk_layout_id(void) { return (uint64_t)osk_revision << 32 | osk_group; }
++uint64_t osk_layout_text(uint64_t offset, uint8_t *out, uint64_t cap) {
++    size_t size = osk_text ? strlen(osk_text) + 1 : 0;
++    if (offset >= size) return 0;
++    size_t n = size - offset < cap ? size - offset : cap;
++    memcpy(out, osk_text + offset, n);
++    return n;
++}
++
++// Low and high halves of the return value are the UTF-8 byte count and letter flag.
++uint64_t osk_legend(uint32_t code, uint32_t shift, char *out, uint64_t cap) {
++    if (!osk_map) return 0;
++    const xkb_keysym_t *syms;
++    xkb_keycode_t key = code + 8;
++    xkb_layout_index_t group = osk_group < xkb_keymap_num_layouts_for_key(osk_map, key) ? osk_group : 0;
++    if (xkb_keymap_num_levels_for_key(osk_map, key, group) < 2) shift = 0;
++    if (xkb_keymap_key_get_syms_by_level(osk_map, key, group, shift, &syms) != 1) return 0;
++    int n = xkb_keysym_to_utf8(*syms, out, cap);
++    if (n <= 1) {
++        n = xkb_keysym_get_name(*syms, out, cap);
++        if (n <= 0 || (uint64_t)n >= cap) return 0;
++        return n;
++    }
++    // Only treat the key as alphabetic if Shift gives its uppercase letter.
++    // On AZERTY, Shift+é gives 2.
++    const xkb_keysym_t *upper;
++    bool letter = !shift && xkb_keysym_to_upper(*syms) != *syms &&
++        xkb_keymap_key_get_syms_by_level(osk_map, key, group, 1, &upper) == 1 &&
++        *upper == xkb_keysym_to_upper(*syms);
++    return (uint64_t)letter << 32 | (uint32_t)(n - 1);
++}
++
+ static void real_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int32_t fd, uint32_t size) {
+     (void)k;
+     LinuxShell *s = d;
+@@ -548,6 +616,7 @@
+     if (text != MAP_FAILED) {
+         const size_t n = sizeof name - 1u;
+         for (size_t i = 0; i + n <= size && !s->own_keymap; i++) s->own_keymap = memcmp(text + i, name, n) == 0;
++        if (!s->own_keymap && s->xkb_ctx) remember_layout(s, text, size);
+         munmap(text, size);
+     }
+     close(fd);
+@@ -555,6 +624,10 @@
+ static void real_mods(void *d, struct wl_keyboard *k, uint32_t ser, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
+-    (void)k; (void)ser; (void)grp;
++    (void)k; (void)ser;
+     LinuxShell *s = d;
++    if (!s->own_keymap && osk_map && grp != osk_group && grp < xkb_keymap_num_layouts(osk_map)) {
++        osk_group = grp;
++        layout_changed(s);
++    }
+     if (!s->own_keymap) set_real_mods(s, ((dep | lat | lock) & (1u | 4u | 8u | 64u)) | (lock & 2u));
+ }
+ static void real_enter(void *d, struct wl_keyboard *k, uint32_t ser, struct wl_surface *sf, struct wl_array *keys) { (void)d; (void)k; (void)ser; (void)sf; (void)keys; }
