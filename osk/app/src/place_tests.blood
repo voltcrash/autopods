@@ -18,6 +18,9 @@ test "the controls keep clear of a keyboard that was dragged" {
     // At 900, 630.
     let low = beside(.Free { x: 900, y: 900 }, (600.0, 300.0), (200.0, 44.0), (1600.0, 1000.0))
     assert low.right == .Some(100) && low.bottom == .Some(378) && low.left is .None && low.top is .None
+    // Without the keyboard they go to the closest edges, as far from them as ever.
+    let alone = at(.Free { x: 100, y: 900 })
+    assert alone.left == .Some(12) && alone.bottom == .Some(12) && alone.top is .None && alone.right is .None
     // Too small a screen for both.
     assert beside(.Free { x: 0, y: 500 }, (600.0, 480.0), (200.0, 58.0), (640.0, 512.0)).top == .Some(454)
 }
