@@ -383,7 +383,7 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
             let units = s.rows[row].keys[at].width
             let w = metrics.span(start, units, s.unit, hand)
             if hand == .Split {
-                if start == metrics.split_at(row) { v.space() }
+                if row + 1 < s.rows.len() && start == metrics.split_at(row) { v.space() }
                 if s.rows[row].keys[at].code == layout.SPACE { w += metrics.spare(s.unit, hand) }
             }
             start += units

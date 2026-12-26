@@ -54,7 +54,7 @@ pub fn spare(unit: f32, hand: config.Hand) -> f32 {
 
 /// First key on the right after F6, 6, T, G and B. Keep the space bar continuous.
 pub fn split_at(row: u64) -> f32 {
-    let starts: [f32; 6] = [7.5, 7.0, 6.5, 6.75, 7.25, layout.ROW_UNITS]
+    let starts: [f32; 6] = [7.5, 7.0, 6.5, 6.75, 7.25, 9.25]
     starts[row]
 }
 
