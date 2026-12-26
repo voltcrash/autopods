@@ -58,7 +58,7 @@ def compare(empty, screen):
     # Allow small rasterizer differences between FreeType and Mesa versions.
     changed = sum(diff.histogram()[33:])
     print(f"{changed} pixels differ by more than 32 gray levels")
-    if changed > reference.width * reference.height * 0.015:
+    if changed > reference.width * reference.height * 0.01:
         raise AssertionError("keyboard appearance changed")
 
 
