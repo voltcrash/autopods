@@ -173,9 +173,56 @@ Only one input method can run at a time. With Fcitx or IBus running, osk works b
 too. It only takes the place of one while the keyboard shows, or all the time with
 *Open in text fields* on.
 
+## Missing letters on a physical keyboard
+
+Set `broken_letters = "mju"` above any screen sections to suggest words with
+those letters filled in. Keep `suggestions` and `read_fields` on and
+`hide_on_typing` off. Restart the keyboard and its watcher after editing.
+This setting accepts ASCII letters in either case. Leave it empty to disable it.
+
+With the keyboard visible, type at least two letters in an app that keeps
+reporting the text at the cursor. Up to two highlighted choices lead the row,
+in dictionary frequency order. Try `orning` → `morning`, `st` → `just`,
+`linx` → `linux`, `prograing` → `programming` or `copter` → `computer`.
+Before pressing Space, click a highlighted word or run `osk repair` from a
+compositor binding to take the first one. This adds a space. Ignore the row to
+keep typing. Existing autocorrect is independent and defaults to off.
+Digits, punctuation and navigation keys still need the on-screen keys.
+
+The watcher must confirm the field within half a second. A selection, reported
+password or PIN, word continuing past the cursor, or intervening field report
+blocks acceptance. Apps that only report text once can leave a stale suggestion.
+Check the displayed word and cursor before accepting. The watcher can only check
+what the app reports, and focus can still change while virtual keystrokes are
+sent. Avoid using this in apps that don't keep the surrounding text current.
+
+### Try and undo in a disposable Sway session
+
+Start in this directory with a built binary, no other osk or input method
+running and F8 unused. These commands use a temporary settings folder and
+a binding that lasts only for this session.
+
+```sh
+trial=$(mktemp -d)
+mkdir "$trial/osk"
+printf '%s\n' 'broken_letters = "mju"' > "$trial/osk/config.toml"
+XDG_CONFIG_HOME="$trial" ./osk &
+swaymsg "bindsym --release F8 exec \"$PWD/osk\" repair"
+```
+
+Focus a GTK 4 editor, type `orning`, wait for the highlighted choice and
+release F8. Expect `morning `. To undo the trial, run in the same shell:
+
+```sh
+swaymsg 'unbindsym --release F8'
+./osk quit
+rm "$trial/osk/config.toml"
+rmdir "$trial/osk" "$trial"
+```
+
 ## Settings
 
-Everything is in the ⋯ menu, except Piper voices, which are set in the file. It is kept in `~/.config/osk/config.toml`, which
+Everything is in the ⋯ menu, except broken letters and Piper voices, which are set in the file. It is kept in `~/.config/osk/config.toml`, which
 you can also edit; osk reads it each time it shows.
 
 | Setting | Default | |
@@ -183,6 +230,7 @@ you can also edit; osk reads it each time it shows.
 | `size` | `"medium"` | `small`, `medium`, `large`, `extra_large`, or what you resized it to: `"120%"` of the medium size, from 50% to 500%. It shrinks to fit a small screen. |
 | `position` | `"98.0% 3.2%"` | How much of the free space is on the left of the keyboard, and how much above it. Dragging the keyboard sets it. |
 | `hot_corner` | `"off"` | `off`, `top_left`, `top_right`, `bottom_left` or `bottom_right`. After editing the file, run `osk watch`. |
+| `broken_letters` | `""` | Letters to fill in when suggesting words from the field. |
 | `suggestions` | `true` | |
 | `read_fields` | `true` | Whether suggestions go by the text in the field. Otherwise they only go by the keys you click. |
 | `swipe` | `true` | Whether sliding from letter to letter types a word. This needs `suggestions`. |
