@@ -105,7 +105,7 @@ lines sorted in byte order (`LC_ALL=C sort`, e.g. `mkdir -p ~/.local/share/look-
 Dates, addresses and phone numbers are found in English and Indian formats.
 
 The popover defaults to dark, maps included, so that a word at night doesn't blind you. You can
-switch between dark and light themes in *Configure Dictionaries* or with `theme = "light"`.
+switch between dark and light themes in *Settings* or with `theme = "light"`.
 
 ## What leaves your computer
 
@@ -116,7 +116,7 @@ dictionary is on your computer too. These go online, only for what you look up:
 - a link, to its own site, for the preview. Not to addresses in your own network.
 - an address, to OpenStreetMap, for the map.
 
-*Configure Dictionaries* in the popover can switch on *Offline Mode* (blocking all three), set
+*Settings* in the popover can switch on *Offline Mode* (blocking all three), set
 Wikipedia to *On demand* or *Off*, and toggle *Link Previews* and *Address Maps* independently.
 
 ## Good to know
@@ -136,12 +136,13 @@ Wikipedia to *On demand* or *Off*, and toggle *Link Previews* and *Address Maps*
 
 ## Settings
 
-All settings live inside the Look Up popover itself (click *Settings* at the bottom of any word
+Most settings live inside the Look Up popover itself (click *Settings* at the bottom of any word
 card, or run `look-up settings`) — no separate settings window is opened. Look Up stores its own
-preferences in `~/.config/look-up/config.toml` and reads them on each lookup. When live Force Click
-settings are enabled (`sudo sh hard-press/install.sh 144 direct live`), the same popover also lets
-you adjust Force Click sensitivity, haptic strength, pulse shape and minimum gap immediately without
-sudo or restarting.
+preferences in `~/.config/look-up/config.toml` (where `wikipedia_language` and `exclude_apps` are
+edited directly) and reads them on each lookup. When live Force Click settings are enabled
+(`sudo sh hard-press/install.sh 144 direct live`), the same popover also lets you adjust Force
+Click sensitivity, haptic strength, pulse shape and minimum gap immediately without sudo or
+restarting.
 
 | Setting | Default | |
 | --- | --- | --- |
