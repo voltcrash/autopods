@@ -109,6 +109,12 @@ pub fn Requests.tell(mut r: Requests, move m: dbus.Message) needs { sys.C } {
     try { let _ = r.bus.send(m)? } catch { e => r.lose(e) }
 }
 
+/// Forgets the calls made for `purpose`: their answers no longer matter.
+pub fn Requests.forget(mut r: Requests, purpose: Purpose) {
+    r.waiting.retain { w => w.purpose != purpose }
+    r.events.retain { e => if e is .Answer { answer } { answer.purpose != purpose } else { true } }
+}
+
 /// Disconnects and forgets everything in flight.
 pub fn Requests.close(mut r: Requests) needs { sys.C } {
     r.bus.close()

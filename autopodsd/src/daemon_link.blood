@@ -29,6 +29,7 @@ fn Daemon.parted(mut d: Daemon) needs { std.sys.Clock } {
 /// Asks BlueZ for connected AirPods.
 fn Daemon.discover(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
     d.step = .Finding
+    d.bluez.forget(.Find)
     d.bluez.ask(bluez.get_objects(), .Find, BLUEZ_TIMEOUT_MS)
 }
 
@@ -101,6 +102,7 @@ fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env
         return
     }
     d.step = .Connecting
+    d.bluez.forget(.ConnectObjects)
     let full = if d.nearby is .Some(n) { n.heard.presence.hosts >= ROOM } else { false }
     d.crowded = d.host.apple && (full || sys.now() < d.others_due)
     d.bluez.ask(bluez.get_objects(), .ConnectObjects, BLUEZ_TIMEOUT_MS)
@@ -153,6 +155,7 @@ fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
     d.step = .Releasing
     d.connect_next = false
     d.arrival.release()
+    d.bluez.forget(.Release)
     d.bluez.ask(bluez.call(d.session.dev.path, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
     control.done()
 }
