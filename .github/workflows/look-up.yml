@@ -4,9 +4,9 @@ on:
   # Branches of this repo build on push (their PRs show those checks); pull
   # requests only build here when they come from a fork.
   push:
-    paths: ["look-up/**", ".github/workflows/look-up.yml"]
+    paths: ["look-up/**", "osk/tests/desktop.py", ".github/workflows/look-up.yml"]
   pull_request:
-    paths: ["look-up/**", ".github/workflows/look-up.yml"]
+    paths: ["look-up/**", "osk/tests/desktop.py", ".github/workflows/look-up.yml"]
   workflow_dispatch:
 
 permissions:
@@ -103,6 +103,11 @@ jobs:
           python3 dictionary/build.py
           test "$(wc -l < dictionary.txt)" -gt 150000
           LC_ALL=C sort -c dictionary.txt
+
+      - name: Check offline OCR, rendered definitions and memory on private Sway
+        run: |
+          sudo apt-get install -y --no-install-recommends sway swaybg grim fonts-dejavu-core fontconfig python3-pil tesseract-ocr tesseract-ocr-eng
+          /usr/bin/python3 -B tests/sway.py
 
       - uses: actions/upload-artifact@v4
         with:
