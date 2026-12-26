@@ -9,7 +9,11 @@ fn Card.title(mut c: Card, icon: str, title: str, below: str) needs { sys.C, fon
     c.page.patches.push(flow.Patch { at: line.Box { x: LEFT, y: top, w: 40.0, h: 40.0 }, radius: 10.0, rgb: 0x0a7aff })
     c.page.icons.push(flow.Icon { at: line.Box { x: LEFT + 9.0, y: top + 9.0, w: 22.0, h: 22.0 }, path: icon.clone(), ink: .OnAccent })
     if below.is_empty() { c.page.space(9.0) }
-    c.page.paragraph([bold(title, 16.0, .Title)], LEFT + 52.0, LEFT + 52.0, right, 21.0)
+    if title.contains(" ") {
+        c.page.paragraph([bold(title, 16.0, .Title)], LEFT + 52.0, LEFT + 52.0, right, 21.0)
+    } else {
+        let _ = c.page.line(bold(title, 16.0, .Title), LEFT + 52.0, right, 22.0)
+    }
     if !below.is_empty() { c.page.line(sans(below, 13.0, .Dim), LEFT + 52.0, right, 18.0) }
     c.page.y = std.num.max(c.page.y + 6.0, top + 40.0 + 14.0)
 }
