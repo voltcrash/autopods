@@ -40,7 +40,7 @@ fn address_row(mut v: ui.View<Msg>, s: State, p: field.Purpose, h: f32) {
 fn keypad(mut v: ui.View<Msg>, s: State) {
     let gap = metrics.gap(s.unit)
     let space = s.height() - 2.0 * metrics.padding_v(s.unit) - metrics.title_height(s.unit)
-    let codes = [layout.BACKSPACE, layout.TAB, 105u32, layout.RETURN]
+    let codes = [layout.BACKSPACE, layout.TAB, layout.LEFT, layout.RETURN]
     let icons = [icons.BACKSPACE, icons.TAB, icons.LEFT, icons.RETURN]
     let width = layout.ROW_UNITS / 4.0
     for row in 0..4u64 {
