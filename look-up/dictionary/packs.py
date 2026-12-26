@@ -71,9 +71,23 @@ def translations(folder, pair):
             entry.clear()
 
 
+def origins(folder):
+    data = source(folder, "https://www.gutenberg.org/cache/epub/29765/pg29765.txt",
+                  "bdc5153882ac2bd27c4af77548b031fdd5ea2158314f0d1c7ce3368aec4e5a5e"
+                  "47231ef2380ce0d7d76aef15b7ece5dfe0d7b7911e31261cea45c91afcdd5da1")
+    # Only trust bracketed etymologies in the headword paragraph. Later
+    # paragraphs can contain examples or introduce unrelated compounds.
+    for paragraph in data.decode().replace("\r\n", "\n").split("\n\n"):
+        word, _, body = paragraph.strip().partition("\n")
+        if re.fullmatch("[A-Z][A-Z'-]*", word):
+            match = re.search(r"Etym:\s*\[([^\[\]]+)\]", body)
+            if match:
+                yield word, "Origin · Webster’s", match[1]
+
+
 def main():
     parser = argparse.ArgumentParser(description="Replace the active set of offline packs.")
-    parser.add_argument("packs", nargs="+", choices=[*LANGUAGES, "clear"])
+    parser.add_argument("packs", nargs="+", choices=[*LANGUAGES, "origins", "clear"])
     args = parser.parse_args()
     if "clear" in args.packs and args.packs != ["clear"]:
         parser.error("Use clear by itself")
@@ -86,7 +100,8 @@ def main():
     records = {}
     for name in dict.fromkeys(args.packs):
         before = len(records)
-        for word, label, text in translations(folder, name):
+        rows = origins(folder) if name == "origins" else translations(folder, name)
+        for word, label, text in rows:
             key = fold(" ".join(word.split()))
             value = " ".join(text.split())
             if key and value:
