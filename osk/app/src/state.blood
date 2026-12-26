@@ -397,6 +397,8 @@ fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     if s.phase != .Shown { return }
     s.phase = .Leaving
     s.turn += 1
+    s.pressed = .None
+    s.settle_key()
     s.mark.set(false)
     cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
 }
@@ -512,6 +514,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             // Holding it isn't resting on it.
             s.dwelt = true
             s.faded = false
+            s.fade_turn += 1
             if !s.offers(row, key).is_empty() { cmds.after(std.time.millis(s.config.hold_ms), .Held(s.press_turn)) }
         }
         .Held(turn) => {
@@ -526,12 +529,15 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         .Lift { on_key } => {
             let .Some(at) = s.pressed else { return }
             s.pressed = .None
-            if s.held is .None {
-                if on_key { s.update(.Act(.Key { row: at.0, key: at.1 }), mut cmds) }
+            sys.C.follow_touch(0)
+            if s.held is .None && on_key {
+                s.update(.Act(.Key { row: at.0, key: at.1 }), mut cmds)
             } else if s.chosen is .Some(i) {
                 s.update(.Act(.Alternate(i)), mut cmds)
+            } else if s.hovered is .None {
+                // What the key offers stays, to click one.
+                s.fade_later(mut cmds)
             }
-            // Otherwise they stay, to click one.
         }
         .Edges(edges) => {
             if s.hovered is .None { s.update(.Enter(.Panel), mut cmds) }
@@ -617,6 +623,9 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.speaking = instance.is_running(.Speech)
             if s.speaking { s.speaks(true, mut cmds) }
         }
-        .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed { s.faded = true }
+        .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed {
+            s.faded = true
+            s.settle_key()
+        }
     }
 }
