@@ -20,7 +20,6 @@ fn State.field_changed(mut s: State, f: field.Field) needs { sys.C } {
         s.standard = false
         s.hovered = .None
         s.dwell_turn += 1
-        s.pressed = .None
         s.settle_key()
     }
     s.model.suggest.look(f)

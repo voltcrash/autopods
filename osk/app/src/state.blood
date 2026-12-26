@@ -57,9 +57,9 @@ pub enum Msg {
     Act(Action)
     Enter(Action)
     Leave
-    /// A key that may offer alternatives went down, the pointer or finger moved over one of them or off
+    /// A key that does something when it is held went down, the pointer or finger moved over one of them or off
     /// them all, and it came up: on the key, or elsewhere.
-    Press { row: u64, key: u64 }
+    Press(Action)
     Slide(Option<u64>)
     Lift { on_key: bool }
     /// The key is still down.
@@ -144,9 +144,10 @@ pub struct State {
     since: u64 = 0
     dwelt: bool = false
     dwell_turn: u64 = 0
-    /// The key that is down, by row and place, and the one whose alternatives show.
-    pressed: Option<(u64, u64)> = .None
+    /// The key that is down, if it does something when it is held.
+    pressed: Option<Action> = .None
     press_turn: u64 = 0
+    /// The key whose alternatives show, by row and place.
     held: Option<(u64, u64)> = .None
     alternates: Vec<str> = []
     /// The one that is typed when the finger lifts.
@@ -191,9 +192,9 @@ fn State.offers(s: State, row: u64, key: u64) -> Vec<str> {
     alternates.of(typed, if model.is_letter(k) { "" } else { other })
 }
 
-/// Takes the alternatives away.
+/// Lets go of the held key, and takes its alternatives away.
 fn State.settle_key(mut s: State) needs { sys.C } {
-    if s.held is .None { return }
+    s.pressed = .None
     s.held = .None
     s.alternates = []
     s.chosen = .None
@@ -397,7 +398,6 @@ fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     if s.phase != .Shown { return }
     s.phase = .Leaving
     s.turn += 1
-    s.pressed = .None
     s.settle_key()
     s.mark.set(false)
     cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
@@ -436,7 +436,6 @@ pub fn State.lose(mut s: State) needs { sys.C } {
 
 fn State.forget(mut s: State) needs { sys.C } {
     s.phase = .Hidden
-    s.pressed = .None
     s.settle_key()
     s.model = model.Model.new()
     s.purpose = .None
@@ -506,32 +505,33 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             // A finger comes and goes without hovering.
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
-        .Press { row, key } => {
+        .Press(action) => {
             if s.phase != .Shown { return }
             s.settle_key()
-            s.pressed = .Some((row, key))
+            s.pressed = .Some(action)
             s.press_turn += 1
             // Holding it isn't resting on it.
             s.dwelt = true
             s.faded = false
             s.fade_turn += 1
-            if !s.offers(row, key).is_empty() { cmds.after(std.time.millis(s.config.hold_ms), .Held(s.press_turn)) }
+            cmds.after(std.time.millis(s.config.hold_ms), .Held(s.press_turn))
         }
         .Held(turn) => {
-            let .Some(at) = s.pressed else { return }
+            let .Some(action) = s.pressed else { return }
             if turn != s.press_turn || s.phase != .Shown { return }
-            s.alternates = s.offers(at.0, at.1)
+            let .Key { row, key } = action else { return }
+            s.alternates = s.offers(row, key)
             if s.alternates.is_empty() { return }
-            s.held = .Some(at)
+            s.held = .Some((row, key))
             sys.C.follow_touch(1)
         }
         .Slide(at) => s.chosen = at
         .Lift { on_key } => {
-            let .Some(at) = s.pressed else { return }
+            let .Some(action) = s.pressed else { return }
             s.pressed = .None
             sys.C.follow_touch(0)
             if s.held is .None && on_key {
-                s.update(.Act(.Key { row: at.0, key: at.1 }), mut cmds)
+                s.update(.Act(action), mut cmds)
             } else if s.chosen is .Some(i) {
                 s.update(.Act(.Alternate(i)), mut cmds)
             } else if s.hovered is .None {

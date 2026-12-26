@@ -143,15 +143,22 @@ fn key_look(s: State, key: layout.Key) -> theme.Look {
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
     let k = s.rows[row].keys[at]
     let action: Action = .Key { row, key: at }
-    if s.offers(row, at).is_empty() && s.pressed != .Some((row, at)) {
+    if s.offers(row, at).is_empty() && s.pressed != .Some(action) {
         control(mut v, s, "key$at", action, w, h, key_look(s, k), true, key_face(s, k, h))
         return
     }
-    let down = s.lit == .Some(action) || s.pressed == .Some((row, at)) || s.held == .Some((row, at))
-    let progress = if down { 1.0 } else { s.dwell_progress(action, v.now_ns) }
-    button(mut v, s, "key$at", action, w, h, key_look(s, k), true, progress, key_face(s, k, h))
+    held_button(mut v, s, "key$at", action, w, h, key_look(s, k), key_face(s, k, h))
     watch_key(mut v, s, row, at)
 }
+
+/// A button for a key that does something when it is held.
+fn held_button(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: theme.Look, f: Face) {
+    let open = if action is .Key { row, key: at } { s.held == .Some((row, at)) } else { false }
+    let down = s.lit == .Some(action) || s.pressed == .Some(action) || open
+    button(mut v, s, key, action, w, h, look, true, if down { 1.0 } else { s.dwell_progress(action, v.now_ns) }, f)
+}
+
+fn is_inside(e: ui.InputEvent) -> bool { e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h }
 
 /// Where the key starts, in key units from the left.
 fn State.start(s: State, row: u64, at: u64) -> f32 {
@@ -165,7 +172,7 @@ fn State.start(s: State, row: u64, at: u64) -> f32 {
 fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
     let action: Action = .Key { row, key: at }
     let here = s.hovered == .Some(action)
-    let down = s.pressed == .Some((row, at))
+    let down = s.pressed == .Some(action)
     let n = if s.held == .Some((row, at)) { s.alternates.len() } else { 0 }
     let chosen = s.chosen
     let unit = s.unit
@@ -173,13 +180,13 @@ fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
     let left = metrics.strip_at(unit, n, x, y).0
     v.on_input { move e =>
         match e.kind {
-            .Down { button: .Left, .. } => .Send(.Press { row, key: at })
+            .Down { button: .Left, .. } => .Send(.Press(action))
             .Move => if down {
                 // Anywhere above the key: a finger hides what it is on.
                 let over: Option<u64> = if n > 0 && e.y < 0.0 { .Some(metrics.strip_key(unit, n, left, x + e.x)) } else { .None }
                 if over == chosen { .Take } else { .Send(.Slide(over)) }
             } else if here { .Pass } else { .Send(.Enter(action)) }
-            .Up { button: .Left } => .Send(.Lift { on_key: e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h })
+            .Up { button: .Left } => .Send(.Lift { on_key: is_inside(e) })
             .Cancel => .Send(.Lift { on_key: false })
             .Leave => if here { .Send(.Leave) } else { .Pass }
             _ => .Pass
