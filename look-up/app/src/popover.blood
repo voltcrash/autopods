@@ -156,7 +156,7 @@ fn Popover.tools(p: Popover) -> Vec<Tool> {
     items.push((icons.TACK, .Pin, p.pinned))
     let out: Vec<Tool> = []
     let n = items.len()
-    let right = p.place.at.w - 14.0
+    let right = p.place.at.w - (if p.place.side == .Bottom && !p.left_grip { 24.0 } else { 14.0 })
     for i in 0..n {
         let from_right = (n - i).to_f32()
         let x = right - from_right * TOOL_SIZE - (from_right - 1.0) * TOOL_GAP
@@ -369,6 +369,7 @@ fn Popover.draw_arrow(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
 
 /// Put the grip opposite the arrow, in the margin outside page actions.
 pub fn Popover.grab(p: Popover) -> Option<place.Drag> {
+    if !p.is_under() { return .None }
     let b = p.place.at
     let (x, y) = p.pointer
     let dx = if p.left_grip { x - b.x } else { b.right() - x }
