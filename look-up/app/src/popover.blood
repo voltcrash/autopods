@@ -53,6 +53,7 @@ pub struct Popover {
     pub can_forward: bool = false
     pub pinned: bool = false
     pub expanded: bool = false
+    pub left_grip: bool = false
 
     /// Pixels per point.
     scale: f32 = 1.0
@@ -294,6 +295,7 @@ pub fn Popover.draw(p: Popover, mut c: canvas.Canvas) {
     p.draw_page(mut c, body, radius)
     p.draw_tools(mut c, body)
     if p.tab is .Some(on) { p.draw_tabs(mut c, body, on, dy) }
+    p.draw_grip(mut c, body)
     c.show_all()
     c.outline(body, radius, std.num.max(1, p.scale_up(1.0)), p.palette.edge)
     p.draw_arrow(mut c, body)
@@ -361,6 +363,31 @@ fn Popover.draw_arrow(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
             let at = row.to_f32() + 0.5
             if row >= 0 { c.dot(x, y, p.palette.edge, top - at + 0.5) }
             c.dot(x, y, p.palette.ground, inner - at + 0.5)
+        }
+    }
+}
+
+/// Put the grip opposite the arrow, in the margin outside page actions.
+pub fn Popover.grab(p: Popover, wide: f32) -> Option<place.Drag> {
+    let b = p.place.at
+    let (x, y) = p.pointer
+    let dx = if p.left_grip { x - b.x } else { b.right() - x }
+    let dy = if p.place.side == .Bottom { y - b.y } else { b.bottom() - y }
+    if dx < 18.0 && dy < 18.0 { .Some(p.place.drag(wide, x, y)) } else { .None }
+}
+
+fn Popover.draw_grip(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
+    for i in 0..3u64 {
+        for j in 0..3 - i {
+            let x = p.scale_up(8.0 + i.to_f32() * 3.0)
+            let y = p.scale_up(8.0 + j.to_f32() * 3.0)
+            let size = std.num.max(1, p.scale_up(1.5))
+            let a = canvas.Area {
+                x: if p.left_grip { body.x + x } else { body.x + body.w - x - size }
+                y: if p.place.side == .Bottom { body.y + y } else { body.y + body.h - y - size }
+                w: size, h: size
+            }
+            c.fill(a, p.scale, p.palette.dim)
         }
     }
 }
