@@ -56,6 +56,16 @@ pub fn strip_key(unit: f32, n: u64, left: f32, x: f32) -> u64 {
     if at <= 0.0 { 0 } else { std.num.min(at.to_u64(), n - 1) }
 }
 
+/// How far to slide along the space bar to move the cursor by one.
+pub fn step(unit: f32) -> i64 { round(unit * 0.25).to_i64() }
+
+/// How far the cursor moves when what is on the space bar goes from `from` to `to`, to the left below 0.
+/// The first step takes twice as far, as a finger that only taps moves a little too.
+pub fn steps(unit: f32, sliding: bool, from: i64, to: i64) -> i64 {
+    let n = (to - from) / step(unit)
+    if sliding || n == 0 { n } else if n < 0 { n + 1 } else { n - 1 }
+}
+
 /// The edges of the keyboard, as they go together in `grip`.
 pub const LEFT: u32 = 1
 pub const RIGHT: u32 = 2
