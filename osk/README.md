@@ -80,7 +80,14 @@ osk speak    # read the selected text aloud, or stop
 - **The ⋯ button** opens the settings, right on the keyboard. They save as you
   change them.
 
-The keys follow the US Mac layout, whatever layout your system uses. On a
+The key labels and typing follow the XKB map and active group reported by the
+compositor. Until it reports a map, osk uses US English. Some compositors only
+report group changes while the pointer is over osk. The physical shape stays
+US ANSI, with the base and Shift levels on the printable keys. There is no
+extra ISO key or dedicated AltGr layer. The number pad, address shortcuts and
+English completions use a separate US map so they type exactly their labels.
+
+On a
 touchscreen a key types when you lift the finger, or when the next finger lands;
 slide off the key to change your mind.
 
@@ -158,6 +165,7 @@ It also applies these patches to that library:
 | `ui/touch.patch` | Adds touchscreens |
 | `ui/repeats.patch` | Ignores a press that arrives twice |
 | `ui/modifiers.patch` | Tells which modifiers are held on a real keyboard |
+| `ui/layout.patch` | Reads the compositor keymap and active group, ignoring osk’s own virtual keyboards |
 | `ui/unmap.patch` | Keeps a window that hides right after it showed from ending the program |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
