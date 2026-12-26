@@ -612,6 +612,24 @@ test "reconnect connects the paired AirPods" {
     }
 }
 
+test "only the last search counts" {
+    provide { Bench } {
+        let s = empty_stage()?
+        s.d.work()
+        let first = requests.received(mut s.bluez)?
+        s.d.step = .Idle
+        s.d.next_discover = 0
+        s.d.work()
+        let late = bluez.answer([bluez.adapter(false)])
+        late.reply_to = first.serial
+        let _ = s.bluez.send(late)?
+        s.d.bluez.read()
+        s.d.on_bluez()
+        assert s.d.step == .Finding
+        s.end()?
+    }
+}
+
 /// Plays BlueZ for the next call: succeeds, or refuses with `error`.
 fn Stage.answer_call(mut s: Stage, member: str, error: str) needs { System } fails { std.os.Errno, std.NotFound } {
     let call = requests.received(mut s.bluez)?
