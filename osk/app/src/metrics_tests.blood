@@ -29,7 +29,7 @@ test "sliding along the space bar moves the cursor, but a tap that slips doesn't
 
 test "one-handed rows meet the chosen edge and swipe points still land on their letters" {
     for u in [22.0f32, 43.01, 46.0, 66.0] {
-        for hand in config.HANDS {
+        for hand in [config.Hand.Full, .Left, .Right] {
             let (x, y) = key_at(u, true, 2, 0.0, hand)
             let end = x + span(0.0, layout.ROW_UNITS, u, hand)
             if hand != .Right { assert x == padding_h(u) }

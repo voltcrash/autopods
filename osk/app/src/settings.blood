@@ -71,7 +71,7 @@ fn hands(mut v: ui.View<Msg>, s: State) {
         for i in 0..config.HANDS.len() {
             let hand = config.HANDS[i]
             let look = if s.config.hand == hand { s.colors().chosen } else { s.colors().choice }
-            let label = match hand { .Full => "Full", .Left => "Left", .Right => "Right" }
+            let label = match hand { .Full => "Full", .Left => "Left", .Right => "Right", .Split => "Split" }
             control(mut v, s, "hand$i", .Hand(hand), u * 1.12, u * 0.54, look, false, .Text { text: label, size: u * 0.27 })
         }
     }
@@ -191,7 +191,7 @@ fn layout_choices(mut v: ui.View<Msg>, s: State, h: f32) {
         text(mut v, "sizeLabel", "Size", s.unit * 0.29, s.colors().ink)
         sizes(mut v, s)
         v.space()
-        text(mut v, "handLabel", "One hand", s.unit * 0.29, s.colors().ink)
+        text(mut v, "handLabel", "Layout", s.unit * 0.29, s.colors().ink)
         hands(mut v, s)
     }
 }

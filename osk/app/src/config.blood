@@ -6,14 +6,14 @@ namespace config
 @derive(Copy, Eq, Show)
 pub enum Size { Small, Medium, Large, ExtraLarge, Free(u32) }
 
-/// Which side the typing rows sit on.
+/// How the typing rows are arranged.
 @derive(Copy, Eq, Show)
-pub enum Hand { Full, Left, Right }
+pub enum Hand { Full, Left, Right, Split }
 
-pub const HANDS: [Hand; 3] = [.Full, .Left, .Right]
+pub const HANDS: [Hand; 4] = [.Full, .Left, .Right, .Split]
 
 pub fn Hand.name(h: Hand) -> str {
-    match h { .Full => "full", .Left => "left", .Right => "right" }
+    match h { .Full => "full", .Left => "left", .Right => "right", .Split => "split" }
 }
 
 /// Where the keyboard is, in thousandths of the way from the left and from the top. So it stays on the
