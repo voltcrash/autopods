@@ -17,14 +17,17 @@ pub enum Order {
     Look
     /// Shows what a text means.
     Word { text: str }
+    /// Opens the in-window settings view.
+    Settings
 }
 
 /// The order as it is sent.
-fn Order.written(o: Order) -> str { match o { .Look => "look", .Word { text } => "word $text" } }
+fn Order.written(o: Order) -> str { match o { .Look => "look", .Word { text } => "word $text", .Settings => "settings" } }
 
 /// The order that was sent, if it is one.
 fn order_in(sent: str) -> Option<Order> {
     if sent == "look" { return .Some(.Look) }
+    if sent == "settings" { return .Some(.Settings) }
     if sent.starts_with("word ") { .Some(.Word { text: sent[5..].clone() }) } else { .None }
 }
 
