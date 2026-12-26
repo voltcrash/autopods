@@ -100,6 +100,9 @@ osk speak    # read the selected text aloud, or stop
   and the same button to switch back. These layouts use the field type reported by the app
   when *Open in text fields* or both *Suggestions* and *Follow the text in the field* are enabled.
   They do not offer predictions or send field contents to the keyboard.
+- **Key sounds** tell you that a click counted: a short tick, lower for the space bar and
+  keys like delete and shift. Set how loud they are in the settings, under *Sound*. They are off at
+  first. They need ALSA's library, `libasound`, which PipeWire and PulseAudio can play through.
 - **Dwell clicking** (the clock) clicks whatever the pointer rests on.
 - **The function row** controls brightness, media, volume and more. It asks
   Noctalia when that is running, and otherwise uses `brightnessctl`,
@@ -172,6 +175,7 @@ you can also edit; osk reads it each time it shows.
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
+| `sound_volume` | `0` | How loud the keys sound, 1 to 100; 0 is off |
 | `speech_voice` | `""` | A voice of eSpeak NG (the File column of `espeak-ng --voices`), or the full path of a Piper `.onnx` voice |
 | `speech_rate` | `0` | -100 is half the normal speed, 100 double |
 | `speech_controls` | `true` | Show the controls while something is read aloud |
@@ -227,6 +231,7 @@ It also applies these patches to that library:
 | `ui/typing.patch` | Tells when another keyboard was used after osk’s own |
 | `ui/hold.patch` | Tells where a finger goes while it is down, for swiping and for sliding to an accent or along the space bar, and lets go of a key when the pointer leaves during a click, as when the screen gets locked |
 | `ui/emoji.patch` | Draws emoji in colour, with Cairo if it is installed |
+| `ui/sound.patch` | Plays the sound of a key, with ALSA if it is installed |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |
