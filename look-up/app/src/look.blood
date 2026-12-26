@@ -85,6 +85,23 @@ pub fn at(spot: screen.Spot, move picture: screen.Picture, move reading: Option<
     Glance { spot, picture: move picture, source: move source, selected: if popover { .None } else { selection.read() } }
 }
 
+/// Judge the word under the pointer, not unrelated low scores on the line.
+fn quality(words: Vec<ocr.Word>, x: f32, y: f32, selected: Option<str>) -> f32 {
+    let l = line.find(words, x, y) ?? return 0.0
+    if selected is .Some(s) && target.selected(l, s) is .Some(_) { return 100.0 }
+    l.words[l.word_at(l.at)].confidence
+}
+
+fn clearer(g: Glance, r: ocr.Reading, move first: Vec<ocr.Word>) -> Vec<ocr.Word> needs { sys.C } {
+    let (x, y) = (g.spot.x, g.spot.y)
+    let score = quality(first, x, y, g.selected)
+    if score < 65.0 && r.retry(g.picture, x, y) is .Some(second) {
+        let better = quality(second, x, y, g.selected)
+        if better > score && better >= 40.0 { return second }
+    }
+    move first
+}
+
 /// Finds out what the pointer is on, by the dictionary in `book`. That may be nothing.
 pub fn Glance.read(g: Glance, book: [u8], now: dates.Now) -> Result<Option<Found>, Trouble> needs { sys.C } {
     let (x, y) = (g.spot.x, g.spot.y)
@@ -92,7 +109,7 @@ pub fn Glance.read(g: Glance, book: [u8], now: dates.Now) -> Result<Option<Found
         .Application(words) => words
         .Failed => return .Err(unread(.Failed))
         .Pixels(r) => match r.finish(g.picture) {
-            .Ok(words) => move words
+            .Ok(words) => clearer(g, r, move words)
             .Err(problem) => return .Err(unread(problem, .Some(line.Box { x: x - 4.0, y: y - 8.0, w: 8.0, h: 16.0 })))
         }
     }

@@ -135,6 +135,10 @@ They are in *Configure Dictionaries*, except for two languages, and kept in
 | `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
 | `atspi` | `false` | Ask the focused application for text first on Umbriel |
 
+When the word under the pointer is uncertain, Look Up can read the same
+image once more at a larger size with stronger local contrast. A matched
+selection takes priority over a retry. Clear words still use one pass.
+
 ### Application text on Umbriel
 
 Set `atspi = true` in the configuration file to try the application’s own

@@ -7,6 +7,7 @@ test "words come out of the table in points" {
     assert found[0].text == "fresh"
     assert found[0].x == 140.0 && found[0].y == 70.0 && found[0].w == 80.0 && found[0].h == 16.0
     assert found[0].line == 2_001_003
+    assert found[0].confidence == 96.1
 }
 
 fn grey(light: u8) -> screen.Picture {
@@ -49,4 +50,11 @@ test "a dense paragraph keeps the line on either side and its margins" {
     assert rows(p, 45.0) == (17, 73)
     assert rows(p, 4.0) == (0, 33)
     assert rows(p, 85.0) == (57, 100)
+}
+
+test "contrast ignores blank backgrounds and clips both ends of faint text" {
+    let p = grey(210)
+    assert contrast(p, 1.0, 1.0) is .None
+    p.light[1] = 180
+    assert contrast(p, 1.0, 1.0) == .Some((183, 207))
 }

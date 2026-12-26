@@ -19,7 +19,7 @@ fn same(a: str, b: str) -> bool { letters.fold(a) == letters.fold(b) }
 
 /// Where the selected text is in the line, when the pointer is on it. What is selected may be
 /// somewhere else entirely, so the words around the pointer have to be the same.
-fn selected(l: line.Line, selection: str) -> Option<(u64, u64)> {
+pub fn selected(l: line.Line, selection: str) -> Option<(u64, u64)> {
     let wanted = line.tokens(selection)
     let there = line.tokens(l.text)
     if wanted.is_empty() || wanted.len() > MOST_WORDS || wanted.len() > there.len() { return .None }
