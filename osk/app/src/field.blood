@@ -24,8 +24,10 @@ pub enum Purpose { Number, Email, Url }
 pub enum Field {
     /// None has the focus, or the app doesn't tell.
     None
-    /// No place for words: a password, a number, a date.
+    /// No place for words: a phone number, a date.
     Wordless
+    /// A password.
+    Secret
     /// Only the purpose crosses the socket, never the contents.
     Special(Purpose)
     /// Numbers that nobody else should hear.
@@ -48,13 +50,14 @@ pub struct Draft {
 fn Draft.settled(d: Draft) -> Field {
     if !d.active { return .None }
     if d.purpose == 9 { return .Pin }
-    if (d.hint & HIDDEN_TEXT) != 0 { return .Wordless }
+    if (d.hint & HIDDEN_TEXT) != 0 { return .Secret }
     match d.purpose {
         2 | 3 => .Special(.Number)
         5 => .Special(.Url)
         6 => .Special(.Email)
-        // Phone number, password, date, time, date and time.
-        4 | 8 | 10 | 11 | 12 => .Wordless
+        8 => .Secret
+        // Phone number, date, time, date and time.
+        4 | 10 | 11 | 12 => .Wordless
         _ => d.text.clone()
     }
 }

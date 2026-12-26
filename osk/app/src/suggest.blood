@@ -93,7 +93,7 @@ pub fn Suggest.reset(mut s: Suggest) {
 /// Takes in what the text field says about itself.
 pub fn Suggest.look(mut s: Suggest, f: field.Field) {
     s.reset()
-    s.wordless = f is .Wordless | .Special(_) | .Pin
+    s.wordless = f is .Wordless | .Secret | .Special(_) | .Pin
     if s.on && f is .Text { before, after } {
         s.before = before.clone()
         s.whole = before.len() + 4 < REACH

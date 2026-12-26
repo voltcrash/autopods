@@ -38,6 +38,7 @@ pub fn Message.text(m: Message) -> str {
         .Field(f) => match f {
             .None => "field"
             .Wordless => "wordless"
+            .Secret => "secret"
             .Special(.Number) => "number"
             .Pin => "pin"
             .Special(.Email) => "email"
@@ -55,6 +56,7 @@ pub fn read(text: str) -> Option<Message> {
     match text {
         "field" => return .Some(.Field(.None))
         "wordless" => return .Some(.Field(.Wordless))
+        "secret" => return .Some(.Field(.Secret))
         "number" => return .Some(.Field(.Special(.Number)))
         "pin" => return .Some(.Field(.Pin))
         "email" => return .Some(.Field(.Special(.Email)))

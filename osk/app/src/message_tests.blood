@@ -3,7 +3,7 @@ namespace message
 test "every message survives being sent" {
     for o in ORDERS { assert read(o.name()) == .Some(.Order(o)) }
     for on in [true, false] { assert read(Message.Speaking(on).text()) == .Some(.Speaking(on)) }
-    for f in [field.Field.None, .Wordless, .Special(.Number), .Pin, .Special(.Email), .Special(.Url), .Silent, .Text { before: "", after: false }, .Text { before: "a b\nc ", after: true }] {
+    for f in [field.Field.None, .Wordless, .Secret, .Special(.Number), .Pin, .Special(.Email), .Special(.Url), .Silent, .Text { before: "", after: false }, .Text { before: "a b\nc ", after: true }] {
         assert read(Message.Field(f.clone()).text()) == .Some(.Field(f.clone()))
     }
 }
