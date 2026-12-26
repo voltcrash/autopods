@@ -535,6 +535,8 @@ fn State.rest_clicked(mut s: State) {
 
 /// The pointer went somewhere else. If it was on something, it may come back.
 fn State.follow_pointer(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock } {
+    // End the click flash when the pointer moves on, even before Unlight fires.
+    if s.lit is .Some(.Key { .. }) && s.lit != s.hovered { s.lit = .None }
     s.entered = std.sys.Clock.now()
     if s.config.steady_ms == 0 || s.aim is .None || s.aim == .Some(.Panel) { return s.take_aim(mut cmds) }
     let back = s.hovered == s.aim
