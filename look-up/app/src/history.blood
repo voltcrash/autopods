@@ -49,6 +49,14 @@ pub fn record(text: str, date: std.time.Date) needs { std.sys.Env, std.sys.Fs } 
     std.sys.Fs.write_atomic(p, std.bytes.of_str(next))?
 }
 
+fn read_all() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let p = path()
+    if std.sys.Fs.exists(p)? { std.sys.Fs.read_text(p)? } else { "" }
+}
+
+/// Whether a non-empty local history file currently exists.
+pub fn has_entries() -> bool needs { std.sys.Env, std.sys.Fs } { !(read_all() ?? "").trim().is_empty() }
+
 /// Clears the local history file if it exists.
 pub fn clear() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
     let p = path()

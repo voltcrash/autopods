@@ -171,7 +171,6 @@ fn State.begin(mut s: State, move order: instance.Order) needs { System } fails 
 fn State.look(mut s: State) needs { System } fails { wire.Problem } {
     // Once the compositor shows the screen without us, there will be another look.
     if s.phase == .Clearing { return }
-    if !s.config.exclude_apps.is_empty() && look.is_focused_excluded(s.config.exclude_apps) { return }
     // Tesseract takes a while to start, so it does that while the rest goes on.
     if !s.config.atspi && s.reading is .None { s.reading = ocr.start(s.config.reads) }
     let (spot, picture) = try { s.see()? ?? return } catch { p => {
@@ -195,6 +194,10 @@ fn State.see(mut s: State) -> Option<(screen.Spot, screen.Picture)> needs { Syst
     let screens = screen.Screens.open()?
     defer screens.close()
     let spot = screens.pointer()?
+    if !s.is_on_popover(spot) && !s.config.exclude_apps.is_empty() && look.is_excluded_at(s.config.exclude_apps, spot) {
+        s.stop_reading()
+        return .None
+    }
     let is_up = s.phase == .Shown || s.phase == .Leaving
     if is_up && s.spot is .Some(here) && here.output == spot.output && !s.is_on_popover(spot) {
         s.vanish()?
@@ -329,6 +332,9 @@ fn State.navigate(mut s: State, forward: bool) needs { System } fails { wire.Pro
     let target = s.given(entry.text, now)
     s.show(move target, now, .None, false)?
     s.shown.tab = entry.tab
+    if entry.tab == .Wikipedia && s.online.article is .None && !s.online.asks_wikipedia() {
+        s.ask_wikipedia()
+    }
     s.compose()
 }
 
@@ -382,7 +388,7 @@ fn State.compose(mut s: State) needs { System } {
     let demand_tab = !s.config.offline && s.config.wikipedia && s.config.wikipedia_on_demand && t.thing is .None && !t.text.is_empty() && t.text.len() <= LONGEST_NAME
     s.popover.tab = if shown.paging == .Card && (article || demand_tab) && (!t.entries.is_empty() || demand_tab) { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Settings {
-        cards.settings(move fonts, s.config, width)
+        cards.settings(move fonts, s.config, width, history.has_entries())
     } else if shown.trouble is .Some(trouble) {
         cards.message(move fonts, trouble.title, trouble.text, "", width)
     } else if t.thing is .Some(thing) {
@@ -394,7 +400,7 @@ fn State.compose(mut s: State) needs { System } {
         cards.thing(move fonts, thing, t.text, t.around, shown.now, locale.halves(), preview, width)
     } else if s.online.article is .Some(article) && (shown.tab != .Main || t.entries.is_empty()) {
         cards.wikipedia(move fonts, article, size_of(s.popover.portrait), width)
-    } else if shown.tab == .Wikipedia {
+    } else if shown.tab == .Wikipedia && s.popover.tab is .Some(_) {
         let text = if s.online.asks_wikipedia() { "Asking Wikipedia…" } else { "No Wikipedia article found." }
         cards.message(move fonts, "“${t.text}”", text, t.text, width)
     } else if !t.entries.is_empty() {
