@@ -209,8 +209,9 @@ fn Daemon.call_off(mut d: Daemon) -> control.Reply needs { sys.C, std.sys.Clock,
     // Otherwise they are being disconnected already.
     if d.step != .Releasing {
         d.step = .Idle
+        // Even before BlueZ was asked: they may have been connected already.
+        d.called_off = sys.now() + CALLED_OFF
         if d.target.clone() is .Some(device) {
-            d.called_off = sys.now() + CALLED_OFF
             d.disconnect(device.path)
             d.bluez.forget(.Connect { device })
         }
