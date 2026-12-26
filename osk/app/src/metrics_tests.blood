@@ -41,3 +41,18 @@ test "one-handed rows meet the chosen edge and swipe points still land on their 
         }
     }
 }
+
+test "split keys keep their swipe coordinates on both sides of the gap" {
+    for u in [22.0f32, 43.01, 46.0, 66.0] {
+        for row in 2..5u64 {
+            let split = split_at(row)
+            let cell = span(0.0, 1.0, u, .Split)
+            let (left, y) = key_at(u, true, row, split - 1.0, .Split)
+            let (right, _) = key_at(u, true, row, split, .Split)
+            assert right - left == span(split - 1.0, 1.0, u, .Split) + gap(u) + spare(u, .Split)
+            let a = on_keys(u, true, ui.canvas.Pt.new(left + cell / 2.0, y + cell / 2.0), .Split)
+            let b = on_keys(u, true, ui.canvas.Pt.new(right + cell / 2.0, y + cell / 2.0), .Split)
+            assert (a.x - (split - 0.5)).abs() < 0.07 && (b.x - (split + 0.5)).abs() < 0.07
+        }
+    }
+}
