@@ -125,14 +125,23 @@ static long long milliseconds(void) {
     return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
 }
 
-static void feedback(int key, int motor, int strength, bool hard, long long started) {
+static struct settings active;
+
+static long long begin_press(void) {
+    long long started = milliseconds();
+    refresh("/etc/hard-press.conf", &active);
+    sensitivity = active.pressure;
+    return started;
+}
+
+static void feedback(int key, int motor, bool hard, long long started) {
     if (hard) {
-        int wait = remaining_ms(started, milliseconds(), GAP_MS);
+        int wait = remaining_ms(started, milliseconds(), active.gap);
         if (wait) {
             struct timespec delay = {.tv_nsec = wait * 1000000L};
             while (nanosleep(&delay, &delay) && errno == EINTR) {}
         }
-        struct pulse p = pulse(strength, getenv("HARD_PRESS_LONG") != NULL);
+        struct pulse p = pulse(active.strength, active.longer);
         if (ioctl(motor, HIDIOCSOUTPUT(p.size), p.data) < 0) perror("hard-press: can't click");
     }
     send(key, hard);
@@ -151,6 +160,7 @@ int main(int argc, char **argv) {
         fprintf(stderr, "hard-press TRACKPAD KEY MOTOR [STRENGTH]\n");
         return 2;
     }
+    active = (struct settings){strength, GAP_MS, getenv("HARD_PRESS_LONG") != NULL, sensitivity};
     int pad = open(argv[1], O_RDONLY | O_CLOEXEC);
     if (pad < 0) fail(argv[1]);
     int key = open(argv[2], O_WRONLY | O_CLOEXEC);
@@ -160,7 +170,7 @@ int main(int argc, char **argv) {
 
     int x_mm = resolution(pad, ABS_X), y_mm = resolution(pad, ABS_Y);
     send(key, false);
-    if (getenv("HARD_PRESS_FILTER")) relay(pad, 3, key, motor, strength, x_mm, y_mm);
+    if (getenv("HARD_PRESS_FILTER")) relay(pad, 3, key, motor, x_mm, y_mm);
     for (int type = EV_KEY; type <= EV_SW; type++)
         listen_for(pad, type, type == EV_KEY ? BTN_LEFT : -1);
 
@@ -174,13 +184,13 @@ int main(int argc, char **argv) {
         struct contacts t = now(pad);
         if (t.down != listening) {
             listen_for(pad, EV_ABS, t.down ? ABS_MT_PRESSURE : -1);
-            if (t.down) started = milliseconds();
+            if (t.down) started = begin_press();
             listening = t.down;
             continue;
         }
         if (decide(&press, &motion, &t, x_mm, y_mm) != hard) {
             hard = !hard;
-            feedback(key, motor, strength, hard, started);
+            feedback(key, motor, hard, started);
         }
         struct input_event events[64];
         if (read(pad, events, sizeof events) < 0 && errno != EINTR) {
