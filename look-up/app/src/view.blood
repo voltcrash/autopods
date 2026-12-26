@@ -392,8 +392,8 @@ fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
     // The picture is seen a little later than it is drawn.
     let part = between(s.since, now) * 1000.0 + 12.0
     let left = std.f32.clamp(1.0 - part / (if s.phase == .Leaving { Phase.Leaving.ms().to_f32() } else { APPEARING_MS }), 0.0, 1.0)
-    // Most of it comes at once.
-    s.popover.strength = if s.phase == .Leaving { left } else { 1.0 - left * left * left }
+    // A captured word already had its cue. Make the first definition frame readable.
+    s.popover.strength = if s.phase == .Leaving { left } else if s.popover.mark is .Some(_) { 1.0 - 0.25 * left * left * left } else { 1.0 - left * left * left }
     s.popover.advance(std.num.min(between(s.drawn, now), 0.05))
     s.drawn = now
     s.is_stale = false

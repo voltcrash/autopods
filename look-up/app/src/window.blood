@@ -130,8 +130,8 @@ pub struct Window {
     scale: f32 = 1.0
     is_ready: bool = false
     is_covering: bool = false
-    /// Answers once the last picture is on the screen.
     interactive: bool = false
+    /// Answers once the last picture is on the screen.
     frame: u32 = 0
     /// Memory that the compositor may still read.
     buffers: Vec<u32> = []
