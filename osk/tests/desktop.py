@@ -62,6 +62,27 @@ def compare(empty, screen):
         raise AssertionError("keyboard appearance changed")
 
 
+def usage(pid):
+    proc = Path("/proc") / str(pid)
+    fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    cpu = (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
+    return cpu, int(status["voluntary_ctxt_switches"])
+
+
+def check_idle(keyboard, phase):
+    cpu, switches = usage(keyboard.pid)
+    start = time.monotonic()
+    time.sleep(2)
+    end_cpu, end_switches = usage(keyboard.pid)
+    elapsed = time.monotonic() - start
+    busy = (end_cpu - cpu) / elapsed
+    rate = (end_switches - switches) / elapsed
+    print(f"{phase}: {busy:.1%} CPU, {rate:.1f} voluntary switches/s")
+    if busy > 0.03 or rate > 15:
+        raise AssertionError(f"unexpected activity while {phase}")
+
+
 def run(root):
     env = desktop(root)
     config = root / "sway.conf"
@@ -85,6 +106,17 @@ def run(root):
             if keyboard.poll() is not None or screen == empty:
                 raise RuntimeError("keyboard did not appear")
             compare(empty, screen)
+            check_idle(keyboard, "visible")
+            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+            time.sleep(1)
+            if capture(env) != empty:
+                raise AssertionError("keyboard did not disappear")
+            check_idle(keyboard, "hidden")
+            subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+            time.sleep(1)
+            compare(empty, capture(env))
+            if keyboard.poll() is not None:
+                raise AssertionError("keyboard exited during hide/show")
 
 
 if __name__ == "__main__":
