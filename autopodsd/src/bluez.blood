@@ -119,8 +119,10 @@ pub fn any_powered(objects: Vec<Object>) -> bool {
     false
 }
 
-/// This computer on the first adapter that is switched on.
-pub fn host(objects: Vec<Object>) -> Host {
+/// This computer on the adapter that `device` belongs to, or else on the first that is switched on.
+pub fn host(objects: Vec<Object>, device: Option<proto.Device>) -> Host {
+    let own = if device is .Some(d) { adapter_of(d.path) ?? "" } else { "" }
+    for o in objects { if o.powered && o.path == own { return o.host.clone() } }
     for o in objects { if o.powered { return o.host.clone() } }
     Host {}
 }

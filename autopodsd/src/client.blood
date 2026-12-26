@@ -38,7 +38,7 @@ fn request(cmd: str, args: Vec<str>) -> str {
     "${w.finish()}\n"
 }
 
-fn exchange(line: str) -> std.bytes.Bytes needs { sys.C, std.sys.Env, std.sys.Fs } fails { std.os.Errno } {
+fn exchange(line: str) -> std.bytes.Bytes needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs } fails { std.os.Errno } {
     let fd = sys.connect_unix(util.socket_path())?
     defer sys.close_fd(fd)
     sys.send_all(fd, line, TIMEOUT_MS)?
@@ -46,7 +46,7 @@ fn exchange(line: str) -> std.bytes.Bytes needs { sys.C, std.sys.Env, std.sys.Fs
 }
 
 /// Runs the command. Returns the exit code.
-pub fn run(cmd: str, args: Vec<str>) -> u8 needs { sys.C, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+pub fn run(cmd: str, args: Vec<str>) -> u8 needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
     let raw = try { exchange(request(cmd, args))? } catch {
         e => {
             std.sys.Stdio.eprintln("autopodsd is not running (${util.strerror(e)})")

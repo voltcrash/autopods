@@ -150,7 +150,7 @@ noctalia msg plugin voltcrash/autopods:service all toggle-panel
 
 ## Notes
 
-- **What runs.** The service starts `bin/autopodsd daemon` and restarts it if it goes quiet. The helper opens Apple's
+- **What runs.** The service starts `bin/autopodsd daemon` and restarts it if it ends or goes quiet. The helper opens Apple's
   accessory protocol channel (L2CAP PSM `0x1001`) to the connected AirPods, reads the case battery and what the
   AirPods do on another device from their Bluetooth LE broadcasts through BlueZ, registers a BlueZ battery provider so Bluetooth menus and UPower show the
   battery, and reads the PipeWire graph for the audio card. Each change you make runs `bin/autopodsd <command>`, which

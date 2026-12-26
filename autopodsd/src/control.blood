@@ -2,7 +2,8 @@
 /// an old one.
 namespace control
 
-const TIMEOUT_MS: u64 = 2000
+/// Everything else waits for a client that is slow, so not for long.
+const TIMEOUT_MS: u64 = 1000
 const MAX_REQUEST: u64 = 65536
 
 // ── Listening ────────────────────────────────────────────────────────────────
@@ -14,7 +15,7 @@ pub struct Socket {
 }
 
 /// Whether another helper answers at `path`; asks it to quit.
-fn retire(path: str) -> bool needs { sys.C } {
+fn retire(path: str) -> bool needs { sys.C, std.sys.Clock } {
     let fd = sys.connect_unix(path) ?? return false
     defer sys.close_fd(fd)
     sys.send_all(fd, "{\"cmd\":\"quit\"}\n", 1000) ?? return true
@@ -90,7 +91,7 @@ fn parse(line: str) -> Request fails { util.Refused } {
 }
 
 /// Reads one request, a line of JSON.
-pub fn read_request(conn: i32) -> Request needs { sys.C } fails { util.Refused } {
+pub fn read_request(conn: i32) -> Request needs { sys.C, std.sys.Clock } fails { util.Refused } {
     let line = try { sys.read_line(conn, TIMEOUT_MS, MAX_REQUEST)? } catch {
         e => fail util.refuse(util.error_text(e))
     }

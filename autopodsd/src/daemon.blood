@@ -17,6 +17,8 @@ const AUDIO_SETTLE: u64 = 50 * sys.MS
 /// After this long without a packet, ask the AirPods for their state. A channel that never answers
 /// is dead or silenced, and would otherwise keep showing stale ear and battery state.
 const PROBE_IDLE: u64 = 10 * sys.SEC
+/// The same on a new channel, where they normally answer within half a second.
+const PROBE_NEW: u64 = 2 * sys.SEC
 /// How long to wait for an answer before trying harder.
 const PROBE_WAIT: u64 = 3 * sys.SEC
 /// A case reading older than this is shown as the last known level.
@@ -24,6 +26,9 @@ const CASE_FRESH: u64 = 30 * sys.SEC
 /// A broadcast older than this no longer says how they are used. BlueZ often passes on only one
 /// every 10 seconds.
 const HEARD_FRESH: u64 = 25 * sys.SEC
+/// Right after they left, their broadcasts still tell about the time before: they count this computer,
+/// and what it played.
+const LEAVING: u64 = sys.SEC
 /// The shortest wait of the loop, so nothing can make it spin.
 const MIN_WAIT_MS: u64 = 10
 const BLUEZ_TIMEOUT_MS: u64 = 5000
@@ -72,6 +77,8 @@ pub struct Daemon {
     /// When to look for connected AirPods next.
     next_discover: u64,
     backoff: u64,
+    /// Whether the AirPods have said anything on this channel.
+    answered: bool,
     last_line: str,
     last_emit: u64,
     running: bool,
@@ -92,6 +99,16 @@ pub struct Daemon {
     bluez: requests.Requests,
     /// The connect under way takes the place of another device.
     crowded: bool,
+    /// Devices that were dropped for this computer may still be on their way back until then.
+    others_due: u64,
+    /// Connect the AirPods again once they are released.
+    connect_next: bool,
+    /// The AirPods the last connect was for, once it got to that.
+    target: Option<proto.Device>,
+    /// Someone called off a connect that BlueZ may still finish until then.
+    called_off: u64,
+    /// When they were last connected to this computer.
+    left: u64,
     /// Why the last connect failed, shown until the next one.
     connect_error: str,
     /// The paired AirPods while none are connected.
@@ -136,6 +153,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         step: .Idle,
         next_discover: now,
         backoff: DISCOVER,
+        answered: true,
         last_line: "",
         last_emit: now,
         running: true,
@@ -151,6 +169,11 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         wpctl: "wpctl",
         bluez: requests.Requests.new([bluez.RESTARTED, bluez.ADAPTER_CHANGED]),
         crowded: false,
+        others_due: 0,
+        connect_next: false,
+        target: .None,
+        called_off: 0,
+        left: 0,
         connect_error: "",
         paired: .None,
         locate_until: 0,
@@ -262,6 +285,7 @@ fn Daemon.scan_target(mut d: Daemon, now: u64) -> Option<scan.Target> needs { st
         d.case_for = dev.address.clone()
         d.scanner.seen = .None
         d.scanner.heard = .None
+        d.scanner.closed = false
     }
     let adapter = bluez.adapter_of(dev.path) ?? return .None
     if connected {
@@ -288,7 +312,7 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     if !listening { d.scanner.heard = .None }
     let nearby: Option<Nearby> = .None
     if d.scanner.heard is .Some(heard) {
-        if now < heard.at + HEARD_FRESH { nearby = .Some(Nearby { heard, wall: wall() - ((now - heard.at) / sys.SEC).to_i64() }) }
+        if now < heard.at + HEARD_FRESH && d.step != .Releasing && heard.at >= d.left + LEAVING { nearby = .Some(Nearby { heard, wall: wall() - ((now - heard.at) / sys.SEC).to_i64() }) }
     }
     // The same broadcast keeps the time it was first shown with, unless someone asked since: they
     // want to know whether it still holds.
@@ -301,10 +325,21 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     changed
 }
 
+/// The computer woke up. Our clock stood still meanwhile, so what was heard before looks new.
+fn Daemon.woke(mut d: Daemon, now: u64) needs { sys.C } {
+    d.scanner.heard = .None
+    if d.scanner.seen is .Some(seen) { d.scanner.seen = .Some(scan.Seen { case: seen.case, at: now - std.num.min(now, CASE_FRESH) }) }
+    d.scanner.restart()
+    d.next_discover = now
+    // Ask the AirPods at once whether they are still there.
+    d.probes = 0
+    d.last_rx = now - std.num.min(now, PROBE_IDLE)
+}
+
 /// Connects AirPods that turn up.
 fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let now = sys.now()
-    d.arrival.tick(now, wall())
+    if std.mem.replace(mut d.scanner.closed, false) { d.arrival.closed() }
     if d.session.connected() { return d.arrival.connected(now) }
     if d.step is .Connecting | .Releasing || !d.arrival.due(d.scanner.heard, d.host.apple, now) { return }
     d.start_connect()
@@ -367,7 +402,7 @@ fn Daemon.sync_mic(mut d: Daemon) -> bool needs { System } {
 fn Daemon.sync_alias(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
     if d.session.connected() && d.session.alias_ours {
         if d.session.reported_name() is .Some(name) {
-            if d.session.shown_name != name && d.session.alias_asked != Option.Some(name.clone()) {
+            if (d.session.alias_asked ?? d.session.shown_name.clone()) != name {
                 d.aliases.queue(d.session.dev.address, name)
                 d.session.alias_asked = .Some(name)
             }
@@ -386,7 +421,10 @@ fn Daemon.sync_battery(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env 
 }
 
 /// When `check_alive` next has work to do.
-fn Daemon.probe_due(d: Daemon) -> u64 { if d.probes == 0 { d.last_rx + PROBE_IDLE } else { d.probe_at + PROBE_WAIT } }
+fn Daemon.probe_due(d: Daemon) -> u64 {
+    if d.probes > 0 { return d.probe_at + PROBE_WAIT }
+    d.last_rx + (if d.answered { PROBE_IDLE } else { PROBE_NEW })
+}
 
 /// Makes sure the AirPods still answer: asks for their state after a quiet spell, repeats the
 /// handshake if they don't answer, and reconnects if that doesn't help either.
@@ -456,6 +494,8 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
         if proto.has_header(packet) {
             d.last_rx = sys.now()
             d.probes = 0
+            d.answered = true
+            d.backoff = DISCOVER
         }
         if mic.is_sound(packet) {
             d.mic.hear(packet, sys.now())
@@ -474,6 +514,7 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
 fn Daemon.work(mut d: Daemon) needs { System } {
     d.on_bluez()
     let now = sys.now()
+    if d.arrival.tick(now, wall()) { d.woke(now) }
     d.pipewire.open(now)
     if !d.session.connected() && d.step == .Idle && now >= d.next_discover { d.discover() }
     if d.reviving && now >= d.next_audio { d.revive() }

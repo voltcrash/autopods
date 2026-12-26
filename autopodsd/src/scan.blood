@@ -50,6 +50,8 @@ pub struct Scanner {
     pub seen: Option<Seen>,
     /// The last broadcast.
     pub heard: Option<Heard>,
+    /// Their case was closed since someone last looked, even if a later broadcast says otherwise.
+    pub closed: bool,
     /// Pause between turns of listening. For scans that go on for hours.
     pub sparing: bool,
     /// When this turn of listening is over, or 0 before BlueZ has started it.
@@ -68,6 +70,7 @@ pub fn Scanner.new() -> Scanner {
         want: .None,
         seen: .None,
         heard: .None,
+        closed: false,
         sparing: false,
         turn_ends: 0,
         pausing: false,
@@ -183,6 +186,7 @@ fn Scanner.on_device(mut s: Scanner, path: str, props: dbus.Value, now: u64) {
     let .Some(address) = ble.address_of(path) else { return }
     let .Some(presence) = ble.presence(want.keys, address, data.view_of()) else { return }
     s.heard = .Some(Heard { presence, at: now })
+    if presence.shut { s.closed = true }
     if ble.case_battery(want.keys, address, data.view_of()) is .Some(case) { s.seen = .Some(Seen { case, at: now }) }
 }
 

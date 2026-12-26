@@ -87,8 +87,11 @@ test "this computer is the first adapter that is on" {
     let on = adapter(true)
     on.host = Host { address: "60:3E:5F:04:05:06", apple: true }
     assert objects(answer([off.clone(), on.clone()])) == [off.clone(), on.clone()]
-    assert host([off.clone(), on.clone()]) == on.host
-    assert host([off]) == Host {}
+    assert host([off.clone(), on.clone()], .None) == on.host
+    assert host([off], .None) == Host {}
+    // The one the AirPods are on, when that is known.
+    let other = Object { path: "/org/bluez/hci1", powered: true, device: .None, host: Host { address: "60:3E:5F:0A:0B:0C", apple: true } }
+    assert host([on.clone(), other.clone()], .Some(proto.Device { path: "/org/bluez/hci1/dev_1", ..proto.pods() })) == other.host
 }
 
 test "finds AirPods by the AAP service or an Apple modalias" {
