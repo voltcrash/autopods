@@ -16,11 +16,11 @@ It used to be written in Rust. [`bench/`](bench/) has the two compared.
 
 ## Building
 
-Needs Clang 16+ and Blood 0.0.22. Blood is young and its releases still break
+Needs Clang 16+ and Blood 0.0.24. Blood is young and its releases still break
 things, so use that version:
 
 ```sh
-curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.22
+curl -fsSL https://blood-lang.org/install.sh | sh -s -- --version 0.0.24
 ./build.sh autopodsd
 blood check && blood lint && blood test
 ```
