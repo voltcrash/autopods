@@ -207,3 +207,12 @@ The helper waits only for the remainder of a 24 ms gap from button down to
 the second pulse. The short deep click at 144 is still the default. For the
 driver's longer press shape set `Environment=HARD_PRESS_LONG=1` in a systemd
 service override and restart hard-press. Both shapes use the same strength.
+
+### Calibrating pressure
+
+Run `sudo python3 -I hard-press/calibrate.py` with the pointer over a blank
+area and the filter off. The tool observes ordinary and hard clicks for up to
+one minute per group. They still reach the desktop. It saves nothing.
+Set `Environment=HARD_PRESS_SENSITIVITY=firm` in the service override and
+restart the service to use the recommendation. Light activates at 420 and
+releases at 300, medium (default) at 500/350, firm at 700/450.
