@@ -97,3 +97,11 @@ test "a new line goes to the end of its section" {
     assert put("", "[screen.DP-1]", ("b", "2")) == "[screen.DP-1]\nb = 2\n"
     assert put("[screen.DP-1]\nb = 2\n", "", ("a", "1")) == "a = 1\n[screen.DP-1]\nb = 2\n"
 }
+
+test "broken letters are opt-in and survive a settings edit" {
+    let c = parse("broken_letters = \"MjUm\"", "")
+    assert c.broken_letters == "mju"
+    assert parse(c.written(""), "").broken_letters == "mju"
+    assert parse("", "").broken_letters.is_empty()
+    assert parse("broken_letters = \"m7+\"", "").broken_letters.is_empty()
+}
