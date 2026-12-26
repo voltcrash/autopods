@@ -1,0 +1,39 @@
+/// A small, independent row of replacement keys.
+namespace mini
+
+const DEFAULT: str = "7 U J M = + Left"
+
+@derive(Eq, Show)
+struct Key { label: str, code: u32, mask: u32 = 0 }
+
+/// Letter names identify keys, regardless of case. Punctuation names the
+/// exact symbol, so = and + can both have their own button.
+fn key(rows: Vec<layout.Row>, name: str) -> Option<Key> {
+    match name {
+        "Left" | "←" => .Some(Key { label: "←", code: layout.LEFT })
+        "Right" | "→" => .Some(Key { label: "→", code: layout.RIGHT })
+        "Up" | "↑" => .Some(Key { label: "↑", code: 103 })
+        "Down" | "↓" => .Some(Key { label: "↓", code: 108 })
+        "Space" => .Some(Key { label: "␣", code: layout.SPACE })
+        "Backspace" => .Some(Key { label: "⌫", code: layout.BACKSPACE })
+        "Enter" => .Some(Key { label: "↵", code: layout.RETURN })
+        _ => {
+            if name.len() != 1 { return .None }
+            let c = name.byte(0)
+            let lower = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+            let (code, mask) = layout.stroke_for(rows, lower)?
+            .Some(Key { label: name.clone(), code, mask })
+        }
+    }
+}
+
+fn keys(spec: str) -> Vec<Key> {
+    let rows = layout.rows()
+    let result: Vec<Key> = []
+    for name in spec.split(" ") {
+        if name.is_empty() { continue }
+        if result.len() == 12 { return [] }
+        result.push(key(rows, name) ?? return [])
+    }
+    result
+}
