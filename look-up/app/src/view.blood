@@ -84,6 +84,8 @@ pub struct State {
     forward: Vec<Entry> = []
     pinned: bool = false
     expanded: bool = false
+    drag: Option<place.Drag> = .None
+    resized: Option<place.Place> = .None
     online: online.Online
 }
 
@@ -381,7 +383,9 @@ fn State.compose(mut s: State) needs { System } {
     fonts.scale = s.window.scale_on(spot)
     let shown = s.shown
     let t = shown.target
-    let width = if s.expanded { cards.WIDE } else { cards.WIDTH }
+    if s.resized is .Some(r) && (r.at.x < 0.0 || r.at.y < 0.0 || r.at.right() > spot.wide || r.at.bottom() > spot.tall) { s.resized = .None }
+    let width = if s.resized is .Some(r) { r.at.w } else if s.expanded { cards.WIDE } else { cards.WIDTH }
+    width = std.num.min(width, std.num.max(1.0, spot.wide - 20.0))
     let tallest = if s.expanded { place.TALLEST_WIDE } else { place.TALLEST }
     s.popover.palette = s.desktop.colours(s.light())
     s.popover.can_back = shown.paging == .Card && !s.back.is_empty()
@@ -419,7 +423,8 @@ fn State.compose(mut s: State) needs { System } {
         cards.message(move fonts, "“${t.text}”", text, t.text, width)
     }
     let h = s.popover.height()
-    s.popover.place = if t.place is .Some(word) { place.beside(word, width, h, spot.wide, spot.tall, tallest) } else { place.middle(width, h, spot.wide, spot.tall, tallest) }
+    s.popover.place = if s.resized is .Some(r) { r } else if t.place is .Some(word) { place.beside(word, width, h, spot.wide, spot.tall, tallest) } else { place.middle(width, h, spot.wide, spot.tall, tallest) }
+    if s.resized is .None { s.popover.left_grip = s.popover.place.left_grip(spot.wide) }
     s.popover.set()
     s.is_stale = true
 }
@@ -462,6 +467,7 @@ fn State.vanish(mut s: State) needs { System } fails { wire.Problem } {
     s.forward = []
     s.pinned = false
     s.expanded = false
+    s.resized = .None
     s.forget()
     // It may stay for a long time, only for what was copied.
     if s.window.has_copied() { sys.give_back() }
@@ -469,8 +475,11 @@ fn State.vanish(mut s: State) needs { System } fails { wire.Problem } {
 
 /// Lets go of what was shown, and of its pictures.
 fn State.forget(mut s: State) needs { System } {
+    s.drag = .None
     s.online.forget()
+    let left = s.popover.left_grip
     s.popover.forget()
+    s.popover.left_grip = left
     s.shown = Shown {}
 }
 
@@ -516,10 +525,23 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
     if s.phase != .Shown { return }
     let over = s.popover.over
     match input {
-        .Point { x, y } => s.popover.point(x, y)
+        .Point { x, y } => {
+            s.popover.point(x, y)
+            if s.drag is .Some(d) && s.spot is .Some(spot) && x >= 0.0 && y >= 0.0 {
+                let next = d.resize(x, y, spot.wide, spot.tall)
+                if next.at != s.popover.place.at {
+                    s.resized = .Some(next)
+                    s.compose()
+                }
+            }
+        }
         .Press => {
             if !s.popover.is_under() {
                 if !s.pinned { s.dismiss() }
+                return
+            }
+            if s.popover.grab() is .Some(d) {
+                s.drag = .Some(d)
                 return
             }
             s.popover.press()
@@ -527,6 +549,7 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
         }
         .Release => {
             s.is_stale = true
+            if s.drag is .Some(_) { s.drag = .None; return }
             if s.popover.release() is .Some(action) { s.act(action)? }
         }
         .Scroll { by, smooth } => {
@@ -594,7 +617,7 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .NavBack => { s.navigate(false)?; return }
         .NavForward => { s.navigate(true)?; return }
         .Pin => s.pinned = !s.pinned
-        .Expand => s.expanded = !s.expanded
+        .Expand => { s.resized = .None; s.expanded = !s.expanded }
         .ClearHistory => {
             try { history.clear()? } catch {
                 std.sys.IoError { path, kind } => log("can't clear history: $path: $kind")

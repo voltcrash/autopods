@@ -75,6 +75,10 @@ look-up settings     # open settings inside the Look Up popover
 look-up quit         # close the popover, and forget what was copied from it
 ```
 
+Drag the dotted corner to resize the current popover. The grip sits on the side
+with more room and away from the word. The size stays in effect while navigating
+inside this popover. Use the expand button to return to a preset.
+
 | On | It shows |
 | --- | --- |
 | a word | Its meanings, how it is said, its synonyms, and what Wikipedia says about it. Terms count as one, such as "New York" or "kicked the bucket". |
