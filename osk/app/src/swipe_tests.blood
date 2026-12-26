@@ -1,0 +1,22 @@
+namespace swipe
+
+/// A line straight through the letters, `off` key units beside them.
+fn through(letters_of: str, off: f32) -> Vec<Guess> {
+    let keys = letters(layout.rows())
+    let line: Vec<ui.canvas.Pt> = []
+    assert trace(letters_of, keys, mut line)
+    for p in mut line { p = ui.canvas.Pt.new(p.x + off, p.y - off) }
+    guesses(line, keys)
+}
+
+test "a line through the letters of a word finds it" {
+    for word in ["hello", "keyboard", "the", "because", "don't", "thanks"] { assert through(word, 0.0)[0].word == word }
+    for word in ["keyboard", "the", "because", "something"] { assert through(word, 0.2)[0].word == word }
+    // Written with a capital, and one key next to another.
+    assert through("i'm", 0.0)[0].word == "I'm" && through("we", 0.0)[0].word == "we"
+}
+
+test "words with the same line go by how common they are" {
+    let found = through("too", 0.0)
+    assert found[0].word == "to" && found[1].word == "too"
+}
