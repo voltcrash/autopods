@@ -12,6 +12,14 @@ const LEAVE_MS: i64 = 110
 const KEEP_MS: i64 = 60_000
 /// By this time all keys have come in.
 const ARRIVE_MS: u64 = 500
+/// By this time the shortcut that opened the keyboard has been let go.
+const LISTEN_MS: i64 = 1000
+/// How long to wait for the compositor to say that a real key was a modifier, or was let go.
+const TELL_MS: i64 = 100
+/// How often to listen again after an echo, as an input method makes one each time. Each time it waits
+/// this much longer, or it could keep pace with someone who types.
+const RELISTENS: u32 = 8
+const RELISTEN_MS: i64 = 37
 
 @derive(Copy, Eq, Show)
 pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, SpeechOptions }
@@ -59,6 +67,15 @@ pub enum Msg {
     Rest(u64)
     /// A modifier went down or up on a real keyboard.
     RealModifiers
+    /// A real keyboard was used, for the first time since osk typed.
+    RealKey
+    /// The same, but so soon after osk that it may be another input method passing on what osk typed. Or
+    /// someone types fast.
+    Echo
+    /// It was a key to type with, as far as anyone can tell.
+    RealTyping(u64)
+    /// Time to listen for a real keyboard. `held` is for after a modifier on one was let go.
+    Listen { turn: u64, held: bool }
     Layout
     /// The pointer is at these `metrics` edges, or at none.
     Edges(u32)
@@ -119,6 +136,8 @@ pub struct State {
     lit_turn: u64 = 0
     faded: bool = false
     fade_turn: u64 = 0
+    /// How often it listened again since the keyboard came.
+    relistens: u32 = 0
     speaking: bool = false
     speech_turn: u64 = 0
     /// What eSpeak NG offers for the language of the session, once the settings show it.
@@ -129,6 +148,16 @@ pub struct State {
 
 fn State.stroke(mut s: State, physical: bool, code: u32, mask: u32) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     try { s.typist.stroke(physical, code, mask)? } catch { e => log.say("can't type: $e") }
+}
+
+/// Whether the keyboard has to go when a real one is used.
+fn State.listens(s: State) -> bool { s.config.hide_on_typing && s.phase == .Shown }
+
+/// Whether a modifier is held on a real keyboard. Caps lock doesn't count: it stays on by itself.
+fn State.holds(s: State) -> bool { s.model.real & (typist.SHIFT | typist.CONTROL | typist.ALT | typist.SUPER) != 0 }
+
+fn State.listen(mut s: State) needs { sys.C, std.sys.Stdio } {
+    try { s.typist.nudge()? } catch { e => log.say("can't listen for a real keyboard: $e") }
 }
 
 fn State.type_text(mut s: State, text: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
@@ -153,6 +182,7 @@ fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) nee
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
     if s.config.reads() != before.reads() || s.config.open_in_fields != before.open_in_fields { s.field_changed(.None) }
     if !s.config.same_helper(before) { renew_helper() }
+    if s.listens() && !before.hide_on_typing { s.listen() }
     if !s.config.same_window(before) {
         s.next = .Some(.Reopen)
         cmds.quit()
@@ -303,6 +333,8 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
     s.faded = false
     if s.hovered is .None { s.fade_later(mut cmds) }
     s.mark.set(true)
+    s.relistens = 0
+    if s.listens() { cmds.after(std.time.millis(LISTEN_MS), .Listen { turn: s.turn, held: false }) }
     if instance.is_running(.Corner) { instance.greet() ?? () } else if s.config.needs_helper() { renew_helper() }
 }
 
@@ -476,7 +508,25 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.unit = s.fitting()
             sys.C.fit(s.host, metrics.width(s.unit).to_u32(), s.height().to_u32(), s.config.position.x, s.config.position.y)
         }
-        .RealModifiers => s.model.real = sys.C.real_mods()
+        .RealModifiers => {
+            let held = s.holds()
+            s.model.real = sys.C.real_mods()
+            // Letting go of it was the first use of that keyboard, so the next one would go unheard.
+            if held && !s.holds() && s.listens() { cmds.after(std.time.millis(TELL_MS), .Listen { turn: s.turn, held: true }) }
+        }
+        // A modifier that is let go doesn't count.
+        .RealKey => if s.listens() && !s.holds() { cmds.after(std.time.millis(TELL_MS), .RealTyping(s.turn)) }
+        .Echo => if s.listens() && !s.holds() && s.relistens < RELISTENS {
+            s.relistens += 1
+            cmds.after(std.time.millis(TELL_MS + RELISTEN_MS * s.relistens.to_i64()), .Listen { turn: s.turn, held: false })
+        }
+        // One that is held is for a click on the keyboard.
+        .RealTyping(turn) => if turn == s.turn && s.listens() && !s.holds() { s.hide(mut cmds) }
+        .Listen { turn, held } => {
+            // When the pointer leaves, a modifier only seems to be let go. Listening then would let go of it.
+            if turn != s.turn || !s.listens() || s.holds() || held && s.hovered is .None { return }
+            s.listen()
+        }
         .SpeechCheck(turn) => {
             if turn != s.speech_turn || s.phase != .Shown { return }
             s.speaking = instance.is_running(.Speech)
