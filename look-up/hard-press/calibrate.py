@@ -31,7 +31,7 @@ def samples(fd, kind):
         _, _, typ, code, value = event.unpack(os.read(fd, event.size))
         if (typ, code) == (0, 3):
             raise ValueError("Missed input. Please retry.")
-        if (typ, code) == (3, 24):
+        if (typ, code) == (3, 0x3a):  # ABS_MT_PRESSURE, as in the helper
             pressure = value
             if peak is not None:
                 peak = max(pressure, peak)
