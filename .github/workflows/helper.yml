@@ -107,6 +107,17 @@ jobs:
           BLOOD_CPU=generic blood build autopodsd.main --dev -o "$RUNNER_TEMP/dev"
           python3 bench/compare.py "$RUNNER_TEMP/dev" "autopodsd-${{ matrix.arch }}"
 
+      - name: Storm
+        # Random trouble with fake AirPods, for the binary that ships and for
+        # one that notices every wrong memory access. A failure prints its seed.
+        run: |
+          BLOOD_CPU=generic blood build autopodsd.main --dev --asan -o "$RUNNER_TEMP/asan"
+          python3 bench/storm.py "$RUNNER_TEMP/asan" > asan.log & asan=$!
+          python3 bench/storm.py "autopodsd-${{ matrix.arch }}" || failed=1
+          wait $asan || failed=1
+          cat asan.log
+          exit ${failed:-0}
+
       - uses: actions/upload-artifact@v4
         with:
           name: autopodsd-${{ matrix.arch }}
