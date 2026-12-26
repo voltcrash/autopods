@@ -47,6 +47,21 @@ def capture(env):
     return Image.open(io.BytesIO(data)).convert("RGB")
 
 
+def settled(env, empty, visible):
+    # Software rendering may compile shaders on the first show. Wait for the
+    # transition to start before allowing the entrance animation to finish.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        screen = capture(env)
+        if (screen != empty) == visible:
+            if not visible:
+                return screen
+            time.sleep(1)
+            return capture(env)
+        time.sleep(0.1)
+    raise AssertionError("keyboard did not appear" if visible else "keyboard did not disappear")
+
+
 def compare(empty, screen):
     bounds = ImageChops.difference(empty, screen).getbbox()
     expected = (587, 12, 1268, 356)
@@ -101,20 +116,13 @@ def run(root):
         env["WAYLAND_DISPLAY"] = sockets[0].name
         empty = capture(env)
         with running(env, OSK, "show") as keyboard:
-            time.sleep(2)
-            screen = capture(env)
-            if keyboard.poll() is not None or screen == empty:
-                raise RuntimeError("keyboard did not appear")
-            compare(empty, screen)
+            compare(empty, settled(env, empty, True))
             check_idle(keyboard, "visible")
             subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
-            time.sleep(1)
-            if capture(env) != empty:
-                raise AssertionError("keyboard did not disappear")
+            settled(env, empty, False)
             check_idle(keyboard, "hidden")
             subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
-            time.sleep(1)
-            compare(empty, capture(env))
+            compare(empty, settled(env, empty, True))
             if keyboard.poll() is not None:
                 raise AssertionError("keyboard exited during hide/show")
 
