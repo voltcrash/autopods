@@ -29,15 +29,15 @@ pub struct Entry {
 /// Where the dictionary is.
 pub struct Dictionary { path: str }
 
-fn beside_program() -> str needs { std.sys.Fs } {
+pub fn beside_program(name: str) -> str needs { std.sys.Fs } {
     let program = std.sys.Fs.resolve("/proc/self/exe") ?? return ""
     let slash = std.text.rfind(program, "/") ?? return ""
-    "${program[..slash]}/dictionary.txt"
+    "${program[..slash]}/$name"
 }
 
 /// The dictionary, which lies next to the program.
 pub fn Dictionary.find() -> Dictionary needs { std.sys.Env, std.sys.Fs } {
-    Dictionary { path: std.sys.Env.var_non_empty("LOOK_UP_DICTIONARY") ?? beside_program() }
+    Dictionary { path: std.sys.Env.var_non_empty("LOOK_UP_DICTIONARY") ?? beside_program("dictionary.txt") }
 }
 
 pub fn Dictionary.is_there(d: Dictionary) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(d.path) ?? false }
