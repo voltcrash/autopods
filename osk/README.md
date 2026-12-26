@@ -119,9 +119,11 @@ you can also edit; osk reads it each time it shows.
 
 ## Building
 
+Run the commands below from `osk/` so the compiler wrapper finds `.wgpu/`.
+
 Needs Blood 0.0.22, Clang 19+, Git, libclang, stable Rust with Cargo,
-and the development packages
-for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. On Fedora those
+and the development packages for Wayland, XCB, xkbcommon, FreeType, HarfBuzz
+and Fontconfig. On Fedora those
 are `wayland-devel libxcb-devel libxkbcommon-devel freetype-devel harfbuzz-devel
 fontconfig-devel`.
 
