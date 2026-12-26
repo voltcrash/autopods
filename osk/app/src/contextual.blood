@@ -18,8 +18,7 @@ fn State.field_changed(mut s: State, f: field.Field) needs { sys.C } {
     if purpose != s.purpose {
         s.purpose = purpose
         s.standard = false
-        s.hovered = .None
-        s.dwell_turn += 1
+        s.lose_pointer(.None)
         s.settle_key()
     }
     s.model.suggest.look(f)

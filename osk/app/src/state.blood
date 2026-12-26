@@ -87,6 +87,8 @@ pub enum Msg {
     /// Timers. Each carries the turn it was set in, and does nothing once that has passed.
     Unlight(u64)
     DwellTick(u64)
+    /// The pointer has been off what it rested on for too long.
+    Astray(u64)
     Fade(u64)
     /// Looks whether something is being read aloud, once after each change and then for as long as it is.
     /// The osk that does so tells when it starts and stops, unless something ends it first.
@@ -164,10 +166,17 @@ pub struct State {
     edges: u32 = 0
     /// The key unit when the edges were pressed.
     grown_from: f32 = 0.0
-    /// When the pointer came to rest on `hovered`, and whether that was a click already.
+    /// Since when.
+    entered: u64 = 0
+    /// What the pointer rests on for a dwell click, since when, and whether that was a click already. It is
+    /// `hovered`, or was a moment ago if the settings allow for a shaky pointer.
+    aim: Option<Action> = .None
     since: u64 = 0
     dwelt: bool = false
     dwell_turn: u64 = 0
+    /// The pointer slipped off `aim`.
+    strayed: bool = false
+    stray_turn: u64 = 0
     /// The key that is down, if it does something when it is held.
     pressed: Option<Action> = .None
     press_turn: u64 = 0
@@ -441,7 +450,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
     s.settle_key()
     if s.config != before { s.settle(before, mut cmds) }
     // These take their own button away, and it can't say that the pointer left it.
-    if s.hovered is .Some(_) && action is .Suggestion(_) | .Alternate(_) | .Open(_) | .Session(_) { s.hovered = .Some(.Panel) }
+    if s.hovered is .Some(_) && action is .Suggestion(_) | .Alternate(_) | .Open(_) | .Session(_) { s.lose_pointer(.Some(.Panel)) }
     s.lit = .Some(action)
     s.lit_turn += 1
     cmds.after(std.time.millis(FLASH_MS), .Unlight(s.lit_turn))
@@ -464,13 +473,62 @@ fn State.speaks(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
 }
 
 fn State.dwelling(s: State) -> bool {
-    s.config.dwell && !s.dwelt && s.hovered is .Some(a) && a != .Panel
+    s.config.dwell && !s.dwelt && s.aim is .Some(a) && a != .Panel
+}
+
+/// What the pointer is on now is what it rests on.
+fn State.take_aim(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.aim = s.hovered
+    s.since = s.entered
+    s.dwelt = false
+    s.lose_aim_later(false, mut cmds)
+    s.dwell_turn += 1
+    if s.dwelling() { cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(s.dwell_turn)) }
+}
+
+fn State.lose_aim_later(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
+    s.strayed = on
+    s.stray_turn += 1
+    if on { cmds.after(std.time.millis(s.config.steady_ms), .Astray(s.stray_turn)) }
+}
+
+/// What was under the pointer has gone.
+fn State.lose_pointer(mut s: State, now: Option<Action>) {
+    s.hovered = now
+    s.rest_clicked()
+}
+
+/// What the pointer is on had its click, so resting there on doesn't click again.
+fn State.rest_clicked(mut s: State) {
+    s.aim = s.hovered
+    s.dwelt = true
+    s.dwell_turn += 1
+    s.strayed = false
+    s.stray_turn += 1
+}
+
+/// The pointer went somewhere else. If it was on something, it may come back.
+fn State.follow_pointer(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock } {
+    s.entered = std.sys.Clock.now()
+    if s.config.steady_ms == 0 || s.aim is .None || s.aim == .Some(.Panel) { return s.take_aim(mut cmds) }
+    let back = s.hovered == s.aim
+    if back == s.strayed { s.lose_aim_later(!back, mut cmds) }
+}
+
+/// Whether it types a character, or a word.
+fn State.writes(s: State, action: Action) -> bool {
+    match action {
+        .Key { row, key } => s.rows[row].keys[key].kind == .Char || s.rows[row].keys[key].code == layout.SPACE
+        .Suggestion(_) | .Alternate(_) | .Insert(_, _) | .Pick(_) => true
+        _ => false
+    }
 }
 
 /// How far the pointer's rest on `action` is towards a click, from 0 to 1.
 fn State.dwell_progress(s: State, action: Action, now: u64) -> f32 {
-    if !s.dwelling() || s.hovered != .Some(action) || now <= s.since { return 0.0 }
-    std.num.min(1.0, ((now - s.since) / 1_000_000).to_f32() / s.config.dwell_ms.to_f32())
+    if !s.dwelling() || s.aim != .Some(action) || now <= s.since { return 0.0 }
+    let wait = s.config.dwell_ms + if s.writes(action) { 0 } else { s.config.dwell_extra_ms }
+    std.num.min(1.0, ((now - s.since) / 1_000_000).to_f32() / wait.to_f32())
 }
 
 /// Makes the keyboard ready to open again with the settings it has now. The timers and the pointer
@@ -480,7 +538,7 @@ pub fn State.renew(mut s: State) {
     s.next = .None
     s.phase = .Hidden
     s.unit = s.config.size.unit()
-    s.hovered = .None
+    s.lose_pointer(.None)
     s.edges = 0
     s.lit = .None
 }
@@ -589,9 +647,8 @@ fn State.forget(mut s: State) needs { sys.C } {
     s.menu = .Closed
     s.pictures = Pictures {}
     s.signs = Pictures {}
-    s.hovered = .None
+    s.lose_pointer(.None)
     s.lit = .None
-    s.dwell_turn += 1
 }
 
 /// Takes orders while there is no window: only whether to show once there is one.
@@ -647,7 +704,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         .Act(action) => {
             if s.phase != .Shown { return }
             // A click counts as the dwell, so the dwell doesn't click again.
-            s.dwelt = true
+            s.rest_clicked()
             s.faded = false
             s.act(action, mut cmds)
             // A finger comes and goes without hovering.
@@ -659,7 +716,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.pressed = .Some(action)
             s.press_turn += 1
             // Holding it isn't resting on it.
-            s.dwelt = true
+            s.rest_clicked()
             s.faded = false
             s.fade_turn += 1
             let repeats = s.is_repeater(action)
@@ -733,28 +790,28 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.hovered = .Some(action)
             s.faded = false
             s.fade_turn += 1
-            s.since = std.sys.Clock.now()
-            s.dwelt = false
-            s.dwell_turn += 1
-            if s.dwelling() { cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(s.dwell_turn)) }
+            s.follow_pointer(mut cmds)
         }
         .Leave => {
             s.hovered = .None
             s.point(0)
-            s.dwell_turn += 1
+            s.follow_pointer(mut cmds)
             s.fade_later(mut cmds)
         }
         .Unlight(turn) => if turn == s.lit_turn { s.lit = .None }
         .DwellTick(turn) => {
             if turn != s.dwell_turn || !s.dwelling() || s.phase != .Shown { return }
-            let .Some(action) = s.hovered else { return }
+            let .Some(action) = s.aim else { return }
             if s.dwell_progress(action, std.sys.Clock.now()) >= 1.0 {
                 s.dwelt = true
                 s.act(action, mut cmds)
+                // What it strayed to may have gone with that. It tells if it is still there.
+                if s.strayed && s.hovered is .Some(_) { s.hovered = .Some(.Panel) }
             } else {
                 cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
             }
         }
+        .Astray(turn) => if turn == s.stray_turn { s.take_aim(mut cmds) }
         .Layout => {
             try { if s.typist.follow()? { layout.relabel(mut s.rows) } } catch { e => log.say("cannot follow the system layout: $e") }
         }
