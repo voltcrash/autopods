@@ -30,7 +30,7 @@ M.run = nil
 local wasPlaying = nil -- nil until the first look
 local resumedAt = nil -- when we told a player to go on, until it does
 local takeSince = nil -- when playback started, while looking for the AirPods
-local move = nil -- the move in progress: player, from, deadline, connecting, waiting
+local move = nil -- the move in progress: player, from, deadline, connecting, pushed, waiting
 local silentSince = nil
 local played = false -- something played on them since they connected
 local wasAway = nil -- whether they play for another device, nil while not connected
@@ -71,7 +71,7 @@ local function considerTaking(state)
 end
 
 -- Goes on playing once the AirPods can play, or won't come, and offers the way
--- back.
+-- back. What played on them when they left stays paused if they don't come back.
 local function finishMove(state, now)
 	if move == nil then
 		return
@@ -86,8 +86,8 @@ local function finishMove(state, now)
 	end
 	local done = move
 	move = nil
-	if done.waiting and (common.elsewhere(state) == "music" or common.inCall(state)) then
-		wasPlaying = false -- in use there: stay paused
+	if done.pushed and not ready then
+		wasPlaying = false -- they are gone: don't go on from the speakers
 	elseif done.player ~= nil then
 		if media.playing() ~= done.player then
 			media.play(done.player)
@@ -111,7 +111,7 @@ local function watchPlace(old, new, now)
 	local left = old.connected and not new.connected and new.status ~= "connecting" and not sentAway
 	local inUse = media.playing() ~= nil and type(old.audio) == "table" and old.audio.playing == true
 	if left and inUse and (ears.count(old) or 0) > 0 and new.shared == true and move == nil and mayTake() then
-		move = { from = "idle", deadline = now + MOVE_MS, player = media.pause(), waiting = true }
+		move = { from = "idle", deadline = now + MOVE_MS, player = media.pause(), pushed = true, waiting = true }
 		M.run({ "locate" })
 	end
 end
