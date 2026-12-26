@@ -2,31 +2,47 @@
 /// controls.
 namespace theme
 
-pub const PANEL: u32 = 0x111113
-/// What lies on top of the keys.
-pub const RAISED: u32 = 0x3a3a3e
-pub const PANEL_BORDER: u32 = 0x48484b
-pub const INK: u32 = 0xffffff
-/// For what matters less.
-pub const DIM: u32 = 0xb8b8bd
-pub const PRESSED: u32 = 0x7c7c81
-pub const ACCENT: u32 = 0x0a84ff
-pub const LINK: u32 = 0x64b2ff
+/// How a control looks: by itself, under the pointer and pressed.
+@derive(Copy)
+pub struct Look { pub fill: u32, pub hover: u32, pub pressed: u32 = 0x7c7c81, pub border: u32, pub ink: u32 = 0xffffff }
+
+/// All the colours there are.
+pub struct Colors {
+    pub panel: u32 = 0x111113
+    pub panel_border: u32 = 0x48484b
+    /// What lies on top of the keys.
+    pub raised: u32 = 0x3a3a3e
+    pub ink: u32 = 0xffffff
+    /// For what matters less.
+    pub dim: u32 = 0xb8b8bd
+    pub link: u32 = 0x64b2ff
+    /// The light on caps lock.
+    pub light: u32 = 0x30d158
+    pub light_off: u32 = 0x545458
+
+    pub key: Look = Look { fill: 0x2a2a2c, hover: 0x3d3d40, border: 0x636368 }
+    /// A modifier that waits for the next key, and one that stays down.
+    pub latched: Look = Look { fill: 0x58585c, hover: 0x646468, border: 0xf2f2f7 }
+    pub locked: Look = Look { fill: 0x0a84ff, hover: 0x2b95ff, border: 0x64b2ff }
+    /// A button that ends the session.
+    pub danger: Look = Look { fill: 0xa8322d, hover: 0xc03a34, border: 0xe0605a }
+    /// A button that only shows under the pointer, and one like it for something that is on.
+    pub plain: Look = Look { fill: 0x111113, hover: 0x38383b, border: 0x111113 }
+    pub plain_on: Look = Look { fill: 0x2f3b4a, hover: 0x38383b, border: 0x111113, ink: 0x64b2ff }
+
+    /// The settings: a group of them, the line between two, and a sunken strip that holds buttons.
+    pub card: u32 = 0x1c1c1e
+    pub line: u32 = 0x38383a
+    pub well: u32 = 0x2c2c2e
+    /// A button in such a strip, and the one of them that is chosen.
+    pub choice: Look = Look { fill: 0x2c2c2e, hover: 0x3a3a3d, border: 0x2c2c2e }
+    pub chosen: Look = Look { fill: 0x636366, hover: 0x707074, border: 0x636366 }
+    /// A switch that is off, and one that is on. The ink is for its knob.
+    pub off: Look = Look { fill: 0x39393d, hover: 0x4a4a4e, border: 0x39393d }
+    pub on: Look = Look { fill: 0x0a84ff, hover: 0x0a84ff, border: 0x0a84ff }
+}
 
 pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
-
-/// How a control looks when nothing touches it, and under the pointer.
-@derive(Copy)
-pub struct Look { pub fill: u32 = 0x2a2a2c, pub hover: u32 = 0x3d3d40, pub border: u32 = 0x636368, pub ink: u32 = INK }
-
-/// A modifier that waits for the next key, and one that stays down.
-pub const LATCHED: Look = Look { fill: 0x58585c, hover: 0x646468, border: 0xf2f2f7 }
-pub const LOCKED: Look = Look { fill: ACCENT, hover: 0x2b95ff, border: LINK }
-/// A button that ends the session.
-pub const DANGER: Look = Look { fill: 0xa8322d, hover: 0xc03a34, border: 0xe0605a }
-/// A button that only shows under the pointer, and one like it for something that is on.
-pub const PLAIN: Look = Look { fill: PANEL, hover: 0x38383b, border: PANEL }
-pub const PLAIN_ON: Look = Look { fill: 0x2f3b4a, hover: 0x38383b, border: PANEL, ink: LINK }
 
 /// How a colour or a place eases into the next one.
 pub const EASE: ui.motion.Spring = ui.motion.Spring { duration: 0.22, bounce: 0.0 }
@@ -34,9 +50,9 @@ pub const EASE: ui.motion.Spring = ui.motion.Spring { duration: 0.22, bounce: 0.
 /// A button. `progress`, from 0 to 1, is how close it is to looking pressed by itself.
 pub fn button(look: Look, bordered: bool, radius: f32, progress: f32) -> ui.Style {
     ui.Style {
-        bg: .Some(ui.Color.mix_srgb(rgb(look.fill), rgb(PRESSED), progress))
-        hover_bg: .Some(ui.Color.mix_srgb(rgb(look.hover), rgb(PRESSED), progress))
-        pressed_bg: .Some(rgb(PRESSED))
+        bg: .Some(ui.Color.mix_srgb(rgb(look.fill), rgb(look.pressed), progress))
+        hover_bg: .Some(ui.Color.mix_srgb(rgb(look.hover), rgb(look.pressed), progress))
+        pressed_bg: .Some(rgb(look.pressed))
         border: .Some(rgb(look.border))
         border_w: if bordered { 1.0 } else { 0.0 }
         radius
@@ -45,8 +61,8 @@ pub fn button(look: Look, bordered: bool, radius: f32, progress: f32) -> ui.Styl
 }
 
 /// The background of a window.
-pub fn panel(radius: f32) -> ui.Style {
-    ui.Style { bg: .Some(rgb(PANEL)), border: .Some(rgb(PANEL_BORDER)), border_w: 1.0, radius }
+pub fn panel(c: Colors, radius: f32) -> ui.Style {
+    ui.Style { bg: .Some(rgb(c.panel)), border: .Some(rgb(c.panel_border)), border_w: 1.0, radius }
 }
 
 /// One line of text, centered by the height of its capitals.
