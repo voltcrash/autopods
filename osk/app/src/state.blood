@@ -221,7 +221,7 @@ pub struct State {
     /// Start with that as soon as the keyboard shows.
     pub scanning: bool = false
     /// A second switch goes on to the next one, not the clock.
-    by_hand: bool = false
+    pub by_hand: bool = false
     /// When the switch was pressed last.
     switched: u64 = 0
     lit: Option<Action> = .None
@@ -693,6 +693,7 @@ pub fn State.hear(mut s: State) needs { sys.C } {
                 if o == .Ready { continue }
                 s.popup = o == .Popup
                 s.scanning = o is .Switch | .Next
+                s.by_hand = o == .Next
                 s.wanted = if o == .Toggle { !s.wanted } else { o != .Hide }
             }
             _ => {}
