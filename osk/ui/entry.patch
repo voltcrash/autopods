@@ -40,3 +40,9 @@
 +    if (!reg->avoid_pointer) return;
      reg->avoid_pointer = false;
      if (!s->ptr_inside || s->ptr_down || !reg->surface) return;
+@@ -2000,4 +2010,5 @@
+         if (s->dead) return 0;
+         wayland_drop_frame(s);
++        if (reg) reg->accept_entry = false;
+         if (s->ptr_inside) pointer_left(s);
+         // Unmapping resets the toplevel and voids any configure still on its way: acking one would
