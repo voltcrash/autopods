@@ -15,8 +15,6 @@ enum Face {
     Icon { path: str, size: f32 }
     /// Caps lock: a light above the icon.
     Light { path: str, on: bool }
-    /// A keyboard on the small screen that picks the position.
-    Spot { w: f32, h: f32, on: bool }
 }
 
 fn text(mut v: ui.View<Msg>, key: str, words: str, size: f32, ink: u32) {
@@ -35,10 +33,6 @@ fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
             v.col("below", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
                 text(mut v, "text", below, unit * 0.31, ink)
             }
-        }
-        .Spot { w, h: tall, on } => {
-            let spot = v.style(ui.Style { radius: tall * 0.25, bg: .Some(theme.rgb(if on { theme.ACCENT } else { 0x434347 })), transition: .Curve(theme.EASE) })
-            v.rect("spot", ui.Box { style: spot, w: .Fixed(w), h: .Fixed(tall) })
         }
         .Light { path, on } => {
             let dot = metrics.round(unit * 0.11)
