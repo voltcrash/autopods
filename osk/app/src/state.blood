@@ -335,7 +335,8 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         .Suggestion(i) => {
             let words = s.model.suggest.completions(MAX_SUGGESTIONS)
             if i < words.len() {
-                let rest = s.model.suggest.accept(words[i])
+                let (back, rest) = s.model.suggest.accept(words[i])
+                for _ in 0..back { s.stroke(false, layout.BACKSPACE, 0) }
                 s.type_text(rest)
             }
         }

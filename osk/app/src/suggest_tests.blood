@@ -27,7 +27,7 @@ test "a finished word starts over" {
 
 test "accepting types the rest and a space" {
     let s = after("tha")
-    assert s.accept("that") == "t "
+    assert s.accept("that") == (0, "t ")
     assert s.before == "that "
 }
 
@@ -118,4 +118,40 @@ test "special fields discard earlier words and ignore typed characters" {
         s.typed('t')
         assert !s.completions(6).is_empty()
     }
+}
+
+/// `words` as guesses that are all as good, a little worse each.
+fn meant(words: str) -> Vec<swipe.Guess> {
+    let out: Vec<swipe.Guess> = []
+    for word in words.split(" ") { out.push(swipe.Guess { word: word.clone(), cost: 1.0 + 0.01 * out.len().to_f32() }) }
+    out
+}
+
+/// What a swipe types after `s`.
+fn swiping(s: Suggest, words: str, case: Case) -> str {
+    let next = s.clone()
+    next.swiped(meant(words), case, 6)
+}
+
+test "a swiped word gets a space before it when it needs one" {
+    for (text, typed) in [("", "on"), ("go", " on"), ("go ", "on"), ("go,", " on"), ("(", "on"), ("go\n", "On")] {
+        assert swiping(after(text), "on in", .Plain) == typed
+    }
+}
+
+test "the sentence and shift count for a swiped word" {
+    assert swiping(after("looking forward"), "too to", .Plain) == " to" && swiping(inside(""), "on in", .Plain) == "On"
+    assert swiping(after("a "), "on in", .Capital) == "On" && swiping(after("a "), "don't", .Capitals) == "DON'T"
+}
+
+test "the other words a swipe may have meant take its place" {
+    let s = after("go")
+    let _ = s.swiped(meant("on in an"), .Plain, 6)
+    assert s.completions(6) == ["in", "an"]
+    assert s.accept("an") == (2, "an") && s.before == "go an" && s.completions(6) == ["in", "on"]
+    // The field may say the same.
+    s.look(.Text { before: "go an", after: false })
+    assert s.completions(1) == ["in"]
+    s.typed('d')
+    assert !s.completions(6).contains("in")
 }
