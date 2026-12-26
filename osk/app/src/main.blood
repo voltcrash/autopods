@@ -6,6 +6,7 @@ const HELP: str = """
 
       osk [show]     show the keyboard
       osk hide       hide it
+      osk repair     accept the first missing-letter suggestion in the visible keyboard
       osk toggle     show it, or hide it when it is showing
       osk switch     for a switch: light up the keys in turn, and choose what is lit
       osk switch next
@@ -56,6 +57,10 @@ pub fn main() -> u8 {
             return 2
         }
         match asked {
+            .Keyboard(.Repair) => {
+                instance.tell(.Order(.Repair)) ?? ()
+                0
+            }
             .Keyboard(order) => keyboard.run(order)
             .Speak(order) => speaking.run(order)
             .Watch => watch.run()
