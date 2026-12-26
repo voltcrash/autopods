@@ -119,13 +119,13 @@ osk switch   # type with one button: bind this to a key, see below
 - **A shaky pointer** can be steadied: set in the settings for how long it may slip off a key. If it
   is back by then, a dwell click goes on, and a key it only brushes isn't clicked. A key on the keyboard you
   press also counts if you let go just off it. To type a letter twice by dwelling, stay away longer than that.
-- **One switch** is enough to use all of osk, if you can't point. Bind `osk switch` to what your switch
+- **One switch** lets you type without pointing. Bind `osk switch` to what your switch
   sends, for example `bindsym --no-repeat F13 exec osk switch` in Sway. Press it to show the keyboard. Then
   rows light up in turn: press to choose one, then a part of a long row, and then a key. After two
   rounds without a press it stops, until the next one. Delete, arrows and the like can be chosen
   again at once. Set how long each one is lit in the settings, under *General*. A switch that
   bounces is ignored for as long as repeated clicks are. With **two switches**, bind `osk switch next` to the
-  other one: it goes on to the next row or key, and nothing moves by itself.
+  other one to advance manually. Accents that require holding a key are unavailable while scanning.
 - **The function row** controls brightness, media, volume and more. It asks
   Noctalia when that is running, and otherwise uses `brightnessctl`,
   `playerctl`, `wpctl` and the like, whichever are installed.
