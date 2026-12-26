@@ -216,3 +216,7 @@ one minute per group. They still reach the desktop. It saves nothing.
 Set `Environment=HARD_PRESS_SENSITIVITY=firm` in the service override and
 restart the service to use the recommendation. Light activates at 420 and
 releases at 300, medium (default) at 500/350, firm at 700/450.
+
+Each physical press activates at most once. Three or more fingers, or
+movement over 2 mm along either axis with two fingers down during a click,
+reserve the click for the desktop. A stationary second finger is fine.
