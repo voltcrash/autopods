@@ -49,3 +49,9 @@ test "dragging a low right-hand popover keeps the arrow on its word" {
     let full = drag.resize(-1000.0, -1000.0, 900.0, 720.0)
     assert full.at.x == 10.0 && full.at.y == 10.0
 }
+
+test "the room above the word can be smaller than the preferred resize minimum" {
+    let p = beside(word(100.0, 130.0), 300.0, 200.0, 320.0, 240.0)
+    let resized = p.drag(false, p.at.right(), p.at.y).resize(500.0, 0.0, 320.0, 240.0)
+    assert resized.at.y == EDGE && resized.at.right() == 310.0
+}
