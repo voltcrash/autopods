@@ -26,6 +26,8 @@ pub const OPTION: str = "M 4 5 L 9 5 L 15 19 L 20 19 M 14 5 L 20 5"
 pub const COMMAND: str = "R 7 7 2 90 360 R 17 7 2 180 450 R 7 17 2 0 270 R 17 17 2 -90 180 M 9 7 L 9 17 M 15 7 L 15 17 M 7 9 L 17 9 M 7 15 L 17 15"
 pub const LEFT: str = "T 14 7 14 17 9 12 M 14 7 L 14 17 L 9 12 L 14 7"
 pub const RIGHT: str = "T 10 7 10 17 15 12 M 10 7 L 10 17 L 15 12 L 10 7"
+/// The cursor between two arrows.
+pub const CURSOR: str = "T 8 8 8 16 4 12 M 8 8 L 8 16 L 4 12 L 8 8 M 12 5 L 12 19 T 16 8 16 16 20 12 M 16 8 L 16 16 L 20 12 L 16 8"
 pub const UP: str = "T 7 14 17 14 12 9 M 7 14 L 17 14 L 12 9 L 7 14"
 pub const DOWN: str = "T 7 10 17 10 12 15 M 7 10 L 17 10 L 12 15 L 7 10"
 pub const BRIGHTNESS_DOWN: str = "R 12 12 3 0 360 M 12 5 L 12 5.4 M 17 7 L 16.7 7.3 M 19 12 L 18.6 12 M 17 17 L 16.7 16.7 M 12 19 L 12 18.6 M 7 17 L 7.3 16.7 M 5 12 L 5.4 12 M 7 7 L 7.3 7.3"
