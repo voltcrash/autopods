@@ -7,6 +7,9 @@ const HELP: str = """
       osk [show]     show the keyboard
       osk hide       hide it
       osk toggle     show it, or hide it when it is showing
+      osk switch     for a switch: light up the keys in turn, and choose what is lit
+      osk switch next
+                     light up the next one
       osk speak      read the selected text aloud, or stop
       osk speak pause | back | forward | speed
                      pause or go on, go a sentence back or forward, or change the speed
@@ -32,6 +35,7 @@ fn command(args: [str]) -> Option<Command> {
     if args.is_empty() { return .Some(.Keyboard(.Show)) }
     let name = args[0]
     if name == "speak" && args.len() == 2 { return .Some(.Speak(.Some(player.order(args[1]) ?? return .None))) }
+    if name == "switch" && args.len() == 2 && args[1] == "next" { return .Some(.Keyboard(.Next)) }
     if args.len() > 1 { return .None }
     match name {
         "speak" => .Some(.Speak(.None))
