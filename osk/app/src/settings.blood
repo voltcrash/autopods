@@ -109,6 +109,22 @@ fn corners(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+/// What a hand looks like in this tone. Noto Color Emoji has about these.
+fn swatch(tone: config.Tone) -> u32 {
+    match tone { .None => 0xfcc21b, .Light => 0xfadcbc, .MediumLight => 0xe0bb95, .Medium => 0xbf8f68, .MediumDark => 0x9b643d, .Dark => 0x594539 }
+}
+
+fn tones(mut v: ui.View<Msg>, s: State) {
+    let u = s.unit
+    well(mut v, s, "tones") { mut v =>
+        for i in 0..config.TONES.len() {
+            let tone = config.TONES[i]
+            let look = flat(if s.config.skin_tone == tone { CHOSEN } else { WELL })
+            control(mut v, s, "tone$i", .Tone(tone), u * 0.72, u * 0.54, look, false, .Dot { ink: swatch(tone), size: metrics.round(u * 0.3) })
+        }
+    }
+}
+
 fn settings_bar(mut v: ui.View<Msg>, s: State) {
     let h = metrics.title_height(s.unit)
     let side = 2.0 * h + metrics.gap(s.unit)
@@ -187,6 +203,11 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
             line(mut v, s, "Ignore repeated clicks within", h) { mut v => stepper(mut v, s, .RepeatTime) }
             hairline(mut v)
             line(mut v, s, "Hold a key for accents", h) { mut v => stepper(mut v, s, .HoldTime) }
+        }
+        card(mut v, s, "emoji", pair) { mut v =>
+            line(mut v, s, "Skin tone of emoji", h) { mut v => tones(mut v, s) }
+            hairline(mut v)
+            switch(mut v, s, "Remember recent emoji", h, .RecentEmoji)
         }
     }
 }

@@ -17,6 +17,8 @@ enum Face {
     /// The shifted character above the plain one.
     Pair { above: str, below: str }
     Icon { path: str, size: f32 }
+    /// A round patch of a colour.
+    Dot { ink: u32, size: f32 }
     Picture { image: ui.ImageId, size: f32 }
     /// Caps lock: a light above the icon.
     Light { path: str, on: bool }
@@ -30,6 +32,10 @@ fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
     match f {
         .Text { text: words, size } => text(mut v, "text", words, size, ink)
         .Icon { path, size } => theme.icon(mut v, path, size, ink)
+        .Dot { ink: fill, size } => {
+            let round = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(fill)) })
+            v.rect("dot", ui.Box { style: round, w: .Fixed(size), h: .Fixed(size) })
+        }
         .Picture { image, size } => v.image("picture", ui.Size { w: size, h: size }, image)
         .Pair { above, below } => {
             let half = std.f32.floor(h * 0.43)

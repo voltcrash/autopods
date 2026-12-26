@@ -55,6 +55,7 @@ pub enum Action {
     Flip(config.Switch)
     Size(config.Size)
     HotCorner(config.Corner)
+    Tone(config.Tone)
     Step { number: config.Number, up: bool }
     Voice { up: bool }
 }
@@ -349,6 +350,7 @@ fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) nee
     s.save()
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
     if s.config.reads() != before.reads() || s.config.open_in_fields != before.open_in_fields { s.field_changed(.None) }
+    if !s.config.recent_emoji { try { recent.forget()? } catch { std.sys.IoError { path, kind } => log.say("can't forget the recent emoji: $path: $kind") } }
     if !s.config.same_helper(before) { renew_helper() }
     if s.listens() && !before.hide_on_typing { s.listen() }
     if !s.config.same_window(before) {
@@ -416,6 +418,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         .Flip(which) => s.config.turn(which, !s.config.is_on(which))
         .Size(size) => s.config.size = size
         .HotCorner(where) => s.config.hot_corner = where
+        .Tone(tone) => s.config.skin_tone = tone
         .Step { number, up } => s.config.step(number, up)
         .Voice { up } => s.config.speech_voice = s.next_voice(up)
     }
