@@ -60,6 +60,8 @@ pub extern service C {
     fn edges(handle: u64, edges: u32) = "osk_edges";
     fn grown(handle: u64) -> u32 = "osk_grown";
     fn resize(handle: u64, w: u32, h: u32) = "osk_resize";
+    /// From ui/screen.patch: what the compositor calls the screen the window is on, or will show on.
+    fn screen(handle: u64, mut name: [u8]) -> u64 = "osk_screen";
 }
 
 /// Everything osk uses of the system.
@@ -77,6 +79,14 @@ const PR_SET_PDEATHSIG: i32 = 1
 const WNOHANG: i32 = 1
 const MSG_DONTWAIT: i32 = 0x40
 const MFD_CLOEXEC: u32 = 1
+
+/// The name of the window's screen, like "DP-1". Empty if the compositor doesn't tell.
+pub fn screen(handle: u64) -> str needs { C } {
+    let name: [u8; 64] = [0; 64]
+    let out = ""
+    for i in 0..C.screen(handle, mut name) { out.push_byte(name[i] & 127) }
+    out
+}
 
 pub fn close_fd(fd: i32) needs { C } {
     let _ = C.close(fd)
