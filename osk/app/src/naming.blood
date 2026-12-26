@@ -1,0 +1,29 @@
+/// What keys are called when osk says what was typed.
+namespace naming
+
+/// A key that types no character, by the code it sends.
+pub fn code(code: u32) -> str {
+    match code {
+        1 => "escape", layout.BACKSPACE => "delete", layout.TAB => "tab", layout.RETURN => "return", layout.SPACE => "space"
+        102 => "home", 103 => "up", 104 => "page up", layout.LEFT => "left", layout.RIGHT => "right"
+        107 => "end", 108 => "down", 109 => "page down", 111 => "forward delete"
+        _ => ""
+    }
+}
+
+pub fn control(c: system.Control) -> str {
+    match c {
+        .BrightnessDown => "brightness down", .BrightnessUp => "brightness up", .Windows => "windows", .Launcher => "apps"
+        .KeyLightDown => "key light down", .KeyLightUp => "key light up", .Previous => "previous", .PlayPause => "play or pause"
+        .Next => "next", .Mute => "mute", .VolumeDown => "volume down", .VolumeUp => "volume up"
+    }
+}
+
+fn modifier(m: layout.Modifier) -> str {
+    match m { .Shift => "shift", .Control => "control", .Option => "option", .Command => "command", .Fn => "function" }
+}
+
+/// What a modifier is like after it was clicked.
+pub fn held(m: layout.Modifier, hold: model.Hold) -> str {
+    match hold { .Latched => modifier(m), .Locked => "${modifier(m)} locked", .Off => "${modifier(m)} off" }
+}
