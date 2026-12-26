@@ -104,6 +104,6 @@ fn preferences(text: str) -> Desktop {
 
 pub fn desktop(request: Option<job.Job>) -> Desktop needs { sys.C } {
     let j = request ?? return Desktop {}
-    let data = j.finish(8) ?? return Desktop {}
+    let data = j.finish(30) ?? return Desktop {}
     preferences(std.text.from_utf8_lossy(data.view_of()))
 }

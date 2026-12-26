@@ -94,8 +94,6 @@ fn State.light(s: State) -> bool {
 /// Fails when there can't be a window.
 pub fn State.new(orders: i32) -> State needs { System } fails { wire.Problem } {
     // The system looks for its fonts while the rest goes on.
-    let appearance = job.start(["gsettings", "list-recursively", "org.gnome.desktop.interface"])
-    errdefer if appearance is .Some(j) { j.stop() }
     let popover = popover.Popover { card: cards.Card { page: flow.Page.new(font.Fonts.new(), cards.WIDTH) } }
     let window = window.open()?
     errdefer window.close()
@@ -104,7 +102,7 @@ pub fn State.new(orders: i32) -> State needs { System } fails { wire.Problem } {
         for fd in [orders, alarm, window.wire.fd] { sys.watch(watcher, fd)? }
         (watcher, alarm)
     } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
-    State { desktop: paper.desktop(appearance), dictionary: dictionary.Dictionary.find(), window: move window, popover: move popover, orders, alarm, watcher, online: online.Online { watcher } }
+    State { dictionary: dictionary.Dictionary.find(), window: move window, popover: move popover, orders, alarm, watcher, online: online.Online { watcher } }
 }
 
 pub fn State.close(mut s: State) needs { sys.C } {
@@ -121,7 +119,13 @@ fn State.is_over(s: State) -> bool { s.phase == .Hidden && s.next is .Nothing &&
 
 /// Does what is asked for, and whatever the user wants then, until there is nothing left to do.
 pub fn State.run(mut s: State, move first: instance.Order) needs { System } fails { wire.Problem } {
-    s.begin(move first)?
+    let appearance = job.start(["gsettings", "list-recursively", "org.gnome.desktop.interface"])
+    {
+        errdefer if appearance is .Some(j) { j.stop() }
+        s.begin(move first)?
+    }
+    s.desktop = paper.desktop(appearance)
+    s.online.light = s.light()
     loop {
         s.show_next()?
         while s.window.next()? is .Some(input) { s.take(input)? }
