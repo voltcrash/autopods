@@ -35,5 +35,15 @@ int main(void) {
     assert(route_button(&r, false, false, false) == NONE);
     assert(route_button(&r, true, false, true) == DOWN);
     assert(route_button(&r, false, false, false) == UP);
+    struct contacts c = {0};
+#define ABS(code_, v) observe(&c, (struct input_event){.type = EV_ABS, .code = code_, .value = v})
+    ABS(ABS_MT_TRACKING_ID, 3);
+    ABS(ABS_MT_PRESSURE, 600);
+    ABS(ABS_MT_SLOT, 1);
+    ABS(ABS_MT_TRACKING_ID, 4);
+    ABS(ABS_MT_PRESSURE, 800);
+    assert(strongest(&c).finger == 4);
+    ABS(ABS_MT_TOOL_TYPE, MT_TOOL_PALM);
+    assert(strongest(&c).finger == 3);
     puts("hard-press: ok");
 }
