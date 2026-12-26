@@ -100,8 +100,8 @@ osk speak    # read the selected text aloud, or stop
   and the same button to switch back. These layouts use the field type reported by the app
   when *Open in text fields* or both *Suggestions* and *Follow the text in the field* are enabled.
   They do not offer predictions or send field contents to the keyboard.
-- **Key sounds** tell you that a click counted: a short tick, lower for keys that type no
-  character, like delete. Set how loud they are in the settings, under *Sound*. They are off at
+- **Key sounds** tell you that a click counted: a short tick, lower for the space bar and
+  keys like delete and shift. Set how loud they are in the settings, under *Sound*. They are off at
   first. They need ALSA's library, `libasound`, which PipeWire and PulseAudio can play through.
 - **Dwell clicking** (the clock) clicks whatever the pointer rests on.
 - **The function row** controls brightness, media, volume and more. It asks
