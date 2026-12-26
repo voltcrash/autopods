@@ -45,5 +45,10 @@ int main(void) {
     assert(strongest(&c).finger == 4);
     ABS(ABS_MT_TOOL_TYPE, MT_TOOL_PALM);
     assert(strongest(&c).finger == 3);
+    assert(remaining_ms(100, 108, 24) == 16);
+    assert(remaining_ms(100, 135, 24) == 0);
+    assert(pulse(144, false).size == 14);
+    assert(pulse(144, true).size == 19);
+    assert(pulse(144, true).data[2] == 144);
     puts("hard-press: ok");
 }
