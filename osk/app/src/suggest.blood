@@ -140,7 +140,10 @@ pub fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
         if context.len() == 1 && context[0] == "^" { for word in mut out { word = capitalized(word) } }
         return out
     }
-    for word in words.LIST.split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
+    for line in words.LIST.split("\n") {
+        if out.len() >= limit { break }
+        for word in line.split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
+    }
     out
 }
 

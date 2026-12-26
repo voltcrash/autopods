@@ -261,8 +261,8 @@ sentence by command, then checks that two short sentences finish on their own.
 | `app/src/alternates.blood` | What a key offers when it is held |
 | `app/src/contextual.blood` | Number pad and address shortcuts for the focused field |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
-| `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words they come from, and which follow which |
-| `nextwords.py` | Makes `next.blood` from the sentences of [Tatoeba](https://tatoeba.org) (CC BY 2.0 France) |
+| `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words osk knows, and which follow which |
+| `wordlists.py` | Makes `words.blood` and `next.blood` from the sentences of [Tatoeba](https://tatoeba.org) (CC BY 2.0 France) |
 | `app/src/metrics.blood` | Sizes, from one key unit |
 | `app/src/config.blood` | The settings file |
 | `app/src/system.blood` | Volume, brightness, media and power commands |
