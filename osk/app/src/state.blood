@@ -254,7 +254,9 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
         }
         s.wanted = false
         let _ = ui.WindowHost.set_visible(s.host, 1)
+        if s.popup { sys.C.avoid_pointer(s.host) }
     }
+    s.popup = false
     s.arriving_until = std.sys.Clock.now() + ARRIVE_MS * 1_000_000
     s.model.suggest.turn(s.config.suggestions)
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())

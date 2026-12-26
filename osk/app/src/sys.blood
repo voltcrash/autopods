@@ -43,6 +43,7 @@ pub extern service C {
     fn ignore_repeats(ms: u32) = "ui_linux_ignore_repeats";
     /// From ui/modifiers.patch: the modifiers held on a real keyboard, as far as the compositor tells.
     fn real_mods() -> u32 = "ui_linux_real_mods";
+    fn avoid_pointer(handle: u64) = "osk_avoid_pointer";
 }
 
 /// Everything osk uses of the system.
