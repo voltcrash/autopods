@@ -92,18 +92,23 @@ fn State.paint_page(mut s: State) needs { sys.C, ui.WindowHost } {
     s.pictures = s.draw_pictures(s.picks, [s.place(i) for i in 0..s.picks.len()], s.pick_size(), s.page_height())
 }
 
-/// Makes all pictures, in the size they have now.
-fn State.paint(mut s: State) needs { sys.C, ui.WindowHost } {
+/// Makes the pictures on the tabs.
+fn State.paint_signs(mut s: State) needs { sys.C, ui.WindowHost } {
     s.release(s.signs)
     let signs: Vec<str> = [g.sign() for g in picker.GROUPS]
     s.signs = s.draw_pictures(signs, [s.tab(i) for i in 0..signs.len()], s.sign_size(), s.tab(0).h)
+}
+
+/// Makes all pictures again, in the size they have now.
+fn State.paint(mut s: State) needs { sys.C, ui.WindowHost } {
+    s.paint_signs()
     s.paint_page()
 }
 
 fn State.open_picker(mut s: State) needs { sys.C, std.sys.Env, std.sys.Fs, ui.WindowHost } {
     s.recent = if s.config.recent_emoji { recent.load() } else { [] }
     s.turn_to(if s.recent.is_empty() { .Smileys } else { .Recent }, 0)
-    s.paint()
+    s.paint_signs()
 }
 
 fn State.turn_to(mut s: State, group: picker.Group, page: u64) needs { sys.C, ui.WindowHost } {

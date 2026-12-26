@@ -763,7 +763,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.config.position = config.Position { x: at >> 16, y: at & 0xffff }
             s.faded = false
             s.save()
-            if s.menu == .Picker { s.paint() }
+            if s.menu == .Picker && s.unit != s.grown_from { s.paint() }
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
         // A hidden one looks when it shows.
