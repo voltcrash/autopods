@@ -6,17 +6,32 @@ const BETWEEN: i32 = 8
 
 fn edge(on: bool) -> Option<i32> { if on { .Some(metrics.EDGE) } else { .None } }
 
-/// The place that the position setting picks.
+/// The place that the position setting picks. A keyboard that was dragged goes to its place when it
+/// shows, once the screen is known.
 pub fn at(p: config.Position) -> ui.WaylandOptions {
+    if p is .Free { .. } { return ui.WaylandOptions { keyboard: .None, top: .Some(0), left: .Some(0) } }
     ui.WaylandOptions { keyboard: .None, top: edge(p.top()), bottom: edge(p.bottom()), left: edge(p.left()), right: edge(p.right()) }
 }
 
 /// Next to a keyboard at `p`: below it, or above it at the bottom of the screen. Where a small
-/// screen has no room for that, over the keyboard's edge. All sizes are heights.
-pub fn beside(p: config.Position, keyboard: f32, controls: f32, screen: f32) -> ui.WaylandOptions {
+/// screen has no room for that, over the keyboard's edge. All sizes are widths and heights.
+pub fn beside(p: config.Position, keyboard: (f32, f32), controls: (f32, f32), screen: (f32, f32)) -> ui.WaylandOptions {
+    if p is .Free { x, y } { return near(x, y, keyboard, controls, screen) }
     let o = at(p)
-    let start = if p.top() || p.bottom() { metrics.EDGE } else { ((screen - keyboard) / 2.0).to_i32() }
-    let past = std.num.min(start + keyboard.to_i32() + BETWEEN, (screen - controls).to_i32())
+    let start = if p.top() || p.bottom() { metrics.EDGE } else { ((screen.1 - keyboard.1) / 2.0).to_i32() }
+    let past = std.num.min(start + keyboard.1.to_i32() + BETWEEN, (screen.1 - controls.1).to_i32())
     if p.bottom() { o.bottom = .Some(past) } else { o.top = .Some(past) }
+    o
+}
+
+/// Next to a keyboard that was dragged to `x`, `y`: on the side with more room. From the closest edges,
+/// because bars take some of the screen: that leaves a wider gap then, and doesn't cover the keyboard.
+fn near(x: u32, y: u32, keyboard: (f32, f32), controls: (f32, f32), screen: (f32, f32)) -> ui.WaylandOptions {
+    let o = ui.WaylandOptions { keyboard: .None }
+    let across = std.num.max((screen.0 - keyboard.0) * std.num.min(x, 1000 - x).to_f32() / 1000.0, 0.0).to_i32()
+    if x <= 500 { o.left = .Some(across) } else { o.right = .Some(across) }
+    let along = std.num.max((screen.1 - keyboard.1) * std.num.min(y, 1000 - y).to_f32() / 1000.0, 0.0)
+    let past = std.num.min(along + keyboard.1 + BETWEEN.to_f32(), screen.1 - controls.1).to_i32()
+    if y <= 500 { o.top = .Some(past) } else { o.bottom = .Some(past) }
     o
 }
