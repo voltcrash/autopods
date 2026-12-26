@@ -14,11 +14,13 @@ pub struct Trouble {
     pub place: Option<line.Box> = .None
 }
 
+enum Source { Application(Vec<ocr.Word>), Pixels(ocr.Reading), Failed }
+
 /// What there is around the pointer.
 pub struct Glance {
     spot: screen.Spot
     picture: screen.Picture
-    reading: ocr.Reading
+    source: Source
     /// What is selected, wherever that is.
     selected: Option<str>
 }
@@ -52,19 +54,47 @@ pub fn unread(p: ocr.Problem, place: Option<line.Box> = .None) -> Trouble {
 /// The part of the screen around `spot` that is read.
 pub fn picture(mut screens: screen.Screens, spot: screen.Spot) -> screen.Picture needs { sys.C, std.Unsafe } fails { wire.Problem } { screens.picture(spot, WIDE, TALL)? }
 
-/// Gives the picture to be read, and takes in what is selected in the meantime. That isn't on the
-/// popover, so a look at that goes without.
-pub fn at(spot: screen.Spot, move picture: screen.Picture, move reading: ocr.Reading, popover: bool) -> Glance needs { sys.C, std.sys.Clock, std.Unsafe, std.sys.Env } {
-    reading.give(picture, spot.x, spot.y)
-    Glance { spot, picture: move picture, reading: move reading, selected: if popover { .None } else { selection.read() } }
+/// Ask only a known compositor. The helper checks the surface and text bounds.
+/// Its absence, timeout and unsupported widgets all take the ordinary OCR path.
+fn application(spot: screen.Spot) -> Vec<ocr.Word> needs { sys.C, std.sys.Fs, std.sys.Env } {
+    if std.sys.Env.var_non_empty("UMBRIEL_SOCKET") is .None { return [] }
+    let path = dictionary.beside_program("accessible.py")
+    if path.is_empty() { return [] }
+    let reader = job.start(["python3", "-I", path, "${spot.x.to_i32()}", "${spot.y.to_i32()}"]) ?? return []
+    let table = reader.finish(150) ?? return []
+    let words = ocr.words(std.text.from_utf8_lossy(table.view_of()), 0.0, 0.0, 1.0)
+    if line.find(words, spot.x, spot.y) is .None { return [] }
+    move words
+}
+
+pub fn at(spot: screen.Spot, move picture: screen.Picture, move reading: Option<ocr.Reading>, popover: bool, settings: config.Config) -> Glance needs { sys.C, std.sys.Clock, std.Unsafe, std.sys.Env, std.sys.Fs } {
+    let supplied = if !popover && settings.atspi { application(spot) } else { [] }
+    let source: Source = if supplied.is_empty() {
+        let pending = if reading is .None { ocr.start(settings.reads) } else { move reading }
+        match move pending {
+            .Some(reader) => {
+                reader.give(picture, spot.x, spot.y)
+                .Pixels(move reader)
+            }
+            .None => .Failed
+        }
+    } else {
+        if reading is .Some(reader) { reader.stop() }
+        .Application(move supplied)
+    }
+    Glance { spot, picture: move picture, source: move source, selected: if popover { .None } else { selection.read() } }
 }
 
 /// Finds out what the pointer is on, by the dictionary in `book`. That may be nothing.
 pub fn Glance.read(g: Glance, book: [u8], now: dates.Now) -> Result<Option<Found>, Trouble> needs { sys.C } {
     let (x, y) = (g.spot.x, g.spot.y)
-    let words = match g.reading.finish(g.picture) {
-        .Ok(words) => move words
-        .Err(problem) => return .Err(unread(problem, .Some(line.Box { x: x - 4.0, y: y - 8.0, w: 8.0, h: 16.0 })))
+    let words = match g.source {
+        .Application(words) => words
+        .Failed => return .Err(unread(.Failed))
+        .Pixels(r) => match r.finish(g.picture) {
+            .Ok(words) => move words
+            .Err(problem) => return .Err(unread(problem, .Some(line.Box { x: x - 4.0, y: y - 8.0, w: 8.0, h: 16.0 })))
+        }
     }
     let l = line.find(words, x, y) ?? return .Ok(.None)
     let t = target.on(l, line.around(words, l), g.selected, book, now) ?? return .Ok(.None)

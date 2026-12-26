@@ -162,7 +162,7 @@ fn State.look(mut s: State) needs { System } fails { wire.Problem } {
     // Once the compositor shows the screen without us, there will be another look.
     if s.phase == .Clearing { return }
     // Tesseract takes a while to start, so it does that while the rest goes on.
-    if s.reading is .None { s.reading = ocr.start(s.config.reads) }
+    if !s.config.atspi && s.reading is .None { s.reading = ocr.start(s.config.reads) }
     let (spot, picture) = try { s.see()? ?? return } catch { p => {
         s.stop_reading()
         if s.spot is .None { s.measure() }
@@ -171,11 +171,8 @@ fn State.look(mut s: State) needs { System } fails { wire.Problem } {
     } }
     s.go_to(spot)?
     if s.phase == .Hidden { s.window.signal(spot)? }
-    let reading = std.mem.replace(mut s.reading, .None) ?? {
-        s.next = .Trouble(look.unread(.Failed))
-        return
-    }
-    s.next = .Glance(look.at(spot, move picture, move reading, s.is_on_popover(spot)))
+    let reading = std.mem.replace(mut s.reading, .None)
+    s.next = .Glance(look.at(spot, move picture, move reading, s.is_on_popover(spot), s.config))
 }
 
 fn State.is_on_popover(s: State, spot: screen.Spot) -> bool {
