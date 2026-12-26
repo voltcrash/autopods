@@ -271,7 +271,7 @@ pub fn State.fitting(s: State) -> f32 needs { ui.WindowHost } {
 
 /// Whether the window that was made ready is no longer the right one.
 fn State.outdated(mut s: State) -> bool needs { sys.System, ui.WindowHost } {
-    let now = config.load("")
+    let now = config.load(s.config.screen)
     let moved = !now.same_window(s.config)
     s.config = move now
     // A window stays on its screen, and only a new one goes to the screen in use.
