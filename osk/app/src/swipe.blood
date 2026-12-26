@@ -1,0 +1,119 @@
+/// Finds the words that a finger may have meant when it slid from letter to letter.
+///
+/// It compares the line that was drawn with the line through the letters of each word osk knows.
+namespace swipe
+
+/// How many points of a line are compared.
+const POINTS: u64 = 24
+/// How far the line may start and end from the first and the last letter, in key units.
+const NEAR: f32 = 1.3
+/// As many as may still win once the sentence counts.
+const KEPT: u64 = 40
+
+/// A word, and how badly it fits: the distance from the line in key units, and more for rare words.
+pub struct Guess { pub word: str, pub cost: f32 }
+
+/// The letter that `key` types, if it is one from a to z.
+pub fn letter(key: layout.Key) -> Option<u8> {
+    if key.kind != .Char { return .None }
+    let c = if key.plain_label.is_empty() { key.base } else if key.plain_label.len() == 1 { key.plain_label.byte(0) } else { 0 }
+    if c >= 'a' && c <= 'z' { .Some(c) } else { .None }
+}
+
+/// Where the middles of the keys for a to z are, in key units from the top left of the keys.
+pub fn letters(rows: Vec<layout.Row>) -> Vec<Option<ui.canvas.Pt>> {
+    let out: Vec<Option<ui.canvas.Pt>> = []
+    for _ in 0..26u64 { out.push(.None) }
+    let y: f32 = 0.0
+    for r in 0..rows.len() {
+        let x: f32 = 0.0
+        for key in rows[r].keys {
+            if letter(key) is .Some(c) { out[(c - 'a').to_u64()] = .Some(ui.canvas.Pt.new(x + key.width / 2.0, y + layout.HEIGHTS[r] / 2.0)) }
+            if key.place != .Lower { x += key.width }
+        }
+        y += layout.HEIGHTS[r]
+    }
+    out
+}
+
+fn length(line: Vec<ui.canvas.Pt>) -> f32 {
+    let sum: f32 = 0.0
+    for i in 1..line.len() { sum += line[i - 1].dist(line[i]) }
+    sum
+}
+
+/// Puts `POINTS` points in `out`, evenly along `line`, which is `long`.
+fn spread(line: Vec<ui.canvas.Pt>, long: f32, mut out: Vec<ui.canvas.Pt>) {
+    out.clear()
+    let step = long / (POINTS - 1).to_f32()
+    let passed: f32 = 0.0
+    for i in 1..line.len() {
+        let (a, b) = (line[i - 1], line[i])
+        let d = a.dist(b)
+        while out.len() < POINTS && d > 0.0 && out.len().to_f32() * step <= passed + d {
+            let t = (out.len().to_f32() * step - passed) / d
+            out.push(ui.canvas.Pt.new(a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t))
+        }
+        passed += d
+    }
+    // Rounding can leave out the end.
+    while out.len() < POINTS { out.push(line[line.len() - 1]) }
+}
+
+/// Puts the line through the letters of `word` in `out`. False when the layout lacks one of them.
+fn trace(word: str, keys: Vec<Option<ui.canvas.Pt>>, mut out: Vec<ui.canvas.Pt>) -> bool {
+    out.clear()
+    let last: u8 = 0
+    for i in 0..word.len() {
+        let c = word.byte(i) | 0x20
+        // An apostrophe, or a letter that is there twice.
+        if c < 'a' || c > 'z' || c == last { continue }
+        last = c
+        out.push(keys[(c - 'a').to_u64()] ?? return false)
+    }
+    true
+}
+
+fn is_near(keys: Vec<Option<ui.canvas.Pt>>, c: u8, at: ui.canvas.Pt) -> bool {
+    let key = keys[((c | 0x20) - 'a').to_u64()] ?? return false
+    key.dist(at) <= NEAR
+}
+
+/// The words that `line` fits best, best first. `keys` is what `letters` says, and `line` in the same units.
+pub fn guesses(line: Vec<ui.canvas.Pt>, keys: Vec<Option<ui.canvas.Pt>>) -> Vec<Guess> {
+    let out: Vec<Guess> = []
+    let long = length(line)
+    if long == 0.0 { return out }
+    let (first, last) = (line[0], line[line.len() - 1])
+    let drawn: Vec<ui.canvas.Pt> = []
+    spread(line, long, mut drawn)
+    let path: Vec<ui.canvas.Pt> = []
+    let points: Vec<ui.canvas.Pt> = []
+    let rank: f32 = 0.0
+    for words in words.LIST.split("\n") {
+        for word in words.split(" ") {
+            if word.is_empty() { continue }
+            rank += 1.0
+            if !is_near(keys, word.byte(0), first) || !is_near(keys, word.byte(word.len() - 1), last) { continue }
+            if !trace(word, keys, mut path) || path.len() < 2 { continue }
+            let far = length(path)
+            if (far - long).abs() > 1.5 + 0.35 * std.num.max(far, long) { continue }
+            spread(path, far, mut points)
+            let apart: f32 = 0.0
+            for i in 0..POINTS { apart += drawn[i].dist(points[i]) }
+            // The ends say more than what is between them. The weights did best on simulated swipes.
+            let ends = first.dist(points[0]) + last.dist(points[POINTS - 1])
+            let cost = apart / POINTS.to_f32() + ends / 4.0 + 0.175 * std.f32.log10(rank)
+            put(mut out, word, cost)
+        }
+    }
+    out
+}
+
+fn put(mut out: Vec<Guess>, word: str, cost: f32) {
+    if out.len() == KEPT && out[KEPT - 1].cost <= cost { return }
+    let at = out.len()
+    while at > 0 && out[at - 1].cost > cost { at -= 1 }
+    out.insert(at, Guess { word: word.clone(), cost }) ?? ()
+    out.truncate(KEPT)
+}

@@ -55,6 +55,10 @@ osk speak    # read the selected text aloud, or stop
   in the settings, or turn it off there. While Control, Option or Command is on, keys offer nothing.
 - **Hold backspace** to delete faster and faster, also on the number pad. Let go or slide off
   the key to stop. With Control on, most apps delete a word at a time.
+- **Swipe over the letters** of a word to type it: press the first one, slide to the others and
+  let go on the last. osk adds the space between two words. If it took the wrong one, click
+  another above the keys and it takes its place. It knows about 18,700 English words. This works
+  while suggestions are on, but not in password fields; you can turn it off in the settings.
 - **Slide along the space bar** to move the cursor. With Shift on, that selects text, and with
   Control on, most apps go a word at a time.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
@@ -144,6 +148,7 @@ you can also edit; osk reads it each time it shows.
 | `hot_corner` | `"off"` | `off`, `top_left`, `top_right`, `bottom_left` or `bottom_right`. After editing the file, run `osk watch`. |
 | `suggestions` | `true` | |
 | `read_fields` | `true` | Whether suggestions go by the text in the field. Otherwise they only go by the keys you click. |
+| `swipe` | `true` | Whether sliding from letter to letter types a word. This needs `suggestions`. |
 | `open_in_fields` | `false` | Whether the keyboard comes and goes with text fields. To have it after you log in, start `osk watch` with your compositor. |
 | `hide_on_typing` | `false` | Whether typing on a real keyboard hides osk |
 | `repeat_ms` | `100` | Trackpads and touchscreens can report one press as two, which would type a letter twice. A second press in the same place within this time is ignored; `0` ignores none. Raise it if letters still double. |
@@ -205,7 +210,7 @@ It also applies these patches to that library:
 | `ui/screen.patch` | Finds out which screen the panel goes to before it shows |
 | `ui/output.patch` | Knows how large a screen is when it is turned or at a scale like 1.75, and tells when that changes |
 | `ui/typing.patch` | Tells when another keyboard was used after osk’s own |
-| `ui/hold.patch` | Tells where a finger goes while it is down, for sliding to an accent or along the space bar, and lets go of a key when the pointer leaves during a click, as when the screen gets locked |
+| `ui/hold.patch` | Tells where a finger goes while it is down, for swiping and for sliding to an accent or along the space bar, and lets go of a key when the pointer leaves during a click, as when the screen gets locked |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |
@@ -261,8 +266,9 @@ sentence by command, then checks that two short sentences finish on their own.
 | `app/src/alternates.blood` | What a key offers when it is held |
 | `app/src/contextual.blood` | Number pad and address shortcuts for the focused field |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
-| `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words they come from, and which follow which |
-| `nextwords.py` | Makes `next.blood` from the sentences of [Tatoeba](https://tatoeba.org) (CC BY 2.0 France) |
+| `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words osk knows, and which follow which |
+| `app/src/swipe.blood` | Finds the words that a swipe may mean |
+| `wordlists.py` | Makes `words.blood` and `next.blood` from the sentences of [Tatoeba](https://tatoeba.org) (CC BY 2.0 France) |
 | `app/src/metrics.blood` | Sizes, from one key unit |
 | `app/src/config.blood` | The settings file |
 | `app/src/system.blood` | Volume, brightness, media and power commands |

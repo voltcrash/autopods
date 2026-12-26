@@ -18,10 +18,16 @@ pub struct Suggest {
     /// Whether the text field wants no words, as for a password.
     wordless: bool,
     on: bool,
+    /// What the last swipe may have meant. The first of them was typed.
+    meant: Vec<str>,
 }
 
+/// How a swiped word is written.
+@derive(Copy, Eq, Show)
+pub enum Case { Plain, Capital, Capitals }
+
 pub fn Suggest.new() -> Suggest {
-    Suggest { before: "", whole: false, after: false, wordless: false, on: true }
+    Suggest { before: "", whole: false, after: false, wordless: false, on: true, meant: [] }
 }
 
 /// Turned off, it doesn't follow what is typed at all.
@@ -36,6 +42,7 @@ pub fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '
 
 /// A character typed through osk.
 pub fn Suggest.typed(mut s: Suggest, c: u8) {
+    s.meant = []
     if !s.on || s.wordless || c >= 128 { return }
     s.before.push_byte(c)
     if s.before.len() > REACH { s.forget_start() }
@@ -50,6 +57,7 @@ fn Suggest.forget_start(mut s: Suggest) {
 }
 
 pub fn Suggest.backspace(mut s: Suggest) {
+    s.meant = []
     if s.before.is_empty() { s.whole = false }
     let end = s.before.len()
     // The rest of a character beyond ASCII goes along.
@@ -124,6 +132,10 @@ fn followers(context: str) -> str {
 pub fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
     let out: Vec<str> = []
     if s.wordless || s.after { return out }
+    if s.is_swiped() {
+        for i in 1..std.num.min(limit + 1, s.meant.len()) { out.push(s.meant[i].clone()) }
+        return out
+    }
     let start = s.word_start()
     let typed: str = s.before[start..].clone()
     let context = s.context(start)
@@ -140,7 +152,10 @@ pub fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
         if context.len() == 1 && context[0] == "^" { for word in mut out { word = capitalized(word) } }
         return out
     }
-    for word in words.LIST.split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
+    for line in words.LIST.split("\n") {
+        if out.len() >= limit { break }
+        for word in line.split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
+    }
     out
 }
 
@@ -159,9 +174,56 @@ fn offer(mut out: Vec<str>, limit: u64, word: str, typed: str, prefix: str, capi
     out.push(whole)
 }
 
-/// Takes a suggestion: returns what is left to type, with a space after it.
-pub fn Suggest.accept(mut s: Suggest, word: str) -> str {
+/// Whether the text before the cursor ends with a swiped word.
+fn Suggest.is_swiped(s: Suggest) -> bool { !s.meant.is_empty() && s.before.ends_with(s.meant[0]) }
+
+/// Whether a swiped word can go here.
+pub fn Suggest.takes_words(s: Suggest) -> bool { s.on && !s.wordless }
+
+/// Takes in what a swipe may have meant, best first. Returns what to type: the likeliest word, after a
+/// space when the text before it needs one. The others are the suggestions then, up to `limit`.
+pub fn Suggest.swiped(mut s: Suggest, guesses: Vec<swipe.Guess>, case: Case, limit: u64) -> str {
+    if guesses.is_empty() { return "" }
+    let end = s.before.len()
+    let spaced = end > 0 && (is_word(s.before.byte(end - 1)) || ".,!?;:)".contains(s.before[end - 1..]))
+    if spaced { s.typed(' ') }
+    let context = s.context(s.before.len())
+    let after_one = if context.is_empty() { "" } else { " ${followers(context[context.len() - 1])} " }
+    let after_two = if context.len() < 2 { "" } else { " ${followers("${context[0]} ${context[1]}")} " }
+    let costs: Vec<f32> = []
+    for g in guesses {
+        // As the weights in `swipe.guesses`.
+        let gain: f32 = if after_two.contains(" ${g.word} ") { 0.15 } else if after_one.contains(" ${g.word} ") { 0.1 } else { 0.0 }
+        costs.push(g.cost - gain)
+    }
+    let first = context.len() == 1 && context[0] == "^"
+    s.meant = []
+    while s.meant.len() < std.num.min(limit + 1, guesses.len()) {
+        let best: u64 = 0
+        for i in 1..costs.len() { if costs[i] < costs[best] { best = i } }
+        costs[best] = std.f32.INFINITY
+        let word = guesses[best].word.clone()
+        s.meant.push(match case {
+            .Capitals => word.ascii_upper_str()
+            .Capital => capitalized(word)
+            .Plain => if first { capitalized(word) } else { word }
+        })
+    }
+    s.before.push(s.meant[0])
+    if spaced { " ${s.meant[0]}" } else { s.meant[0].clone() }
+}
+
+/// Takes a suggestion: returns how many characters to delete, and what to type then. A word that isn't
+/// from a swipe gets a space after it.
+pub fn Suggest.accept(mut s: Suggest, word: str) -> (u64, str) {
+    if s.is_swiped() {
+        let old = s.meant[0].clone()
+        for other in mut s.meant { if other == word { other = old.clone() } }
+        s.meant[0] = word.clone()
+        s.before = "${s.before[..s.before.len() - old.len()]}$word"
+        return (old.len(), word.clone())
+    }
     let rest = "${word[s.before.len() - s.word_start()..]} "
     s.before.push(rest)
-    rest
+    (0, rest)
 }

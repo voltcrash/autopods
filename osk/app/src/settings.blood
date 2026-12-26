@@ -112,7 +112,7 @@ fn corners(mut v: ui.View<Msg>, s: State) {
 fn settings_bar(mut v: ui.View<Msg>, s: State) {
     let h = metrics.title_height(s.unit)
     let side = 2.0 * h + metrics.gap(s.unit)
-    let tabs: [(str, Menu); 3] = [("General", .Options), ("Typing", .TypingOptions), ("Speech", .SpeechOptions)]
+    let tabs: [(str, Menu); 4] = [("General", .Options), ("Typing", .TypingOptions), ("Words", .WordOptions), ("Speech", .SpeechOptions)]
     v.row("title", ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         v.row("left", ui.Box { w: .Fixed(side), align: .Center }) { mut v =>
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
@@ -143,6 +143,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     let h = std.f32.floor((pair - 1.0) / 2.0)
     settings_bar(mut v, s)
     if s.menu == .TypingOptions { return typing_settings(mut v, s, pair, h, between) }
+    if s.menu == .WordOptions { return word_settings(mut v, s, pair, h, between) }
     if s.menu == .SpeechOptions { return speech_settings(mut v, s, pair, h, between) }
     v.col("general", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
         card(mut v, s, "look", pair) { mut v =>
@@ -177,11 +178,6 @@ fn hint(mut v: ui.View<Msg>, s: State, words: str, h: f32) {
 
 fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
     v.col("typing", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
-        card(mut v, s, "words", pair) { mut v =>
-            switch(mut v, s, "Suggestions", h, .Suggestions)
-            hairline(mut v)
-            switch(mut v, s, "Follow the text in the field", h, .ReadFields)
-        }
         card(mut v, s, "fields", pair) { mut v =>
             switch(mut v, s, "Open in text fields", h, .OpenInFields)
             hairline(mut v)
@@ -192,6 +188,19 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
             hairline(mut v)
             line(mut v, s, "Hold a key for accents", h) { mut v => stepper(mut v, s, .HoldTime) }
         }
+    }
+}
+
+fn word_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
+    v.col("words", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
+        card(mut v, s, "suggestions", pair) { mut v =>
+            switch(mut v, s, "Suggestions", h, .Suggestions)
+            hairline(mut v)
+            switch(mut v, s, "Follow the text in the field", h, .ReadFields)
+        }
+        card(mut v, s, "swipe", h) { mut v => switch(mut v, s, "Swipe typing", h, .Swipe) }
+
+        hint(mut v, s, "Slide from letter to letter to type a word. This needs the suggestions.", h)
     }
 }
 

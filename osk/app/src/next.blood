@@ -1,6 +1,6 @@
 /// Which words often follow others, most frequent first. `^` is the start of a sentence.
 ///
-/// Counted by nextwords.py in the English sentences of Tatoeba (https://tatoeba.org), CC BY 2.0 France.
+/// Counted by wordlists.py in the English sentences of Tatoeba (https://tatoeba.org), CC BY 2.0 France.
 namespace next
 
 pub const LIST: str = """
@@ -83,7 +83,7 @@ pub const LIST: str = """
     ^ let's:go not get see hope talk
     ^ life:is has isn't in was can
     ^ look:at what out for how up
-    ^ love:is your and can isn't has
+    ^ love:is your and isn't can has
     ^ make:sure a it your the me
     ^ many:people of young a children students
     ^ mark:was is and needs wanted has
@@ -208,7 +208,6 @@ pub const LIST: str = """
     a day:off or do in to like
     a different:way person approach language one opinion
     a difficult:language time situation problem decision question
-    a doctor:and in like for about who
     a dog:is and barking in that when
     a few:days minutes years more hours months
     a foreign:language country car student accent
@@ -401,7 +400,7 @@ pub const LIST: str = """
     and i'll:be do go tell help get
     and i'm:not going a sure still from
     and in:the a some this his all
-    and is:now not also the very a
+    and is:now not the also very a
     and it:was is will has shall doesn't
     and looked:at out around up into away
     and more:people than time popular beautiful angry
@@ -606,7 +605,7 @@ pub const LIST: str = """
     be ready:to by in for soon when
     be required:to
     be seen:in with from by as on
-    be so:kind happy hard easy busy much
+    be so:kind happy hard busy easy much
     be the:first last one next only best
     be there:by in tomorrow for at on
     be too:late careful busy hard much difficult
@@ -721,7 +720,7 @@ pub const LIST: str = """
     broke the:window vase silence rules news law
     broken:into the up leg down by
     brother:is and has was to in
-    brother is:a very not still an watching
+    brother is:a very not still an my
     brought:a the up me his you
     brown:hair eyes is rice shoes and
     build:a the up his this your
@@ -1127,6 +1126,7 @@ pub const LIST: str = """
     don't remember:what where how the when anything
     don't see:any why anything how the a
     don't seem:to very too convinced so like
+    don't take:it any the that your my
     don't talk:to about so back much like
     don't tell:me anyone him her anybody them
     don't think:that I you it's I'll we
@@ -1349,7 +1349,7 @@ pub const LIST: str = """
     for her:to birthday age children help life
     for him:to for in at and all
     for his:birthday life age children family own
-    for many:years days people hours months of
+    for many:years people days hours months of
     for me:to at in and when here
     for more:than information money details time volunteers
     for my:birthday family wife father son advice
@@ -1566,6 +1566,7 @@ pub const LIST: str = """
     hard:to for time work on as
     hard for:me you him the her us
     hard to:do get find believe understand make
+    harder:than to for next and when
     hardly:ever any believe wait had see
     hardly ever:do does go see goes talks
     has:a been to no never already
@@ -1757,7 +1758,7 @@ pub const LIST: str = """
     helped:me him her us you the
     helped me:to a do with get out
     helping:me us him her you them
-    helps:me us her you to him
+    helps:me us you her to him
     her:to own a mother husband hair
     her a:lot letter present new gift chance
     her for:a her help the me an
@@ -1788,7 +1789,7 @@ pub const LIST: str = """
     him do:that it his anything what this
     him for:a his the help me an
     him in:the a his front public my
-    him on:the his my that a to
+    him on:the his my a that to
     him that:she he I she'd it the
     him the:truth money way best day letter
     him to:do the be come help go
@@ -1803,7 +1804,7 @@ pub const LIST: str = """
     his children:to in a with for go
     his dog:to in with a out is
     his eyes:and closed off were are on
-    his family:and in to did is was
+    his family:and to in did is was
     his father:was is died in had to
     his friends:were to are in that and
     his hand:on to and in over out
@@ -1994,7 +1995,7 @@ pub const LIST: str = """
     i was:a in going born just the
     i wasn't:able the surprised aware sure going
     i went:to out there back on home
-    i were:you in a both the as
+    i were:you in a the both as
     i will:be not go never do have
     i wish:I that you I'd we you'd
     i won't:be do let go tell have
@@ -2048,7 +2049,7 @@ pub const LIST: str = """
     i'm very:happy sorry proud busy glad interested
     i've:been never got ever already always
     i've already:told done been seen given read
-    i've always:wanted been liked had loved thought
+    i've always:wanted been liked had thought loved
     i've been:waiting trying told to here in
     i've decided:to not that I'll I
     i've done:that everything a this what all
@@ -2162,7 +2163,7 @@ pub const LIST: str = """
     is here:to for in today with and
     is his:own brother mother favorite name best
     is in:the a his love charge her
-    is it:true possible that to a really
+    is it:true that possible to a really
     is just:a as trying an the like
     is known:for as to by about in
     is like:a the an that to my
@@ -2423,7 +2424,7 @@ pub const LIST: str = """
     library:is to and at books of
     lie:to down about in on for
     lie to:me you us her him them
-    lied:to about when down in on
+    lied:to about when in down on
     lied to:me us you him her the
     lies:in to a on about are
     life:is in was of to and
@@ -2652,7 +2653,7 @@ pub const LIST: str = """
     might not:be have need want do win
     might want:to this something you some a
     miles:away from per to an a
-    milk:in and is a into the
+    milk:in and is a into for
     million:people dollars years yen times dinars
     mind:if to that is doing and
     mind if:I we you it's
@@ -2789,7 +2790,7 @@ pub const LIST: str = """
     no matter:what how where the who which
     no more:than time a details money secrets
     no need:to for
-    no one:can is knows was has else
+    no one:is can knows was has else
     no reason:to for why not that at
     no way:to I of that out I'm
     nobody:knows can was wants else is
@@ -2815,7 +2816,7 @@ pub const LIST: str = """
     not good:at enough for to with people
     not have:to a the been enough any
     not in:the a any love my his
-    not know:what how that the where who
+    not know:what how that the where if
     not like:that the to you him it
     not my:fault friend type boyfriend girlfriend father
     not need:to a it
@@ -2838,7 +2839,6 @@ pub const LIST: str = """
     nothing to:do say be worry lose hide
     notice:that the anything what of how
     noticed:that the a what something it
-    novel:is was has by in to
     now:I that is on and in
     now i:have know am feel want can
     now that:you I I'm the you're you've
@@ -2906,7 +2906,7 @@ pub const LIST: str = """
     on this:street matter planet island road list
     on to:the my university something a his
     on your:own way face mind desk left
-    once:a in again more you the
+    once:a in again more you upon
     once a:week month year day great
     one:of who to is day can
     one can:stop see be do get never
@@ -3235,7 +3235,7 @@ pub const LIST: str = """
     running:out away a in around for
     runs:a the on out through in
     rushed:to out into back outside towards
-    sad:and to that when news story
+    sad:to and that when news story
     safe:to here for and in place
     said:that he she they to he'd
     said he:thought didn't was wanted knew doesn't
@@ -3454,7 +3454,7 @@ pub const LIST: str = """
     sleep:in on with at well a
     sleeping:in on bag with pills when
     slept:in on with for well through
-    slow:down and to the as pace
+    slow:down and to the as today
     slowly:and walked opened to getting started
     small:town for house and village talk
     smart:as enough and guy to person
@@ -3469,7 +3469,7 @@ pub const LIST: str = """
     so i:can don't didn't can't went had
     so many:people things questions years times friends
     so much:money about for that to time
-    so that:I he the they you we
+    so that:I he they the you we
     so we:can have had don't could need
     soccer:team player game is with ball
     social:media life security animals and justice
@@ -3651,7 +3651,7 @@ pub const LIST: str = """
     talked about:his the that it this what
     talked to:me the him her his you
     talking:about to with in on and
-    talking about:the it that me this you
+    talking about:the it that me you this
     talking to:you me a him her each
     talks:about to like a as too
     tall:as and man enough tree for
@@ -3675,6 +3675,7 @@ pub const LIST: str = """
     tell us:what about the a why that
     tell you:what that how the about to
     telling:the me you us him her
+    telling me:that what about the you to
     telling the:truth story whole
     tells:me you us the her him
     tempted to:do eat
@@ -3822,7 +3823,6 @@ pub const LIST: str = """
     the good:news old life of times work
     the government:is of has to wants should
     the ground:and floor is was in with
-    the head:of with and chef office teacher
     the hospital:for to with in immediately because
     the hotel:is room where was for has
     the house:is was of and where with
@@ -3836,7 +3836,7 @@ pub const LIST: str = """
     the kitchen:to floor table and is sink
     the land:of is was in and for
     the language:of is that spoken you in
-    the largest:country city cities in number and
+    the largest:country city cities number in and
     the last:time one person thing three train
     the letter:to was from into and that
     the library:is to and at on tomorrow
@@ -3942,7 +3942,7 @@ pub const LIST: str = """
     their own:way language business country food lives
     them:to in all a for with
     them in:the a his their my front
-    them to:do the help be me come
+    them to:do the be help me come
     themselves:in to as with and at
     then:I he the you she it
     there:are is was were a any
@@ -4241,7 +4241,7 @@ pub const LIST: str = """
     to their:own party new hotel house parents
     to think:about of that it for so
     to this:day kind song question problem country
-    to travel:to by around alone together with
+    to travel:to by around alone with together
     to try:to doing it and again something
     to turn:off the on around to in
     to understand:why what the that it how
@@ -4567,7 +4567,7 @@ pub const LIST: str = """
     we weren't:supposed going able allowed expecting given
     we will:be have go not never do
     we won't:be do have go get let
-    we would:have like be do go never
+    we would:have like be do never go
     we'd:better be like have do never
     we'll:be have do get go never
     we'll be:able there late back in ready
@@ -4689,7 +4689,7 @@ pub const LIST: str = """
     whether or:not
     which:is one he the I was
     which is:the why a your not more
-    which one:of is do to would I
+    which one:of is do would to I
     while:I he the you I'm she
     while he:was is slept eats had
     while i:was am go had get work
@@ -4736,7 +4736,7 @@ pub const LIST: str = """
     wife:is and was to has died
     wife is:a from pregnant my going the
     will:be you do have never not
-    will always:be love remember have remain come
+    will always:be love have remember remain come
     will be:able here a the in back
     will come:to back tomorrow when out true
     will do:that it what you anything whatever
@@ -4771,7 +4771,7 @@ pub const LIST: str = """
     with:the a you his him her
     with a:knife smile lot friend good new
     with all:the his of my that this
-    with an:old iron accent answer empty open
+    with an:old iron accent open answer empty
     with each:other passing of step
     with her:friends homework parents mother family boyfriend
     with him:to in for on at about
@@ -4889,7 +4889,7 @@ pub const LIST: str = """
     you can't:do be go just make let
     you cannot:be do take make have get
     you come:to back here over in up
-    you could:do have help get be tell
+    you could:do have help be get tell
     you did:that it not a this for
     you didn't:know do have tell want seem
     you do:that it not with this if
@@ -4909,7 +4909,7 @@ pub const LIST: str = """
     you guys:are have want know were doing
     you had:a better to the your been
     you have:to a any the no an
-    you haven't:told done seen been got changed
+    you haven't:told done seen been got heard
     you hear:the about that me what a
     you help:me us him her them
     you how:to much I it's it you
@@ -4931,7 +4931,7 @@ pub const LIST: str = """
     you mind:if telling helping waiting taking my
     you must:be not have do take go
     you need:to a me help anything it
-    you never:told know seem do have to
+    you never:told know seem have to do
     you not:to like know see want understand
     you on:the your this that a my
     you ought:to not
