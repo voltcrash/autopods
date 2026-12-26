@@ -73,8 +73,8 @@ pub fn Drag.resize(d: Drag, x: f32, y: f32, wide: f32, tall: f32) -> Place {
     let up = d.start.side == .Bottom
     let available_w = (if d.left { b.right() } else { wide - b.x }) - EDGE
     let available_h = (if up { b.bottom() } else { tall - b.y }) - EDGE
-    let w = std.f32.floor(clamp(b.w + (if d.left { d.x - x } else { x - d.x }), 340.0, available_w))
-    let h = std.f32.floor(clamp(b.h + (if up { d.y - y } else { y - d.y }), 140.0, available_h))
+    let w = std.f32.floor(clamp(b.w + (if d.left { d.x - x } else { x - d.x }), std.num.min(340.0, available_w), available_w))
+    let h = std.f32.floor(clamp(b.h + (if up { d.y - y } else { y - d.y }), std.num.min(140.0, available_h), available_h))
     let at = line.Box { x: if d.left { b.right() - w } else { b.x }, y: if up { b.bottom() - h } else { b.y }, w, h }
     Place { at, side: d.start.side, tip: clamp(b.x + d.start.tip - at.x, CORNER, w - CORNER) }
 }

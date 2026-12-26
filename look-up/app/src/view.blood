@@ -383,8 +383,9 @@ fn State.compose(mut s: State) needs { System } {
     fonts.scale = s.window.scale_on(spot)
     let shown = s.shown
     let t = shown.target
-    if s.resized is .Some(r) && (r.at.right() > spot.wide || r.at.bottom() > spot.tall) { s.resized = .None }
+    if s.resized is .Some(r) && (r.at.x < 0.0 || r.at.y < 0.0 || r.at.right() > spot.wide || r.at.bottom() > spot.tall) { s.resized = .None }
     let width = if s.resized is .Some(r) { r.at.w } else if s.expanded { cards.WIDE } else { cards.WIDTH }
+    width = std.num.min(width, std.num.max(1.0, spot.wide - 20.0))
     let tallest = if s.expanded { place.TALLEST_WIDE } else { place.TALLEST }
     s.popover.palette = s.desktop.colours(s.light())
     s.popover.can_back = shown.paging == .Card && !s.back.is_empty()
