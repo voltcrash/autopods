@@ -10,6 +10,9 @@ const ROOM: u8 = 2
 /// How long devices that were dropped for this computer take to come back, at most. An Apple Watch
 /// takes half a minute.
 const OTHERS_BACK: u64 = 60 * sys.SEC
+/// How long after a connect was called off the AirPods may still turn up connected. BlueZ gives up at
+/// once, but not the Bluetooth adapter.
+const CALLED_OFF: u64 = 10 * sys.SEC
 
 fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     d.mic.hang_up(d.session.fd, sys.now())
@@ -67,7 +70,11 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     let found: Option<proto.Device> = if d.powered { bluez.pick(objects, d.prefer) } else { .None }
     let paired: Option<proto.Device> = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
     d.host = bluez.host(objects, if found is .Some(_) { found.clone() } else { paired.clone() })
-    if found is .Some(dev) {
+    if found is .Some(dev) && sys.now() < d.called_off {
+        util.log("connected after all; disconnecting them")
+        d.called_off = 0
+        d.disconnect(dev.path)
+    } else if found is .Some(dev) {
         // Connected over Bluetooth: a failed connect no longer applies.
         d.connect_error = ""
         d.open_session(dev.clone())
@@ -123,6 +130,8 @@ fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env
     d.connect_error = ""
     d.error = ""
     d.status = .Connecting
+    d.called_off = 0
+    d.target = ""
     if d.step == .Releasing {
         d.connect_next = true
         return
@@ -157,6 +166,7 @@ fn Daemon.on_paired(mut d: Daemon, answer: requests.Answer) needs { sys.C, std.s
         d.finish_connect(if bluez.any_powered(objects) { "No paired AirPods. Pair them from the Bluetooth menu first." } else { "Could not connect the AirPods: Bluetooth was off." })
         return
     }
+    d.target = paired.device.path.clone()
     if paired.connected {
         d.on_connected(paired.device)
         return
@@ -182,12 +192,33 @@ fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
     d.drop_session("released")
     d.status = .NoDevice
     d.error = ""
-    d.step = .Releasing
     d.connect_next = false
     d.arrival.release()
-    d.bluez.forget(.Release)
-    d.bluez.ask(bluez.call(d.session.dev.path, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
+    d.disconnect(d.session.dev.path)
     control.done()
+}
+
+/// Calls off the connect under way.
+fn Daemon.call_off(mut d: Daemon) -> control.Reply needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
+    util.log("the connect was called off")
+    d.status = .NoDevice
+    d.crowded = false
+    d.connect_next = false
+    d.arrival.release()
+    d.bluez.forget(.ConnectObjects)
+    // Otherwise they are being disconnected already.
+    if d.step != .Releasing {
+        d.step = .Idle
+        d.called_off = sys.now() + CALLED_OFF
+        if !d.target.is_empty() { d.disconnect(d.target) }
+    }
+    control.done()
+}
+
+fn Daemon.disconnect(mut d: Daemon, path: str) needs { sys.C, std.sys.Clock, std.sys.Env } {
+    d.step = .Releasing
+    d.bluez.forget(.Release)
+    d.bluez.ask(bluez.call(path, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
 }
 
 /// The release is over. After a failed one the search finds the AirPods still connected.

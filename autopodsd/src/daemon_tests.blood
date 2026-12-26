@@ -748,6 +748,34 @@ test "a reconnect during a release connects the AirPods after it" {
     }
 }
 
+test "a release during a connect calls it off" {
+    provide { Bench } {
+        let s = empty_stage()?
+        // Before BlueZ was asked to connect, there is nothing to undo.
+        let _ = s.ask("reconnect")
+        assert s.ask("release") == "{\"ok\":true,\"changed\":true}"
+        assert s.d.step == .Idle && s.d.status == .NoDevice
+        let _ = requests.received(mut s.bluez)?
+        let _ = s.ask("reconnect")
+        s.list([bluez.adapter(true), paired()])?
+        let call = requests.received(mut s.bluez)?
+        assert call.member == "Connect"
+        let _ = s.ask("release")
+        let _ = s.bluez.send(requests.refusal(call, "org.bluez.Error.Failed", "br-connection-canceled"))?
+        s.answer_call("Disconnect", "")?
+        s.d.on_bluez()
+        assert s.d.step == .Idle && s.d.connect_error.is_empty()
+        // The adapter connects them all the same.
+        s.d.next_discover = 0
+        let there = paired()
+        there.device = .Some(bluez.device(audio.ADDR, true, true, "", "Pods"))
+        s.list([bluez.adapter(true), there])?
+        assert !s.d.session.connected() && s.d.step == .Releasing
+        s.answer_call("Disconnect", "")?
+        s.end()?
+    }
+}
+
 test "release lets another device have the AirPods" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?

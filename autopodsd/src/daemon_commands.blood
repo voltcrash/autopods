@@ -42,6 +42,7 @@ fn Daemon.command(mut d: Daemon, request: control.Request) -> control.Reply need
         },
         _ => (),
     }
+    if request.cmd == "release" && d.status == .Connecting { return d.call_off() }
     if !d.session.connected() { return control.failed("No AirPods connected") }
     try {
         match request.cmd {
