@@ -19,7 +19,7 @@ fn State.switch(mut s: State, choose: bool, mut cmds: ui.Cmds<Msg>) needs { sys.
         return
     }
     let .Some(scan) = s.scan else { return s.start_scan(mut cmds) }
-    if s.scan_rows() != s.targets { return s.start_scan(mut cmds) }
+    if !s.still_lit(scan.row()) { return s.start_scan(mut cmds) }
     if !choose { return s.scan_on(mut cmds) }
     match scan.choose(s.scan_sizes()) {
         .Closer(next) => s.scan_to(.Some(next), true, mut cmds)
@@ -27,7 +27,7 @@ fn State.switch(mut s: State, choose: bool, mut cmds: ui.Cmds<Msg>) needs { sys.
             let action = s.targets[row][key]
             s.act(action, mut cmds)
             if s.phase != .Shown { return }
-            if s.scans_again(action) && s.scan_rows() == s.targets { s.scan_to(.Some(scan.again()), true, mut cmds) } else { s.start_scan(mut cmds) }
+            if s.scans_again(action) && s.still_lit(row) { s.scan_to(.Some(scan.again()), true, mut cmds) } else { s.start_scan(mut cmds) }
         }
     }
 }
@@ -52,11 +52,27 @@ fn State.start_scan(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.scan_to(scanning.start(s.scan_sizes()), true, mut cmds)
 }
 
+/// Whether the row at `row` is as it was. The others may have changed, as suggestions do.
+fn State.still_lit(mut s: State, row: u64) -> bool {
+    s.model.suggest.refresh(MAX_SUGGESTIONS)
+    let now = s.scan_rows()
+    let same = now.len() == s.targets.len() && now[row] == s.targets[row]
+    if same { s.targets = now }
+    same
+}
+
+/// Starts again when something else shows, or when suggestions come right after it started.
+fn State.follow_page(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let .Some(scan) = s.scan else { return }
+    let before = s.scan_sizes()
+    if !s.still_lit(scan.row()) || scan.is_fresh(before) && s.scan_sizes() != before { s.start_scan(mut cmds) }
+}
+
 /// Lights up the next one.
 fn State.scan_on(mut s: State, mut cmds: ui.Cmds<Msg>) {
     let .Some(scan) = s.scan else { return }
     // Something else shows now.
-    if s.scan_rows() != s.targets { return s.start_scan(mut cmds) }
+    if !s.still_lit(scan.row()) { return s.start_scan(mut cmds) }
     s.scan_to(scan.next(s.scan_sizes()), false, mut cmds)
 }
 

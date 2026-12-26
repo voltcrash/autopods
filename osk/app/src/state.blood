@@ -715,8 +715,7 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.U
             .Order(.Next) => s.switch(false, mut cmds)
             .Field(f) => {
                 s.field_changed(f)
-                // The words for it may only be known now.
-                if s.scan is .Some(scan) && scan.is_fresh(s.scan_sizes()) { s.start_scan(mut cmds) }
+                s.follow_page(mut cmds)
             }
             .Speaking(on) => s.speaks(on, mut cmds)
         }
@@ -749,6 +748,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.rest_clicked()
             s.faded = false
             s.act(action, mut cmds)
+            s.follow_page(mut cmds)
             // A finger comes and goes without hovering.
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
