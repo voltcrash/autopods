@@ -587,10 +587,14 @@ test "BlueZ tells when the paired AirPods connect" {
         assert s.d.next_discover <= sys.now() + DISCOVER // none to be told about
         s.d.next_discover = 0
         s.list([bluez.adapter(true), paired()])?
-        assert s.d.next_discover > sys.now() + DISCOVER
         s.bluez.fill()?
         let .Some(told) = s.bluez.next()? else { assert false; return }
         assert told.member == "AddMatch" && told.args()?[0].as_text() == bluez.device_changed("/org/bluez/hci0/dev_1")
+        // They may have connected just before that.
+        assert s.d.next_discover <= sys.now() + FRESH
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), paired()])?
+        assert s.d.next_discover > sys.now() + DISCOVER
         s.news("/org/bluez/hci0", "Discovering")?
         assert s.d.next_discover > sys.now() + DISCOVER
         s.news("/org/bluez/hci0/dev_1", "Connected")?
