@@ -4,7 +4,7 @@ namespace view
 const TITLE: str = "Keyboard"
 /// What ui/drag.patch sends when a drag ends, and ui/resize.patch when the pointer has pulled the edges
 /// further. No descriptor gets that high.
-const DRAGGED: u32 = 0x6f736b
+pub const DRAGGED: u32 = 0x6f736b
 const GROW: u32 = 0x6f736c
 /// What ui/output.patch sends when the screen has another size.
 const SCREEN: u32 = 0x6f736d
