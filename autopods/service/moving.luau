@@ -170,6 +170,9 @@ function M.letGo(state)
 		media.pause()
 	end
 	sentAway = true
+	-- Nor may a move under way bring them back, or go on playing.
+	move, takeSince, resumedAt = nil, nil, nil
+	wasPlaying = false
 	M.run({ "release" })
 end
 
