@@ -194,6 +194,10 @@ fn State.see(mut s: State) -> Option<(screen.Spot, screen.Picture)> needs { Syst
     let screens = screen.Screens.open()?
     defer screens.close()
     let spot = screens.pointer()?
+    if !s.is_on_popover(spot) && !s.config.exclude_apps.is_empty() && look.is_excluded_at(s.config.exclude_apps, spot) {
+        s.stop_reading()
+        return .None
+    }
     let is_up = s.phase == .Shown || s.phase == .Leaving
     if is_up && s.spot is .Some(here) && here.output == spot.output && !s.is_on_popover(spot) {
         s.vanish()?
@@ -306,6 +310,12 @@ fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Op
         s.forward = []
     }
     s.start(Shown { target: move t, now })
+    if record && s.config.history && !s.shown.target.text.is_empty() {
+        try { history.record(s.shown.target.text, now.today)? } catch {
+            std.sys.IoError { path, kind } => log("can't save history: $path: $kind")
+            std.Malformed { .. } => log("can't save history: the file isn't text")
+        }
+    }
     // A word on the popover itself goes away with the page it is on.
     if !was_up { s.popover.mark = move mark }
     s.ask()
@@ -322,25 +332,35 @@ fn State.navigate(mut s: State, forward: bool) needs { System } fails { wire.Pro
     let target = s.given(entry.text, now)
     s.show(move target, now, .None, false)?
     s.shown.tab = entry.tab
+    if entry.tab == .Wikipedia && s.online.article is .None && !s.online.asks_wikipedia() {
+        s.ask_wikipedia()
+    }
     s.compose()
 }
 
 /// Asks the internet for more about what is shown, as far as the settings allow it.
 fn State.ask(mut s: State) needs { sys.C } {
+    if s.config.offline { return }
     s.online.light = s.config.light
     let shown = s.shown
     if shown.target.thing is .Some(t) {
-        if !s.config.previews { return }
         match t.kind {
-            .Link { url } => s.online.ask_site(url)
-            .Address => s.online.ask_address(shown.target.text)
+            .Link { url } => if s.config.previews { s.online.ask_site(url) }
+            .Address => if s.config.maps { s.online.ask_address(shown.target.text) }
             _ => {}
         }
         return
     }
-    if !s.config.wikipedia { return }
+    if !s.config.wikipedia || s.config.wikipedia_on_demand { return }
+    s.ask_wikipedia()
+}
+
+fn State.ask_wikipedia(mut s: State) needs { sys.C } {
+    if s.config.offline || !s.config.wikipedia { return }
+    let shown = s.shown
+    if shown.target.thing is .Some(_) { return }
     let name = if shown.target.entries.is_empty() { shown.target.text.clone() } else { shown.target.entries[0].word.clone() }
-    if name.len() <= LONGEST_NAME { s.online.ask_article(name, s.config.wikipedia_language) }
+    if !name.is_empty() && name.len() <= LONGEST_NAME { s.online.ask_article(name, s.config.wikipedia_language) }
 }
 
 // ── The page ────────────────────────────────────────────────────────────────
@@ -365,9 +385,10 @@ fn State.compose(mut s: State) needs { System } {
     s.popover.pinned = s.pinned
     s.popover.expanded = s.expanded
     let article = s.online.article is .Some(_)
-    s.popover.tab = if shown.paging == .Card && article && !t.entries.is_empty() { .Some(shown.tab) } else { .None }
+    let demand_tab = !s.config.offline && s.config.wikipedia && s.config.wikipedia_on_demand && t.thing is .None && !t.text.is_empty() && t.text.len() <= LONGEST_NAME
+    s.popover.tab = if shown.paging == .Card && (article || demand_tab) && (!t.entries.is_empty() || demand_tab) { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Settings {
-        cards.settings(move fonts, s.config, width)
+        cards.settings(move fonts, s.config, width, history.has_entries())
     } else if shown.trouble is .Some(trouble) {
         cards.message(move fonts, trouble.title, trouble.text, "", width)
     } else if t.thing is .Some(thing) {
@@ -379,6 +400,9 @@ fn State.compose(mut s: State) needs { System } {
         cards.thing(move fonts, thing, t.text, t.around, shown.now, locale.halves(), preview, width)
     } else if s.online.article is .Some(article) && (shown.tab != .Main || t.entries.is_empty()) {
         cards.wikipedia(move fonts, article, size_of(s.popover.portrait), width)
+    } else if shown.tab == .Wikipedia && s.popover.tab is .Some(_) {
+        let text = if s.online.asks_wikipedia() { "Asking Wikipedia…" } else { "No Wikipedia article found." }
+        cards.message(move fonts, "“${t.text}”", text, t.text, width)
     } else if !t.entries.is_empty() {
         cards.word(move fonts, t.text, t.entries, cards.Shown {
             all_meanings: shown.all_meanings, all_synonyms: shown.all_synonyms, british: s.config.british, thesaurus: s.config.thesaurus
@@ -526,6 +550,9 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
 fn State.turn_to(mut s: State, tab: flow.Tab) needs { System } {
     if s.popover.tab is .None || s.shown.tab == tab { return }
     s.shown.tab = tab
+    if tab == .Wikipedia && s.online.article is .None && !s.online.asks_wikipedia() {
+        s.ask_wikipedia()
+    }
     s.popover.rewind()
     s.compose()
 }
@@ -550,9 +577,15 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .NavForward => { s.navigate(true)?; return }
         .Pin => s.pinned = !s.pinned
         .Expand => s.expanded = !s.expanded
+        .ClearHistory => {
+            try { history.clear()? } catch {
+                std.sys.IoError { path, kind } => log("can't clear history: $path: $kind")
+            }
+        }
         .Change(setting) => {
             s.config.change(setting)
-            if setting == .Theme && s.shown.target.thing is .Some(t) && t.kind is .Address && s.config.previews {
+            if setting == .Offline && s.config.offline { s.online.stop() }
+            if setting == .Theme && !s.config.offline && s.shown.target.thing is .Some(t) && t.kind is .Address && s.config.maps {
                 s.online.light = s.config.light
                 s.popover.cover = .None
                 s.online.ask_address(s.shown.target.text)

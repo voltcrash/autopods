@@ -3,11 +3,15 @@ namespace config
 
 @derive(Eq, Show)
 pub struct Config {
-    /// Whether words are also looked up on Wikipedia, and in which language.
+    /// Whether words are also looked up on Wikipedia, whether only when its tab is opened, and in which language.
     pub wikipedia: bool = true
+    pub wikipedia_on_demand: bool = false
     pub wikipedia_language: str = "en"
-    /// Whether links and addresses are looked at online to show more than their text.
+    /// Whether links are looked at online for previews, and addresses for OpenStreetMap maps.
     pub previews: bool = true
+    pub maps: bool = true
+    /// When true, blocks all network requests (Wikipedia, link previews, and maps).
+    pub offline: bool = false
     pub thesaurus: bool = true
     pub british: bool = false
     /// The languages Tesseract reads, as it calls them: "eng", or "eng+deu".
@@ -15,18 +19,35 @@ pub struct Config {
     pub atspi: bool = false
     /// Whether to use the light theme instead of the default dark theme.
     pub light: bool = false
+    /// Comma-separated app IDs or window titles where Look Up is suppressed (e.g. "keepassxc,bitwarden").
+    pub exclude_apps: str = ""
+    /// Whether to save a local lookup history (disabled by default).
+    pub history: bool = false
 }
 
 /// What the popover can change.
 @derive(Copy, Eq, Show)
-pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Theme }
+pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Maps, Offline, History, Theme }
 
 pub fn Config.change(mut c: Config, s: Setting) {
     match s {
         .Thesaurus => c.thesaurus = !c.thesaurus
         .Pronunciation => c.british = !c.british
-        .Wikipedia => c.wikipedia = !c.wikipedia
+        .Wikipedia => {
+            if c.wikipedia && !c.wikipedia_on_demand {
+                c.wikipedia_on_demand = true
+            } else if c.wikipedia {
+                c.wikipedia = false
+                c.wikipedia_on_demand = false
+            } else {
+                c.wikipedia = true
+                c.wikipedia_on_demand = false
+            }
+        }
         .Previews => c.previews = !c.previews
+        .Maps => c.maps = !c.maps
+        .Offline => c.offline = !c.offline
+        .History => c.history = !c.history
         .Theme => c.light = !c.light
     }
 }
@@ -50,23 +71,38 @@ fn is_plain(text: str) -> bool {
     !text.is_empty() && !text.starts_with("-")
 }
 
+fn is_app_list(text: str) -> bool {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < 32 || c == '"' || c == '\n' || c == '\r' || c == '#' { return false }
+    }
+    true
+}
+
 /// Reads the settings in `text`. Anything missing or unreadable keeps its default.
 pub fn parse(text: str) -> Config {
     let c = Config {}
+    let maps_set = false
     for line in text.split("\n") {
         let (key, value) = setting(line) ?? continue
         match key {
             "wikipedia" => c.wikipedia = value != "false"
+            "wikipedia_on_demand" => c.wikipedia_on_demand = value == "true"
             "wikipedia_language" => if is_plain(value) && !value.contains("/") { c.wikipedia_language = value.clone() }
             "previews" => c.previews = value != "false"
+            "maps" => { c.maps = value != "false"; maps_set = true }
+            "offline" => c.offline = value == "true"
             "thesaurus" => c.thesaurus = value != "false"
             "pronunciation" => c.british = value == "uk"
             "atspi" => c.atspi = value == "true"
             "theme" => c.light = value == "light"
+            "exclude_apps" => if is_app_list(value) { c.exclude_apps = value.clone() }
+            "history" => c.history = value == "true"
             "reads" => if is_plain(value) { c.reads = value.clone() }
             _ => {}
         }
     }
+    if !maps_set { c.maps = c.previews }
     c
 }
 
@@ -103,10 +139,15 @@ fn written(c: Config, text: str) -> str {
     let t = put(text, "thesaurus", "${c.thesaurus}")
     t = put(t, "pronunciation", if c.british { "\"uk\"" } else { "\"us\"" })
     t = put(t, "wikipedia", "${c.wikipedia}")
+    t = put(t, "wikipedia_on_demand", "${c.wikipedia_on_demand}")
     t = put(t, "wikipedia_language", "\"${c.wikipedia_language}\"")
     t = put(t, "previews", "${c.previews}")
+    t = put(t, "maps", "${c.maps}")
+    t = put(t, "offline", "${c.offline}")
     t = put(t, "atspi", "${c.atspi}")
     t = put(t, "theme", if c.light { "\"light\"" } else { "\"dark\"" })
+    if !c.exclude_apps.is_empty() || text.contains("exclude_apps") { t = put(t, "exclude_apps", "\"${c.exclude_apps}\"") }
+    t = put(t, "history", "${c.history}")
     put(t, "reads", "\"${c.reads}\"")
 }
 

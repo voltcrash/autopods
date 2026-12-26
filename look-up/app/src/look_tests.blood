@@ -11,3 +11,18 @@ test "only confidence at the pointer matters, and a matching selection wins" {
     assert quality(words, 40.0, 10.0, .Some("red")) == 39.0
     assert quality(words, 85.0, 10.0, .None) == 0.0
 }
+
+test "excluded applications match visible window under pointer even with nested JSON" {
+    let sample = std.bytes.of_str("[{\"app_id\":\"firefox\",\"border_effect\":{\"kind\":\"none\"},\"title\":\"Docs\",\"visible\":true,\"focused\":true,\"x\":0,\"y\":0,\"w\":600,\"h\":800},{\"app_id\":\"org.keepassxc.KeePassXC\",\"border_effect\":{\"kind\":\"glow\"},\"title\":\"Vault\",\"visible\":true,\"focused\":false,\"x\":600,\"y\":0,\"w\":600,\"h\":800}]")
+    let raw = sample.view_of()
+    // Pointing at unfocused KeePassXC is excluded; pointing at focused Firefox is not.
+    assert is_excluded("keepassxc,bitwarden", raw, 700.0, 200.0)
+    assert is_excluded("vault", raw, 700.0, 200.0)
+    assert !is_excluded("keepassxc,bitwarden", raw, 100.0, 200.0)
+    assert !is_excluded("", raw, 700.0, 200.0)
+
+    // Non-zero output origin (e.g. eDP-1 at 549,1440): local (700,200) -> global (1249,1640).
+    let offset = std.bytes.of_str("[{\"app_id\":\"org.keepassxc.KeePassXC\",\"title\":\"Vault\",\"visible\":true,\"x\":549,\"y\":1440,\"w\":1462,\"h\":914}]")
+    assert is_excluded("keepassxc", offset.view_of(), 549.0 + 700.0, 1440.0 + 200.0)
+    assert !is_excluded("keepassxc", offset.view_of(), 700.0, 200.0)
+}

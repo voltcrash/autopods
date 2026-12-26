@@ -1,7 +1,7 @@
 namespace config
 
 test "settings survive being saved" {
-    let c = Config { wikipedia: false, wikipedia_language: "de", previews: false, thesaurus: false, british: true, atspi: true, light: true, reads: "eng+deu" }
+    let c = Config { wikipedia: true, wikipedia_on_demand: true, wikipedia_language: "de", previews: false, maps: false, offline: true, thesaurus: false, british: true, atspi: true, light: true, exclude_apps: "keepassxc,bitwarden", history: true, reads: "eng+deu" }
     assert parse(written(c, "")) == c
     assert parse(written(Config {}, "")) == Config {}
 }
@@ -13,14 +13,22 @@ test "the rest of the file stays" {
 
 test "what can't be read keeps its default" {
     assert parse("previews\nwikipedia\n= 3\nwikipedia_language = \"en.evil/x\"\nreads = \"-c\"\n") == Config {}
+    assert !parse("previews = false\n").maps
 }
 
 test "every setting can be changed and changed back" {
-    for s in [Setting.Thesaurus, .Pronunciation, .Wikipedia, .Previews, .Theme] {
+    for s in [Setting.Thesaurus, .Pronunciation, .Previews, .Maps, .Offline, .History, .Theme] {
         let c = Config {}
         c.change(s)
         assert c != Config {}
         c.change(s)
         assert c == Config {}
     }
+    let w = Config {}
+    w.change(.Wikipedia)
+    assert w.wikipedia && w.wikipedia_on_demand
+    w.change(.Wikipedia)
+    assert !w.wikipedia && !w.wikipedia_on_demand
+    w.change(.Wikipedia)
+    assert w == Config {}
 }

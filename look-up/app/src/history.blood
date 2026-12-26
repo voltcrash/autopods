@@ -1,0 +1,64 @@
+/// Optional local lookup history, disabled by default. Stored at
+/// `~/.local/share/look-up/history.txt` (or `$XDG_DATA_HOME/look-up/history.txt`).
+namespace history
+
+const MAX_ENTRIES: u64 = 200
+
+fn folder() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_DATA_HOME") is .Some(dir) { return "$dir/look-up" }
+    "${std.sys.Env.var_non_empty("HOME") ?? ""}/.local/share/look-up"
+}
+
+fn path() -> str needs { std.sys.Env } { "${folder()}/history.txt" }
+
+fn fmt_date(d: std.time.Date) -> str {
+    let m = d.month.to_u32()
+    let day = d.day.to_u32()
+    let mm = if m < 10 { "0$m" } else { "$m" }
+    let dd = if day < 10 { "0$day" } else { "$day" }
+    "${d.year}-$mm-$dd"
+}
+
+/// Pure transformation: appends `text` on `date`, skipping consecutive duplicates and capping at
+/// `MAX_ENTRIES` lines.
+pub fn updated(existing: str, text: str, date: std.time.Date) -> str {
+    let clean = text.trim().replace("\t", " ").replace("\n", " ").replace("\r", " ")
+    if clean.is_empty() { return existing.clone() }
+    let lines: Vec<str> = []
+    for line in existing.split("\n") {
+        let t = line.trim_end()
+        if !t.is_empty() { lines.push(t.clone()) }
+    }
+    let entry = "${fmt_date(date)}\t$clean"
+    if !lines.is_empty() && lines[lines.len() - 1].ends_with("\t$clean") {
+        lines[lines.len() - 1] = entry
+    } else {
+        lines.push(entry)
+    }
+    let start = if lines.len() > MAX_ENTRIES { lines.len() - MAX_ENTRIES } else { 0 }
+    let kept: Vec<str> = [lines[i].clone() for i in start..lines.len()]
+    "${std.text.join(kept, "\n")}\n"
+}
+
+/// Appends `text` to the local history file when history is enabled.
+pub fn record(text: str, date: std.time.Date) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let p = path()
+    let cur = if std.sys.Fs.exists(p)? { std.sys.Fs.read_text(p)? } else { "" }
+    let next = updated(cur, text, date)
+    std.sys.Fs.make_dir_all(folder())?
+    std.sys.Fs.write_atomic(p, std.bytes.of_str(next))?
+}
+
+fn read_all() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let p = path()
+    if std.sys.Fs.exists(p)? { std.sys.Fs.read_text(p)? } else { "" }
+}
+
+/// Whether a non-empty local history file currently exists.
+pub fn has_entries() -> bool needs { std.sys.Env, std.sys.Fs } { !(read_all() ?? "").trim().is_empty() }
+
+/// Clears the local history file if it exists.
+pub fn clear() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let p = path()
+    if std.sys.Fs.exists(p)? { std.sys.Fs.write_atomic(p, std.bytes.of_str(""))? }
+}

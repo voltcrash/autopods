@@ -54,6 +54,45 @@ pub fn unread(p: ocr.Problem, place: Option<line.Box> = .None) -> Trouble {
 /// The part of the screen around `spot` that is read.
 pub fn picture(mut screens: screen.Screens, spot: screen.Spot) -> screen.Picture needs { sys.C, std.Unsafe } fails { wire.Problem } { screens.picture(spot, WIDE, TALL)? }
 
+/// Whether any visible window at `(px, py)` in `umbriel windows --json` matches a comma-separated
+/// entry in `exclude_apps` (by `app_id` or `title`, case-insensitive).
+pub fn is_excluded(exclude_apps: str, windows_json: [u8], px: f32, py: f32) -> bool {
+    if exclude_apps.trim().is_empty() || windows_json.is_empty() { return false }
+    let patterns: Vec<str> = []
+    for raw in exclude_apps.split(",") {
+        let p = letters.fold(raw.trim())
+        if !p.is_empty() { patterns.push(move p) }
+    }
+    if patterns.is_empty() { return false }
+    let doc = std.json.Doc.parse_bytes(windows_json) ?? return false
+    let i: u64 = 0
+    while doc.root().at(i) is .Some(win) {
+        i += 1
+        let visible = (win.get("visible") ?? continue).as_bool() ?? false
+        if !visible { continue }
+        let x = ((win.get("x") ?? continue).as_f64() ?? continue).to_f32()
+        let y = ((win.get("y") ?? continue).as_f64() ?? continue).to_f32()
+        let w = ((win.get("w") ?? continue).as_f64() ?? continue).to_f32()
+        let h = ((win.get("h") ?? continue).as_f64() ?? continue).to_f32()
+        if !(px >= x && px < x + w && py >= y && py < y + h) { continue }
+        let app_id = letters.fold((win.get("app_id") ?? win).as_str() ?? "")
+        let title = letters.fold((win.get("title") ?? win).as_str() ?? "")
+        for p in patterns {
+            if app_id.contains(p) || title.contains(p) { return true }
+        }
+    }
+    false
+}
+
+/// Checks whether a visible Umbriel window under `spot` (converted to global compositor
+/// coordinates via the output's logical origin) is in `exclude_apps`.
+pub fn is_excluded_at(exclude_apps: str, spot: screen.Spot) -> bool needs { sys.C, std.sys.Env } {
+    if exclude_apps.trim().is_empty() || std.sys.Env.var_non_empty("UMBRIEL_SOCKET") is .None { return false }
+    let reader = job.start(["umbriel", "windows", "--json"]) ?? return true
+    let data = reader.finish(50) ?? return true
+    is_excluded(exclude_apps, data.view_of(), spot.origin_x + spot.x, spot.origin_y + spot.y)
+}
+
 /// Ask only a known compositor. The helper checks the surface and text bounds.
 /// Its absence, timeout and unsupported widgets all take the ordinary OCR path.
 fn application(spot: screen.Spot) -> Vec<ocr.Word> needs { sys.C, std.sys.Fs, std.sys.Env } {

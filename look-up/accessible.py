@@ -49,6 +49,9 @@ def text_at(api, window, x, y):
         node = child
     else:
         return
+    parent = node.get_parent()
+    if parent and parent.get_role() == api.Role.PASSWORD_TEXT:
+        return
     if "Text" not in node.get_interfaces() or not node.get_state_set().contains(api.StateType.SHOWING):
         return
     offset = node.get_offset_at_point(x, y, coords)

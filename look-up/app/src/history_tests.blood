@@ -1,0 +1,18 @@
+namespace history
+
+test "history appends entries, deduplicates consecutive repeats, and caps size" {
+    let d = std.time.date(2026, std.time.Month(12), std.time.Day(26)) ?? { assert false; return }
+    let h1 = updated("", "serendipity", d)
+    assert h1 == "2026-12-26\tserendipity\n"
+    let h2 = updated(h1, "serendipity", d)
+    assert h2 == "2026-12-26\tserendipity\n"
+    let h3 = updated(h2, "ephemeral", d)
+    assert h3 == "2026-12-26\tserendipity\n2026-12-26\tephemeral\n"
+
+    let big = ""
+    for i in 0..205u64 { big = updated(big, "word$i", d) }
+    let count: u64 = 0
+    for line in big.split("\n") { if !line.is_empty() { count += 1 } }
+    assert count == MAX_ENTRIES
+    assert big.ends_with("word204\n")
+}

@@ -19,6 +19,7 @@ pub enum Action {
     NavForward
     Pin
     Expand
+    ClearHistory
     Change(config.Setting)
 }
 

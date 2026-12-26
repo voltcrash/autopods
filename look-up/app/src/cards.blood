@@ -68,7 +68,7 @@ pub fn message(move fonts: font.Fonts, title: str, text: str, search: str, width
     c
 }
 
-pub fn settings(move fonts: font.Fonts, s: config.Config, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
+pub fn settings(move fonts: font.Fonts, s: config.Config, width: f32 = WIDTH, has_history: bool = false) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
     let right = c.right()
     c.page.space(34.0)
@@ -80,8 +80,13 @@ pub fn settings(move fonts: font.Fonts, s: config.Config, width: f32 = WIDTH) ->
     c.setting("Theme", if s.light { "Light" } else { "Dark" }, .Theme)
     c.setting("Thesaurus", if s.thesaurus { "On" } else { "Off" }, .Thesaurus)
     c.setting("Pronunciation", if s.british { "British" } else { "American" }, .Pronunciation)
-    c.setting("Wikipedia", if s.wikipedia { "On" } else { "Off" }, .Wikipedia)
-    c.setting("Previews of Links and Addresses", if s.previews { "On" } else { "Off" }, .Previews)
+    c.setting("Offline Mode", if s.offline { "On" } else { "Off" }, .Offline)
+    let wiki_label = if !s.wikipedia { "Off" } else if s.wikipedia_on_demand { "On demand" } else { "On" }
+    c.setting("Wikipedia", wiki_label, .Wikipedia)
+    c.setting("Link Previews", if s.previews { "On" } else { "Off" }, .Previews)
+    c.setting("Address Maps", if s.maps { "On" } else { "Off" }, .Maps)
+    c.setting("Lookup History", if s.history { "On" } else { "Off" }, .History)
+    if s.history || has_history { c.row("Clear Lookup History", icons.COPY, .ClearHistory) }
     c.page.rule(LEFT, right)
     c.page.space(10.0)
     c.page.paragraph([sans("Words are looked up on this computer. Wikipedia and previews send what you look up to Wikipedia, OpenStreetMap or the site a link goes to.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, right, 15.5)

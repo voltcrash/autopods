@@ -115,7 +115,8 @@ dictionary is on your computer too. These go online, only for what you look up:
 - a link, to its own site, for the preview. Not to addresses in your own network.
 - an address, to OpenStreetMap, for the map.
 
-*Configure Dictionaries* in the popover turns off the first, or the other two.
+*Configure Dictionaries* in the popover can switch on *Offline Mode* (blocking all three), set
+Wikipedia to *On demand* or *Off*, and toggle *Link Previews* and *Address Maps* independently.
 
 ## Good to know
 
@@ -142,8 +143,13 @@ They are in *Configure Dictionaries*, except for two languages, and kept in
 | `thesaurus` | `true` | Show synonyms |
 | `pronunciation` | `"us"` | `us` or `uk` |
 | `wikipedia` | `true` | Look words up on Wikipedia too |
+| `wikipedia_on_demand` | `false` | Only fetch Wikipedia when you open the Wikipedia tab |
 | `wikipedia_language` | `"en"` | Which Wikipedia, as in `en.wikipedia.org` |
-| `previews` | `true` | Previews of links, and maps of addresses |
+| `previews` | `true` | Previews of links |
+| `maps` | `true` | OpenStreetMap maps of addresses |
+| `offline` | `false` | Block all network requests (Wikipedia, link previews and maps) |
+| `exclude_apps` | `""` | Comma-separated Umbriel app IDs or window titles to skip (e.g. `"keepassxc,bitwarden"`) |
+| `history` | `false` | Save a local lookup log at `~/.local/share/look-up/history.txt` (off by default) |
 | `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
 | `atspi` | `false` | Ask the focused application for text first on Umbriel |
 | `theme` | `"dark"` | `"dark"` or `"light"` popover and map appearance |

@@ -11,9 +11,11 @@ struct Output {
     h: f32 = 0.0
     /// wl_output's transform: quarter turns, and 4 more when it is mirrored.
     turn: u32 = 0
-    /// In the points that windows are measured in.
+    /// In the points that windows are measured in, and where this screen sits globally.
     wide: f32 = 0.0
     tall: f32 = 0.0
+    origin_x: f32 = 0.0
+    origin_y: f32 = 0.0
 }
 
 /// Pixels per point. A screen's size in points is rounded, but its scale is in parts of 120.
@@ -29,9 +31,11 @@ pub struct Spot {
     pub output: u32
     pub x: f32
     pub y: f32
-    /// The size of the screen, and how many pixels a point has.
+    /// The size of the screen, its global logical origin, and how many pixels a point has.
     pub wide: f32
     pub tall: f32
+    pub origin_x: f32 = 0.0
+    pub origin_y: f32 = 0.0
     pub scale: f32
 }
 
@@ -54,6 +58,7 @@ pub struct Screens {
 const OUTPUT_GEOMETRY: u32 = 0
 const OUTPUT_MODE: u32 = 1
 const XDG_MANAGER_GET_OUTPUT: u32 = 1
+const XDG_OUTPUT_POSITION: u32 = 0
 const XDG_OUTPUT_SIZE: u32 = 1
 
 const SEAT_GET_POINTER: u32 = 0
@@ -126,6 +131,10 @@ pub fn Screens.open() -> Screens needs { sys.C, std.Unsafe, std.sys.Env } fails 
                     outputs[i].w = e.word(1).to_f32()
                     outputs[i].h = e.word(2).to_f32()
                 }
+                if e.is(sizes[i], XDG_OUTPUT_POSITION) {
+                    outputs[i].origin_x = e.signed(0)
+                    outputs[i].origin_y = e.signed(1)
+                }
                 if e.is(sizes[i], XDG_OUTPUT_SIZE) {
                     outputs[i].wide = e.word(0).to_f32()
                     outputs[i].tall = e.word(1).to_f32()
@@ -140,7 +149,7 @@ pub fn Screens.close(s: Screens) needs { sys.C } { s.wire.close() }
 
 fn Screens.spot(s: Screens, output: u64, x: f32, y: f32) -> Spot {
     let o = s.outputs[output]
-    Spot { output: o.global, x, y, wide: o.wide, tall: o.tall, scale: o.scale() }
+    Spot { output: o.global, x, y, wide: o.wide, tall: o.tall, origin_x: o.origin_x, origin_y: o.origin_y, scale: o.scale() }
 }
 
 /// The middle of a screen, for what belongs to nothing on it, or of the first when it has gone.
