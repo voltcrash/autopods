@@ -1,0 +1,13 @@
+/// The characters of the picker that most keyboards don't have. DejaVu Sans, which osk falls back to, has all of them.
+namespace characters
+
+pub const LIST: str = """
+    – — … • · ‘ ’ “ ” ‚ „ « » ‹ › ¿ ¡ § ¶ † ‡ © ® ™ ° ′ ″ ‰ № ª º
+    € £ ¥ ¢ ₹ ₽ ₩ ₺ ₴ ₫ ₪ ¤
+    ← → ↑ ↓ ↔ ↕ ↖ ↗ ↘ ↙ ⇐ ⇒ ⇑ ⇓ ⇔ ↩ ↪ ↺ ↻
+    ± × ÷ ≠ ≈ ≡ ≤ ≥ ∞ √ ∛ ∑ ∏ ∫ ∂ ∆ ∇ ∈ ∉ ∋ ∅ ∩ ∪ ⊂ ⊃ ⊆ ⊇ ∧ ∨ ¬ ∀ ∃ ∴ ∵ ∝ ∠ ⊥ ∥
+    ½ ⅓ ⅔ ¼ ¾ ⅕ ⅛ ⅜ ⅝ ⅞ ⁰ ¹ ² ³ ⁴ ⁵ ⁶ ⁷ ⁸ ⁹ ⁺ ⁻ ⁿ ₀ ₁ ₂ ₃ ₄ ₅ ₆ ₇ ₈ ₉
+    α β γ δ ε ζ η θ ι κ λ μ ν ξ ο π ρ σ ς τ υ φ χ ψ ω Γ Δ Θ Λ Ξ Π Σ Φ Ψ Ω
+    ✓ ✗ ★ ☆ ♪ ♫ ♭ ♯ ♠ ♣ ♥ ♦ ■ □ ▪ ▫ ● ○ ▲ △ ▼ ▽ ◆ ◇ ─ │ ┌ ┐ └ ┘ ├ ┤ ┬ ┴ ┼
+    ⌘ ⌥ ⇧ ⌃ ⏎ ⌫ ␣
+    """

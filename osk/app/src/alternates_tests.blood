@@ -18,7 +18,6 @@ test "other keys offer what they type with shift, and what is like either" {
 
 test "every alternate can be typed" {
     for c in 33..127u8 {
-        for a in near(view.character(c)).split(" ") { if !a.is_empty() { assert typist.codepoint(a) >= 0xa1 } }
+        for a in near(view.character(c)).split(" ") { for c in a.chars() { assert c >= 0xa1 } }
     }
-    assert typist.codepoint("a") == 0x61 && typist.codepoint("é") == 0xe9 && typist.codepoint("€") == 0x20ac
 }

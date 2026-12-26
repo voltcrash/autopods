@@ -49,6 +49,11 @@ pub extern service C {
     fn sent(ms: u32) = "osk_sent";
     /// From ui/hold.patch: whether to tell where a finger that is down goes.
     fn follow_touch(on: u32) = "osk_follow_touch";
+    /// From ui/emoji.patch: draws the emoji in `text` on a blank sheet of RGBA pixels, `side` by `side` large and
+    /// from the pixel `at` on, or answers 0. The sheet is `width` pixels wide.
+    fn emoji(text: [u8], side: u32, at: u32, width: u32, mut sheet: [u8]) -> u32 = "osk_emoji";
+    /// Frees what drawing them took.
+    fn emoji_done() = "osk_emoji_done";
     fn layout_id() -> u64 = "osk_layout_id";
     fn layout_text(offset: u64, mut buf: [u8]) -> u64 = "osk_layout_text";
     fn legend(code: u32, shift: u32, mut buf: [u8]) -> u64 = "osk_legend";

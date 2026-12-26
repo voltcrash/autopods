@@ -31,7 +31,7 @@ const KEY_ECHO_MS: u32 = 50
 const NUDGE_ECHO_MS: u32 = 15
 
 @derive(Copy, Eq, Show)
-pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, WordOptions, SpeechOptions }
+pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, WordOptions, SpeechOptions, Picker }
 
 /// Everything that can be clicked. `Panel` is the background, which only wakes the keyboard.
 @derive(Copy, Eq, Show)
@@ -42,6 +42,10 @@ pub enum Action {
     /// One of what the held key offers.
     Alternate(u64)
     Insert(field.Purpose, u64)
+    /// In the picker: a tab, the page after this one or before it, and what is on it at this place.
+    Group(picker.Group)
+    Turn { up: bool }
+    Pick(u64)
     Standard
     Edit(u32)
     Close
@@ -51,6 +55,7 @@ pub enum Action {
     Flip(config.Switch)
     Size(config.Size)
     HotCorner(config.Corner)
+    Tone(config.Tone)
     Step { number: config.Number, up: bool }
     Voice { up: bool }
 }
@@ -75,6 +80,8 @@ pub enum Msg {
     Grab { action: Action, x: i64, y: i64 }
     Pull(i64)
     Trace { x: i64, y: i64 }
+    /// The wheel turned over the picker, or fingers moved on a touchpad, by this many points.
+    Scroll(i64)
     /// The key is still down.
     Held(u64)
     /// Timers. Each carries the turn it was set in, and does nothing once that has passed.
@@ -179,6 +186,18 @@ pub struct State {
     alternates: Vec<str> = []
     /// The one that is typed when the finger lifts.
     chosen: Option<u64> = .None
+    /// The page of the picker, of how many, and what is on it.
+    group: picker.Group = .Smileys
+    page: u64 = 0
+    pages: u64 = 1
+    picks: Vec<str> = []
+    pictures: Pictures = Pictures {}
+    /// The ones on its tabs.
+    signs: Pictures = Pictures {}
+    recent: Vec<str> = []
+    /// How far the wheel or a touchpad has scrolled since the page turned, and when that was.
+    scrolled: i64 = 0
+    turned: u64 = 0
     lit: Option<Action> = .None
     lit_turn: u64 = 0
     faded: bool = false
@@ -253,7 +272,7 @@ fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sy
                 .Stroke { code, mask } => Repeat { physical: true, code, mask }
                 _ => return
             }
-            .Edit(code) => { s.model.release_latched(); Repeat { physical: false, code, mask: 0 } }
+            .Edit(code) => { s.model.release_latched(); s.model.suggest.backspace(); Repeat { physical: false, code, mask: 0 } }
             _ => return
         }
         s.repeats = 0
@@ -302,7 +321,7 @@ fn State.choose(mut s: State, at: u64) needs { sys.C, std.sys.Clock, std.sys.Std
     let .Some(from) = s.held else { return }
     if at >= s.alternates.len() { return }
     let code = s.rows[from.0].keys[from.1].code
-    try { s.typist.character(code, s.alternates[at])? } catch { e => log.say("can't type: $e") }
+    try { s.typist.characters(code, s.alternates[at])? } catch { e => log.say("can't type: $e") }
     sys.C.sent(KEY_ECHO_MS)
     // It isn't part of an English word.
     s.model.suggest.reset()
@@ -336,6 +355,7 @@ fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) nee
     s.save()
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
     if s.config.reads() != before.reads() || s.config.open_in_fields != before.open_in_fields { s.field_changed(.None) }
+    if !s.config.recent_emoji { try { recent.forget()? } catch { std.sys.IoError { path, kind } => log.say("can't forget the recent emoji: $path: $kind") } }
     if !s.config.same_helper(before) { renew_helper() }
     if s.listens() && !before.hide_on_typing { s.listen() }
     if !s.config.same_window(before) {
@@ -345,7 +365,7 @@ fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) nee
 }
 
 /// Does what was clicked.
-fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe } {
+fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe, ui.WindowHost } {
     let before = s.config.clone()
     match action {
         .Panel => return
@@ -361,8 +381,9 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             }
         }
         .Standard => s.standard = !s.standard
-        .Edit(code) => if s.context() == .Some(.Number) {
+        .Edit(code) => if s.menu == .Picker || s.context() == .Some(.Number) {
             s.model.release_latched()
+            if code == layout.BACKSPACE { s.model.suggest.backspace() }
             s.stroke(false, code, 0)
         }
         .Insert(p, i) => if s.context() == .Some(p) {
@@ -377,6 +398,9 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             }
         }
         .Alternate(i) => s.choose(i)
+        .Group(group) => s.turn_to(group, 0)
+        .Turn { up } => s.turn_page(up)
+        .Pick(i) => s.pick(i)
         .Close => s.hide(mut cmds)
         .Speak => {
             // The same command stops it.
@@ -386,6 +410,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         }
         .Open(menu) => {
             if menu == .SpeechOptions && s.voices.is_empty() { s.voices = player.voices() }
+            if menu == .Picker { s.open_picker() } else { s.drop_pictures() }
             s.menu = menu
         }
         .Session(which) => {
@@ -395,6 +420,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         .Flip(which) => s.config.turn(which, !s.config.is_on(which))
         .Size(size) => s.config.size = size
         .HotCorner(where) => s.config.hot_corner = where
+        .Tone(tone) => s.config.skin_tone = tone
         .Step { number, up } => s.config.step(number, up)
         .Voice { up } => s.config.speech_voice = s.next_voice(up)
     }
@@ -527,6 +553,7 @@ fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C, ui.Window
 /// Takes the window off the screen, and forgets what was going on.
 fn State.gone(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C, ui.WindowHost } {
     let _ = ui.WindowHost.set_visible(s.host, 0)
+    s.drop_pictures()
     s.forget()
     cmds.after(std.time.millis(KEEP_MS), .Rest(s.turn))
 }
@@ -546,6 +573,8 @@ fn State.forget(mut s: State) needs { sys.C } {
     s.purpose = .None
     s.standard = false
     s.menu = .Closed
+    s.pictures = Pictures {}
+    s.signs = Pictures {}
     s.hovered = .None
     s.lit = .None
     s.dwell_turn += 1
@@ -646,6 +675,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
         .Pull(at) => s.pull(at)
+        .Scroll(by) => s.scroll(by)
         .Held(turn) => {
             let .Some(action) = s.pressed else { return }
             if turn != s.press_turn || s.phase != .Shown { return }
@@ -733,12 +763,14 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.config.position = config.Position { x: at >> 16, y: at & 0xffff }
             s.faded = false
             s.save()
+            if s.menu == .Picker && s.unit != s.grown_from { s.paint() }
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
         // A hidden one looks when it shows.
         .Screen => if s.phase == .Shown {
             s.unit = s.fitting()
             sys.C.fit(s.host, metrics.width(s.unit).to_u32(), s.height().to_u32(), s.config.position.x, s.config.position.y)
+            if s.menu == .Picker { s.paint() }
         }
         .RealModifiers => {
             let held = s.holds()
@@ -764,7 +796,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.speaking = instance.is_running(.Speech)
             if s.speaking { s.speaks(true, mut cmds) }
         }
-        .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed {
+        .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu is .Closed | .Picker {
             s.faded = true
             s.settle_key()
         }

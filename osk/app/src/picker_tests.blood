@@ -1,0 +1,42 @@
+namespace picker
+
+test "a skin tone goes where it belongs" {
+    assert toned("👋^", .None) == "👋" && toned("👋^", .Dark) == "👋🏿"
+    assert toned("☝^️", .None) == "☝️" && toned("☝^️", .Light) == "☝🏻"
+    assert toned("🧑^‍🤝‍🧑^", .Medium) == "🧑🏽‍🤝‍🧑🏽" && toned("🦾", .Medium) == "🦾"
+}
+
+test "every emoji has a few characters, and none is there twice" {
+    let seen: Vec<str> = []
+    for g in GROUPS {
+        for text in g.all(.Dark, []) {
+            let n: u64 = 0
+            for c in text.chars() { assert c >= 0x20 && c != '^'; n += 1 }
+            // As many as there are keys to put them on, and as `recent` takes.
+            assert n > 0 && n <= 10
+            assert !seen.contains(text)
+            assert is_plain(text) == (g == .Characters)
+            seen.push(text.clone())
+        }
+    }
+    assert seen.len() > 2000
+}
+
+test "the pages lead through all groups and back" {
+    let none: Vec<str> = []
+    let some: Vec<str> = ["😀"]
+    for recent in [none, some] {
+        let at: (Group, u64) = (.Smileys, 0)
+        let steps: u64 = 0
+        loop {
+            let to = turn(at, true, .None, recent)
+            assert turn(to, false, .None, recent) == at
+            at = to
+            steps += 1
+            if at == (Group.Smileys, 0) { break }
+        }
+        let all: u64 = 0
+        for g in GROUPS { if g != .Recent || !recent.is_empty() { all += pages(g.all(.None, recent).len()) } }
+        assert steps == all
+    }
+}

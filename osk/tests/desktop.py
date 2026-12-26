@@ -373,6 +373,28 @@ def check_screens(root, env, settings):
     print("each screen has its own size and position")
 
 
+def listen(pointer):
+    """Someone who hears of each keymap that osk types with. Only when osk is there does the seat have a keyboard."""
+    listener = Client(pointer.socket.getpeername())
+    listener.bind(b"wl_seat", 4)
+    listener.send(4, 1, struct.pack("=I", 5))  # get_keyboard
+    return listener
+
+
+def keys_heard(listener, name):
+    """What each keymap has on the key. The compositor takes no broken ones, so it hands out none."""
+    maps = []
+    listener.socket.settimeout(0.3)
+    try:
+        while (received := socket.recv_fds(listener.socket, 65536, 16))[0]:
+            for fd in received[1]:
+                with open(fd, "rb") as file:
+                    maps.append(os.pread(fd, os.fstat(fd).st_size, 0))
+    except TimeoutError:
+        pass
+    return [keymap.rpartition(b"<" + name + b">")[2].partition(b"};")[0] for keymap in maps]
+
+
 def check_accents(env, settings, pointer):
     settings.write_text("fade_seconds = 0\nread_fields = false\n")
     pointer.move_to(5, 715)
@@ -380,10 +402,7 @@ def check_accents(env, settings, pointer):
     empty = capture(env)
     with running(env, OSK, "show"):
         before = settled(env, empty, True)
-        # Only now that osk is there does the seat have a keyboard.
-        listener = Client(pointer.socket.getpeername())
-        listener.bind(b"wl_seat", 4)
-        listener.send(4, 1, struct.pack("=I", 5))  # get_keyboard
+        listener = listen(pointer)
         pointer.move_to(785, 191)
         pointer.button(1)
         time.sleep(0.8)
@@ -398,21 +417,34 @@ def check_accents(env, settings, pointer):
         time.sleep(0.7)
         if capture(env) != before:
             raise AssertionError("the accents did not go")
-    # The compositor hands out the keymap that the accent was typed with. It takes no broken one.
-    maps = []
-    listener.socket.settimeout(0.3)
-    try:
-        while (received := socket.recv_fds(listener.socket, 65536, 16))[0]:
-            for fd in received[1]:
-                with open(fd, "rb") as file:
-                    maps.append(os.pread(fd, os.fstat(fd).st_size, 0))
-    except TimeoutError:
-        pass
     # Some versions of xkbcommon write it as a number.
-    symbols = [keymap.rpartition(b"<AD03>")[2].partition(b"};")[0] for keymap in maps]
+    symbols = keys_heard(listener, b"AD03")
     if not any(b"eacute" in key or b"0xe9" in key for key in symbols):
         raise AssertionError(f"no keymap with the accent: {symbols}")
     print("holding a key offers accents, and types the one the pointer goes to")
+
+
+def check_picker(root, env, settings, pointer):
+    settings.write_text("fade_seconds = 0\nread_fields = false\n")
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    with running(env, OSK, "show"):
+        settled(env, empty, True)
+        listener = listen(pointer)
+        # The button in the title bar, and then the relaxed face, which is two characters.
+        for place in [(1149, 32), (928, 166)]:
+            pointer.move_to(*place)
+            pointer.button(1)
+            pointer.button(0)
+            time.sleep(0.7)
+    pointer.move_to(5, 715)
+    symbols = keys_heard(listener, b"AD02")
+    if not any(b"fe0f" in key.lower() for key in symbols):
+        raise AssertionError(f"no keymap with the emoji: {symbols}")
+    if (root / ".local/state/osk/emoji").read_text(encoding="utf-8") != "\u263a\ufe0f\n":
+        raise AssertionError("the picker did not remember the emoji")
+    print("the picker types an emoji and remembers it")
 
 
 def check_real_keyboard(env, settings, pointer, keyboard):
@@ -516,6 +548,7 @@ def run(root):
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
         check_accents(env, settings, pointer)
+        check_picker(root, env, settings, pointer)
         check_real_keyboard(env, settings, pointer, Keyboard(root / env["WAYLAND_DISPLAY"]))
         check_turning(root, env, settings)
         check_screens(root, env, settings)

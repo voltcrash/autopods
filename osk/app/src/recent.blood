@@ -1,0 +1,40 @@
+/// What was picked last, newest first, in `~/.local/state/osk/emoji`: one per line.
+namespace recent
+
+/// The longest emoji there is.
+const LONGEST: u64 = 10
+
+fn folder() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("XDG_STATE_HOME") is .Some(dir) { return "$dir/osk" }
+    "${std.sys.Env.var_non_empty("HOME") ?? ""}/.local/state/osk"
+}
+
+/// The list in `text`, for as far as it can be typed.
+fn read(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") {
+        let n: u64 = 0
+        for _ in line.chars() { n += 1 }
+        if n > 0 && n <= LONGEST && out.len() < picker.PAGE { out.push(line.clone()) }
+    }
+    out
+}
+
+/// Puts `text` first, instead of where it was.
+pub fn add(mut list: Vec<str>, text: str) {
+    let out: Vec<str> = [text.clone()]
+    for old in list { if old != text && out.len() < picker.PAGE { out.push(old.clone()) } }
+    list = move out
+}
+
+pub fn load() -> Vec<str> needs { std.sys.Env, std.sys.Fs } { read(std.sys.Fs.read_text("${folder()}/emoji") ?? "") }
+
+pub fn save(list: Vec<str>) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    std.sys.Fs.make_dir_all(folder())?
+    std.sys.Fs.write_atomic("${folder()}/emoji", std.bytes.of_str("${std.text.join(list, "\n")}\n"))?
+}
+
+pub fn forget() needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError } {
+    let path = "${folder()}/emoji"
+    if std.sys.Fs.exists(path)? { std.sys.Fs.remove(path)? }
+}
