@@ -275,8 +275,7 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
             return
         }
         s.wanted = false
-        if s.config.position is .Free { x, y } { sys.C.place(s.host, x, y) }
-        let _ = ui.WindowHost.set_visible(s.host, 1)
+        s.map()
     }
     sys.C.place_popup(s.host, if s.popup { 1 } else { 0 })
     s.popup = false
@@ -301,11 +300,17 @@ fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
 }
 
+/// Puts the window on the screen, where the keyboard was dragged to if it was.
+fn State.map(s: State) needs { sys.C, ui.WindowHost } {
+    if s.config.position is .Free { x, y } { sys.C.place(s.host, x, y) }
+    let _ = ui.WindowHost.set_visible(s.host, 1)
+}
+
 /// Draws the keyboard once without anyone seeing it. The first time takes much longer than the
 /// others, as the graphics driver and the letters have to be made ready.
-fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
+fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C, ui.WindowHost } {
     if s.phase != .Hidden { return }
-    let _ = ui.WindowHost.set_visible(s.host, 1)
+    s.map()
     s.phase = .Leaving
     s.turn += 1
     cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
@@ -427,13 +432,15 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         .Drag => {
             if s.phase != .Shown { return }
             s.faded = false
-            s.fade_turn += 1
+            // A finger that only taps says nothing more.
+            if s.hovered is .None { s.fade_later(mut cmds) }
             sys.C.drag(s.host)
         }
         .Dragged => {
             // The window is there already, so unlike other settings this needs no new one.
             let at = sys.C.placed(s.host)
             s.config.position = .Free { x: at >> 16, y: at & 0xffff }
+            s.faded = false
             s.save()
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
