@@ -118,8 +118,11 @@ You can also add your own custom dictionary at `~/.local/share/look-up/custom.tx
 lines sorted in byte order (`LC_ALL=C sort`, e.g. `mkdir -p ~/.local/share/look-up && printf 'foo\tnoun\ta made up thing\n' | LC_ALL=C sort > ~/.local/share/look-up/custom.txt`, which replaces the file).
 Dates, addresses and phone numbers are found in English and Indian formats.
 
-The popover defaults to dark, maps included, so that a word at night doesn't blind you. You can
-switch between dark and light themes in *Settings* or with `theme = "light"`.
+The popover and address maps share the same theme. You can
+choose System, Dark or Light in *Settings*. System follows an explicit light preference
+from GNOME interface settings and otherwise uses dark. Look Up also reads the desktop accent
+when opening and adapts action text and icons to the theme. Without GSettings it uses blue.
+Install a colour emoji font such as Noto Color Emoji for full-colour glyphs.
 
 ## What leaves your computer
 
@@ -172,7 +175,7 @@ restarting.
 | `history` | `false` | Save a local lookup log at `~/.local/share/look-up/history.txt` (off by default) |
 | `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
 | `atspi` | `false` | Ask the focused application for text first on Umbriel |
-| `theme` | `"dark"` | `"dark"` or `"light"` popover and map appearance |
+| `theme` | `"system"` | `"system"`, `"dark"` or `"light"` popover and map appearance |
 
 When the word under the pointer is uncertain, Look Up can read the same
 image once more at a larger size with stronger local contrast. A matched
@@ -193,8 +196,8 @@ fallback. The same online lookup settings apply to application text.
 
 ## Building
 
-Needs Blood 0.0.22, Clang 19+, the development packages of FreeType and HarfBuzz (on Fedora
-`freetype-devel harfbuzz-devel`), and Python 3 for the dictionary.
+Needs Blood 0.0.22, Clang 19+, the development packages of FreeType, HarfBuzz, Cairo and Fontconfig (on Fedora
+`freetype-devel harfbuzz-devel cairo-devel fontconfig-devel`), and Python 3 for the dictionary.
 
 ```sh
 ./setup.sh                    # once, and again after updating look-up or Blood
@@ -229,7 +232,7 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/flow.blood`, `place.blood` | Laying out its text, and where it goes |
 | `app/src/popover.blood`, `paper.blood` | What it looks like, and what the pointer is on |
 | `app/src/canvas.blood`, `icons.blood` | Drawing shapes, pictures and icons, a few rows at a time |
-| `app/src/font.blood`, `font.c` | Finding fonts and setting text in them, with FreeType and HarfBuzz |
+| `app/src/font.blood`, `font.c` | Finding fonts and setting text in them, with FreeType, HarfBuzz, Cairo and Fontconfig |
 | `app/src/window.blood`, `keys.blood` | The window, the pointer, the keyboard and the clipboard |
 | `app/src/online.blood` | Asks for what comes from the internet, and takes it in |
 | `app/src/wiki.blood`, `web.blood`, `maps.blood` | Wikipedia, link previews and maps |
