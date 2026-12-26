@@ -87,6 +87,7 @@ pub struct State {
     phase: Phase = .Hidden
     /// Show as soon as there is a window.
     pub wanted: bool
+    pub popup: bool = false
     /// Counts how often the keyboard came or went.
     turn: u64 = 0
     /// The keys are only just coming in: until then, by the clock.
@@ -254,6 +255,8 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
         s.wanted = false
         let _ = ui.WindowHost.set_visible(s.host, 1)
     }
+    sys.C.place_popup(s.host, if s.popup { 1 } else { 0 })
+    s.popup = false
     s.arriving_until = std.sys.Clock.now() + ARRIVE_MS * 1_000_000
     s.model.suggest.turn(s.config.suggestions)
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
@@ -313,9 +316,11 @@ fn State.forget(mut s: State) {
 pub fn State.hear(mut s: State) needs { sys.C } {
     while sys.next_datagram(s.inbox) is .Some(text) {
         match message.read(text) {
-            .Some(.Order(.Show)) => s.wanted = true
-            .Some(.Order(.Toggle)) => s.wanted = !s.wanted
-            .Some(.Order(.Hide)) => s.wanted = false
+            .Some(.Order(o)) => {
+                if o == .Ready { continue }
+                s.popup = o == .Popup
+                s.wanted = if o == .Toggle { !s.wanted } else { o != .Hide }
+            }
             _ => {}
         }
     }
@@ -326,6 +331,7 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Wi
     while s.next is .None {
         let text = sys.next_datagram(s.inbox) ?? break
         match message.read(text) ?? continue {
+            .Order(.Popup) => if s.phase != .Shown { s.popup = true; s.show(mut cmds) }
             .Order(.Show) => s.show(mut cmds)
             .Order(.Hide) => s.hide(mut cmds)
             .Order(.Toggle) => if s.phase == .Shown { s.hide(mut cmds) } else { s.show(mut cmds) }
