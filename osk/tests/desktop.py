@@ -101,6 +101,37 @@ def check_idle(keyboard, phase):
         raise AssertionError(f"unexpected activity while {phase}")
 
 
+def check_speech(root, env, settings, empty):
+    # Hold the first sentence until a command skips it. The next two must
+    # advance on child exit alone, including when the engine exits immediately.
+    for name, script in {
+        "wl-paste": "echo 'One. Two. Three.'",
+        "espeak-ng": '''text=$(cat)
+echo "$text" >> "$HOME/spoken"
+if [ "$text" = One. ]; then exec sleep 30; fi''',
+    }.items():
+        executable = root / name
+        executable.write_text("#!/bin/sh\n" + script + "\n")
+        executable.chmod(0o700)
+    env = dict(env, PATH=f"{root}:{env['PATH']}")
+    spoken = root / "spoken"
+    for controls in ("true", "false"):
+        settings.write_text(f"speech_controls = {controls}\n")
+        spoken.write_text("")
+        with running(env, OSK, "speak") as reader:
+            if controls == "true":
+                settled(env, empty, True)
+            deadline = time.monotonic() + 5
+            while not spoken.stat().st_size:
+                if reader.poll() is not None or time.monotonic() >= deadline:
+                    raise AssertionError("speech engine did not start")
+                time.sleep(0.05)
+            check_idle(reader, f"speech with speech_controls={controls}")
+            subprocess.run([OSK, "speak", "forward"], env=env, check=True, timeout=5)
+            if reader.wait(timeout=5) != 0 or spoken.read_text().splitlines() != ["One.", "Two.", "Three."]:
+                raise AssertionError("speech command or sentence completion missed")
+
+
 def run(root):
     env = desktop(root)
     config = root / "sway.conf"
@@ -136,6 +167,9 @@ def run(root):
                     raise AssertionError("expected a clean exit after a minute hidden")
                 with running(env, OSK, "toggle"):
                     compare(empty, settled(env, empty, True))
+
+        settled(env, empty, False)
+        check_speech(root, env, settings, empty)
 
 
 if __name__ == "__main__":

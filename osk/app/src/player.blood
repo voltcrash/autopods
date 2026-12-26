@@ -35,6 +35,8 @@ pub struct Player {
     pub status: Status = .Speaking
     /// The process speaking the sentence, or 0.
     child: i32 = 0
+    /// Readable when this sentence ends. A failed pidfd_open leaves polling available.
+    pub completion: i32 = -1
 }
 
 /// Tells the user something, as a notification and in the log.
@@ -106,12 +108,19 @@ fn Player.speak(mut p: Player) needs { sys.C } {
     let speed = speech.speed(p.rate, speech.FACTORS[p.factor])
     let command = speech.command(p.engine, p.voice, speed, p.sample_rate)
     p.child = sys.start_fed(command, p.sentences[p.at]) ?? 0
+    if p.child > 0 { p.completion = sys.C.pidfd_open(p.child, 0) ?? -1 }
     p.status = if p.child == 0 { .Failed } else { .Speaking }
 }
 
 /// Stops the sentence being spoken.
 pub fn Player.hush(mut p: Player) needs { sys.C } {
     if p.child != 0 { sys.stop_group(p.child) }
+    p.clear_child()
+}
+
+fn Player.clear_child(mut p: Player) needs { sys.C } {
+    if p.completion >= 0 { sys.close_fd(p.completion) }
+    p.completion = -1
     p.child = 0
 }
 
@@ -160,7 +169,7 @@ fn Player.jump(mut p: Player, to: u64) needs { sys.C } {
 pub fn Player.tick(mut p: Player) needs { sys.C } {
     if p.child == 0 { return }
     let status = sys.ended(p.child) ?? return
-    p.child = 0
+    p.clear_child()
     if status != 0 { p.status = .Failed }
     else if p.at + 1 >= p.sentences.len() { p.status = .Done }
     else {

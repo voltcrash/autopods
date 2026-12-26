@@ -193,6 +193,10 @@ a minute hidden and that `osk toggle` starts a fresh keyboard with the same appe
 Each two-second idle sample allows 3% of one CPU and 15 voluntary main-thread
 context switches per second, enough headroom to catch a return to frame polling.
 
+The same idle limits apply to speech with and without the controls visible.
+The test substitutes a clipboard and a silent speech engine. It skips a long
+sentence by command, then checks that two short sentences finish on their own.
+
 ## Layout
 
 | File | |
