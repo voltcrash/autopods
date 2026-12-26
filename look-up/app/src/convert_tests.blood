@@ -67,3 +67,19 @@ test "time zones convert to IST and UTC" {
     let ist = timezone("call 10:30am IST", 6) ?? { assert false; return }
     assert ist.result.title == "05:00 UTC"
 }
+
+test "math and percentage expressions evaluate offline" {
+    let pct = find("tip is 15% of 2400 rupees", 9) ?? { assert false; return }
+    assert pct.result.title == "360"
+
+    let mul = find("total 128 * 45 items", 8) ?? { assert false; return }
+    assert mul.result.title == "5760"
+
+    let pow = find("2^10 bytes", 1) ?? { assert false; return }
+    assert pow.result.title == "1024"
+
+    let paren = find("result (12 + 8) / 4 done", 10) ?? { assert false; return }
+    assert paren.result.title == "5"
+
+    assert find("plain 42 here", 7) is .None
+}

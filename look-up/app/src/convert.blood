@@ -587,6 +587,143 @@ pub fn timezone(text: str, at: u64) -> Option<Found> {
     .None
 }
 
+// ── Math & percentages (15% of 2400, 128 * 45, 2^10, (12 + 8) / 4) ─────────
+
+fn percent_of(text: str, at: u64) -> Option<Found> {
+    let low = letters.fold(text)
+    let search: u64 = 0
+    while search < low.len() {
+        let pos = std.text.find(low[search..], "% of ") ?? return .None
+        let p_at = search + pos
+        search = p_at + 5
+        let from = p_at
+        while from > 0 && is_num_char(text.byte(from - 1)) { from -= 1 }
+        if from == p_at { continue }
+        let (n_from, n_to) = scan_number(text, p_at + 5)
+        if n_to <= n_from || at < from || at >= n_to { continue }
+        let pct = parse_amount(text[from..p_at].clone()) ?? continue
+        let base = parse_amount(text[n_from..n_to].clone()) ?? continue
+        let ans = pct * base / 100.0
+        let ans_str = fmt(ans, 4)
+        return .Some(Found {
+            from, to: n_to
+            result: Result {
+                title: ans_str.clone()
+                subtitle: "${text[from..n_to]} · Percentage"
+                rows: [("Result", ans_str.clone()), ("Base + ${fmt(pct, 2)}%", fmt(base + ans, 4)), ("Base − ${fmt(pct, 2)}%", fmt(base - ans, 4))]
+                copy: ans_str
+            }
+        })
+    }
+    .None
+}
+
+fn is_math_byte(b: u8) -> bool {
+    is_num_char(b) || b == ' ' || b == '+' || b == '-' || b == '*' || b == '/' || b == '^' || b == '(' || b == ')'
+}
+
+struct Expr { src: str, pos: u64, ops: u64 }
+
+fn Expr.skip(mut e: Expr) { while e.pos < e.src.len() && e.src.byte(e.pos) == ' ' { e.pos += 1 } }
+
+fn Expr.parse_add(mut e: Expr) -> Option<f64> {
+    let v = e.parse_mul()?
+    loop {
+        e.skip()
+        if e.pos >= e.src.len() { break }
+        let b = e.src.byte(e.pos)
+        if b != '+' && b != '-' { break }
+        e.pos += 1
+        e.ops += 1
+        let rhs = e.parse_mul()?
+        v = if b == '+' { v + rhs } else { v - rhs }
+    }
+    .Some(v)
+}
+
+fn Expr.parse_mul(mut e: Expr) -> Option<f64> {
+    let v = e.parse_pow()?
+    loop {
+        e.skip()
+        if e.pos >= e.src.len() { break }
+        let b = e.src.byte(e.pos)
+        if b != '*' && b != '/' { break }
+        e.pos += 1
+        e.ops += 1
+        let rhs = e.parse_pow()?
+        if b == '/' {
+            if rhs == 0.0 { return .None }
+            v = v / rhs
+        } else {
+            v = v * rhs
+        }
+    }
+    .Some(v)
+}
+
+fn Expr.parse_pow(mut e: Expr) -> Option<f64> {
+    let base = e.parse_atom()?
+    e.skip()
+    if e.pos < e.src.len() && e.src.byte(e.pos) == '^' {
+        e.pos += 1
+        e.ops += 1
+        let exp = e.parse_atom()?
+        if exp < -100.0 || exp > 100.0 { return .None }
+        return .Some(std.f64.pow(base, exp))
+    }
+    .Some(base)
+}
+
+fn Expr.parse_atom(mut e: Expr) -> Option<f64> {
+    e.skip()
+    if e.pos >= e.src.len() { return .None }
+    if e.src.byte(e.pos) == '(' {
+        e.pos += 1
+        let v = e.parse_add()?
+        e.skip()
+        if e.pos >= e.src.len() || e.src.byte(e.pos) != ')' { return .None }
+        e.pos += 1
+        return .Some(v)
+    }
+    let neg = e.src.byte(e.pos) == '-'
+    if neg { e.pos += 1 }
+    let start = e.pos
+    while e.pos < e.src.len() && is_num_char(e.src.byte(e.pos)) { e.pos += 1 }
+    if e.pos == start { return .None }
+    let v = parse_amount(e.src[start..e.pos].clone())?
+    .Some(if neg { -v } else { v })
+}
+
+fn math_expr(text: str, at: u64) -> Option<Found> {
+    if percent_of(text, at) is .Some(p) { return .Some(move p) }
+    if !is_math_byte(text.byte(at)) { return .None }
+    let from = at
+    while from > 0 && is_math_byte(text.byte(from - 1)) { from -= 1 }
+    let to = at + 1
+    while to < text.len() && is_math_byte(text.byte(to)) { to += 1 }
+    while from < to && text.byte(from) == ' ' { from += 1 }
+    while to > from && text.byte(to - 1) == ' ' { to -= 1 }
+    if to <= from || at < from || at >= to { return .None }
+    if from > 0 && letters.is_word(text.byte(from - 1).to_u32()) { return .None }
+    if to < text.len() && letters.is_word(text.byte(to).to_u32()) { return .None }
+    let raw = text[from..to].clone()
+    let expr = Expr { src: raw.clone(), pos: 0, ops: 0 }
+    let val = expr.parse_add()?
+    expr.skip()
+    if expr.pos != raw.len() || expr.ops == 0 { return .None }
+    if val != val || val > 1.0e15 || val < -1.0e15 { return .None }
+    let ans = fmt(val, 6)
+    .Some(Found {
+        from, to
+        result: Result {
+            title: ans.clone()
+            subtitle: "$raw · Calculation"
+            rows: [("Result", ans.clone()), ("Expression", raw)]
+            copy: ans
+        }
+    })
+}
+
 /// Finds a convertible or inspectable item at byte `at` in `text`.
 pub fn find(text: str, at: u64) -> Option<Found> {
     if at >= text.len() { return .None }
@@ -594,5 +731,6 @@ pub fn find(text: str, at: u64) -> Option<Found> {
     if color_rgb(text, at) is .Some(c) { return .Some(move c) }
     if currency(text, at) is .Some(c) { return .Some(move c) }
     if units(text, at) is .Some(c) { return .Some(move c) }
+    if math_expr(text, at) is .Some(c) { return .Some(move c) }
     .None
 }
