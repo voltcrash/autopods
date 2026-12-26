@@ -225,8 +225,6 @@ fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sy
             _ => return
         }
         s.repeats = 0
-        // To notice when a finger slides off the key.
-        sys.C.follow_touch(1)
         first
     }
     if s.repeating is .Some(_) && again.code == layout.BACKSPACE && again.mask == 0 { s.model.suggest.backspace() }
@@ -560,7 +558,10 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.dwelt = true
             s.faded = false
             s.fade_turn += 1
-            let wait = if s.is_repeater(action) { REPEAT_AFTER_MS } else { s.config.hold_ms }
+            let repeats = s.is_repeater(action)
+            // To notice when a finger slides off the key.
+            if repeats { sys.C.follow_touch(1) }
+            let wait = if repeats { REPEAT_AFTER_MS } else { s.config.hold_ms }
             cmds.after(std.time.millis(wait), .Held(s.press_turn))
         }
         .Held(turn) => {
