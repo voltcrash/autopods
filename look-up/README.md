@@ -188,6 +188,7 @@ Needs Blood 0.0.22, Clang 19+, the development packages of FreeType and HarfBuzz
 python3 dictionary/build.py   # makes ./dictionary.txt from 15 MB of downloads
 blood check app/src && blood lint app/src
 BLOOD_CC=$PWD/cc.sh blood test app/src
+python3 bench.py --check      # size, cold-start latency, peak RSS, and helper syntax checks
 ```
 
 Each file has its tests next to it in `<name>_tests.blood`.

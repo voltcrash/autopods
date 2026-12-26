@@ -83,6 +83,7 @@ jobs:
         run: |
           ./build.sh
           ./look-up help
+          python3 bench.py --check
           ls -l look-up
           echo "glibc symbols needed:"
           objdump -T look-up | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
