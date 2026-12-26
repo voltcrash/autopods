@@ -11,6 +11,7 @@ pub struct Word {
     pub h: f32
     /// Words on the same line have the same number.
     pub line: u64
+    pub confidence: f32 = 100.0
 }
 
 @derive(Eq, Show)
@@ -85,10 +86,11 @@ pub fn words(table: str, x: f32, y: f32, scale: f32) -> Vec<Word> {
         // level, page, block, paragraph, line, word, left, top, width, height, confidence, text
         let c: Vec<str> = [part.clone() for part in row.split("\t")]
         if c.len() < 12 || c[0] != "5" || c[11].trim().is_empty() { continue }
-        if (std.num.parse_f32(c[10]) ?? 0.0) < DOUBTFUL { continue }
+        let confidence = std.num.parse_f32(c[10]) ?? 0.0
+        if confidence < DOUBTFUL { continue }
         let at: Vec<f32> = [std.num.parse_f32(c[i]) ?? 0.0 for i in 6..10u64]
         let line = (std.num.parse_u64(c[2]) ?? 0) * 1_000_000 + (std.num.parse_u64(c[3]) ?? 0) * 1000 + (std.num.parse_u64(c[4]) ?? 0)
-        out.push(Word { text: c[11].trim(), x: x + at[0] / scale, y: y + at[1] / scale, w: at[2] / scale, h: at[3] / scale, line })
+        out.push(Word { text: c[11].trim(), x: x + at[0] / scale, y: y + at[1] / scale, w: at[2] / scale, h: at[3] / scale, line, confidence })
     }
     out
 }

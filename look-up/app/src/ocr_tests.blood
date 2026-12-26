@@ -7,6 +7,7 @@ test "words come out of the table in points" {
     assert found[0].text == "fresh"
     assert found[0].x == 140.0 && found[0].y == 70.0 && found[0].w == 80.0 && found[0].h == 16.0
     assert found[0].line == 2_001_003
+    assert found[0].confidence == 96.1
 }
 
 fn grey(light: u8) -> screen.Picture {

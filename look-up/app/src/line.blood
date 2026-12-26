@@ -59,7 +59,7 @@ fn together(words: Vec<ocr.Word>, at: u64) -> (Vec<ocr.Word>, u64) {
     let out: Vec<ocr.Word> = []
     for i in from..to {
         let w = words[row[i]]
-        out.push(ocr.Word { text: w.text.clone(), x: w.x, y: w.y, w: w.w, h: w.h, line: w.line })
+        out.push(ocr.Word { text: w.text.clone(), x: w.x, y: w.y, w: w.w, h: w.h, line: w.line, confidence: w.confidence })
     }
     (move out, place - from)
 }
