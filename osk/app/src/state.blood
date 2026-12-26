@@ -186,14 +186,14 @@ pub struct State {
     alternates: Vec<str> = []
     /// The one that is typed when the finger lifts.
     chosen: Option<u64> = .None
-    /// The page of the picker, of how many, what is on it, and a picture of each, if there is one.
+    /// The page of the picker, of how many, and what is on it.
     group: picker.Group = .Smileys
     page: u64 = 0
     pages: u64 = 1
     picks: Vec<str> = []
-    pictures: Vec<ui.ImageId> = []
-    /// The pictures on its tabs.
-    signs: Vec<ui.ImageId> = []
+    pictures: Pictures = Pictures {}
+    /// The ones on its tabs.
+    signs: Pictures = Pictures {}
     recent: Vec<str> = []
     /// How far the wheel or a touchpad has scrolled since the page turned, and when that was.
     scrolled: i64 = 0
@@ -573,8 +573,8 @@ fn State.forget(mut s: State) needs { sys.C } {
     s.purpose = .None
     s.standard = false
     s.menu = .Closed
-    s.pictures = []
-    s.signs = []
+    s.pictures = Pictures {}
+    s.signs = Pictures {}
     s.hovered = .None
     s.lit = .None
     s.dwell_turn += 1

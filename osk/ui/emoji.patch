@@ -8,7 +8,7 @@
  #include <fontconfig/fontconfig.h>
  #include <ft2build.h>
  #include FT_FREETYPE_H
-@@ -780,6 +781,127 @@
+@@ -780,6 +781,141 @@
      return true;
  }
  
@@ -28,10 +28,13 @@
 +    X(void, cairo_destroy, (void *)) \
 +    X(void, cairo_surface_flush, (void *)) \
 +    X(void, cairo_surface_destroy, (void *)) \
-+    X(void *, cairo_ft_font_face_create_for_pattern, (FcPattern *))
++    X(void *, cairo_ft_font_face_create_for_pattern, (FcPattern *)) \
++    X(void, cairo_font_face_destroy, (void *)) \
++    X(void, cairo_debug_reset_static_data, (void))
 +
 +static struct {
 +    bool tried;
++    FcPattern *file;
 +    void *face;
 +    hb_font_t *font;
 +    double em;
@@ -66,9 +69,16 @@
 +        emoji.font = hb_font_create(face);
 +        hb_face_destroy(face);
 +        hb_blob_destroy(blob);
-+        emoji.face = emoji.cairo_ft_font_face_create_for_pattern(match);
-+    }
-+    if (match) FcPatternDestroy(match);
++        emoji.file = match;
++    } else if (match) FcPatternDestroy(match);
++}
++
++// Cairo keeps what it drew, which for all emoji is hundreds of megabytes. This frees it.
++void osk_emoji_done(void) {
++    if (!emoji.face) return;
++    emoji.cairo_font_face_destroy(emoji.face);
++    emoji.face = NULL;
++    emoji.cairo_debug_reset_static_data();
 +}
 +
 +// The glyphs of the emoji in 'text', for a font of 'size' pixels; none if the font hasn't got it.
@@ -91,16 +101,19 @@
 +    return (int)n;
 +}
 +
-+// Draws the emoji in 'text' into the 'side' by 'side' pixels at 'rgba', which are blank, with straight
-+// alpha. Answers 0 when it can't.
-+uint32_t osk_emoji(const uint8_t *text, uint64_t text_len, uint32_t side, uint8_t *rgba, uint64_t rgba_len) {
++// Draws the emoji in 'text' with straight alpha, 'side' by 'side' pixels large, on a sheet of blank ones
++// that is 'width' wide, from its pixel 'at' on. Answers 0 when it can't.
++uint32_t osk_emoji(const uint8_t *text, uint64_t text_len, uint32_t side, uint32_t at, uint32_t width, uint8_t *sheet, uint64_t sheet_len) {
 +    if (!emoji.tried) find_emoji();
-+    if (!emoji.face || text_len > 64 || side == 0 || side > 1024 || rgba_len < (uint64_t)side * side * 4) return 0;
++    if (emoji.file && !emoji.face) emoji.face = emoji.cairo_ft_font_face_create_for_pattern(emoji.file);
++    if (!emoji.face || text_len > 64 || side == 0 || side > 1024 || at % width + side > width
++        || sheet_len < ((uint64_t)at + (uint64_t)(side - 1) * width + side) * 4) return 0;
++    uint8_t *rgba = sheet + (uint64_t)at * 4;
 +    CairoGlyph glyphs[16], usual[1];
 +    const char *smile = "\xF0\x9F\x98\x80";
 +    int n = emoji_glyphs((const char *)text, (int)text_len, side, glyphs, 16);
 +    if (n == 0 || emoji_glyphs(smile, 4, side, usual, 1) != 1) return 0;
-+    void *surface = emoji.cairo_image_surface_create_for_data(rgba, 0, (int)side, (int)side, (int)side * 4);
++    void *surface = emoji.cairo_image_surface_create_for_data(rgba, 0, (int)side, (int)side, (int)width * 4);
 +    void *cr = emoji.cairo_create(surface);
 +    emoji.cairo_set_font_face(cr, emoji.face);
 +    emoji.cairo_set_font_size(cr, side);
@@ -124,11 +137,12 @@
 +    emoji.cairo_surface_flush(surface);
 +    emoji.cairo_surface_destroy(surface);
 +    for (uint64_t i = 0; ok && i < (uint64_t)side * side; i++) {
++        uint8_t *to = rgba + (i / side * width + i % side) * 4;
 +        uint32_t p;
-+        memcpy(&p, rgba + i * 4, 4);
++        memcpy(&p, to, 4);
 +        uint32_t a = p >> 24, half = a / 2;
-+        for (int c = 0; c < 3; c++) rgba[i * 4 + c] = a ? (uint8_t)(((p >> (16 - 8 * c) & 255) * 255 + half) / a) : 0;
-+        rgba[i * 4 + 3] = (uint8_t)a;
++        for (int c = 0; c < 3; c++) to[c] = a ? (uint8_t)(((p >> (16 - 8 * c) & 255) * 255 + half) / a) : 0;
++        to[3] = (uint8_t)a;
 +    }
 +    return ok;
 +}
