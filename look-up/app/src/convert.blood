@@ -10,6 +10,7 @@ pub struct Result {
     pub rows: Vec<(str, str)>
     pub copy: str
     pub emoji: bool = false
+
     /// Optional 24-bit RGB colour swatch drawn in the card header.
     pub swatch: Option<u32> = .None
 }

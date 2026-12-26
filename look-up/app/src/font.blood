@@ -33,7 +33,7 @@ pub extern service C {
     fn draw(font: u64, size: f32, glyph: u32, quarter: u32, mut out: [u8], @ptr mut box: [i32]) -> u64 = "look_up_font_draw";
 }
 
-/// How much of each pixel of a small picture is covered, for something of one colour.
+/// An alpha mask or premultiplied colour bitmap in the glyph cache.
 @derive(Copy)
 pub struct Mask {
     /// Where its bytes start in `Fonts.ink`.
@@ -43,7 +43,7 @@ pub struct Mask {
     pub h: u64
 }
 
-/// A letter or an icon to be drawn in one colour, and where its top left corner is, in pixels.
+/// A letter or an icon to be drawn, and where its top left corner is, in pixels.
 @derive(Copy)
 pub struct Placed { pub mask: Mask, pub x: i32, pub y: i32, pub rgb: u32 }
 
