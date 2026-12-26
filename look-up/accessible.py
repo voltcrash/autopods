@@ -67,7 +67,9 @@ def text_at(api, window, x, y):
     for token in re.finditer(r"\S+", line.content):
         start = line.start_offset + token.start()
         end = line.start_offset + token.end()
-        box = node.get_range_extents(start, end, coords)
+        # GTK reports the start of the final character as the right edge.
+        stop = end + 1 if token.end() < len(line.content) and line.content[token.end()] == " " else end
+        box = node.get_range_extents(start, stop, coords)
         if box.width <= 0 or box.height <= 0:
             return
         if start <= offset < end:
