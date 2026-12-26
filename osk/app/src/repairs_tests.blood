@@ -1,0 +1,12 @@
+namespace suggest
+
+test "insert only missing letters, including runs and letters at either end" {
+    for pair in [("orning", "morning"), ("st", "just"), ("linx", "linux"), ("prograing", "programming"), ("copter", "computer"), ("Orning", "Morning"), ("LINX", "LINUX")] {
+        assert repairs(pair.0, "mju", 1) == [pair.1.clone()]
+    }
+    assert restores("sum", "su", "m")
+    assert !restores("just", "st", "j")
+    assert !restores("just", "ts", "ju")
+    assert !restores("just", "just", "ju")
+    for bad in ["", "t", "sT", "s7", "s't", "é"] { assert repairs(bad, "mju", 2).is_empty() }
+}

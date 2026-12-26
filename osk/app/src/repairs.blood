@@ -1,0 +1,39 @@
+/// Whole words obtainable by inserting only the configured letters.
+namespace suggest
+
+fn restores(word: str, typed: str, missing: str) -> bool {
+    if word.len() <= typed.len() { return false }
+    let at: u64 = 0
+    for i in 0..word.len() {
+        let c = word.byte(i) | 0x20
+        if at < typed.len() && typed.byte(at) == c {
+            at += 1
+        } else {
+            let allowed = false
+            for j in 0..missing.len() { if missing.byte(j) == c { allowed = true; break } }
+            if !allowed { return false }
+        }
+    }
+    at == typed.len()
+}
+
+/// Reserve at most two slots, in dictionary frequency order.
+fn repairs(typed: str, missing: str, limit: u64) -> Vec<str> {
+    let out: Vec<str> = []
+    if missing.is_empty() || typed.len() < 2 || limit == 0 { return out }
+    for i in 0..typed.len() { if !is_letter(typed.byte(i)) { return out } }
+    let lower = typed.ascii_lower_str()
+    let upper = typed == typed.ascii_upper_str()
+    if !upper && typed != lower && typed != capitalized(lower) { return out }
+    for line in words.LIST.split("\n") {
+        for word in line.split(" ") {
+            if !restores(word, lower, missing) { continue }
+            let fixed = word.ascii_lower_str()
+            if upper { fixed = fixed.ascii_upper_str() }
+            else if typed != lower { fixed = capitalized(fixed) }
+            if !out.contains(fixed) { out.push(fixed) }
+            if out.len() >= std.num.min(limit, 2) { return out }
+        }
+    }
+    out
+}
