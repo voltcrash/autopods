@@ -2,14 +2,14 @@
 namespace addresses
 
 /// What street names end with, in lower case.
-const STREETS: str = "street st avenue ave road rd boulevard blvd drive dr lane ln way court ct place pl square sq terrace parkway pkwy highway hwy circle cir trail alley crescent close mews loop row walk quay embankment plaza marg nagar layout cross main sector block phase colony vihar enclave puram"
+const STREETS: str = "street st avenue ave road rd boulevard blvd drive dr lane ln way court ct place pl square sq terrace parkway pkwy highway hwy circle cir trail alley crescent close mews loop row walk quay embankment plaza marg nagar layout colony vihar enclave puram"
 /// What they start with elsewhere.
 const LEADS: str = "rue avenue boulevard place quai via viale piazza corso calle plaza paseo avenida rua praça travessa"
 /// What they end with in one word in German, Dutch and the Nordic countries.
 const TAILS: [str; 10] = ["straße", "strasse", "gasse", "platz", "allee", "straat", "laan", "gracht", "gatan", "gade"]
 const UNITS: str = "apt apartment suite ste unit floor fl room rm #"
 /// States of the US, provinces of Canada, and states of India.
-const STATES: str = "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc on qc bc ab mb sk ns nb nl pe ka mh dl tn tg kl gj rj wb up mp hr pb br or as jh cg uk hp ga ap"
+const STATES: str = "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc on qc bc ab mb sk ns nb nl pe ka mh dl tn tg kl gj rj wb up mp hr pb br as jh cg uk hp ap"
 const COUNTRIES: str = "usa uk us canada germany france italy spain austria switzerland netherlands belgium ireland australia india deutschland österreich schweiz"
 
 /// A house number: 1600, 221B, 12-14.
