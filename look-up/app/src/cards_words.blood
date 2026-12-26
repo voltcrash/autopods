@@ -168,7 +168,7 @@ pub fn word(move fonts: font.Fonts, text: str, entries: Vec<dictionary.Entry>, h
     c.page.space(6.0)
     let name = if entries.is_empty() { text.clone() } else { entries[0].word.clone() }
     c.does("Open in Wiktionary", icons.BOOK, .Open { url: "https://en.wiktionary.org/wiki/${url.escaped(name.replace(" ", "_"))}" })
-    c.row("Configure Dictionaries", icons.GEAR, .Settings)
+    c.row("Settings", icons.GEAR, .Settings)
     c
 }
 

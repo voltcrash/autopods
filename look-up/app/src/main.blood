@@ -6,6 +6,7 @@ const HELP: str = """
 
       look-up              show what the word, link, date or address under the pointer is
       look-up word TEXT    look up TEXT
+      look-up settings     open settings inside the Look Up popover
       look-up quit         close the popover, and forget what was copied from it
 
     Settings are in ~/.config/look-up/config.toml.
@@ -18,7 +19,7 @@ fn command(args: Vec<str>) -> Command {
     if args.is_empty() { return .Give(.Look) }
     if args[0] == "word" && args.len() > 1 { return .Give(.Word { text: std.text.join([args[i].clone() for i in 1..args.len()], " ") }) }
     if args.len() > 1 { return .Unknown }
-    match args[0] { "quit" => .Quit, "help" | "--help" | "-h" => .Help, _ => .Unknown }
+    match args[0] { "quit" => .Quit, "settings" => .Give(.Settings), "help" | "--help" | "-h" => .Help, _ => .Unknown }
 }
 
 /// Gives the order to the look-up that is running, or becomes that. Returns whether it did.

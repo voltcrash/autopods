@@ -17,7 +17,7 @@ test "what can't be read keeps its default" {
 }
 
 test "every setting can be changed and changed back" {
-    for s in [Setting.Thesaurus, .Pronunciation, .Previews, .Maps, .Offline, .History, .Theme] {
+    for s in [Setting.Thesaurus, .Pronunciation, .Previews, .Maps, .Offline, .History, .AtSpi, .Theme] {
         let c = Config {}
         c.change(s)
         assert c != Config {}
@@ -31,4 +31,7 @@ test "every setting can be changed and changed back" {
     assert !w.wikipedia && !w.wikipedia_on_demand
     w.change(.Wikipedia)
     assert w == Config {}
+    let r = Config {}
+    for _ in 0..5u64 { r.change(.Reads) }
+    assert r == Config {}
 }

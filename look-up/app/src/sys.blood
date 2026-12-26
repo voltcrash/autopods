@@ -31,6 +31,7 @@ pub extern service C {
     fn bind(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "bind";
     fn unlink(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "unlink";
     fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate";
+    fn flock(fd: i32, op: i32) -> i32 fails { std.os.Errno } = "flock";
     fn pread(fd: i32, mut data: [u8], at: i64) -> i64 fails { std.os.Errno } = "pread";
     fn pipe2(@ptr mut ends: [i32], flags: i32) -> i32 fails { std.os.Errno } = "pipe2";
     fn fork() -> i32 fails { std.os.Errno } = "fork";
@@ -73,6 +74,9 @@ const SIG_IGN: u64 = 1
 const MFD_CLOEXEC: u32 = 1
 const CLOCK_MONOTONIC: i32 = 1
 const EPOLL_CTL_ADD: i32 = 1
+const LOCK_SH: i32 = 1
+const LOCK_EX: i32 = 2
+const O_NOFOLLOW: i32 = 0x20000
 
 /// Has large blocks of memory go back to the system as soon as they are freed, instead of being
 /// kept for later.
@@ -293,6 +297,37 @@ pub fn write_all(fd: i32, text: str) needs { C } fails { std.os.Errno } {
     defer { let _ = C.signal(SIGPIPE, SIG_DFL) }
     let at: u64 = 0
     while at < text.len() { at += C.write(fd, text[at..])?.to_u64() }
+}
+
+/// Reads up to `limit` bytes from a regular file (without following symlinks) under a shared flock.
+pub fn read_locked(path: str, limit: u64) -> Option<(str, bool)> needs { C } {
+    let raw = std.bytes.Bytes.with_capacity(path.len() + 1)
+    raw.push_str(path)
+    raw.push_byte(0)
+    let writable = true
+    let fd = try { C.open(raw.view_of(), std.os.O_RDWR | std.os.O_CLOEXEC | O_NOFOLLOW, 0)? } catch {
+        std.os.Errno { .. } => {
+            writable = false
+            C.open(raw.view_of(), std.os.O_RDONLY | std.os.O_CLOEXEC | O_NOFOLLOW, 0) ?? return .None
+        }
+    }
+    defer close_fd(fd)
+    let _ = C.flock(fd, LOCK_SH) ?? return .None
+    let data = contents(fd, limit) ?? return .None
+    .Some((std.text.from_utf8_lossy(data.view_of()), writable))
+}
+
+/// Replaces the contents of an existing file (without following symlinks) under an exclusive flock.
+pub fn write_locked(path: str, text: str) needs { C } fails { std.os.Errno } {
+    let raw = std.bytes.Bytes.with_capacity(path.len() + 1)
+    raw.push_str(path)
+    raw.push_byte(0)
+    let fd = C.open(raw.view_of(), std.os.O_RDWR | std.os.O_CLOEXEC | O_NOFOLLOW, 0)?
+    defer close_fd(fd)
+    let _ = C.flock(fd, LOCK_EX)?
+    let at: u64 = 0
+    while at < text.len() { at += C.write(fd, text[at..])?.to_u64() }
+    let _ = C.ftruncate(fd, text.len().to_i64())?
 }
 
 /// A file that is empty, and stays empty whatever is written to it.

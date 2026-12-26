@@ -27,7 +27,7 @@ pub struct Config {
 
 /// What the popover can change.
 @derive(Copy, Eq, Show)
-pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Maps, Offline, History, Theme }
+pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Maps, Offline, History, AtSpi, Reads, Theme }
 
 pub fn Config.change(mut c: Config, s: Setting) {
     match s {
@@ -48,6 +48,14 @@ pub fn Config.change(mut c: Config, s: Setting) {
         .Maps => c.maps = !c.maps
         .Offline => c.offline = !c.offline
         .History => c.history = !c.history
+        .AtSpi => c.atspi = !c.atspi
+        .Reads => c.reads = match c.reads {
+            "eng" => "eng+hin"
+            "eng+hin" => "eng+deu"
+            "eng+deu" => "eng+fra"
+            "eng+fra" => "eng+spa"
+            _ => "eng"
+        }
         .Theme => c.light = !c.light
     }
 }

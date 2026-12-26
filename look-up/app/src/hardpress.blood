@@ -1,0 +1,61 @@
+/// Live Force Click settings stored in `/etc/hard-press.conf` (shared with the `hard-press`
+/// service via `flock`).
+namespace hardpress
+
+const DEFAULT_PATH: str = "/etc/hard-press.conf"
+
+@derive(Eq, Show)
+pub struct Settings {
+    pub sensitivity: str = "medium"
+    pub strength: u32 = 144
+    pub gap: u32 = 24
+    pub shape: str = "short"
+    pub available: bool = false
+    pub writable: bool = false
+}
+
+@derive(Copy, Eq, Show)
+pub enum Change { Sensitivity, StrengthDown, StrengthUp, Gap, Shape, Reset }
+
+/// Parses a single `hard-press.conf` line (`"<preset> <strength> <gap> <shape>\n"`).
+pub fn parse(text: str) -> Option<Settings> {
+    let parts: Vec<str> = [p.clone() for p in text.trim().split(" ") if !p.is_empty()]
+    if parts.len() != 4 { return .None }
+    let sensitivity = parts[0].clone()
+    if !(sensitivity == "light" || sensitivity == "medium" || sensitivity == "firm") { return .None }
+    let strength = std.num.parse_u64(parts[1]) ?? return .None
+    let gap = std.num.parse_u64(parts[2]) ?? return .None
+    let shape = parts[3].clone()
+    if strength < 1 || strength > 255 || gap > 60 || !(shape == "short" || shape == "long") { return .None }
+    .Some(Settings { sensitivity, strength: strength.to_u32(), gap: gap.to_u32(), shape, available: true })
+}
+
+pub fn format(s: Settings) -> str { "${s.sensitivity} ${s.strength} ${s.gap} ${s.shape}\n" }
+
+pub fn Settings.apply(mut s: Settings, c: Change) {
+    match c {
+        .Sensitivity => s.sensitivity = match s.sensitivity { "light" => "medium", "medium" => "firm", _ => "light" }
+        .StrengthDown => s.strength = if s.strength > 16 { s.strength - 16 } else { 1 }
+        .StrengthUp => s.strength = if s.strength + 16 <= 255 { s.strength + 16 } else { 255 }
+        .Gap => s.gap = if s.gap < 12 { 12 } else if s.gap < 24 { 24 } else if s.gap < 36 { 36 } else if s.gap < 48 { 48 } else if s.gap < 60 { 60 } else { 0 }
+        .Shape => s.shape = if s.shape == "short" { "long" } else { "short" }
+        .Reset => {
+            s.sensitivity = "medium"
+            s.strength = 144
+            s.gap = 24
+            s.shape = "short"
+        }
+    }
+}
+
+/// Loads `/etc/hard-press.conf` under a shared flock.
+pub fn load() -> Settings needs { sys.C } {
+    let (text, writable) = sys.read_locked(DEFAULT_PATH, 128) ?? return Settings {}
+    let parsed = parse(text) ?? Settings { available: true }
+    Settings { available: true, writable, ..parsed }
+}
+
+/// Writes `s` back under an exclusive flock, matching `hard-press-settings`.
+pub fn save(s: Settings) needs { sys.C } fails { std.os.Errno } {
+    sys.write_locked(DEFAULT_PATH, format(s))?
+}
