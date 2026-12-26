@@ -79,7 +79,7 @@ fn rest(mut s: view.State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
 fn claim(order: message.Order) -> Option<u8> needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     try {
         loop {
-            if instance.order(order)? || order == .Hide { return .Some(0) }
+            if instance.order(order)? || order is .Hide | .Back { return .Some(0) }
             // Another one may have started in the meantime.
             if instance.claim(.Keyboard)? is .None { return .None }
         }

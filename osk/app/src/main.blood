@@ -10,6 +10,8 @@ const HELP: str = """
       osk switch     for a switch: light up the keys in turn, and choose what is lit
       osk switch next
                      light up the next one
+      osk switch back
+                     back out one level, or stop scanning from the rows
       osk speak      read the selected text aloud, or stop
       osk speak pause | back | forward | speed
                      pause or go on, go a sentence back or forward, or change the speed
@@ -36,6 +38,7 @@ fn command(args: [str]) -> Option<Command> {
     let name = args[0]
     if name == "speak" && args.len() == 2 { return .Some(.Speak(.Some(player.order(args[1]) ?? return .None))) }
     if name == "switch" && args.len() == 2 && args[1] == "next" { return .Some(.Keyboard(.Next)) }
+    if name == "switch" && args.len() == 2 && args[1] == "back" { return .Some(.Keyboard(.Back)) }
     if args.len() > 1 { return .None }
     match name {
         "speak" => .Some(.Speak(.None))
