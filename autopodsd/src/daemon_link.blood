@@ -135,6 +135,8 @@ fn Daemon.on_paired(mut d: Daemon, answer: requests.Answer) needs { sys.C, std.s
         return
     }
     d.parted()
+    // What was heard was about other AirPods.
+    if paired.device.address != d.case_for && paired.device.address != d.session.dev.address { d.crowded = false }
     util.log("asking BlueZ to connect ${paired.device.name} ${paired.device.address}")
     let call = bluez.call(paired.device.path, bluez.DEVICE, "Connect")
     d.bluez.ask(call, .Connect { device: paired.device.clone() }, CONNECT_TIMEOUT_MS)
