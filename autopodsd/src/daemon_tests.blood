@@ -488,6 +488,7 @@ fn Stage.list(mut s: Stage, objects: [bluez.Object]) needs { System } fails { st
 fn empty_stage() -> Stage needs { System, std.sys.Env.TestControl } fails { std.sys.IoError, std.os.Errno } {
     let s = stage(audio.Graph.new())?
     s.d.drop_session("")
+    s.d.left = 0
     s.d.next_discover = 0
     s
 }
@@ -639,6 +640,58 @@ test "AirPods that have two devices are told to drop them" {
     }
 }
 
+test "the devices the AirPods dropped are not forgotten" {
+    provide { Bench } {
+        let s = watching(true)?
+        s.d.session.alone = true
+        // The first look without connected AirPods: the others are on their way back.
+        s.d.next_discover = 0
+        s.list([own_adapter(), paired()])?
+        assert !s.d.session.alone
+        s.hear(ble.Presence { usage: .Idle, worn: true, hosts: 1 }, 0)
+        let _ = s.ask("reconnect")
+        assert s.d.crowded
+        s.d.finish_connect("no")
+        s.d.others_due = 0
+        let _ = s.ask("reconnect")
+        assert !s.d.crowded
+        s.end()?
+    }
+}
+
+test "what the AirPods said while they left doesn't count" {
+    provide { Bench } {
+        let s = watching(true)?
+        s.d.left = sys.now() - 5 * sys.SEC
+        s.hear(ble.Presence { usage: .Music, worn: true, hosts: 2 }, 5)
+        assert s.d.nearby is .None
+        s.hear(ble.Presence { usage: .Idle, worn: true, hosts: 1 }, 1)
+        assert shown("nearby.hosts")? == "1"
+        s.end()?
+    }
+}
+
+test "a reconnect during a release connects the AirPods after it" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        let _ = s.ask("release")
+        s.d.work()
+        let _ = s.ask("reconnect")
+        assert s.ask("status").contains("\"status\":\"connecting\"")
+        s.answer_call("Disconnect", "")?
+        s.list([bluez.adapter(true), paired()])?
+        s.d.work()
+        s.answer_call("Connect", "")?
+        // Another release calls it off.
+        s.d.step = .Releasing
+        let _ = s.ask("reconnect")
+        assert s.d.connect_next
+        let _ = s.d.release()
+        assert !s.d.connect_next
+        s.end()?
+    }
+}
+
 test "release lets another device have the AirPods" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?
@@ -711,6 +764,13 @@ test "locate tells what the AirPods do elsewhere" {
     }
 }
 
+/// The adapter of a computer that is an Apple one.
+fn own_adapter() -> bluez.Object {
+    let own = bluez.adapter(true)
+    own.host = bluez.Host { address: "60:3E:5F:01:02:03", apple: true }
+    own
+}
+
 /// The AirPods are heard as `p`, `ago` seconds ago.
 fn Stage.hear(mut s: Stage, p: ble.Presence, ago: u64) needs { System } {
     s.d.scanner.heard = .Some(scan.Heard { presence: p, at: sys.now() - ago * sys.SEC })
@@ -721,8 +781,8 @@ fn Stage.hear(mut s: Stage, p: ble.Presence, ago: u64) needs { System } {
 fn watching(apple: bool) -> Stage needs { System, std.sys.Env.TestControl } fails { std.sys.IoError, std.os.Errno, std.NotFound } {
     let s = empty_stage()?
     store.save_keys(audio.ADDR, ble.KEYS)
-    let own = bluez.adapter(true)
-    own.host = bluez.Host { address: "60:3E:5F:01:02:03", apple }
+    let own = own_adapter()
+    own.host.apple = apple
     s.list([own, paired()])?
     s.d.arrival.away = true
     assert s.ask("watch") == "{\"ok\":true}"

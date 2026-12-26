@@ -24,6 +24,9 @@ const CASE_FRESH: u64 = 30 * sys.SEC
 /// A broadcast older than this no longer says how they are used. BlueZ often passes on only one
 /// every 10 seconds.
 const HEARD_FRESH: u64 = 25 * sys.SEC
+/// Right after they left, their broadcasts still tell about the time before: they count this computer,
+/// and what it played.
+const LEAVING: u64 = sys.SEC
 /// The shortest wait of the loop, so nothing can make it spin.
 const MIN_WAIT_MS: u64 = 10
 const BLUEZ_TIMEOUT_MS: u64 = 5000
@@ -92,6 +95,12 @@ pub struct Daemon {
     bluez: requests.Requests,
     /// The connect under way takes the place of another device.
     crowded: bool,
+    /// Devices that were dropped for this computer may still be on their way back until then.
+    others_due: u64,
+    /// Connect the AirPods again once they are released.
+    connect_next: bool,
+    /// When they were last connected to this computer.
+    left: u64,
     /// Why the last connect failed, shown until the next one.
     connect_error: str,
     /// The paired AirPods while none are connected.
@@ -151,6 +160,9 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         wpctl: "wpctl",
         bluez: requests.Requests.new([bluez.RESTARTED, bluez.ADAPTER_CHANGED]),
         crowded: false,
+        others_due: 0,
+        connect_next: false,
+        left: 0,
         connect_error: "",
         paired: .None,
         locate_until: 0,
@@ -288,7 +300,7 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     if !listening { d.scanner.heard = .None }
     let nearby: Option<Nearby> = .None
     if d.scanner.heard is .Some(heard) {
-        if now < heard.at + HEARD_FRESH { nearby = .Some(Nearby { heard, wall: wall() - ((now - heard.at) / sys.SEC).to_i64() }) }
+        if now < heard.at + HEARD_FRESH && d.step != .Releasing && heard.at >= d.left + LEAVING { nearby = .Some(Nearby { heard, wall: wall() - ((now - heard.at) / sys.SEC).to_i64() }) }
     }
     // The same broadcast keeps the time it was first shown with, unless someone asked since: they
     // want to know whether it still holds.

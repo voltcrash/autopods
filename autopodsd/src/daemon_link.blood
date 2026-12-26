@@ -7,13 +7,23 @@ const RELEASE_TIMEOUT_MS: u64 = 10000
 const MAX_BACKOFF: u64 = 60 * sys.SEC
 /// How many devices the AirPods stay connected to, next to a computer that is an Apple one.
 const ROOM: u8 = 2
+/// How long devices that were dropped for this computer take to come back, at most. An Apple Watch
+/// takes half a minute.
+const OTHERS_BACK: u64 = 60 * sys.SEC
 
 fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     d.mic.hang_up(d.session.fd, sys.now())
+    if d.session.connected() { d.left = sys.now() }
     d.session.close()
     d.audio = .None
     if !reason.is_empty() { util.log("disconnected: $reason") }
     d.next_discover = sys.now() + sys.SEC
+}
+
+/// The AirPods are no longer connected over Bluetooth, so the devices they dropped for this computer
+/// come back.
+fn Daemon.parted(mut d: Daemon) needs { std.sys.Clock } {
+    if std.mem.replace(mut d.session.alone, false) { d.others_due = sys.now() + OTHERS_BACK }
 }
 
 /// Asks BlueZ for connected AirPods.
@@ -36,6 +46,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         d.open_session(dev.clone())
     } else {
         d.crowded = false
+        d.parted()
         d.status = if d.powered { .NoDevice } else { .BluetoothOff }
         d.error = d.connect_error.clone()
         d.paired = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
@@ -50,6 +61,8 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     d.status = .Connecting
     d.emit(false)
     let session = proto.Session.new(dev)
+    // Only the channel is new.
+    session.alone = d.session.alone && d.session.dev.address == session.dev.address
     session.own = ble.octets(d.host.address)
     try { session.open()? } catch {
         e => {
@@ -80,11 +93,16 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
 /// reach.
 fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
     if d.step == .Connecting { return }
-    d.step = .Connecting
-    d.crowded = if d.nearby is .Some(n) { d.host.apple && n.heard.presence.hosts >= ROOM } else { false }
     d.connect_error = ""
     d.error = ""
     d.status = .Connecting
+    if d.step == .Releasing {
+        d.connect_next = true
+        return
+    }
+    d.step = .Connecting
+    let full = if d.nearby is .Some(n) { n.heard.presence.hosts >= ROOM } else { false }
+    d.crowded = d.host.apple && (full || sys.now() < d.others_due)
     d.bluez.ask(bluez.get_objects(), .ConnectObjects, BLUEZ_TIMEOUT_MS)
 }
 
@@ -114,6 +132,7 @@ fn Daemon.on_paired(mut d: Daemon, answer: requests.Answer) needs { sys.C, std.s
         d.on_connected(paired.device)
         return
     }
+    d.parted()
     util.log("asking BlueZ to connect ${paired.device.name} ${paired.device.address}")
     let call = bluez.call(paired.device.path, bluez.DEVICE, "Connect")
     d.bluez.ask(call, .Connect { device: paired.device.clone() }, CONNECT_TIMEOUT_MS)
@@ -132,14 +151,23 @@ fn Daemon.release(mut d: Daemon) -> control.Reply needs { System } {
     d.status = .NoDevice
     d.error = ""
     d.step = .Releasing
+    d.connect_next = false
     d.arrival.release()
     d.bluez.ask(bluez.call(d.session.dev.path, bluez.DEVICE, "Disconnect"), .Release, RELEASE_TIMEOUT_MS)
     control.done()
 }
 
 /// The release is over. After a failed one the search finds the AirPods still connected.
-fn Daemon.finish_release(mut d: Daemon, error: str) needs { std.sys.Clock, std.sys.Stdio } {
+fn Daemon.finish_release(mut d: Daemon, error: str) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     if d.step == .Releasing { d.step = .Idle }
-    if !error.is_empty() { util.log("could not disconnect the AirPods: $error") }
+    if error.is_empty() {
+        d.parted()
+        d.left = sys.now()
+        // What was heard meanwhile doesn't count.
+        d.scanner.restart()
+    } else {
+        util.log("could not disconnect the AirPods: $error")
+    }
     d.next_discover = sys.now()
+    if std.mem.replace(mut d.connect_next, false) { d.start_connect() }
 }
