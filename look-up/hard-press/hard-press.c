@@ -17,20 +17,31 @@
 
 // The driver's own numbers. An ordinary click is 130 to 350.
 enum { HARD = 500, EASED = 350 };
+// How far a finger can go before the press is a drag, in mm. Pressing hard moves it a little.
+enum { DRAG = 5 };
 
 // The finger that presses the hardest. Others may rest on the trackpad.
 struct touch {
     bool down;
-    int pressure;
+    int finger, pressure, x, y;
 };
 
 struct press {
-    bool hard;
+    bool down, hard, drag;
+    int finger, x, y;
 };
 
-// Whether the press is a hard one now
-static bool step(struct press *p, struct touch t) {
-    return p->hard = t.down && t.pressure >= (p->hard ? EASED : HARD);
+// Whether the press is a hard one now. `x_mm` and `y_mm` are how many units a mm has.
+static bool step(struct press *p, struct touch t, int x_mm, int y_mm) {
+    if (!t.down) return p->down = p->hard = false;
+    if (!p->down) *p = (struct press){.down = true, .finger = -1};
+    if (t.finger != p->finger) p->finger = t.finger, p->x = t.x, p->y = t.y;
+
+    long dx = t.x - p->x, dy = t.y - p->y;
+    if (labs(dx) > (long)DRAG * x_mm || labs(dy) > (long)DRAG * y_mm) p->drag = true;
+    // A hard press that starts to move stays one until it eases.
+    if (p->drag && !p->hard) return false;
+    return p->hard = t.pressure >= (p->hard ? EASED : HARD);
 }
 
 #ifndef TEST
@@ -38,6 +49,13 @@ static bool step(struct press *p, struct touch t) {
 static void fail(const char *what) {
     fprintf(stderr, "hard-press: %s: %s\n", what, strerror(errno));
     exit(1);
+}
+
+// How many units a mm has.
+static int resolution(int pad, int axis) {
+    struct input_absinfo a;
+    if (ioctl(pad, EVIOCGABS(axis), &a) < 0) fail("the trackpad doesn't say how big it is");
+    return a.resolution;
 }
 
 // More than the driver has.
@@ -58,14 +76,15 @@ static struct fingers fingers(int pad, int axis) {
 static struct touch now(int pad) {
     unsigned char keys[KEY_CNT / 8] = {0};
     if (ioctl(pad, EVIOCGKEY(sizeof keys), keys) < 0) fail("can't ask for the button");
-    struct touch t = {.down = keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1};
+    struct touch t = {.down = keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1, .finger = -1};
     if (!t.down) return t;
 
     struct fingers id = fingers(pad, ABS_MT_TRACKING_ID), tool = fingers(pad, ABS_MT_TOOL_TYPE);
     struct fingers pressure = fingers(pad, ABS_MT_PRESSURE);
+    struct fingers x = fingers(pad, ABS_MT_POSITION_X), y = fingers(pad, ABS_MT_POSITION_Y);
     for (int i = 0; i < FINGERS; i++) {
         if (id.of[i] < 0 || tool.of[i] == MT_TOOL_PALM || pressure.of[i] <= t.pressure) continue;
-        t.pressure = pressure.of[i];
+        t = (struct touch){true, id.of[i], pressure.of[i], x.of[i], y.of[i]};
     }
     return t;
 }
@@ -93,6 +112,7 @@ int main(int argc, char **argv) {
     int key = open(argv[2], O_WRONLY | O_CLOEXEC);
     if (key < 0) fail(argv[2]);
 
+    int x_mm = resolution(pad, ABS_X), y_mm = resolution(pad, ABS_Y);
     for (int type = EV_KEY; type <= EV_SW; type++)
         listen_for(pad, type, type == EV_KEY ? BTN_LEFT : -1);
     // In case the last one ended in the middle of a press
@@ -108,7 +128,7 @@ int main(int argc, char **argv) {
             listening = t.down;
             continue;
         }
-        if (step(&press, t) != hard) {
+        if (step(&press, t, x_mm, y_mm) != hard) {
             hard = !hard;
             send(key, hard);
         }
