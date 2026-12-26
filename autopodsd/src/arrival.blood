@@ -14,6 +14,9 @@ const QUIET_RELEASED: u64 = 60 * sys.SEC
 const TRIES: u64 = 3
 const LASTS: u64 = 30 * sys.SEC
 const RETRY: u64 = sys.SEC
+/// After that, how often to try once more, and until when. They may also become free only then.
+const AGAIN: u64 = 60 * sys.SEC
+const PATIENCE: u64 = 600 * sys.SEC
 /// A connection that breaks this soon after the computer woke up broke in its sleep.
 const WAKING: u64 = 30 * sys.SEC
 
@@ -27,9 +30,12 @@ pub struct Arrival {
     released: bool,
     /// Nothing was heard since then.
     quiet_since: u64,
-    /// Turned up, and to be connected until then, with this many tries left.
-    ends: u64,
+    /// Turned up, and to be connected until then.
+    wanted_until: u64,
+    /// The tries left in quick succession, until then. They begin once the AirPods can be connected.
     tries: u64,
+    ends: u64,
+    begun: bool,
     next_try: u64,
     /// How far the wall clock is ahead of ours, which stands still while the computer sleeps, in
     /// seconds.
@@ -44,8 +50,10 @@ pub fn Arrival.new(now: u64, wall: i64) -> Arrival {
         away: true,
         released: false,
         quiet_since: now,
-        ends: 0,
+        wanted_until: 0,
         tries: 0,
+        ends: 0,
+        begun: false,
         next_try: 0,
         clock_gap: gap(now, wall),
         waking_until: 0,
@@ -59,7 +67,7 @@ pub fn Arrival.watch(mut a: Arrival, now: u64) { a.watch_until = now + WATCH }
 
 pub fn Arrival.watching(a: Arrival, now: u64) -> bool { now < a.watch_until }
 
-/// Whether they turned up and there is another try to come.
+/// Whether they turned up and there is another try to come soon.
 pub fn Arrival.trying(a: Arrival) -> bool { a.tries > 0 }
 
 /// When there is another try to come after `now`, or `until` if that is sooner.
@@ -68,7 +76,17 @@ pub fn Arrival.next_deadline(a: Arrival, now: u64, until: u64) -> u64 {
 }
 
 /// The AirPods were sent away on request.
-pub fn Arrival.release(mut a: Arrival) { a.released = true }
+pub fn Arrival.release(mut a: Arrival) {
+    a.released = true
+    a.away = false
+    a.waking_until = 0
+    a.give_up()
+}
+
+fn Arrival.give_up(mut a: Arrival) {
+    a.wanted_until = 0
+    a.tries = 0
+}
 
 /// Keeps track of time. Sleep counts as silence.
 pub fn Arrival.tick(mut a: Arrival, now: u64, wall: i64) {
@@ -85,7 +103,7 @@ pub fn Arrival.tick(mut a: Arrival, now: u64, wall: i64) {
 pub fn Arrival.connected(mut a: Arrival, now: u64) {
     a.away = now < a.waking_until
     a.released = false
-    a.tries = 0
+    a.give_up()
     a.quiet_since = now
 }
 
@@ -103,20 +121,25 @@ pub fn Arrival.due(mut a: Arrival, heard: Option<scan.Heard>, apple: bool, now: 
     if h.presence.stowed { a.released = false }
     if h.presence.shut {
         a.away = true
-        a.tries = 0
+        a.give_up()
         return false
     }
     if a.away {
         a.away = false
         a.released = false
-        a.tries = TRIES
-        a.ends = now + LASTS
+        a.wanted_until = now + PATIENCE
+        a.begun = false
         a.next_try = now
         util.log("the AirPods turned up")
     }
-    if a.tries == 0 || now < a.next_try || !a.watching(now) || !joinable(h.presence, apple) { return false }
-    a.tries -= 1
-    a.next_try = now + RETRY
+    if now >= a.wanted_until || now < a.next_try || !a.watching(now) || !joinable(h.presence, apple) { return false }
+    if !a.begun {
+        a.begun = true
+        a.tries = TRIES
+        a.ends = now + LASTS
+    }
+    if a.tries > 0 { a.tries -= 1 }
+    a.next_try = now + (if a.trying() { RETRY } else { AGAIN })
     true
 }
 

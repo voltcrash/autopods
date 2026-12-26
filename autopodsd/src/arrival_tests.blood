@@ -43,9 +43,16 @@ test "only AirPods that were away turn up" {
         // Not at once again, and only so often.
         assert !a.heard(free(), later) && a.heard(free(), later + RETRY) && a.heard(free(), later + 2 * RETRY)
         assert !a.trying() && !a.heard(free(), later + 3 * RETRY)
+        // Once more every now and then.
+        let now = later + 3 * RETRY
+        while now < later + 2 * RETRY + AGAIN {
+            assert !a.heard(free(), now)
+            now += sys.SEC
+        }
+        assert a.heard(free(), now) && !a.trying() && !a.heard(free(), now + RETRY)
         // What was heard long ago doesn't count.
         let old = scan.Heard { presence: free(), at: later }
-        assert !a.due(.Some(old), true, later + 2 * QUIET) && a.away
+        assert !a.due(.Some(old), true, now + 2 * QUIET) && a.away
         // Nobody asks to watch any more.
         assert !a.heard(free(), NOW + WATCH)
     }
@@ -62,6 +69,36 @@ test "AirPods that were sent away have to be gone for longer, or in the case" {
         let b = watching()
         b.release()
         assert b.heard(worn, NOW + QUIET_RELEASED)
+    }
+}
+
+test "AirPods that become free later are connected too" {
+    provide { std.sys.Stdio.Capture } {
+        let taken = ble.Presence { hosts: 2, ..free() }
+        let a = Arrival.new(NOW, WALL)
+        let now = NOW + QUIET
+        for _ in 0..60 {
+            a.watch(now)
+            assert !a.heard(taken, now) && !a.trying()
+            now += sys.SEC
+        }
+        assert a.heard(free(), now) && a.trying()
+        // But not for ever.
+        let b = Arrival.new(NOW, WALL)
+        now = NOW + QUIET
+        assert !b.heard(taken, now)
+        for _ in 0..PATIENCE / sys.SEC { now += sys.SEC; b.watch(now); let _ = b.heard(taken, now) }
+        assert !b.heard(free(), now)
+    }
+}
+
+test "a release right after waking up holds" {
+    provide { std.sys.Stdio.Capture } {
+        let a = watching()
+        a.tick(NOW + sys.SEC, WALL + 3600)
+        a.connected(NOW + sys.SEC)
+        a.release()
+        assert !a.heard(ble.Presence { usage: .Nothing, worn: true, hosts: 0 }, NOW + 2 * sys.SEC)
     }
 }
 

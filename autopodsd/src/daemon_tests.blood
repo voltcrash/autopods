@@ -812,9 +812,8 @@ test "opening the case connects the AirPods" {
             assert s.d.step == .Connecting && s.d.arrival.tries == left
             s.d.finish_connect("no")
         }
-        s.d.arrival.next_try = 0
         s.hear(arrival.free(), 0)
-        assert s.d.step != .Connecting && s.d.connect_error == "no" // that was the last one
+        assert s.d.step != .Connecting && s.d.connect_error == "no" // that was the last one for now
         s.end()?
     }
 }
