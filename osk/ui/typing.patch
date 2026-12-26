@@ -1,23 +1,33 @@
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -663,6 +663,7 @@
+@@ -657,12 +657,18 @@
+     return (uint64_t)letter << 32 | (uint32_t)(n - 1);
+ }
+ 
++// Until then, another keyboard may be an input method that passes on what osk typed.
++static uint64_t echo_until;
++void osk_sent(uint32_t ms) { echo_until = mono_ns() + ms * 1000000ull; }
++
+ static void real_keymap(void *d, struct wl_keyboard *k, uint32_t fmt, int32_t fd, uint32_t size) {
+     (void)k;
+     LinuxShell *s = d;
      // The compositor switches to the keyboard that typed last. osk's own has its name on it: what that
      // one says about modifiers is only what osk clicked.
      static const char name[] = "xkb_symbols \"osk\"";
 +    const bool ours = s->own_keymap;
++    const uint64_t now = mono_ns();
      s->own_keymap = false;
      if (fd < 0) return;
      char *text = fmt == WL_KEYBOARD_KEYMAP_FORMAT_XKB_V1 && size > 0u ? mmap(NULL, size, PROT_READ, MAP_PRIVATE, fd, 0) : MAP_FAILED;
-@@ -671,6 +672,12 @@
+@@ -671,6 +677,11 @@
          for (size_t i = 0; i + n <= size && !s->own_keymap; i++) s->own_keymap = memcmp(text + i, name, n) == 0;
          if (!s->own_keymap && s->xkb_ctx) remember_layout(s, text, size);
          munmap(text, size);
-+        // Someone used another keyboard than osk's. The compositor doesn't say with which key. When it comes
-+        // right after osk's, it may be an input method that passes on what osk typed.
-+        static uint64_t ours_ns;
-+        const uint64_t now = mono_ns();
-+        if (s->own_keymap) ours_ns = now;
-+        else if (ours) ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = now - ours_ns < 15000000u ? 0x6f736f : 0x6f736e, .t_ns = now });
++        // Both may arrive together, long after osk typed.
++        if (s->own_keymap && echo_until < now + 15000000u) echo_until = now + 15000000u;
++        // Someone used another keyboard than osk's. The compositor doesn't say with which key.
++        if (ours && !s->own_keymap)
++            ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = now < echo_until ? 0x6f736f : 0x6f736e, .t_ns = now });
      }
      close(fd);
  }

@@ -20,6 +20,9 @@ const TELL_MS: i64 = 100
 /// this much longer, or it could keep pace with someone who types.
 const RELISTENS: u32 = 8
 const RELISTEN_MS: i64 = 37
+/// How long an echo may take. A key is drawn as well before osk hears it.
+const KEY_ECHO_MS: u32 = 50
+const NUDGE_ECHO_MS: u32 = 15
 
 @derive(Copy, Eq, Show)
 pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, SpeechOptions }
@@ -148,6 +151,7 @@ pub struct State {
 
 fn State.stroke(mut s: State, physical: bool, code: u32, mask: u32) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     try { s.typist.stroke(physical, code, mask)? } catch { e => log.say("can't type: $e") }
+    sys.C.sent(KEY_ECHO_MS)
 }
 
 /// Whether the keyboard has to go when a real one is used.
@@ -158,6 +162,7 @@ fn State.holds(s: State) -> bool { s.model.real & (typist.SHIFT | typist.CONTROL
 
 fn State.listen(mut s: State) needs { sys.C, std.sys.Stdio } {
     try { s.typist.nudge()? } catch { e => log.say("can't listen for a real keyboard: $e") }
+    sys.C.sent(NUDGE_ECHO_MS)
 }
 
 fn State.type_text(mut s: State, text: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
