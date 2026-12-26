@@ -101,3 +101,15 @@ pub fn Scan.lit(s: Scan, rows: Vec<u64>) -> (u64, u64) {
 }
 
 pub fn Scan.row(s: Scan) -> u64 { s.row }
+
+/// Backs out one choice, keeping the same block or row lit for two fresh passes.
+pub fn Scan.back(s: Scan, rows: Vec<u64>) -> Option<Scan> {
+    if s.stage == .Rows { return .None }
+    let count = blocks(rows[s.row])
+    if s.stage == .Keys && count > 1 {
+        return .Some(Scan { stage: .Blocks, row: s.row, block: s.block, left: PASSES * count - 1 })
+    }
+    let row = start(rows) ?? return .None
+    row.row = s.row
+    .Some(row)
+}
