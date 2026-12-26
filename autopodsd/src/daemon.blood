@@ -313,10 +313,20 @@ fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys
     changed
 }
 
+/// The computer woke up. Our clock stood still meanwhile, so what was heard before looks new.
+fn Daemon.woke(mut d: Daemon, now: u64) needs { sys.C } {
+    d.scanner.heard = .None
+    if d.scanner.seen is .Some(seen) { d.scanner.seen = .Some(scan.Seen { case: seen.case, at: now - std.num.min(now, CASE_FRESH) }) }
+    d.scanner.restart()
+    d.next_discover = now
+    // Ask the AirPods at once whether they are still there.
+    d.probes = 0
+    d.last_rx = now - std.num.min(now, PROBE_IDLE)
+}
+
 /// Connects AirPods that turn up.
 fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let now = sys.now()
-    d.arrival.tick(now, wall())
     if d.session.connected() { return d.arrival.connected(now) }
     if d.step is .Connecting | .Releasing || !d.arrival.due(d.scanner.heard, d.host.apple, now) { return }
     d.start_connect()
@@ -486,6 +496,7 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
 fn Daemon.work(mut d: Daemon) needs { System } {
     d.on_bluez()
     let now = sys.now()
+    if d.arrival.tick(now, wall()) { d.woke(now) }
     d.pipewire.open(now)
     if !d.session.connected() && d.step == .Idle && now >= d.next_discover { d.discover() }
     if d.reviving && now >= d.next_audio { d.revive() }

@@ -88,15 +88,17 @@ fn Arrival.give_up(mut a: Arrival) {
     a.tries = 0
 }
 
-/// Keeps track of time. Sleep counts as silence.
-pub fn Arrival.tick(mut a: Arrival, now: u64, wall: i64) {
+/// Keeps track of time. Sleep counts as silence. Returns whether the computer slept.
+pub fn Arrival.tick(mut a: Arrival, now: u64, wall: i64) -> bool {
     let ahead = gap(now, wall)
-    if ahead >= a.clock_gap + (QUIET / sys.SEC).to_i64() {
+    let slept = ahead >= a.clock_gap + (QUIET / sys.SEC).to_i64()
+    if slept {
         a.away = true
         a.waking_until = now + WAKING
     }
     a.clock_gap = ahead
     if now >= a.ends { a.tries = 0 }
+    slept
 }
 
 /// The AirPods are connected.

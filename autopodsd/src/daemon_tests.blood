@@ -818,6 +818,20 @@ test "opening the case connects the AirPods" {
     }
 }
 
+test "what was heard before the computer slept doesn't count" {
+    provide { Bench } {
+        let s = watching(true)?
+        s.d.arrival.away = false
+        s.d.arrival.wanted_until = 0
+        s.hear(ble.Presence { usage: .Idle, worn: true, hosts: 1 }, 0)
+        assert shown("nearby.use")? == "\"idle\""
+        s.d.arrival.clock_gap -= 3600
+        s.d.work()
+        assert shown("nearby")? == "null" && s.d.step != .Connecting
+        s.end()?
+    }
+}
+
 test "a client gets one answer to one line" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?

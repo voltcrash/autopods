@@ -95,7 +95,7 @@ test "AirPods that become free later are connected too" {
 test "a release right after waking up holds" {
     provide { std.sys.Stdio.Capture } {
         let a = watching()
-        a.tick(NOW + sys.SEC, WALL + 3600)
+        let _ = a.tick(NOW + sys.SEC, WALL + 3600)
         a.connected(NOW + sys.SEC)
         a.release()
         assert !a.heard(ble.Presence { usage: .Nothing, worn: true, hosts: 0 }, NOW + 2 * sys.SEC)
@@ -105,13 +105,13 @@ test "a release right after waking up holds" {
 test "sleep counts as silence" {
     provide { std.sys.Stdio.Capture } {
         let a = watching()
-        a.tick(NOW + sys.SEC, WALL + 3600)
+        assert !a.tick(NOW + sys.SEC, WALL + 1) && a.tick(NOW + sys.SEC, WALL + 3600)
         assert a.heard(free(), NOW + sys.SEC)
         // A connection that broke in its sleep is noticed only after waking up.
         let b = watching()
         b.connected(NOW)
         assert !b.away
-        b.tick(NOW + sys.SEC, WALL + 3600)
+        let _ = b.tick(NOW + sys.SEC, WALL + 3600)
         b.connected(NOW + sys.SEC)
         assert b.away
         b.connected(NOW + sys.SEC + WAKING)
