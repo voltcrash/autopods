@@ -1,0 +1,70 @@
+/// What a key offers when it is held: accented letters, and characters that are like the ones on it.
+namespace alternates
+
+/// The most common ones come first. They are for the character that the key types, whatever the layout.
+fn near(label: str) -> str {
+    match label {
+        "a" => "à á â ä æ ã å ā ą"
+        "c" => "ç ć č"
+        "d" => "ď đ ð"
+        "e" => "è é ê ë ē ė ę ě"
+        "g" => "ğ ģ"
+        "i" => "î ï í ī į ì"
+        "k" => "ķ"
+        "l" => "ł ļ ľ"
+        "n" => "ñ ń ň ņ"
+        "o" => "ô ö ò ó œ ø ō õ ő"
+        "r" => "ř ŕ"
+        "s" => "ß ś š ş ș"
+        "t" => "þ ť ț"
+        "u" => "û ü ù ú ū ů ű ų"
+        "y" => "ÿ ý"
+        "z" => "ž ź ż"
+        "A" => "À Á Â Ä Æ Ã Å Ā Ą"
+        "C" => "Ç Ć Č"
+        "D" => "Ď Đ Ð"
+        "E" => "È É Ê Ë Ē Ė Ę Ě"
+        "G" => "Ğ Ģ"
+        "I" => "Î Ï Í Ī Į Ì"
+        "K" => "Ķ"
+        "L" => "Ł Ļ Ľ"
+        "N" => "Ñ Ń Ň Ņ"
+        "O" => "Ô Ö Ò Ó Œ Ø Ō Õ Ő"
+        "R" => "Ř Ŕ"
+        "S" => "ẞ Ś Š Ş Ș"
+        "T" => "Þ Ť Ț"
+        "U" => "Û Ü Ù Ú Ū Ů Ű Ų"
+        "Y" => "Ÿ Ý"
+        "Z" => "Ž Ź Ż"
+        "!" => "¡"
+        "?" => "¿"
+        "$$" => "€ £ ¥ ¢ ₹"
+        "%" => "‰"
+        "*" => "• ×"
+        "-" => "– — ·"
+        "=" => "≠ ≈ ±"
+        "'" => "‘ ’ ‚"
+        "\"" => "“ ” „ « »"
+        "." => "…"
+        "/" => "÷"
+        "<" => "‹ ≤"
+        ">" => "› ≥"
+        "0" => "°"
+        "1" => "¹ ½ ¼"
+        "2" => "²"
+        "3" => "³ ¾"
+        "&" => "§"
+        _ => ""
+    }
+}
+
+/// What a key offers that types `typed` now. A letter offers its accents. Other keys also offer `other`,
+/// what they type with shift or without it, and what is like that. It is empty for a letter.
+pub fn of(typed: str, other: str) -> Vec<str> {
+    let out: Vec<str> = []
+    if !other.is_empty() && other != typed { out.push(other.clone()) }
+    for list in [near(typed), if other == typed { "" } else { near(other) }] {
+        for c in list.split(" ") { if !c.is_empty() { out.push(c.clone()) } }
+    }
+    out
+}

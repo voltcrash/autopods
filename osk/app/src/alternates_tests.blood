@@ -1,0 +1,24 @@
+namespace alternates
+
+test "a letter offers its accents in the case it types" {
+    assert of("n", "") == ["ñ", "ń", "ň", "ņ"]
+    assert of("N", "") == ["Ñ", "Ń", "Ň", "Ņ"]
+    assert of("q", "").is_empty()
+    for i in 0..26u8 {
+        assert of(view.character(97 + i), "").len() == of(view.character(65 + i), "").len()
+    }
+}
+
+test "other keys offer what they type with shift, and what is like either" {
+    assert of("4", "$$") == ["$$", "€", "£", "¥", "¢", "₹"]
+    assert of("$$", "4") == ["4", "€", "£", "¥", "¢", "₹"]
+    assert of(";", ":") == [":"]
+    assert of("´", "´").is_empty()
+}
+
+test "every alternate can be typed" {
+    for c in 33..127u8 {
+        for a in near(view.character(c)).split(" ") { if !a.is_empty() { assert typist.codepoint(a) >= 0xa1 } }
+    }
+    assert typist.codepoint("a") == 0x61 && typist.codepoint("é") == 0xe9 && typist.codepoint("€") == 0x20ac
+}
