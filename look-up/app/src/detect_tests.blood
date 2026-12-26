@@ -40,9 +40,13 @@ test "phone numbers" {
 }
 
 test "other numbers are not phone numbers" {
-    for text in ["3.^14159265", "1^735084800", "10 ^20 30 40", "192.168.^10.12", "$1^000000000", "2^3", "1^0", "^1234-5678"] {
-        assert !at(text).starts_with("phone ")
+    for text in ["3.^14159265", "1^735084800", "10 ^20 30 40", "2^3", "1^0", "^1234-5678"] {
+        assert at(text) == "none"
     }
+    assert at("192.168.^10.12") == "converted 192.168.10.12: 192.168.10.12"
+    assert at("10.1.^12.5") == "converted 10.1.12.5: 10.1.12.5"
+    assert at("$1^000000000") == "converted ₹85,00,00,00,000.00: $1000000000"
+    assert at("color #^F97316") == "converted #F97316: #F97316"
 }
 
 test "parcels" {
