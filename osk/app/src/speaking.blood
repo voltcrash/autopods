@@ -1,8 +1,8 @@
 /// Speak Selection as a process: starts reading aloud, or passes an order to the osk that does so.
 namespace speaking
 
-/// How often the speech is looked after while there are no controls to do so.
-const TICK_MS: i32 = 30
+/// Only needed when the kernel cannot report sentence completion.
+const FALLBACK_MS: i32 = 30
 
 /// Becomes the osk that speaks. When there is one, that gets the order instead, or stops without one.
 /// Returns an exit status when there is nothing more to do.
@@ -60,7 +60,9 @@ fn show_controls(mut s: controls.State, orders: i32) -> bool needs { sys.System,
 /// Speaks to the end without any controls on the screen.
 fn speak_unseen(mut p: player.Player, orders: i32) needs { sys.C } {
     while p.is_busy() {
-        sys.wait(orders, std.os.POLLIN, TICK_MS) ?? ()
+        let timeout = if p.status == .Speaking && p.completion < 0 { FALLBACK_MS } else { -1 }
+        // poll ignores negative descriptors. While paused only orders can wake us.
+        sys.wait_any([orders, p.completion], timeout) ?? ()
         while player.next_order(orders) is .Some(o) { p.obey(o) }
         p.tick()
     }
