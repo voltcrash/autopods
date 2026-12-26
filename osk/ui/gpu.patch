@@ -48,25 +48,16 @@
  static WGPUInstance acquire_instance(void) {
      pthread_mutex_lock(&g_instance_mu);
      if (!g_instance) {
-@@ -736,7 +778,7 @@
+@@ -736,7 +777,7 @@
      pthread_mutex_unlock(&g_instance_mu);
  }
  
 -UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
-+static UiGpu *create_gpu(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
++static UiGpu *create_renderer(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
      UiGpu *g = calloc(1, sizeof(UiGpu));
      if (!g) return NULL;
      g->width_pt = width_pt > 0 ? width_pt : 1u;
-@@ -746,7 +788,7 @@
-     g->surface_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
-     g->view_fmt = WGPUTextureFormat_BGRA8UnormSrgb;
- 
--    g->instance = acquire_instance();
-+    g->instance = prepare_instance() ? acquire_instance() : NULL;
-     if (!g->instance) { free(g); return NULL; }
-     if (!g->headless) {
-         WGPUSurfaceDescriptor sd = WGPU_SURFACE_DESCRIPTOR_INIT;
-@@ -776,6 +818,8 @@
+@@ -776,6 +817,8 @@
      WGPURequestAdapterOptions aopts = WGPU_REQUEST_ADAPTER_OPTIONS_INIT;
      aopts.backendType = WGPUBackendType_Vulkan;
      aopts.compatibleSurface = g->surface;
@@ -75,10 +66,41 @@
      AdapterWait *aw = calloc(1, sizeof(*aw));
      if (!aw) { ui_gpu_destroy(g); return NULL; }
      atomic_init(&aw->refs, 2u);
-@@ -855,6 +899,13 @@
+@@ -846,8 +889,7 @@
+     if (!g->headless) choose_surface_format(g, surf->kind);
+-    g->text = ui_text_create(g->scale);
+     // Windowed targets are configured on first render, after the shell has
+     // selected the compositing mode. Headless readback needs its target now.
+-    if (!g->queue || !g->text || !make_pipelines(g) || !make_resources(g) || (g->headless && !configure_targets(g))) {
++    if (!g->queue || !make_pipelines(g) || !make_resources(g) || (g->headless && !configure_targets(g))) {
+         fprintf(stderr, "ui wgpu: could not build the renderer\n");
+         ui_gpu_destroy(g);
+         return NULL;
+@@ -855,6 +897,34 @@
      return g;
  }
  
++static void *prepare_text(void *scale) {
++    return ui_text_create(*(float *)scale);
++}
++
++static UiGpu *create_gpu(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
++    // Finish driver selection (which changes the environment) before starting Fontconfig.
++    if (!prepare_instance()) return NULL;
++    pthread_t fonts;
++    bool started = pthread_create(&fonts, NULL, prepare_text, &scale) == 0;
++    UiGpu *g = create_renderer(surf, width_pt, height_pt, scale);
++    void *text = NULL;
++    if (started) pthread_join(fonts, &text);
++    if (!g) {
++        if (text) ui_text_destroy(text);
++        return NULL;
++    }
++    g->text = started ? text : ui_text_create(scale);
++    if (!g->text) { ui_gpu_destroy(g); return NULL; }
++    return g;
++}
++
 +UiGpu *ui_gpu_create(const UiSurface *surf, uint32_t width_pt, uint32_t height_pt, float scale) {
 +    UiGpu *g = create_gpu(surf, width_pt, height_pt, scale);
 +    if (g || g_software) return g;

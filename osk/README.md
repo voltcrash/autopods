@@ -170,7 +170,7 @@ It also applies these patches to that library:
 | `ui/unmap.patch` | Keeps a window that hides right after it showed from ending the program |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
-| `ui/gpu.patch` | Draws with graphics drivers that don't claim to conform to Vulkan, and only loads the one that draws on the processor when no other works |
+| `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |
 | `ui/memory.patch` | Requests smaller Vulkan allocation blocks for the keyboard and speech controls |
 | `ui/atlas.patch` | Doesn't clear the image of all letters before the first letter is drawn |
 
