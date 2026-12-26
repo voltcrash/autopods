@@ -32,6 +32,8 @@ osk          # show the keyboard
 osk hide     # hide it
 osk toggle   # either; bind this one to a key
 osk quit     # end it, instead of only hiding it
+osk learn show  # display the broken-key layer guide
+osk learn hide  # close just the guide
 osk speak    # read the selected text aloud, or stop
 osk switch   # type with one button: bind this to a key, see below
 ```
@@ -153,6 +155,69 @@ English completions use a separate US map so they type exactly their labels.
 On a
 touchscreen a key types when you lift the finger, or when the next finger lands;
 slide off the key to change your mind.
+
+## Learning the broken-key layer
+
+![Caps Lock guide with six shortcuts](tests/guide.png)
+
+Hold Caps Lock to see the guide and release to close it. The compositor supplies
+both events using the binding below. The guide takes no focus or clicks and
+reserves no screen space. It only displays the shortcuts. It does not remap keys,
+disable Caps Lock, or require a remapper or a virtual keyboard.
+
+With Caps held, K gives J, I gives U, comma gives M, 8 gives 7, H gives Left,
+and minus gives equal. Add Shift to minus for plus.
+
+### Try without installing
+
+From this directory on a Wayland desktop with layer-shell, after the
+[build prerequisites](#building) are in place, run:
+
+```sh
+./build.sh
+./osk learn show &
+# Inspect it, then close it.
+./osk learn hide
+```
+
+The first show runs in the foreground until hidden. Repeated shows do nothing.
+Hide stops only the guide, even during renderer startup, with no exit animation.
+Each hold starts a fresh renderer, so a short tap may show nothing. The commands
+must run in the same Wayland session and in order. If the compositor loses a
+release or starts the commands out of order, run `./osk learn hide`.
+
+### Hold on Umbriel
+
+Run `realpath ./osk` and use that absolute path in both commands below. Add this
+line inside the existing `[keybinds]` table in `~/.config/umbriel/config.toml`
+on a version with [release actions](https://docs.noctalia.dev/umbriel/keybinds/#release-bindings).
+Save and accept the configuration change if prompted.
+
+```toml
+"Caps_Lock" = { action = "spawn /absolute/path/to/osk learn show", release = "spawn /absolute/path/to/osk learn hide", repeat = false }
+```
+
+Hold Caps Lock, tap K, then release Caps Lock. The guide should remain through
+K and disappear on release. Umbriel consumes the bound key. Caps Lock may
+still change the XKB lock state. If a remapper hides Caps Lock from the
+compositor, use a key it can see, such as F12, and change the label below.
+Use a key without a conflicting binding. Ordinary Sway `--release` bindings
+can lose the release when you press another key during the hold.
+
+Optional settings go in `~/.config/osk/config.toml` (or under
+`$XDG_CONFIG_HOME`). They apply on the next show. The label is display-only
+(up to 12 bytes), the edge is `"top"` or `"bottom"`, and the margin is
+0–200 logical pixels. The compositor chooses the output. Defaults:
+
+```toml
+[learn]
+key = "Caps Lock"
+edge = "bottom"
+margin = 32
+```
+
+To undo, remove the added binding and any added `[learn]` section, save,
+and run `./osk learn hide`. The standalone trial installs no files or services.
 
 ## Text fields
 

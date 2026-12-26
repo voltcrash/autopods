@@ -228,6 +228,46 @@ class Pointer(Client):
         time.sleep(0.5)
 
 
+def check_guide(env, settings, empty, pointer):
+    def order(action):
+        subprocess.run([OSK, "learn", action], env=env, check=True, timeout=5)
+
+    order("hide")
+    with running(env, OSK, "learn", "show") as guide:
+        screen = settled(env, empty, True)
+        bounds = ImageChops.difference(empty, screen).getbbox()
+        if bounds != (462, 554, 818, 688):
+            raise AssertionError(f"unexpected guide bounds {bounds}")
+        reference = Image.open(HERE / "guide.png").convert("RGB")
+        diff = ImageChops.difference(reference, screen.crop(bounds)).convert("L")
+        if sum(diff.histogram()[33:]) > reference.width * reference.height * 0.01:
+            raise AssertionError("guide appearance changed")
+        order("show")
+        order("hide")
+        guide.wait(timeout=2)
+        settled(env, empty, False)
+
+    # Put the guide directly over the keyboard grip and drag through it.
+    original = settings.read_text()
+    settings.write_text(original + 'position = "center"\n[learn]\nedge = "top"\nmargin = 180\n')
+    try:
+        with running(env, OSK, "show"):
+            keyboard = settled(env, empty, True)
+            with running(env, OSK, "learn", "show"):
+                both = settled(env, keyboard, True)
+                if ImageChops.difference(both, keyboard).getbbox() != (462, 180, 818, 314):
+                    raise AssertionError("guide did not cover the grip")
+                pointer.drag(640, 206, *[(0, 15)] * 10)
+                order("hide")
+            bounds = ImageChops.difference(empty, settled(env, empty, True)).getbbox()
+            if bounds[1] != 338:
+                raise AssertionError(f"could not drag through guide, keyboard bounds {bounds}")
+    finally:
+        settings.write_text(original)
+    settled(env, empty, False)
+    print("guide shows, ignores pointer input and closes independently")
+
+
 def check_drag(env, settings, pointer):
     pointer.move_to(5, 715)
     time.sleep(0.2)
@@ -545,6 +585,7 @@ def run(root):
         check_stall(root, env, empty, sway)
         settled(env, empty, False)
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
+        check_guide(env, settings, empty, pointer)
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
         check_accents(env, settings, pointer)

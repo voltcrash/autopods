@@ -1,0 +1,74 @@
+/// A static reference for the broken-key layer. No keyboard device or input handlers.
+namespace learn
+
+const WIDTH: f32 = 356.0
+const HEIGHT: f32 = 134.0
+const MINT: u32 = 0x82ebcb
+
+@derive(Copy)
+enum Msg { Idle }
+
+fn pair(mut v: ui.View<Msg>, source: str, target: str) {
+    let face = v.style(ui.Style {
+        bg: .Some(theme.rgb(0x353e50)), border: .Some(theme.rgb(0x515c70)), border_w: 1.0, radius: 8.0
+    })
+    v.row(source, ui.Box { w: .Fill, h: .Fixed(34.0), align: .Center, justify: .Center, gap: 9.0 }) { mut v =>
+        v.col("key", ui.Box { style: face, w: .Fixed(34.0), h: .Fill, align: .Center, justify: .Center }) { mut v =>
+            v.text("source", source, v.style(theme.label(18.0, 0xffffff)))
+        }
+        v.text("arrow", "→", v.style(theme.label(15.0, 0xa1adc0)))
+        v.col("result", ui.Box { w: .Fixed(32.0), align: .Center }) { mut v =>
+            v.text("target", target, v.style(theme.label(20.0, MINT)))
+        }
+    }
+}
+
+fn draw(g: config.Guide, mut v: ui.View<Msg>) {
+    let card = v.style(ui.Style {
+        bg: .Some(theme.rgb(0x171e2b)), border: .Some(theme.rgb(0x495467)), border_w: 1.0, radius: 17.0
+    })
+    v.col("guide", ui.Box { style: card, w: .Fill, h: .Fill, pad: ui.Insets.all(14.0), gap: 8.0 }) { mut v =>
+        v.row("title", ui.Box { w: .Fill, h: .Fixed(22.0), align: .Center, gap: 8.0 }) { mut v =>
+            v.text("held", "●", v.style(theme.label(11.0, MINT)))
+            v.text("key", g.key, v.style(theme.label(15.0, 0xffffff)))
+            v.row("shift", ui.Box { w: .Fill, justify: .End }) { mut v =>
+                v.text("plus", "Shift + −  →  +", v.style(theme.label(14.0, 0xc4cfe0)))
+            }
+        }
+        v.row("letters", ui.Box { w: .Fill, h: .Fixed(34.0) }) { mut v =>
+            pair(mut v, "K", "J")
+            pair(mut v, "I", "U")
+            pair(mut v, ",", "M")
+        }
+        v.row("other", ui.Box { w: .Fill, h: .Fixed(34.0) }) { mut v =>
+            pair(mut v, "8", "7")
+            pair(mut v, "H", "←")
+            pair(mut v, "−", "=")
+        }
+    }
+}
+
+/// Claim before opening the GPU so a release can interrupt even a cold start.
+pub fn run(show: bool) -> u8 needs { sys.System, std.Unsafe, ui.WindowHost, ui.WaylandHost } {
+    try {
+        if !show { instance.end(.Guide)?; return 0 }
+        if instance.claim(.Guide)? is .Some(_) { return 0 }
+    } catch { std.os.Errno { code } => {
+        log.failed("can't control the learning guide", code)
+        return 1
+    } }
+    let g = config.load_guide()
+    let place = ui.WaylandOptions { keyboard: .None }
+    if g.top { place.top = .Some(g.margin) } else { place.bottom = .Some(g.margin) }
+    let window = ui.Window.open_layer(WIDTH, HEIGHT, "osk-learn", .Dark,
+        .OverlayHud { start_hidden: true, ignores_mouse: true }, place)
+    defer window.close()
+    if !window.is_open() || !window.uses_layer_shell() {
+        log.say("the learning guide needs a Wayland screen with layer-shell")
+        return 2
+    }
+    let scene = ui.Scene.new<Msg>(WIDTH, HEIGHT)
+    window.set_visible(true)
+    window.run_with(mut scene, mut g, 16, draw) { mut _state, move _msg, move cmds => move cmds }
+    0
+}
