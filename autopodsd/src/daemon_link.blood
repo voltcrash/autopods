@@ -131,7 +131,7 @@ fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env
     d.error = ""
     d.status = .Connecting
     d.called_off = 0
-    d.target = ""
+    d.target = .None
     if d.step == .Releasing {
         d.connect_next = true
         return
@@ -166,7 +166,7 @@ fn Daemon.on_paired(mut d: Daemon, answer: requests.Answer) needs { sys.C, std.s
         d.finish_connect(if bluez.any_powered(objects) { "No paired AirPods. Pair them from the Bluetooth menu first." } else { "Could not connect the AirPods: Bluetooth was off." })
         return
     }
-    d.target = paired.device.path.clone()
+    d.target = .Some(paired.device.clone())
     if paired.connected {
         d.on_connected(paired.device)
         return
@@ -209,8 +209,11 @@ fn Daemon.call_off(mut d: Daemon) -> control.Reply needs { sys.C, std.sys.Clock,
     // Otherwise they are being disconnected already.
     if d.step != .Releasing {
         d.step = .Idle
-        d.called_off = sys.now() + CALLED_OFF
-        if !d.target.is_empty() { d.disconnect(d.target) }
+        if d.target.clone() is .Some(device) {
+            d.called_off = sys.now() + CALLED_OFF
+            d.disconnect(device.path)
+            d.bluez.forget(.Connect { device })
+        }
     }
     control.done()
 }

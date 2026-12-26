@@ -101,8 +101,8 @@ pub struct Daemon {
     others_due: u64,
     /// Connect the AirPods again once they are released.
     connect_next: bool,
-    /// The BlueZ path of the AirPods the last connect was for, or "" before it got to that.
-    target: str,
+    /// The AirPods the last connect was for, once it got to that.
+    target: Option<proto.Device>,
     /// Someone called off a connect that BlueZ may still finish until then.
     called_off: u64,
     /// When they were last connected to this computer.
@@ -169,7 +169,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         crowded: false,
         others_due: 0,
         connect_next: false,
-        target: "",
+        target: .None,
         called_off: 0,
         left: 0,
         connect_error: "",
@@ -245,8 +245,7 @@ fn Daemon.on_bluez(mut d: Daemon) needs { System } {
             .Answer { answer } => match answer.purpose {
                 .Find => d.on_found(answer),
                 .ConnectObjects => d.on_paired(answer),
-                // Not when it was called off meanwhile.
-                .Connect { device } => if d.step != .Connecting { () } else if answer.reply is .Some(_) { d.on_connected(device) } else { d.finish_connect(bluez.connect_error(answer.text)) },
+                .Connect { device } => if answer.reply is .Some(_) { d.on_connected(device) } else { d.finish_connect(bluez.connect_error(answer.text)) },
 
                 .Release => d.finish_release(if answer.reply is .Some(_) { "" } else { answer.text }),
                 .AliasObjects => d.aliases.on_objects(answer, mut d.bluez),
