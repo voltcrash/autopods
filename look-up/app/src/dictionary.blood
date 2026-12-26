@@ -20,6 +20,7 @@ pub struct Block {
 }
 
 pub struct Entry {
+    pub reference: bool = false
     pub word: str
     /// With dots between its syllables, or empty.
     pub syllables: str
@@ -70,8 +71,7 @@ pub fn Dictionary.supplement(d: Dictionary, mut t: target.Target) needs { std.sy
     let packs = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.packs)) ?? std.ReadMap.empty()
     defer packs.close() ?? ()
     if !packs.view_of().is_empty() {
-        let more = exact(packs.view_of(), t.text)
-        t.entries.append_move(move more)
+        for e in move exact(packs.view_of(), t.text) { t.entries.push(Entry { reference: true, ..e }) }
     }
     if t.entries.is_empty() && phrasebook(t.text) is .Some(e) { t.entries.push(move e) }
 }

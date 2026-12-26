@@ -76,10 +76,11 @@ fn Card.numbered(mut c: Card, n: u64, numbered: bool, spans: Vec<flow.Span>) nee
 fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) needs { sys.C, font.C } {
     c.heading("Dictionary")
     let count: u64 = 0
-    for e in entries { for b in e.blocks { count += b.senses.len() } }
+    for e in entries { if e.reference { continue }; for b in e.blocks { count += b.senses.len() } }
     let shown: u64 = 0
     let letters: u64 = 0
     for e in entries {
+        if e.reference { continue }
         c.headword(e, how.british)
         for b in e.blocks {
             c.page.paragraph(part_line(b), ENTRY + 3.0, BODY, c.right(), PITCH)
@@ -164,6 +165,15 @@ pub fn word(move fonts: font.Fonts, text: str, entries: Vec<dictionary.Entry>, h
     let c = Card.new(move fonts, width)
     c.page.space(28.0)
     c.definitions(entries, how)
+    if !entries.is_empty() && entries[0].reference { c.headword(entries[0], how.british) }
+    for e in entries {
+        if !e.reference { continue }
+        for b in e.blocks {
+            c.page.space(6.0)
+            c.page.paragraph([bold(b.part, 13.5, .Dim)], ENTRY, ENTRY, c.right(), PITCH)
+            for sense in b.senses { c.page.paragraph(meaning(sense), BODY, BODY, c.right(), PITCH) }
+        }
+    }
     if how.thesaurus && has_synonyms(entries) { c.thesaurus(entries, how.all_synonyms) }
     c.page.space(6.0)
     let name = if entries.is_empty() { text.clone() } else { entries[0].word.clone() }
