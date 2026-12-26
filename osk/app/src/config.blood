@@ -25,6 +25,25 @@ pub fn Corner.name(c: Corner) -> str {
     }
 }
 
+/// The skin tone of emoji.
+@derive(Copy, Eq, Show)
+pub enum Tone { None, Light, MediumLight, Medium, MediumDark, Dark }
+
+pub const TONES: [Tone; 6] = [.None, .Light, .MediumLight, .Medium, .MediumDark, .Dark]
+
+pub fn Tone.name(t: Tone) -> str {
+    match t {
+        .None => "none", .Light => "light", .MediumLight => "medium_light", .Medium => "medium", .MediumDark => "medium_dark", .Dark => "dark"
+    }
+}
+
+/// What follows an emoji to give it the tone.
+pub fn Tone.text(t: Tone) -> str {
+    match t {
+        .None => "", .Light => "\u{1f3fb}", .MediumLight => "\u{1f3fc}", .Medium => "\u{1f3fd}", .MediumDark => "\u{1f3fe}", .Dark => "\u{1f3ff}"
+    }
+}
+
 @derive(Eq, Show)
 pub struct Config {
     /// The screen that the size and the position are for, or empty when it isn't known.
@@ -39,6 +58,9 @@ pub struct Config {
     pub swipe: bool = true
     /// Whether a misspelt word is corrected when it ends.
     pub autocorrect: bool = false
+    pub skin_tone: Tone = .None
+    /// Whether the picker keeps a list of what was picked last.
+    pub recent_emoji: bool = true
     /// Whether the keyboard comes and goes with the text fields.
     pub open_in_fields: bool = false
     /// Hide once a real keyboard is used.
@@ -130,20 +152,20 @@ pub fn Config.needs_helper(c: Config) -> bool { c.hot_corner != .Off || c.open_i
 
 /// The settings that are on or off.
 @derive(Copy, Eq, Show)
-pub enum Switch { Suggestions, ReadFields, Swipe, Autocorrect, OpenInFields, HideOnTyping, Dwell, SpeechControls }
+pub enum Switch { Suggestions, ReadFields, Swipe, Autocorrect, RecentEmoji, OpenInFields, HideOnTyping, Dwell, SpeechControls }
 
-const SWITCHES: [Switch; 8] = [.Suggestions, .ReadFields, .Swipe, .Autocorrect, .OpenInFields, .HideOnTyping, .Dwell, .SpeechControls]
+const SWITCHES: [Switch; 9] = [.Suggestions, .ReadFields, .Swipe, .Autocorrect, .RecentEmoji, .OpenInFields, .HideOnTyping, .Dwell, .SpeechControls]
 
 fn Switch.name(w: Switch) -> str {
     match w {
-        .Suggestions => "suggestions", .ReadFields => "read_fields", .Swipe => "swipe", .Autocorrect => "autocorrect"
+        .Suggestions => "suggestions", .ReadFields => "read_fields", .Swipe => "swipe", .Autocorrect => "autocorrect", .RecentEmoji => "recent_emoji"
         .OpenInFields => "open_in_fields", .HideOnTyping => "hide_on_typing", .Dwell => "dwell", .SpeechControls => "speech_controls"
     }
 }
 
 pub fn Config.is_on(c: Config, w: Switch) -> bool {
     match w {
-        .Suggestions => c.suggestions, .ReadFields => c.read_fields, .Swipe => c.swipe, .Autocorrect => c.autocorrect
+        .Suggestions => c.suggestions, .ReadFields => c.read_fields, .Swipe => c.swipe, .Autocorrect => c.autocorrect, .RecentEmoji => c.recent_emoji
         .OpenInFields => c.open_in_fields, .HideOnTyping => c.hide_on_typing, .Dwell => c.dwell, .SpeechControls => c.speech_controls
     }
 }
@@ -154,6 +176,7 @@ pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
         .ReadFields => c.read_fields = on
         .Swipe => c.swipe = on
         .Autocorrect => c.autocorrect = on
+        .RecentEmoji => c.recent_emoji = on
         .OpenInFields => c.open_in_fields = on
         .HideOnTyping => c.hide_on_typing = on
         .Dwell => c.dwell = on
@@ -265,6 +288,7 @@ pub fn parse(text: str, screen: str) -> Config {
             "size" => c.size = size(value) ?? c.size
             "position" => c.position = position(value) ?? c.position
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
+            "skin_tone" => for t in TONES { if t.name() == value { c.skin_tone = t } }
             "speech_voice" => c.speech_voice = value.clone()
             _ => {
                 for w in SWITCHES { if w.name() == key && (value == "true" || value == "false") { c.turn(w, value == "true") } }
@@ -324,6 +348,8 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
         ("read_fields", "${c.read_fields}"),
         ("swipe", "${c.swipe}"),
         ("autocorrect", "${c.autocorrect}"),
+        ("skin_tone", "\"${c.skin_tone.name()}\""),
+        ("recent_emoji", "${c.recent_emoji}"),
         ("open_in_fields", "${c.open_in_fields}"),
         ("hide_on_typing", "${c.hide_on_typing}"),
         ("repeat_ms", "${c.repeat_ms}"),
