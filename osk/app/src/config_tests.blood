@@ -49,3 +49,11 @@ test "everything that is saved reads back" {
     assert parse(c.written("")) == c
     assert c.written("# mine\nsize = \"small\"\n").starts_with("# mine\nsize = \"large\"\n")
 }
+
+test "a place the keyboard was dragged to reads back" {
+    for p in [Position.Free { x: 0, y: 1000 }, Position.Free { x: 405, y: 7 }] {
+        assert parse("position = \"${p.name()}\"").position == p
+    }
+    assert parse("position = \"40% 12.5%\"").position == .Free { x: 400, y: 125 }
+    for bad in ["40%", "40 12", "101% 5%", "-1% 5%", "x% 5%"] { assert parse("position = \"$bad\"").position == .TopRight }
+}
