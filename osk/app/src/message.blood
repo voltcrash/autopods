@@ -21,6 +21,7 @@ pub enum Message {
     Order(Order)
     /// The text field that has the focus now, or what is in it.
     Field(field.Field)
+    Verified(str)
     /// Whether something is being read aloud.
     Speaking(bool)
 }
@@ -50,6 +51,7 @@ pub fn Message.text(m: Message) -> str {
             .Silent => "silent"
             .Text { before, after } => "${if after { "inside" } else { "text" }} $before"
         }
+        .Verified(stamp) => "verified $stamp"
         .Speaking(on) => if on { "speaking" } else { "quiet" }
     }
 }
@@ -73,6 +75,7 @@ pub fn read(text: str) -> Option<Message> {
     let at = text.find(" ") ?? return .None
     let before = text[at + 1..].clone()
     match text[..at] {
+        "verified" => .Some(.Verified(before))
         "text" => .Some(.Field(.Text { before, after: false }))
         "inside" => .Some(.Field(.Text { before, after: true }))
         _ => .None

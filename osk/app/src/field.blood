@@ -41,6 +41,8 @@ pub enum Field {
 /// What the compositor has said so far. It counts from the next `DONE` on.
 pub struct Draft {
     active: bool = false
+    selected: bool = false
+    changing: bool = false
     hint: u32 = 0
     purpose: u32 = 0
     text: Field = .Silent
@@ -75,8 +77,9 @@ pub fn around(text: str, from: u64, to: u64) -> Field {
 
 /// Takes in one event. Returns the field when the event settles what it is.
 pub fn Draft.take(mut d: Draft, e: wire.Event) -> Option<Field> {
+    d.changing = e.opcode != DONE
     match e.opcode {
-        ACTIVATE => d = Draft { active: true }
+        ACTIVATE => d = Draft { active: true, changing: true }
         DEACTIVATE => d.active = false
         SURROUNDING_TEXT => {
             d.text = .Silent
@@ -85,6 +88,7 @@ pub fn Draft.take(mut d: Draft, e: wire.Event) -> Option<Field> {
                 let at = 1 + (e.word(0).to_u64() + 3) / 4
                 let cursor = e.word(at).to_u64()
                 let anchor = e.word(at + 1).to_u64()
+                d.selected = cursor != anchor
                 d.text = around(text, std.num.min(cursor, anchor), std.num.max(cursor, anchor))
             }
         }
@@ -138,4 +142,9 @@ pub fn Watcher.update(mut w: Watcher) needs { sys.C } fails { wire.Problem } {
             w.entering = false
         }
     }
+}
+
+/// No replacement while an update is in progress or a selection could be overwritten.
+pub fn Watcher.can_repair(w: Watcher) -> bool {
+    !w.entered && !w.draft.changing && !w.draft.selected && w.now is .Text { after: false, .. }
 }

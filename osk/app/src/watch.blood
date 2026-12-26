@@ -141,7 +141,11 @@ pub fn run() -> u8 needs { sys.System, std.Unsafe } {
         if w.config.hot_corner != .Off || w.config.open_in_fields { system.osk(message.Order.Ready.name()) }
         loop {
             let greeted = false
-            while sys.next_datagram(w.mailbox) is .Some(_) { greeted = true }
+            let verify = ""
+            while sys.next_datagram(w.mailbox) is .Some(request) {
+                if request.starts_with("verify ") { verify = request[7..].clone() }
+                else { greeted = true }
+            }
             if greeted {
                 w.popup = if w.popup == .Asked { .Shown } else { .No }
                 w.keyboard = true
@@ -156,6 +160,11 @@ pub fn run() -> u8 needs { sys.System, std.Unsafe } {
             }
             w.follow()
             w.pop_up()
+            // Drain field events first. A new focus invalidates even identical text.
+            if !verify.is_empty() && w.keyboard && w.config.reads() && !w.config.broken_letters.is_empty()
+                && !w.fields.is_empty() && w.fields[0].can_repair() && w.told == .Some(w.now()) {
+                instance.tell(.Verified(verify)) ?? ()
+            }
             let untold = w.tell()
             for f in mut w.fields { f.entered = false }
             if w.corners.is_empty() && !w.keyboard && !w.config.open_in_fields { return 0 }

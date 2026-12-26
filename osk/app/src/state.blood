@@ -717,6 +717,7 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.U
                 s.field_changed(f)
                 s.follow_page(mut cmds)
             }
+            .Verified(_) => {}
             .Speaking(on) => s.speaks(on, mut cmds)
         }
     }
