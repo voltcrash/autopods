@@ -1,0 +1,135 @@
+"""Exercise the release binary on an isolated 1280x720 Wayland desktop."""
+import io
+import os
+from pathlib import Path
+import subprocess
+import tempfile
+import time
+from contextlib import contextmanager
+
+from PIL import Image, ImageChops
+
+HERE = Path(__file__).resolve().parent
+OSK = HERE.parent / "osk"
+
+
+@contextmanager
+def running(env, *command):
+    with subprocess.Popen(command, env=env) as process:
+        try:
+            yield process
+        finally:
+            process.terminate()
+            try:
+                process.wait(timeout=3)
+            except subprocess.TimeoutExpired:
+                process.kill()
+
+
+def desktop(root):
+    # Inherit neither a session socket nor osk's live settings and locks.
+    env = dict(PATH=os.environ["PATH"], HOME=str(root), XDG_RUNTIME_DIR=str(root),
+               WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1")
+    # Multilib systems can have both 32-bit and 64-bit manifests. Let Vulkan choose.
+    drivers = sorted(Path("/usr/share/vulkan/icd.d").glob("lvp*.json"))
+    if not drivers:
+        raise RuntimeError("Mesa Lavapipe driver not found in /usr/share/vulkan/icd.d")
+    env["VK_DRIVER_FILES"] = os.pathsep.join(map(str, drivers))
+    font = next(Path(os.environ.get("OSK_FONT_DIR", "/usr/share/fonts")).rglob("DejaVuSans.ttf"))
+    fonts = root / "fonts"
+    fonts.mkdir()
+    (fonts / font.name).symlink_to(font)
+    config = root / "fonts.conf"
+    config.write_text(f"<fontconfig><dir>{fonts}</dir><cachedir>{root}/cache</cachedir></fontconfig>")
+    env["FONTCONFIG_FILE"] = str(config)
+    return env
+
+
+def capture(env):
+    data = subprocess.check_output(["grim", "-t", "ppm", "-"], env=env, timeout=5)
+    return Image.open(io.BytesIO(data)).convert("RGB")
+
+
+def settled(env, empty, visible):
+    # Software rendering may compile shaders on the first show. Wait for the
+    # transition to start before allowing the entrance animation to finish.
+    deadline = time.monotonic() + 10
+    while time.monotonic() < deadline:
+        screen = capture(env)
+        if (screen != empty) == visible:
+            if not visible:
+                return screen
+            time.sleep(1)
+            return capture(env)
+        time.sleep(0.1)
+    raise AssertionError("keyboard did not appear" if visible else "keyboard did not disappear")
+
+
+def compare(empty, screen):
+    bounds = ImageChops.difference(empty, screen).getbbox()
+    expected = (587, 12, 1268, 356)
+    if bounds != expected:
+        raise AssertionError(f"keyboard bounds {bounds}, expected {expected}")
+    reference = Image.open(HERE / "keyboard.png").convert("RGB")
+    actual = screen.crop(expected)
+    diff = ImageChops.difference(reference, actual).convert("L")
+    # Allow small rasterizer differences between FreeType and Mesa versions.
+    changed = sum(diff.histogram()[33:])
+    print(f"{changed} pixels differ by more than 32 gray levels")
+    if changed > reference.width * reference.height * 0.01:
+        raise AssertionError("keyboard appearance changed")
+
+
+def usage(pid):
+    proc = Path("/proc") / str(pid)
+    fields = (proc / "stat").read_text().rsplit(")", 1)[1].split()
+    cpu = (int(fields[11]) + int(fields[12])) / os.sysconf("SC_CLK_TCK")
+    status = dict(line.split(":", 1) for line in (proc / "status").read_text().splitlines())
+    return cpu, int(status["voluntary_ctxt_switches"])
+
+
+def check_idle(keyboard, phase):
+    cpu, switches = usage(keyboard.pid)
+    start = time.monotonic()
+    time.sleep(2)
+    end_cpu, end_switches = usage(keyboard.pid)
+    elapsed = time.monotonic() - start
+    busy = (end_cpu - cpu) / elapsed
+    rate = (end_switches - switches) / elapsed
+    print(f"{phase}: {busy:.1%} CPU, {rate:.1f} voluntary switches/s")
+    if busy > 0.03 or rate > 15:
+        raise AssertionError(f"unexpected activity while {phase}")
+
+
+def run(root):
+    env = desktop(root)
+    config = root / "sway.conf"
+    config.write_text("swaybg_command -\noutput * mode 1280x720\n")
+    settings = root / ".config/osk/config.toml"
+    settings.parent.mkdir(parents=True)
+    settings.write_text("fade_seconds = 0\nread_fields = false\n")
+    with running(env, "sway", "-c", config) as sway:
+        for _ in range(100):
+            sockets = [p for p in root.glob("wayland-*") if p.is_socket()]
+            if sockets or sway.poll() is not None:
+                break
+            time.sleep(0.05)
+        if len(sockets) != 1 or sway.poll() is not None:
+            raise RuntimeError("private Sway desktop did not start")
+        env["WAYLAND_DISPLAY"] = sockets[0].name
+        empty = capture(env)
+        with running(env, OSK, "show") as keyboard:
+            compare(empty, settled(env, empty, True))
+            check_idle(keyboard, "visible")
+            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+            settled(env, empty, False)
+            check_idle(keyboard, "hidden")
+            subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+            compare(empty, settled(env, empty, True))
+            if keyboard.poll() is not None:
+                raise AssertionError("keyboard exited during hide/show")
+
+
+if __name__ == "__main__":
+    with tempfile.TemporaryDirectory(dir="/tmp") as directory:
+        run(Path(directory))

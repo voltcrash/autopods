@@ -54,6 +54,7 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-19 libclang-19-dev lld-19 llvm-19 \
             libwayland-dev libxcb1-dev libxcb-randr0-dev libxkbcommon-dev libfreetype-dev libharfbuzz-dev libfontconfig1-dev
+          sudo apt-get install -y --no-install-recommends sway grim mesa-vulkan-drivers fonts-dejavu-core python3-pil
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
 
       - name: Install Blood
@@ -89,6 +90,10 @@ jobs:
           objdump -T osk | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
           ldd osk
           cp .wgpu/lib/libwgpu_native.so .
+
+      - name: Check keyboard appearance and idle CPU on headless Sway
+        timeout-minutes: 2
+        run: /usr/bin/python3 tests/desktop.py
 
       - uses: actions/upload-artifact@v4
         with:
