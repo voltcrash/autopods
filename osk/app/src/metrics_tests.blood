@@ -29,7 +29,7 @@ test "sliding along the space bar moves the cursor, but a tap that slips doesn't
 
 test "one-handed rows meet the chosen edge and swipe points still land on their letters" {
     for u in [22.0f32, 43.01, 46.0, 66.0] {
-        for hand in config.HANDS {
+        for hand in [config.Hand.Full, .Left, .Right] {
             let (x, y) = key_at(u, true, 2, 0.0, hand)
             let end = x + span(0.0, layout.ROW_UNITS, u, hand)
             if hand != .Right { assert x == padding_h(u) }
@@ -38,6 +38,21 @@ test "one-handed rows meet the chosen edge and swipe points still land on their 
             let centre = q + span(1.5, 1.0, u, hand) / 2.0
             let point = on_keys(u, true, ui.canvas.Pt.new(centre, y), hand)
             assert (point.x - 2.0).abs() < 0.04
+        }
+    }
+}
+
+test "split keys keep their swipe coordinates on both sides of the gap" {
+    for u in [22.0f32, 43.01, 46.0, 66.0] {
+        for row in 2..5u64 {
+            let split = split_at(row)
+            let cell = span(0.0, 1.0, u, .Split)
+            let (left, y) = key_at(u, true, row, split - 1.0, .Split)
+            let (right, _) = key_at(u, true, row, split, .Split)
+            assert right - left == span(split - 1.0, 1.0, u, .Split) + gap(u) + spare(u, .Split)
+            let a = on_keys(u, true, ui.canvas.Pt.new(left + cell / 2.0, y + cell / 2.0), .Split)
+            let b = on_keys(u, true, ui.canvas.Pt.new(right + cell / 2.0, y + cell / 2.0), .Split)
+            assert (a.x - (split - 0.5)).abs() < 0.07 && (b.x - (split + 0.5)).abs() < 0.07
         }
     }
 }

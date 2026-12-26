@@ -382,6 +382,10 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
             if place == .Lower { continue }
             let units = s.rows[row].keys[at].width
             let w = metrics.span(start, units, s.unit, hand)
+            if hand == .Split {
+                if row + 1 < s.rows.len() && start == metrics.split_at(row) { v.space() }
+                if s.rows[row].keys[at].code == layout.SPACE { w += metrics.spare(s.unit, hand) }
+            }
             start += units
             let style = v.style(s.entrance(v.now_ns, (start - units / 2.0) / layout.ROW_UNITS, y))
             v.col("cell$at", ui.Box { style, w: .Fixed(w), h: .Fixed(h), gap: 2.0, justify: .End }) { mut v =>
