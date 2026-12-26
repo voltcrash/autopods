@@ -1,0 +1,199 @@
+--- a/pkg/ui/linux/shell_linux.c
++++ b/pkg/ui/linux/shell_linux.c
+@@ -1657,8 +1657,13 @@
+     }
+     if (s->kind == UI_SURFACE_WAYLAND) {
+         // A resize that arrived during the wait is queued, and this scene is laid out for the old size.
++        // So is one from osk_resize(), which has changed the size already.
+         uint32_t w = s->w_pt, h = s->h_pt;
+         if (!wayland_frame_ready(s) || s->w_pt != w || s->h_pt != h) return 0;
++        pthread_mutex_lock(&s->mu);
++        bool stale = resize_queued_locked(s);
++        pthread_mutex_unlock(&s->mu);
++        if (stale) return 0;
+         wayland_request_frame(s);
+     }
+     uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -66,6 +66,15 @@
+         struct wl_proxy *motion;
+     } drag;
+     struct wl_proxy *motions; // zwp_relative_pointer_manager_v1
++    // Set while the drag resizes the panel, and until the next one. Also x then y: how large the panel and
++    // the room around it were at the press, how far the edges go for each unit the pointer goes, and
++    // which part of the growth goes left or up: 0 holds the left or top edge still, 1 the other one.
++    struct {
++        bool on, keep, told;
++        double from[2], size[2], room[2], pull[2], hold[2];
++        double by;
++    } grow;
++    bool resized; // until the compositor has seen the last size
+     char app_id[256]; // from the opening title: later titles do not rename the app
+ } WaylandRegistry;
+ 
+@@ -673,6 +682,8 @@
+         [UI_CURSOR_TEXT]      = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT,
+         [UI_CURSOR_RESIZE_EW] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE,
+         [UI_CURSOR_RESIZE_NS] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE,
++        [UI_CURSOR_RESIZE_NS + 1] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NWSE_RESIZE,
++        [UI_CURSOR_RESIZE_NS + 2] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NESW_RESIZE,
+     };
+     if (!s->cur_mgr || !s->wl_ptr || !s->ptr_inside) return true;
+     if (!s->cur_dev) {
+@@ -766,10 +777,11 @@
+ }
+ 
+ // Where the panel was dragged to, in the same thousandths: `x` in the high half, `y` in the low one.
++// All ones if it is still where the window was opened.
+ uint32_t osk_placed(uint64_t handle) {
+     BORROW_SHELL(s, handle);
+     WaylandRegistry *reg = s && !s->dead && s->kind == UI_SURFACE_WAYLAND ? wayland_registry(s) : NULL;
+-    if (!reg) return 0;
++    if (!reg || !reg->dragged) return UINT32_MAX;
+     uint32_t x = reg->room[0] ? (uint32_t)lround(1000.0 * reg->request.left / reg->room[0]) : 0;
+     uint32_t y = reg->room[1] ? (uint32_t)lround(1000.0 * reg->request.top / reg->room[1]) : 0;
+     return x << 16 | y;
+@@ -802,12 +814,102 @@
+     if (reg->drag.sync) wl_callback_add_listener(reg->drag.sync, &drag_sync_l, s);
+ }
+ 
++// Shows that a press here would take hold of these edges: 1 left, 2 right, 4 top, 8 bottom.
++void osk_edges(uint64_t handle, uint32_t edges) {
++    BORROW_SHELL(s, handle);
++    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND) return;
++    uint32_t kind = UI_CURSOR_DEFAULT;
++    if (edges == 1 || edges == 2) kind = UI_CURSOR_RESIZE_EW;
++    else if (edges == 4 || edges == 8) kind = UI_CURSOR_RESIZE_NS;
++    else if (edges) kind = UI_CURSOR_RESIZE_NS + (edges == 5 || edges == 10 ? 1 : 2);
++    (void)wayland_set_cursor(s, kind);
++}
++
++// Makes the drag that begins now move these edges. The ones across from them stay where they are, except
++// that a centred panel stays centred.
++static void grow_begin(LinuxShell *s, WaylandRegistry *reg, uint32_t edges) {
++    const uint32_t low[2] = { ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP };
++    const uint32_t high[2] = { ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM };
++    reg->grow.on = true;
++    reg->grow.by = 1.0;
++    // Its anchors do, as long as they hold what has to stay.
++    reg->grow.keep = !reg->dragged;
++    reg->grow.size[0] = s->w_pt * ui_scale_of(s);
++    reg->grow.size[1] = s->h_pt * ui_scale_of(s);
++    for (int i = 0; i < 2; i++) {
++        double from = reg->drag.from[i], room = reg->room[i];
++        bool moved = i == 1 && reg->displaced, centred = false;
++        double hold = moved ? reg->went_down : (reg->request.anchors & high[i]) ? 1.0 : 0.0;
++        if (reg->dragged && !moved) hold = room > 0.0 ? fmin(from / room, 1.0) : 0.5;
++        else if (!moved && !(reg->request.anchors & (low[i] | high[i]))) { hold = 0.5; centred = true; }
++        uint32_t edge = edges >> (2 * i) & 3u;
++        if (edge && !centred) {
++            double other = edge == 1u ? 1.0 : 0.0;
++            if (hold != other) reg->grow.keep = false;
++            hold = other;
++        }
++        reg->grow.from[i] = from;
++        reg->grow.room[i] = room;
++        reg->grow.hold[i] = hold;
++        reg->grow.pull[i] = !edge ? 0.0 : (edge == 1u ? -1.0 : 1.0) * (centred ? 2.0 : 1.0);
++    }
++}
++
++// The panel keeps its proportions, so there is one number for how much larger it gets. In a corner that is
++// where the diagonal comes closest to the pointer.
++static void grow_by(LinuxShell *s, WaylandRegistry *reg) {
++    double along = 0.0, whole = 0.0, most = INFINITY;
++    for (int i = 0; i < 2; i++) {
++        double size = reg->grow.size[i], hold = reg->grow.hold[i], from = reg->grow.from[i];
++        if (reg->grow.pull[i] != 0.0) {
++            along += size * (size + reg->grow.pull[i] * reg->drag.gone[i]);
++            whole += size * size;
++        }
++        if (hold > 0.0) most = fmin(most, 1.0 + from / hold / size);
++        if (hold < 1.0) most = fmin(most, 1.0 + (reg->grow.room[i] - from) / (1.0 - hold) / size);
++    }
++    reg->grow.by = fmax(0.0, fmin(along / whole, most));
++    if (reg->grow.told) return;
++    reg->grow.told = true;
++    ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 0x6f736c, .t_ns = mono_ns() });
++}
++
++// How much larger than at the press the panel should be, in ten-thousandths.
++uint32_t osk_grown(uint64_t handle) {
++    BORROW_SHELL(s, handle);
++    WaylandRegistry *reg = s && !s->dead && s->kind == UI_SURFACE_WAYLAND ? wayland_registry(s) : NULL;
++    if (!reg || !reg->grow.on) return 10000;
++    reg->grow.told = false;
++    return (uint32_t)lround(10000.0 * fmin(reg->grow.by, 100.0));
++}
++
++// Gives the panel another size, in points, and the place that goes with it. Both show with the next frame.
++void osk_resize(uint64_t handle, uint32_t w, uint32_t h) {
++    BORROW_SHELL(s, handle);
++    WaylandRegistry *reg = s && !s->dead && s->kind == UI_SURFACE_WAYLAND ? wayland_registry(s) : NULL;
++    if (!reg || !reg->surface || !reg->grow.on || (w == s->w_pt && h == s->h_pt)) return;
++    double size[2] = { w * ui_scale_of(s), h * ui_scale_of(s) };
++    int32_t to[2];
++    for (int i = 0; i < 2; i++) {
++        reg->room[i] = (int32_t)fmax(0.0, lround(reg->grow.room[i] + reg->grow.size[i] - size[i]));
++        double at = lround(reg->grow.from[i] + reg->grow.hold[i] * (reg->grow.size[i] - size[i]));
++        to[i] = (int32_t)fmax(0.0, fmin(at, reg->room[i]));
++    }
++    if (!reg->grow.keep) {
++        put_panel(reg, to[0], to[1]);
++        reg->displaced = false;
++    }
++    reg->resized = true;
++    set_size(s, w, h);
++}
++
+ static void drag_by(LinuxShell *s, WaylandRegistry *reg, double x, double y) {
+     reg->drag.gone[0] = x;
+     reg->drag.gone[1] = y;
+     // A click that isn't quite still is no drag.
+     if (!reg->drag.moved && hypot(x, y) < 6.0) return;
+     reg->drag.moved = true;
++    if (reg->grow.on) { grow_by(s, reg); return; }
+     for (int i = 0; i < 2; i++) {
+         double to = reg->drag.from[i] + reg->drag.gone[i];
+         reg->drag.to[i] = to < 0.0 ? 0 : to > reg->room[i] ? reg->room[i] : (int32_t)lround(to);
+@@ -842,8 +944,8 @@
+     return true;
+ }
+ 
+-// Lets the press that is on now move the panel.
+-void osk_drag(uint64_t handle) {
++// Lets the press that is on now move the panel, or resize it by these edges, as in osk_edges().
++void osk_drag(uint64_t handle, uint32_t edges) {
+     BORROW_SHELL(s, handle);
+     if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !(s->ptr_down || s->touching)) return;
+     WaylandRegistry *reg = wayland_registry(s);
+@@ -859,6 +961,8 @@
+     reg->drag.touch = s->touching;
+     reg->drag.on = true;
+     reg->avoid_pointer = false;
++    memset(&reg->grow, 0, sizeof(reg->grow));
++    if (edges) grow_begin(s, reg, edges);
+     if (!s->touching && reg->motions && s->wl_ptr) {
+         reg->drag.motion = wl_proxy_marshal_flags(reg->motions, 1, &relative_pointer_interface, 1, 0, NULL, s->wl_ptr);
+         if (reg->drag.motion) wl_proxy_add_listener(reg->drag.motion, (void (**)(void))drag_motion_l, s);
+@@ -876,7 +980,7 @@
+     if (reg->drag.sync) wl_callback_destroy(reg->drag.sync);
+     reg->drag.sync = NULL;
+     if (reg->drag.moved) {
+-        drag_step(s, reg);
++        if (!reg->grow.on) drag_step(s, reg);
+         if (reg->drag.sync) wl_callback_destroy(reg->drag.sync);
+         ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 0x6f736b, .t_ns = mono_ns() });
+     }
+@@ -1282,6 +1386,10 @@
+     if (wayland_registry(s)->unmapping) return;
+     zwlr_layer_surface_v1_ack_configure(surface, serial);
+     s->configured = true;
++    // While a drag resizes the panel, this answers a size it no longer has.
++    WaylandRegistry *reg = wayland_registry(s);
++    if (reg->resized && (wayland_points(s, width) != s->w_pt || wayland_points(s, height) != s->h_pt)) return;
++    reg->resized = false;
+     // Each zero dimension independently leaves the size up to the client.
+     set_size(s, width ? wayland_points(s, width) : s->w_pt,
+                 height ? wayland_points(s, height) : s->h_pt);
