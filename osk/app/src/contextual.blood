@@ -31,6 +31,7 @@ fn address_row(mut v: ui.View<Msg>, s: State, p: field.Purpose, h: f32) {
     v.row("address", s.row_box(h)) { mut v =>
         let width = layout.ROW_UNITS / EMAIL.len().to_f32()
         for i in 0..EMAIL.len() {
+            if s.config.hand == .Split && i == EMAIL.len() / 2 { v.space() }
             let w = metrics.span(i.to_f32() * width, width, s.unit, s.config.hand)
             let label = Face.Text { text: field_key(p, i), size: s.unit * 0.36 }
             spaced(mut v, s, "space$i", w, h) { mut v, w, h => control(mut v, s, "shortcut$i", .Insert(p, i), w, h, s.colors().key, true, s.enlarged(label, w, h)) }
@@ -43,6 +44,8 @@ fn keypad(mut v: ui.View<Msg>, s: State) {
     let gap = metrics.gap(s.unit)
     let space = s.height() - 2.0 * metrics.padding_v(s.unit) - metrics.title_height(s.unit)
     let icons = [icons.BACKSPACE, icons.TAB, icons.LEFT, icons.RETURN]
+    // Keep the three columns of digits together.
+    let hand = if s.config.hand == .Split { config.Hand.Full } else { s.config.hand }
     let width = layout.ROW_UNITS / 4.0
     for row in 0..4u64 {
         let y = row.to_f32() * space / 4.0
@@ -50,12 +53,12 @@ fn keypad(mut v: ui.View<Msg>, s: State) {
         v.row("pad$row", s.row_box(h)) { mut v =>
             for col in 0..3u64 {
                 let i = row * 3 + col
-                let w = metrics.span(col.to_f32() * width, width, s.unit, s.config.hand)
+                let w = metrics.span(col.to_f32() * width, width, s.unit, hand)
                 let label = Face.Text { text: field_key(.Number, i), size: s.unit * 0.62 }
                 spaced(mut v, s, "space$col", w, h) { mut v, w, h => control(mut v, s, "digit$col", .Insert(.Number, i), w, h, s.colors().key, true, s.enlarged(label, w, h)) }
             }
             let icon = Face.Icon { path: icons[row].clone(), size: s.unit * 0.54 }
-            let w = metrics.span(3.0 * width, width, s.unit, s.config.hand)
+            let w = metrics.span(3.0 * width, width, s.unit, hand)
             spaced(mut v, s, "space3", w, h) { mut v, w, h =>
                 if s.is_repeater(.Edit(PAD_KEYS[row])) {
                     held_button(mut v, s, "edit", .Edit(PAD_KEYS[row]), w, h, s.colors().other, s.enlarged(icon, w, h))
