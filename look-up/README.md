@@ -107,7 +107,7 @@ dictionary is on your computer too. These go online, only for what you look up:
 
 ## Good to know
 
-- **The app gets the click too.** A hard press starts as an ordinary click, so on a link it opens the
+- **By default the app gets the click too.** A hard press starts as an ordinary click, so on a link it opens the
   link as well. macOS apps wait for the harder press; on Linux nothing tells them to. look-up lets go
   of the button for the app, so that you don't drag or select anything.
 - **Reading the screen has limits.** Very small, very decorated or faint text can be misread, and
@@ -186,3 +186,19 @@ The dictionary is made from [Open English WordNet](https://en-word.net) (CC BY 4
 [CMU Pronouncing Dictionary](https://github.com/cmusphinx/cmudict) and Moby Hyphenator II; see
 [dictionary/NOTICE.txt](dictionary/NOTICE.txt). Maps are © [OpenStreetMap](https://www.openstreetmap.org/copyright)
 contributors, and the icons are after [Tabler Icons](https://tabler.io/icons) (MIT).
+
+### Keeping a hard press from opening a link
+
+The optional SPI trackpad filter holds the physical button until release (ordinary
+click), movement beyond the drag threshold (drag), or a hard press (Look Up).
+Stationary press-and-hold actions therefore wait until release. Tap-to-click is
+separate and must be disabled in the compositor to prevent a short touch from
+generating a tap. Device-specific settings may need the new device name
+`Filtered Apple SPI Trackpad`.
+
+With systemd 253 or newer and uinput available at boot, run
+`sudo sh hard-press/install.sh 144 filter`. This gives the service a uinput
+descriptor capable of creating an input device. The relay reads every frame
+and grabs only the physical SPI pad. Stopping it releases the grab. Keep a
+keyboard handy and run `sudo sh hard-press/install.sh 144 direct` to restore
+passive handling. Omitting the mode keeps the previous choice.
