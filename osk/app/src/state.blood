@@ -177,6 +177,7 @@ pub struct State {
     /// `hovered`, or was a moment ago if the settings allow for a shaky pointer.
     aim: Option<Action> = .None
     since: u64 = 0
+    wait_ms: i64 = 0
     dwelt: bool = false
     dwell_turn: u64 = 0
     /// The pointer slipped off `aim`.
@@ -511,7 +512,10 @@ fn State.take_aim(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.dwelt = false
     s.lose_aim_later(false, mut cmds)
     s.dwell_turn += 1
-    if s.dwelling() { cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(s.dwell_turn)) }
+    if s.dwelling() && s.aim is .Some(action) {
+        s.wait_ms = s.dwell_wait(action)
+        cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(s.dwell_turn))
+    }
 }
 
 fn State.lose_aim_later(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
@@ -557,8 +561,7 @@ fn State.writes(s: State, action: Action) -> bool {
 /// How far the pointer's rest on `action` is towards a click, from 0 to 1.
 fn State.dwell_progress(s: State, action: Action, now: u64) -> f32 {
     if !s.dwelling() || s.aim != .Some(action) || now <= s.since { return 0.0 }
-    let wait = s.config.dwell_ms + if s.writes(action) { 0 } else { s.config.dwell_extra_ms }
-    std.num.min(1.0, ((now - s.since) / 1_000_000).to_f32() / wait.to_f32())
+    std.num.min(1.0, ((now - s.since) / 1_000_000).to_f32() / s.wait_ms.to_f32())
 }
 
 /// Makes the keyboard ready to open again with the settings it has now. The timers and the pointer
