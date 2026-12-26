@@ -154,7 +154,9 @@ pub fn thing(move fonts: font.Fonts, t: detect.Thing, text: str, around: str, no
                 if !r.subtitle.is_empty() { c.page.line(sans(r.subtitle, 13.0, .Dim), LEFT + 52.0, right, 18.0) }
                 c.page.y = std.num.max(c.page.y + 6.0, top + 40.0 + 14.0)
             } else {
-                c.title(icons.SEARCH, r.title, r.subtitle, if r.emoji { .Some(r.copy.clone()) } else { .None })
+                // Force emoji presentation in the inspector only. Copy the original selection.
+                let glyph: Option<str> = if !r.emoji { .None } else if r.copy.ends_with("️") { .Some(r.copy.clone()) } else { .Some("${r.copy}️") }
+                c.title(icons.SEARCH, r.title, r.subtitle, glyph)
             }
             for row in r.rows {
                 c.page.rule(LEFT, right)
