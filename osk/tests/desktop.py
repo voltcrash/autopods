@@ -483,13 +483,16 @@ def check_real_keyboard(env, settings, pointer, keyboard):
     for hides in "true", "false":
         settings.write_text(f"fade_seconds = 0\nread_fields = false\nhide_on_typing = {hides}\n")
         with running(env, OSK, "show"):
-            settled(env, empty, True)
-            # osk's own keys don't count.
-            pointer.drag(927, 250)
+            before = settled(env, empty, True)
+            # Click M, move away, then resume typing on the physical keyboard.
+            pointer.drag(995, 283)
             keyboard_stays = capture(env) != empty
             keyboard.type_a()
             time.sleep(0.5)
-            if not keyboard_stays or (capture(env) == empty) != (hides == "true"):
+            after = capture(env)
+            if hides == "false" and after.getpixel((985, 283)) != before.getpixel((985, 283)):
+                raise AssertionError("physical typing lit the last clicked letter again")
+            if not keyboard_stays or (after == empty) != (hides == "true"):
                 raise AssertionError(f"hide_on_typing = {hides}: wrong after a real key, or gone before it")
             subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
             settled(env, empty, True)
