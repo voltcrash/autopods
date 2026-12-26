@@ -30,8 +30,11 @@ def desktop(root):
     # Inherit neither a session socket nor osk's live settings and locks.
     env = dict(PATH=os.environ["PATH"], HOME=str(root), XDG_RUNTIME_DIR=str(root),
                WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1")
-    driver = next(Path("/usr/share/vulkan/icd.d").glob("lvp*.json"))
-    env["VK_DRIVER_FILES"] = str(driver)
+    # Multilib systems can have both 32-bit and 64-bit manifests. Let Vulkan choose.
+    drivers = sorted(Path("/usr/share/vulkan/icd.d").glob("lvp*.json"))
+    if not drivers:
+        raise RuntimeError("Mesa Lavapipe driver not found in /usr/share/vulkan/icd.d")
+    env["VK_DRIVER_FILES"] = os.pathsep.join(map(str, drivers))
     font = next(Path(os.environ.get("OSK_FONT_DIR", "/usr/share/fonts")).rglob("DejaVuSans.ttf"))
     fonts = root / "fonts"
     fonts.mkdir()
