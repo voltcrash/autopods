@@ -174,6 +174,11 @@ fn look_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32)
             hairline(mut v, s)
             switch(mut v, s, "High contrast", h, .HighContrast)
         }
+        card(mut v, s, "keys", pair) { mut v =>
+            line(mut v, s, "Gaps between keys", h) { mut v => stepper(mut v, s, .KeySpacing) }
+            hairline(mut v, s)
+            line(mut v, s, "Size of labels", h) { mut v => stepper(mut v, s, .LabelSize) }
+        }
         card(mut v, s, "fade", pair) { mut v =>
             line(mut v, s, "Fade after", h) { mut v => stepper(mut v, s, .FadeAfter) }
             hairline(mut v, s)
