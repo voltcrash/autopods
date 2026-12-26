@@ -427,7 +427,11 @@ class FakePods:
             return False
         self.received += 1
         self.log("aap", packet.hex())
+        self.heard(packet)
         return True
+
+    def heard(self, packet):
+        """These AirPods never answer by themselves."""
 
     def send(self, packet):
         self.conn.send(packet)
@@ -442,7 +446,7 @@ class FakePods:
 class World:
     """The fakes, and one running helper. `events` is all that happened, as (channel, value)."""
 
-    def __init__(self, binary):
+    def __init__(self, binary, pods=FakePods, bluez=FakeBlueZ):
         self.binary = os.path.abspath(binary)
         self.dir = tempfile.mkdtemp(prefix="apw-", dir="/tmp")
         self.events = []
@@ -461,8 +465,8 @@ class World:
             time.sleep(0.01)
         address = "unix:path=" + self.dir + "/bus"
         dbus.mainloop.glib.DBusGMainLoop(set_as_default=True)
-        self.bluez = FakeBlueZ(address, self.log)
-        self.pods = FakePods(self.dir, self.log)
+        self.bluez = bluez(address, self.log)
+        self.pods = pods(self.dir, self.log)
         self.pipewire = FakePipeWire(self.dir + "/pipewire-0")
         self.loop = GLib.MainLoop()
         self.thread = threading.Thread(target=self.loop.run, daemon=True)
