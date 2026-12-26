@@ -100,6 +100,9 @@ osk speak    # read the selected text aloud, or stop
   and the same button to switch back. These layouts use the field type reported by the app
   when *Open in text fields* or both *Suggestions* and *Follow the text in the field* are enabled.
   They do not offer predictions or send field contents to the keyboard.
+- **High contrast** draws the keyboard and the speech controls in white on black with thick outlines.
+  What is on is black on white or yellow. Turn it on in the settings, under *Look*. If the faded
+  keyboard is hard to read, raise its opacity there too, or let it never fade.
 - **Key sounds** tell you that a click counted: a short tick, lower for the space bar and
   keys like delete and shift. Set how loud they are in the settings, under *Sound*. They are off at
   first. They need ALSA's library, `libasound`, which PipeWire and PulseAudio can play through.
@@ -175,6 +178,7 @@ you can also edit; osk reads it each time it shows.
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
+| `high_contrast` | `false` | White on black, with thicker outlines |
 | `sound_volume` | `0` | How loud the keys sound, 1 to 100; 0 is off |
 | `speech_voice` | `""` | A voice of eSpeak NG (the File column of `espeak-ng --voices`), or the full path of a Piper `.onnx` voice |
 | `speech_rate` | `0` | -100 is half the normal speed, 100 double |
