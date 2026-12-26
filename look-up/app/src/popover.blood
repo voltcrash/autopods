@@ -72,6 +72,8 @@ pub struct Popover {
 
     /// Where the pointer is on the screen, what it is on, and what was pressed.
     pointer: (f32, f32) = NOWHERE
+    pub reading: str = ""
+    pub focus: Option<flow.Action> = .None
     pub over: Spot = .Nothing
     pressed: Spot = .Nothing
 }
@@ -96,7 +98,9 @@ pub fn Popover.set(mut p: Popover) needs { sys.C, font.C } {
     let out: Vec<font.Placed> = []
     p.card.page.fonts.forget()
     let runs = std.mem.replace(mut p.card.page.runs, [])
+    p.reading = ""
     for r in runs {
+        if p.reading.len() + r.text.len() < 8192 { p.reading.push(r.text); p.reading.push(" ") }
         let (above, _) = p.card.page.fonts.height(r.face, r.size)
         p.card.page.fonts.place(r.face, r.size, r.text, r.x * k, (r.y + above) * k, p.palette.ink(r.ink), mut out)
     }
@@ -182,6 +186,7 @@ fn Popover.scroll_to(mut p: Popover, y: f32) {
 
 /// Starts at the top again, as for another page.
 pub fn Popover.rewind(mut p: Popover) {
+    p.focus = .None
     p.scrolled = 0.0
     p.goal = 0.0
     p.speed = 0.0
@@ -190,6 +195,7 @@ pub fn Popover.rewind(mut p: Popover) {
 /// Scrolls by this much, which fingers do at once and a wheel in `advance`. `since` is how long
 /// ago the last time was, in seconds.
 pub fn Popover.scroll(mut p: Popover, by: f32, smooth: bool, since: f32) {
+    p.focus = .None
     if smooth {
         p.scroll_to(p.scrolled + by)
         p.scrolled = p.goal
@@ -234,6 +240,7 @@ fn Popover.find(mut p: Popover) {
     for t in p.tools() {
         if holds(t.box, x, y) { p.over = .Tool(t.action); return }
     }
+    if p.scrolled > 0.0 && y < 32.0 { return }
     for i in 0..p.card.page.hits.len() { if holds(p.card.page.hits[i].at, x, y + p.scrolled) { p.over = .Hit(i) } }
 }
 
@@ -292,10 +299,16 @@ pub fn Popover.draw(p: Popover, mut c: canvas.Canvas) {
     c.shadow(p.shadows[0], dy)
     c.fill(body, radius, p.palette.ground)
     c.only(body)
+    if p.scrolled > 0.0 {
+        let head = p.scale_up(32.0)
+        c.only(canvas.Area { y: body.y + head, h: std.num.max(0, body.h - head), ..body })
+    }
     p.draw_page(mut c, body, radius)
+    c.only(body)
     p.draw_tools(mut c, body)
     if p.tab is .Some(on) { p.draw_tabs(mut c, body, on, dy) }
     p.draw_grip(mut c, body)
+    p.draw_focus(mut c, body)
     c.show_all()
     c.outline(body, radius, std.num.max(1, p.scale_up(1.0)), p.palette.edge)
     p.draw_arrow(mut c, body)
@@ -390,5 +403,55 @@ fn Popover.draw_grip(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
             }
             c.fill(a, p.scale, p.palette.dim)
         }
+    }
+}
+
+/// Keyboard focus is independent of hover, which changes when a page scrolls
+/// beneath a stationary pointer.
+@derive(Copy)
+struct Control { action: flow.Action, box: line.Box, fixed: bool }
+
+fn Popover.controls(p: Popover) -> Vec<Control> {
+    let all: Vec<Control> = []
+    for h in p.card.page.hits {
+        all.push(Control { action: h.action, box: h.at, fixed: false })
+    }
+    for tool in p.tools() {
+        // Pin releases keyboard input. Keep keyboard users in the popover.
+        if tool.action != .Pin { all.push(Control { action: tool.action, box: tool.box, fixed: true }) }
+    }
+    all
+}
+
+pub fn Popover.step(mut p: Popover, backwards: bool) {
+    let all = p.controls()
+    if all.is_empty() { return }
+    let n = all.len()
+    let next: u64 = if backwards { n - 1 } else { 0 }
+    for i in 0..n {
+        if p.focus == .Some(all[i].action) {
+            next = (i + (if backwards { n - 1 } else { 1 })) % n
+            break
+        }
+    }
+    let item = all[next]
+    p.focus = .Some(item.action)
+    if !item.fixed {
+        let bottom = p.place.at.h - (if p.tab is .Some(_) { BAR + BAR_EDGE } else { 0.0 })
+        let low = item.box.bottom() + 4.0 - bottom
+        let high = item.box.y - 32.0
+        p.scroll_to(std.f32.clamp(p.scrolled, low, std.num.max(low, high)))
+        p.scrolled = p.goal
+        p.find()
+    }
+}
+
+fn Popover.draw_focus(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
+    let action = p.focus ?? return
+    for item in p.controls() {
+        if item.action != action { continue }
+        let y = if item.fixed { body.y } else { body.y - p.scale_up(p.scrolled) }
+        c.outline(moved(p.pixels(item.box), body.x, y), 5.0 * p.scale, p.scale_up(2.0), p.palette.accent)
+        return
     }
 }

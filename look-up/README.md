@@ -75,6 +75,11 @@ look-up settings     # open settings inside the Look Up popover
 look-up quit         # close the popover, and forget what was copied from it
 ```
 
+Use Tab or Down to focus the next action, Up for the previous one, and Enter to
+activate it. Page Up and Page Down scroll. F6 requests a spoken reading of up to
+8 KiB of the current card through the pronunciation helper. Pinned popovers
+release the keyboard to the desktop, so unpin with the pointer first.
+
 Drag the dotted corner to resize the current popover. The grip sits on the side
 with more room and away from the word. The size stays in effect while navigating
 inside this popover. Use the expand button to return to a preset.
