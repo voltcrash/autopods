@@ -1,6 +1,6 @@
 --!nonstrict
 -- AirPods service. Owns the bin/autopodsd helper: starts it with runStream,
--- republishes every state line it prints, restarts it if it goes quiet, and
+-- republishes every state line it prints, restarts it if it ends or goes quiet, and
 -- runs the client side of every command so the UI entries never shell out.
 -- What it does by itself with the state is in service/: pause media when an AirPod
 -- comes out, warn about a low battery, and move the AirPods between this computer
@@ -13,12 +13,22 @@ local moving = require("./service/moving.luau")
 
 local HEARTBEAT_TIMEOUT_MS = 35000
 local ERROR_SHOW_MS = 5000
+-- What is printed once the helper has ended, whatever the reason.
+local ENDED = "autopodsd ended"
+-- How soon to start it again. Twice as long each time it ends soon after its start.
+local RESTART_MS = 1000
+local RESTART_MAX_MS = 60000
+local SOON_MS = 30000
 
 local helper = (noctalia.pluginDir() or ".") .. "/bin/autopodsd"
 
 local state = { status = "starting", connected = false, helper = "starting" }
 local lastLine = nil
 local lastLineMs = 0
+local starts = 0 -- counts the helpers started: only the last one is listened to
+local startedAt = 0
+local restartAt = nil
+local restartMs = RESTART_MS
 local commandError = ""
 local commandErrorUntil = 0
 
@@ -64,16 +74,44 @@ local function configuredAddress()
 end
 local runningAddress = configuredAddress()
 
+local function onEnded()
+	if state.helper == "missing" then
+		return
+	end
+	local now = noctalia.nowMs()
+	if now - startedAt >= SOON_MS then
+		restartMs = RESTART_MS
+	end
+	restartAt = now + restartMs
+	restartMs = math.min(restartMs * 2, RESTART_MAX_MS)
+	state = { status = "starting", connected = false, helper = "restarting" }
+	publish()
+end
+
 local function startHelper()
-	local cmd = "exec " .. shellQuote(helper) .. " daemon"
+	local cmd = shellQuote(helper) .. " daemon"
 	runningAddress = configuredAddress()
 	if runningAddress ~= "" then
 		cmd ..= " --address " .. shellQuote(runningAddress)
 	end
+	cmd ..= "; echo " .. shellQuote(ENDED)
 	lastLine = nil
 	lastLineMs = noctalia.nowMs()
+	startedAt = lastLineMs
+	restartAt = nil
+	starts += 1
+	local mine = starts
 	moving.helperStarted()
-	if not noctalia.runStream(cmd, onLine) then
+	if not noctalia.runStream(cmd, function(line)
+		if mine ~= starts then
+			return -- replaced by a newer one
+		end
+		if line == ENDED then
+			onEnded()
+		else
+			onLine(line)
+		end
+	end) then
 		state = { status = "error", connected = false, helper = "failed" }
 		publish()
 	end
@@ -170,7 +208,11 @@ noctalia.setUpdateInterval(1000)
 
 function update()
 	local now = noctalia.nowMs()
-	if state.helper ~= "missing" and now - lastLineMs > HEARTBEAT_TIMEOUT_MS then
+	if restartAt ~= nil then
+		if now >= restartAt then
+			startHelper()
+		end
+	elseif state.helper ~= "missing" and now - lastLineMs > HEARTBEAT_TIMEOUT_MS then
 		state = { status = "starting", connected = false, helper = "restarting" }
 		publish()
 		startHelper()
