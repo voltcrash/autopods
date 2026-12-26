@@ -60,9 +60,11 @@ doctor() {
             missing=1
         fi
     fi
-    for lib in $libs; do
-        pkg-config --exists "$lib" || { echo "  missing development files: $lib"; missing=1; }
-    done
+    if command -v pkg-config >/dev/null; then
+        for lib in $libs; do
+            pkg-config --exists "$lib" || { echo "  missing development files: $lib"; missing=1; }
+        done
+    fi
     [ -n "${WAYLAND_DISPLAY:-}" ] || echo '  no Wayland display in this shell'
     program="${PREFIX:-$HOME/.local}/bin/$1"
     if [ -x "$program" ]; then echo "  installed at $program"; else echo '  not installed here'; fi
