@@ -1,0 +1,37 @@
+[Unit]
+Description=Hard presses on the trackpad
+# udev starts it with the devices, and starts it again when they come back.
+BindsTo=dev-hardpress-trackpad.device dev-hardpress-key.device dev-hardpress-motor.device
+After=dev-hardpress-trackpad.device dev-hardpress-key.device dev-hardpress-motor.device
+
+[Service]
+ExecStart=/usr/local/libexec/hard-press /dev/hardpress/trackpad /dev/hardpress/key /dev/hardpress/motor @STRENGTH@
+Restart=on-failure
+RestartSec=2
+
+# It sees where fingers are, so it gets those three devices and nothing else.
+DynamicUser=yes
+SupplementaryGroups=input
+DevicePolicy=closed
+DeviceAllow=/dev/hardpress/trackpad r
+DeviceAllow=/dev/hardpress/key w
+DeviceAllow=/dev/hardpress/motor rw
+CapabilityBoundingSet=
+IPAddressDeny=any
+LockPersonality=yes
+MemoryDenyWriteExecute=yes
+PrivateNetwork=yes
+ProtectClock=yes
+ProtectControlGroups=yes
+ProtectHome=yes
+ProtectHostname=yes
+ProtectKernelLogs=yes
+ProtectKernelModules=yes
+ProtectKernelTunables=yes
+ProtectProc=invisible
+RestrictAddressFamilies=none
+RestrictNamespaces=yes
+RestrictRealtime=yes
+SystemCallArchitectures=native
+SystemCallFilter=@system-service
+UMask=0077

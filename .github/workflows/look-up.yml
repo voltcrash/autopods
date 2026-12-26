@@ -88,6 +88,15 @@ jobs:
           objdump -T look-up | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
           ldd look-up
 
+      - name: Test and build hard-press
+        working-directory: look-up/hard-press
+        run: |
+          flags="-std=c11 -D_GNU_SOURCE -Wall -Wextra -Werror"
+          cc $flags -Wno-unused-function test.c -o "$RUNNER_TEMP/test"
+          "$RUNNER_TEMP/test"
+          cc $flags -O2 hard-press.c -o "$RUNNER_TEMP/hard-press"
+          sh -n install.sh
+
       - name: Build the dictionary
         run: |
           python3 dictionary/build.py
@@ -102,5 +111,6 @@ jobs:
             look-up/dictionary.txt
             look-up/dictionary/NOTICE.txt
             look-up/install.sh
+            look-up/hard-press
             look-up/README.md
           if-no-files-found: error

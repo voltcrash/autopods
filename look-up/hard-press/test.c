@@ -1,0 +1,31 @@
+#define TEST
+#include "hard-press.c"
+
+#include <assert.h>
+
+int main(void) {
+    struct press p = {0};
+    // 10 units a mm
+#define PRESS(down, pressure, x) step(&p, (struct touch){down, 1, pressure, x, 0}, 10, 10)
+    // Only while the button is down, and until it eases
+    assert(!PRESS(false, 900, 0));
+    assert(!PRESS(true, 330, 0));
+    assert(PRESS(true, 500, 20));
+    assert(PRESS(true, 350, 20));
+    assert(!PRESS(true, 349, 20));
+    assert(PRESS(true, 600, 20));
+    assert(!PRESS(false, 600, 20));
+    // Not in a drag, even once it is back, but in the next press
+    assert(!PRESS(true, 200, 100));
+    assert(!PRESS(true, 200, 151));
+    assert(!PRESS(true, 900, 100));
+    assert(!PRESS(false, 0, 100));
+    assert(PRESS(true, 900, 151));
+    // Moving once it is hard doesn't end it
+    assert(PRESS(true, 900, 300));
+    // Another finger that presses harder from then on isn't a drag.
+    assert(!PRESS(false, 0, 0));
+    assert(!PRESS(true, 200, 0));
+    assert(step(&p, (struct touch){true, 2, 900, 800, 0}, 10, 10));
+    puts("hard-press: ok");
+}

@@ -1,0 +1,7 @@
+# The devices hard-press uses, and starting it once they are there. Only Macs with the SPI trackpad.
+ACTION=="remove", GOTO="hard_press_end"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Apple SPI Trackpad", SYMLINK+="hardpress/trackpad", TAG+="systemd", ENV{SYSTEMD_WANTS}+="hard-press.service"
+SUBSYSTEM=="input", KERNEL=="event*", ATTRS{name}=="Apple SPI Trackpad Force Click", SYMLINK+="hardpress/key", TAG+="systemd", ENV{SYSTEMD_WANTS}+="hard-press.service"
+SUBSYSTEM=="hidraw", IMPORT{parent}="HID_NAME"
+SUBSYSTEM=="hidraw", ENV{HID_NAME}=="Apple SPI Actuator", SYMLINK+="hardpress/motor", GROUP="input", MODE="0660", TAG+="systemd", ENV{SYSTEMD_WANTS}+="hard-press.service"
+LABEL="hard_press_end"

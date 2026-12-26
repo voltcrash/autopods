@@ -1,0 +1,161 @@
+// Presses the key of a trackpad's "Force Click" device when the trackpad is pressed hard, on Macs
+// whose driver has that device but can't tell when to use it. See ../README.md, "Pressing hard".
+//
+// hard-press TRACKPAD KEY MOTOR [STRENGTH]: two input devices, and the hidraw one of the motor that
+// makes the trackpad click, for a second click that says the press was hard. STRENGTH is 1 to 255.
+//
+// It only listens for the pressure while the button is down, so moving and scrolling don't wake it.
+
+#include <errno.h>
+#include <fcntl.h>
+#include <linux/hidraw.h>
+#include <linux/input.h>
+#include <stdbool.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+#include <sys/ioctl.h>
+#include <unistd.h>
+
+// The driver's own numbers. An ordinary click is 130 to 350.
+enum { HARD = 500, EASED = 350 };
+// How far a finger can go before the press is a drag, in mm. Pressing hard moves it a little.
+enum { DRAG = 5 };
+// Of the second click. The driver would use 0x37, which is hard to feel after the first one.
+enum { STRENGTH = 0x90 };
+
+// The finger that presses the hardest. Others may rest on the trackpad.
+struct touch {
+    bool down;
+    int finger, pressure, x, y;
+};
+
+struct press {
+    bool down, hard, drag;
+    int finger, x, y;
+};
+
+// Whether the press is a hard one now. `x_mm` and `y_mm` are how many units a mm has.
+static bool step(struct press *p, struct touch t, int x_mm, int y_mm) {
+    if (!t.down) return p->down = p->hard = false;
+    if (!p->down) *p = (struct press){.down = true, .finger = -1};
+    if (t.finger != p->finger) p->finger = t.finger, p->x = t.x, p->y = t.y;
+
+    long dx = t.x - p->x, dy = t.y - p->y;
+    if (labs(dx) > (long)DRAG * x_mm || labs(dy) > (long)DRAG * y_mm) p->drag = true;
+    // A hard press that starts to move stays one until it eases.
+    if (p->drag && !p->hard) return false;
+    return p->hard = t.pressure >= (p->hard ? EASED : HARD);
+}
+
+#ifndef TEST
+
+static void fail(const char *what) {
+    fprintf(stderr, "hard-press: %s: %s\n", what, strerror(errno));
+    exit(1);
+}
+
+// How many units a mm has.
+static int resolution(int pad, int axis) {
+    struct input_absinfo a;
+    if (ioctl(pad, EVIOCGABS(axis), &a) < 0) fail("the trackpad doesn't say how big it is");
+    return a.resolution;
+}
+
+// More than the driver has.
+enum { FINGERS = 32 };
+struct fingers {
+    __u32 axis;
+    int of[FINGERS];
+};
+
+static struct fingers fingers(int pad, int axis) {
+    struct fingers f = {.axis = axis};
+    // Those it doesn't have aren't there.
+    for (int i = 0; i < FINGERS; i++) f.of[i] = -1;
+    if (ioctl(pad, EVIOCGMTSLOTS(sizeof f), &f) < 0) fail("can't ask for the fingers");
+    return f;
+}
+
+static struct touch now(int pad) {
+    unsigned char keys[KEY_CNT / 8] = {0};
+    if (ioctl(pad, EVIOCGKEY(sizeof keys), keys) < 0) fail("can't ask for the button");
+    struct touch t = {.down = keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1, .finger = -1};
+    if (!t.down) return t;
+
+    struct fingers id = fingers(pad, ABS_MT_TRACKING_ID), tool = fingers(pad, ABS_MT_TOOL_TYPE);
+    struct fingers pressure = fingers(pad, ABS_MT_PRESSURE);
+    struct fingers x = fingers(pad, ABS_MT_POSITION_X), y = fingers(pad, ABS_MT_POSITION_Y);
+    for (int i = 0; i < FINGERS; i++) {
+        if (id.of[i] < 0 || tool.of[i] == MT_TOOL_PALM || pressure.of[i] <= t.pressure) continue;
+        t = (struct touch){true, id.of[i], pressure.of[i], x.of[i], y.of[i]};
+    }
+    return t;
+}
+
+// Of events of `type`, only listen for `code`, or for none if that is -1.
+static void listen_for(int pad, int type, int code) {
+    unsigned char codes[KEY_CNT / 8] = {0};
+    if (code >= 0) codes[code / 8] = 1 << code % 8;
+    struct input_mask mask = {type, sizeof codes, (unsigned long)codes};
+    if (ioctl(pad, EVIOCSMASK, &mask) < 0) fail("can't choose what to listen for");
+}
+
+static void send(int key, bool down) {
+    struct input_event e[2] = {{.type = EV_KEY, .code = KEY_INFO, .value = down}, {.type = EV_SYN}};
+    if (write(key, e, sizeof e) != sizeof e) fail("can't press the key");
+}
+
+static void click(int motor, int strength) {
+    // The driver's deep click: report 0x53, a version, strength, softness, and the shape.
+    unsigned char report[] = {0x53, 1,    strength, 0xd0, 0x01, 0x07, 0x18,
+                              0x18, 0x4f, 0x02,     0x02, 0x60, 0x0c, 0x25};
+    // Looking up works without it.
+    if (ioctl(motor, HIDIOCSOUTPUT(sizeof report), report) < 0) perror("hard-press: can't click");
+}
+
+int main(int argc, char **argv) {
+    int strength = argc == 5 ? atoi(argv[4]) : STRENGTH;
+    if (argc < 4 || argc > 5 || strength < 1 || strength > 255) {
+        fprintf(stderr, "hard-press TRACKPAD KEY MOTOR [STRENGTH]\n");
+        return 2;
+    }
+    int pad = open(argv[1], O_RDONLY | O_CLOEXEC);
+    if (pad < 0) fail(argv[1]);
+    int key = open(argv[2], O_WRONLY | O_CLOEXEC);
+    if (key < 0) fail(argv[2]);
+    int motor = open(argv[3], O_RDWR | O_CLOEXEC);
+    if (motor < 0) fail(argv[3]);
+
+    int x_mm = resolution(pad, ABS_X), y_mm = resolution(pad, ABS_Y);
+    for (int type = EV_KEY; type <= EV_SW; type++)
+        listen_for(pad, type, type == EV_KEY ? BTN_LEFT : -1);
+    // In case the last one ended in the middle of a press
+    send(key, false);
+
+    struct press press = {0};
+    bool listening = false, hard = false;
+    for (;;) {
+        // The events only say when to look, so that none can be missed.
+        struct touch t = now(pad);
+        if (t.down != listening) {
+            listen_for(pad, EV_ABS, t.down ? ABS_MT_PRESSURE : -1);
+            listening = t.down;
+            continue;
+        }
+        if (step(&press, t, x_mm, y_mm) != hard) {
+            hard = !hard;
+            send(key, hard);
+            if (hard) click(motor, strength);
+        }
+        struct input_event events[64];
+        if (read(pad, events, sizeof events) < 0 && errno != EINTR) {
+            int why = errno;
+            if (hard) send(key, false);
+            errno = why;
+            fail("the trackpad is gone");
+        }
+    }
+}
+
+#endif

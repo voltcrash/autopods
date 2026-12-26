@@ -45,6 +45,23 @@ Where the kernel reports a hard press on a Force Touch trackpad, it is the key `
 In Hyprland it is `bind = , XF86Info, exec, look-up`, in Sway `bindsym XF86Info exec look-up`, and in
 niri `XF86Info { spawn "look-up"; }`.
 
+### On an M1 MacBook Air
+
+The driver has that key, but never presses it: it only looks for hard presses while it makes the
+trackpad's clicks itself, which this trackpad doesn't let it. `hard-press` presses it instead:
+
+```sh
+sudo sh hard-press/install.sh           # a C compiler is all it needs
+sudo sh hard-press/install.sh 200       # with a stronger second click, up to 255; it is 144
+sudo sh hard-press/install.sh remove
+```
+
+It also makes the trackpad click a second time when you have pressed hard enough, as on macOS. It is a
+system service of 1 MB, which sleeps until you click, and gets nothing but the trackpad's devices.
+It is for the trackpads that Linux calls "Apple SPI Trackpad", and has only been tried on that Mac.
+
+### Elsewhere
+
 Kernels that don't report it, and other trackpads, need something else to bind: a tap with three
 fingers if your compositor has that, which is the other way to look up on macOS, or a key such as
 Super+D. `wev` shows whether a hard press arrives as a key.
@@ -95,7 +112,7 @@ dictionary is on your computer too. These go online, only for what you look up:
   of the button for the app, so that you don't drag or select anything.
 - **Reading the screen has limits.** Very small, very decorated or faint text can be misread, and
   what is covered can't be read at all.
-- **Nothing stays running.** look-up starts with a press, which takes about a sixth of a second, and
+- **Nothing stays running**, except `hard-press` if you installed that. look-up starts with a press, which takes about a sixth of a second, and
   ends when the popover closes. While that is open, look-up takes 5 to 7 MB of memory. It only stays
   longer when you copied something from it, as it is what hands that out, until something else is
   copied.
@@ -160,6 +177,7 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/calendar.blood` | Events for your calendar app |
 | `app/src/config.blood`, `locale.blood` | The settings, and how your country writes dates |
 | `app/src/job.blood`, `sys.blood` | Running other programs, and libc calls |
+| `hard-press/` | Hard presses on an M1 MacBook Air, as a service of its own |
 | `dictionary/build.py`, `small.txt` | Makes the dictionary, and the small words it needs besides |
 
 ## Thanks
