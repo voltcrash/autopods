@@ -115,6 +115,9 @@ test "decodes battery, ears and speaking" {
         assert s.handle(packet("04000400 4b00 02 00 01 08")?)
         assert field(s, "battery")? == "{\"right\":{\"level\":80,\"charging\":false,\"available\":true},\"left\":{\"level\":75,\"charging\":true,\"available\":true},\"case\":{\"level\":null,\"charging\":false,\"available\":false}}"
         assert field(s, "ear")? == "{\"right\":\"in\",\"left\":\"out\"}"
+        // With the other bud first, the same ear report means the opposite.
+        assert s.handle(packet("04000400 0400 03 04014b0101 0201500201 08014b0401")?)
+        assert field(s, "ear")? == "{\"left\":\"in\",\"right\":\"out\"}"
         assert field(s, "speaking")? == "false"
     }
 }

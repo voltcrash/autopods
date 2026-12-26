@@ -392,7 +392,11 @@ fn battery(mut s: Session, body: [u8]) -> bool {
     }
     let changed = !same_battery(out, s.battery)
     s.battery = out
-    if first is .Some(_) { s.primary = first }
+    // Which bud is which in the ear report depends on it.
+    if first is .Some(_) && first != s.primary {
+        s.primary = first
+        if s.ears.0 != s.ears.1 { changed = true }
+    }
     changed
 }
 
