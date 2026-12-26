@@ -86,8 +86,11 @@ local function finishMove(state, now)
 	end
 	local done = move
 	move = nil
+	local source = type(state.source) == "table" and state.source.here == false and state.source.use or nil
 	if done.pushed and not ready then
 		wasPlaying = false -- they are gone: don't go on from the speakers
+	elseif source == "call" or (done.pushed and source ~= nil) then
+		wasPlaying = false -- in use there by now
 	elseif done.player ~= nil then
 		if media.playing() ~= done.player then
 			media.play(done.player)
