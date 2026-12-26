@@ -51,9 +51,15 @@ pub extern service C {
     fn place_popup(handle: u64, popup: u32) = "osk_place_popup";
     /// From ui/drag.patch: moves the window with the press that is on now, puts it somewhere before it
     /// shows, and tells where it was dragged to. Places are in thousandths of the way across the screen.
-    fn drag(handle: u64) = "osk_drag";
+    fn drag(handle: u64, edges: u32) = "osk_drag";
     fn place(handle: u64, x: u32, y: u32) = "osk_place";
     fn placed(handle: u64) -> u32 = "osk_placed";
+    /// From ui/resize.patch: `drag` with some of the `metrics.LEFT` and other edges resizes the window
+    /// instead. `edges` shows that in the pointer, `grown` is how much larger the window should get than
+    /// it was, in ten-thousandths, and `resize` does it.
+    fn edges(handle: u64, edges: u32) = "osk_edges";
+    fn grown(handle: u64) -> u32 = "osk_grown";
+    fn resize(handle: u64, w: u32, h: u32) = "osk_resize";
 }
 
 /// Everything osk uses of the system.
