@@ -170,6 +170,7 @@ fn State.look(mut s: State) needs { System } fails { wire.Problem } {
         return
     } }
     s.go_to(spot)?
+    if s.phase == .Hidden { s.window.signal(spot)? }
     let reading = std.mem.replace(mut s.reading, .None) ?? {
         s.next = .Trouble(look.unread(.Failed))
         return

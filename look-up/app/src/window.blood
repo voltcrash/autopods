@@ -458,3 +458,20 @@ fn Window.asked_for_copied(mut w: Window, e: wire.Event, file: Option<i32>) -> O
     w.copied = ""
     .Some(.Replaced)
 }
+
+/// A small ring at the pointer while the word is still unknown. Keep it
+/// independent of the rounding used for fractional-scale surface bounds.
+pub fn Window.signal(mut w: Window, spot: screen.Spot) needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let area = w.area(line.Box { x: spot.x - 10.0, y: spot.y - 10.0, w: 20.0, h: 20.0 })
+    let radius = std.f32.round(9.0 * w.scale).to_i32()
+    let ring = canvas.Area {
+        x: std.f32.round(spot.x * w.scale).to_i32() - radius
+        y: std.f32.round(spot.y * w.scale).to_i32() - radius
+        w: 2 * radius, h: 2 * radius
+    }
+    let edge = std.num.max(1, std.f32.round(w.scale).to_i32())
+    w.show(area, false) { mut c =>
+        c.outline(ring, radius.to_f32(), 3 * edge, 0x584b00)
+        c.outline(ring.inset(edge), (radius - edge).to_f32(), edge, 0xffee00)
+    }?
+}
