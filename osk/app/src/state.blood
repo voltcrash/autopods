@@ -745,6 +745,9 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             cmds.quit()
         }
         .Act(action) => {
+            // Host hotkeys (including physical typing) reveal UI focus as a pressed key.
+            // This panel never takes keyboard focus from the application.
+            cmds.focus(ui.Id.none())
             if s.phase != .Shown { return }
             // A click counts as the dwell, so the dwell doesn't click again.
             s.rest_clicked()
