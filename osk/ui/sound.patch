@@ -11,12 +11,13 @@
              libs: [
 --- /dev/null
 +++ b/pkg/ui/linux/sound_linux.c
-@@ -0,0 +1,115 @@
+@@ -0,0 +1,118 @@
 +// The sound of a key. A thread of its own plays it, so that a sound server that hangs holds up no typing.
 +// It is ALSA's default device, which PipeWire and PulseAudio stand in for, and only loaded once there is
 +// something to play.
 +#define _GNU_SOURCE
 +#include <dlfcn.h>
++#include <errno.h>
 +#include <math.h>
 +#include <pthread.h>
 +#include <stdbool.h>
@@ -101,7 +102,9 @@
 +        for (int i = 0; i < FRAMES; i++) samples[i] = (int16_t)(sounds[kind - 1][i] * loud * 32767.0f);
 +        // What still sounds makes way for the next.
 +        alsa.snd_pcm_drop(pcm);
-+        if (alsa.snd_pcm_prepare(pcm) < 0 || alsa.snd_pcm_writei(pcm, samples, FRAMES) < 0 || alsa.snd_pcm_start(pcm) < 0) {
++        int error = alsa.snd_pcm_prepare(pcm) < 0 || alsa.snd_pcm_writei(pcm, samples, FRAMES) < 0 ? -EIO : alsa.snd_pcm_start(pcm);
++        // With a small buffer it started by itself while writing, and can't be started again.
++        if (error < 0 && error != -EBADFD) {
 +            alsa.snd_pcm_close(pcm);
 +            pcm = NULL;
 +        }
