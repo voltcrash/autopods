@@ -206,6 +206,7 @@ python3 dictionary/build.py   # makes ./dictionary.txt from 15 MB of downloads
 blood check app/src && blood lint app/src
 BLOOD_CC=$PWD/cc.sh blood test app/src
 python3 bench.py --check      # size, cold-start latency, peak RSS, and helper syntax checks
+python3 -B tests/sway.py     # private Sway, grim, swaybg, DejaVu Sans, Pillow and English Tesseract
 ```
 
 Each file has its tests next to it in `<name>_tests.blood`.
