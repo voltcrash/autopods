@@ -55,6 +55,7 @@ struct Shown {
 }
 
 pub struct State {
+    desktop: paper.Desktop = paper.Desktop {}
     config: config.Config = config.Config {}
     hardpress: hardpress.Settings = hardpress.Settings {}
     dictionary: dictionary.Dictionary
@@ -89,6 +90,8 @@ pub struct State {
 /// Fails when there can't be a window.
 pub fn State.new(orders: i32) -> State needs { System } fails { wire.Problem } {
     // The system looks for its fonts while the rest goes on.
+    let appearance = job.start(["gsettings", "list-recursively", "org.gnome.desktop.interface"])
+    errdefer if appearance is .Some(j) { j.stop() }
     let popover = popover.Popover { card: cards.Card { page: flow.Page.new(font.Fonts.new(), cards.WIDTH) } }
     let window = window.open()?
     errdefer window.close()
@@ -97,7 +100,7 @@ pub fn State.new(orders: i32) -> State needs { System } fails { wire.Problem } {
         for fd in [orders, alarm, window.wire.fd] { sys.watch(watcher, fd)? }
         (watcher, alarm)
     } catch { std.os.Errno { code } => fail wire.Problem.Io { code } }
-    State { dictionary: dictionary.Dictionary.find(), window: move window, popover: move popover, orders, alarm, watcher, online: online.Online { watcher } }
+    State { desktop: paper.desktop(appearance), dictionary: dictionary.Dictionary.find(), window: move window, popover: move popover, orders, alarm, watcher, online: online.Online { watcher } }
 }
 
 pub fn State.close(mut s: State) needs { sys.C } {
@@ -372,7 +375,7 @@ fn State.compose(mut s: State) needs { System } {
     let t = shown.target
     let width = if s.expanded { cards.WIDE } else { cards.WIDTH }
     let tallest = if s.expanded { place.TALLEST_WIDE } else { place.TALLEST }
-    s.popover.palette = paper.palette(s.config.light)
+    s.popover.palette = s.desktop.colours(s.config.light)
     s.popover.can_back = shown.paging == .Card && !s.back.is_empty()
     s.popover.can_forward = shown.paging == .Card && !s.forward.is_empty()
     s.popover.pinned = s.pinned
