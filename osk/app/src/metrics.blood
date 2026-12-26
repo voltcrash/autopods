@@ -48,12 +48,18 @@ fn pitch(unit: f32, hand: config.Hand) -> f32 {
 }
 
 /// Round both widths separately so the last key meets the edge after resizing.
-fn spare(unit: f32, hand: config.Hand) -> f32 {
+pub fn spare(unit: f32, hand: config.Hand) -> f32 {
     round(layout.ROW_UNITS * unit) - round(layout.ROW_UNITS * pitch(unit, hand))
 }
 
-fn offset(unit: f32, hand: config.Hand) -> f32 {
-    if hand == .Right { spare(unit, hand) } else { 0.0 }
+/// First key on the right after F6, 6, T, G and B. Keep the space bar continuous.
+pub fn split_at(row: u64) -> f32 {
+    let starts: [f32; 6] = [7.5, 7.0, 6.5, 6.75, 7.25, layout.ROW_UNITS]
+    starts[row]
+}
+
+fn offset(unit: f32, hand: config.Hand, row: u64, start: f32) -> f32 {
+    if hand == .Right || hand == .Split && start >= split_at(row) { spare(unit, hand) } else { 0.0 }
 }
 
 /// Where the key in `row` sits that starts `start` units from the left, on the whole keyboard.
@@ -61,14 +67,22 @@ pub fn key_at(unit: f32, extra: bool, row: u64, start: f32, hand: config.Hand = 
     let y = padding_v(unit) + title_height(unit) + gap(unit)
     if extra { y += row_height(EXTRA_ROW, unit) + gap(unit) }
     for i in 0..row { y += row_height(layout.HEIGHTS[i], unit) + gap(unit) }
-    (padding_h(unit) + offset(unit, hand) + round(start * pitch(unit, hand)), y)
+    (padding_h(unit) + offset(unit, hand, row, start) + round(start * pitch(unit, hand)), y)
 }
 
 /// A place on the whole keyboard in key units from the top left of the keys.
 pub fn on_keys(unit: f32, extra: bool, at: ui.canvas.Pt, hand: config.Hand = .Full) -> ui.canvas.Pt {
     let (x, y) = key_at(unit, extra, 0, 0.0, hand)
     // Each key has half of the gap around it.
-    ui.canvas.Pt.new((at.x - x + gap(unit) / 2.0) / pitch(unit, hand), (at.y - y + gap(unit) / 2.0) / unit)
+    let across = at.x - x + gap(unit) / 2.0
+    let down = (at.y - y + gap(unit) / 2.0) / unit
+    let step = pitch(unit, hand)
+    if hand == .Split {
+        // Collapse the blank space in the trail, keeping the stagger of the letter rows.
+        let row: u64 = if down < 2.75 { 2 } else if down < 3.75 { 3 } else { 4 }
+        across -= std.num.clamp(across - split_at(row) * step, 0.0, spare(unit, hand))
+    }
+    ui.canvas.Pt.new(across / step, down)
 }
 
 /// How wide a strip of `n` keys is, with the space around them.
