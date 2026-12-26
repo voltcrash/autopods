@@ -70,7 +70,7 @@ enum Phase { Hidden, Shown, Leaving }
 /// What comes after a window.
 @derive(Copy, Eq, Show)
 pub enum Next {
-    /// None, until the keyboard is wanted.
+    /// Exit after a minute hidden unless another order arrived.
     Rest
     /// Another one, for the new settings or on another screen.
     Reopen

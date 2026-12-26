@@ -35,11 +35,12 @@ osk quit     # end it, instead of only hiding it
 osk speak    # read the selected text aloud, or stop
 ```
 
-- **It is there at once.** Hidden, the keyboard keeps running, so that it shows within a
-  frame or two of asking. After a minute it lets go of its window and the memory that takes.
-  Then it needs a few frames more, and about 20 MB until you ask. It sleeps meanwhile, and takes
-  no processor time. The first time after you log in is as quick when the helper runs (`osk
-  watch`, see below). With more than one screen it takes a moment longer, to open on the one in use.
+- **Quick reopening.** For a minute after hiding, the keyboard keeps its window ready
+  so it can show within a frame or two. Then the keyboard process exits to free memory.
+  The helper (`osk watch`) can still open it from a hot corner or a text field. Starting
+  a fresh keyboard takes a few frames longer. When no keyboard is running, `osk` and
+  `osk toggle` become the keyboard and stay in the foreground until it exits.
+  With multiple screens, reopening can take longer to switch to the active screen.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
@@ -186,7 +187,9 @@ The test checks the default panel's bounds and compares its first show and warm
 reopen with `tests/keyboard.png`. More than 1% of pixels changing by over 32 gray
 levels fails the comparison. For intentional visual changes, inspect the new
 681×344 crop at (587, 12) before replacing the reference. The test also checks
-that hiding restores the desktop and that the same keyboard process stays alive.
+that hiding restores the desktop and that the same keyboard process handles a quick reopen.
+Run `OSK_TEST_RETIRE=1 python3 tests/desktop.py` to also check that it exits after
+a minute hidden and that `osk toggle` starts a fresh keyboard with the same appearance.
 Each two-second idle sample allows 3% of one CPU and 15 voluntary main-thread
 context switches per second, enough headroom to catch a return to frame polling.
 
@@ -195,7 +198,7 @@ context switches per second, enough headroom to catch a return to frame polling.
 | File | |
 | --- | --- |
 | `app/src/main.blood` | The commands |
-| `app/src/keyboard.blood` | The keyboard as a process: its window, and resting without one |
+| `app/src/keyboard.blood` | The keyboard as a process: its window, idle timeout and screen recovery |
 | `app/src/state.blood` | What the keyboard shows, and what clicks, hovering, time and messages do |
 | `app/src/view.blood`, `settings.blood` | Drawing the keyboard, and the settings page |
 | `app/src/theme.blood` | Colours, and how controls look |

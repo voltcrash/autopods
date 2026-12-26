@@ -137,7 +137,7 @@ pub fn run() -> u8 needs { sys.System, std.Unsafe } {
             corners.push(move opened)
         }
         let w = Watch { config: c, corners: move corners, mailbox, keyboard: instance.is_running(.Shown) }
-        // The first time it shows should be as quick as the others.
+        // Keep the keyboard warm for the first minute.
         if w.config.hot_corner != .Off || w.config.open_in_fields { system.osk(message.Order.Ready.name()) }
         loop {
             let greeted = false
