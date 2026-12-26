@@ -121,8 +121,9 @@ fn unix_address(path: str) -> std.bytes.Bytes fails { std.os.Errno } {
 /// A stream connected to the Unix socket at `path`.
 pub fn connect_unix(path: str) -> i32 needs { C } fails { std.os.Errno } {
     let addr = unix_address(path)?
-    let fd = C.socket(std.os.AF_UNIX, SOCK_STREAM | std.os.SOCK_CLOEXEC, 0)?
+    let fd = C.socket(std.os.AF_UNIX, SOCK_STREAM | std.os.SOCK_CLOEXEC | std.os.SOCK_NONBLOCK, 0)?
     errdefer close_fd(fd)
+    // Fails at once when the other side has too many callers waiting, instead of waiting with them.
     C.connect(fd, addr.view_of(), addr.len().to_u32())?;
     fd
 }
@@ -169,12 +170,15 @@ pub fn recv_now(fd: i32, mut buf: [u8]) -> Option<u64> needs { C } fails { std.o
 }
 
 /// Reads up to and including the first newline, or to the end of the stream, or `cap` bytes.
-/// Waits up to `timeout_ms` for each piece.
-pub fn read_line(fd: i32, timeout_ms: u64, cap: u64) -> std.bytes.Bytes needs { C } fails { std.os.Errno } {
+/// Waits up to `timeout_ms` for all of it.
+pub fn read_line(fd: i32, timeout_ms: u64, cap: u64) -> std.bytes.Bytes needs { C, std.sys.Clock } fails { std.os.Errno } {
     let out = std.bytes.Bytes.new()
+    let deadline = now() + timeout_ms * MS
     let buf: [u8; 4096] = [0; 4096]
     while out.len() < cap {
-        wait(fd, std.os.POLLIN, timeout_ms)?
+        let at = now()
+        if at >= deadline { fail std.os.Errno { code: TIMED_OUT } }
+        wait(fd, std.os.POLLIN, (deadline - at) / MS + 1)?
         let .Some(n) = recv_now(fd, mut buf)? else { continue }
         if n == 0 { break }
         let take = std.num.min(n, cap - out.len())

@@ -8,7 +8,7 @@ pub fn pair(kind: i32) -> (i32, i32) needs { C } fails { std.os.Errno } {
 }
 
 test "a line is read whole, and the end of the stream ends it" {
-    provide { C } {
+    provide { C, std.sys.Clock.Live } {
         let p = pair(SOCK_STREAM)?
         send_all(p.0, b"{\"cmd\"", 100)?
         send_all(p.0, b": 1}\nrest", 100)?
@@ -19,8 +19,20 @@ test "a line is read whole, and the end of the stream ends it" {
     }
 }
 
+test "a line that comes in drips takes no longer than its time" {
+    provide { C, std.sys.Clock.Live } {
+        let p = pair(SOCK_STREAM)?
+        send_all(p.0, b"abc", 100)?
+        let began = now()
+        let why = try { let _ = read_line(p.1, 50, 65536)?; 0 } catch { e => e.code }
+        assert why == TIMED_OUT && now() - began < 500 * MS
+        close_fd(p.0)
+        close_fd(p.1)
+    }
+}
+
 test "a line stops at the cap" {
-    provide { C } {
+    provide { C, std.sys.Clock.Live } {
         let p = pair(SOCK_STREAM)?
         send_all(p.0, b"abcdef", 100)?
         assert read_line(p.1, 100, 4)?.to_str()? == "abcd"
