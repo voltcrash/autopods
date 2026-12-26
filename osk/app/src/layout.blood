@@ -42,6 +42,9 @@ pub struct Key {
     pub width: f32 = 1.0
     pub base: u8 = 0
     pub shifted: u8 = 0
+    pub plain_label: str = ""
+    pub shift_label: str = ""
+    pub letter: bool = false
     /// Linux evdev keycode, the same as on a real keyboard.
     pub code: u32 = 0
     pub text: str = ""
@@ -138,4 +141,25 @@ pub fn stroke_for(rows: Vec<Row>, c: u8) -> Option<(u32, u32)> {
         }
     }
     .None
+}
+
+fn legend(code: u32, shift: u32) -> (str, bool) needs { sys.C } {
+    let buf: [u8; 64] = [0; 64]
+    let result = sys.C.legend(code, shift, mut buf)
+    let bytes = std.bytes.Bytes.new()
+    bytes.push_bytes(buf[..result & 0xffff_ffff])
+    (bytes.into_str() ?? "", result >> 32 != 0)
+}
+
+pub fn relabel(mut rows: Vec<Row>) needs { sys.C } {
+    for row in mut rows {
+        for key in mut row.keys {
+            if key.kind != .Char { continue }
+            let (plain, letter) = legend(key.code, 0)
+            let (upper, _) = legend(key.code, 1)
+            key.plain_label = move plain
+            key.shift_label = move upper
+            key.letter = letter
+        }
+    }
 }

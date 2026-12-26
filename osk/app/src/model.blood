@@ -45,7 +45,7 @@ fn Model.mask(m: Model) -> u32 {
     mask
 }
 
-pub fn is_letter(key: layout.Key) -> bool { key.kind == .Char && key.base >= 'a' && key.base <= 'z' }
+pub fn is_letter(key: layout.Key) -> bool { key.kind == .Char && (if key.plain_label.is_empty() { key.base >= 'a' && key.base <= 'z' } else { key.letter }) }
 
 /// Whether `key` types its shifted character now. Caps lock only reaches letters.
 pub fn Model.shifted(m: Model, key: layout.Key) -> bool {
@@ -76,7 +76,10 @@ pub fn Model.press(mut m: Model, key: layout.Key) -> Outcome {
                 .Stroke { code: key.code, mask: m.mask() }
             } else {
                 let up = m.shifted(key)
-                m.suggest.typed(if up { key.shifted } else { key.base })
+                let label = if up { key.shift_label } else { key.plain_label }
+                if label.is_empty() { m.suggest.typed(if up { key.shifted } else { key.base }) }
+                else if label.len() == 1 { m.suggest.typed(label.byte(0)) }
+                else { m.suggest.reset() }
                 .Stroke { code: key.code, mask: if up { typist.SHIFT } else { 0 } }
             }
         }
