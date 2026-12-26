@@ -1,40 +1,32 @@
 /// The settings, shown in the place of the keys.
 namespace view
 
-const CARD: u32 = 0x1c1c1e
-const WELL: u32 = 0x2c2c2e
-const LINE: u32 = 0x38383a
-const CHOSEN: u32 = 0x636366
-
-/// A look for buttons inside a well, which has the only outline they need.
-fn flat(fill: u32) -> theme.Look { theme.Look { fill, hover: if fill == CHOSEN { 0x707074 } else { 0x3a3a3d }, border: fill } }
-
 fn State.rounding(s: State) -> f32 { s.unit * 0.17 }
 
 /// A group of settings.
 fn card(mut v: ui.View<Msg>, s: State, key: str, h: f32, body: |mut ui.View<Msg>| -> ()) {
-    let style = v.style(ui.Style { bg: .Some(theme.rgb(CARD)), radius: s.unit * 0.24 })
+    let style = v.style(ui.Style { bg: .Some(theme.rgb(s.colors().card)), radius: s.unit * 0.24 })
     v.col(key, ui.Box { style, w: .Fill, h: .Fixed(h), pad: ui.Insets.xy(s.unit * 0.3, 0.0) }) { mut v => body(mut v) }
 }
 
 /// A setting's line, with its name on the left and `body` on the right.
 fn line(mut v: ui.View<Msg>, s: State, name: str, h: f32, body: |mut ui.View<Msg>| -> ()) {
     v.row(name, ui.Box { w: .Fill, h: .Fixed(h), align: .Center }) { mut v =>
-        text(mut v, "name", name, s.unit * 0.29, theme.INK)
+        text(mut v, "name", name, s.unit * 0.29, s.colors().ink)
         v.space()
         body(mut v)
     }
 }
 
 /// Two lines with a hairline between them make a card.
-fn hairline(mut v: ui.View<Msg>) {
-    let style = v.style(ui.Style { bg: .Some(theme.rgb(LINE)) })
+fn hairline(mut v: ui.View<Msg>, s: State) {
+    let style = v.style(ui.Style { bg: .Some(theme.rgb(s.colors().line)) })
     v.rect("hairline", ui.Box { style, w: .Fill, h: .Fixed(1.0) })
 }
 
 /// A sunken strip that holds buttons.
 fn well(mut v: ui.View<Msg>, s: State, key: str, body: |mut ui.View<Msg>| -> ()) {
-    let style = v.style(ui.Style { bg: .Some(theme.rgb(WELL)), radius: s.rounding() })
+    let style = v.style(ui.Style { bg: .Some(theme.rgb(s.colors().well)), radius: s.rounding() })
     v.row(key, ui.Box { style, w: .Hug, h: .Hug, align: .Center, gap: 2.0, pad: ui.Insets.all(2.0) }) { mut v => body(mut v) }
 }
 
@@ -42,14 +34,15 @@ fn toggle(mut v: ui.View<Msg>, s: State, which: config.Switch) {
     let action: Action = .Flip(which)
     let on = s.config.is_on(which)
     let h = metrics.round(s.unit * 0.52)
-    let off: u32 = if s.hovered == .Some(action) { 0x4a4a4e } else { 0x39393d }
+    let look = if on { s.colors().on } else { s.colors().off }
+    let fill = if s.hovered == .Some(action) { look.hover } else { look.fill }
     let progress = s.dwell_progress(action, v.now_ns)
     let track = v.style(ui.Style {
         corners: .Capsule
-        bg: .Some(ui.Color.mix_srgb(theme.rgb(if on { theme.ACCENT } else { off }), theme.rgb(theme.PRESSED), progress))
+        bg: .Some(ui.Color.mix_srgb(theme.rgb(fill), theme.rgb(look.pressed), progress))
         transition: .Curve(theme.EASE)
     })
-    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(theme.INK)), animate: true, transition: .Curve(theme.EASE) })
+    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(look.ink)), animate: true, transition: .Curve(theme.EASE) })
     let box = ui.Box {
         style: track, w: .Fixed(metrics.round(s.unit * 0.92)), h: .Fixed(h), pad: ui.Insets.all(2.0), align: .Center
         justify: if on { .End } else { .Start }
@@ -66,7 +59,7 @@ fn sizes(mut v: ui.View<Msg>, s: State) {
     well(mut v, s, "sizes") { mut v =>
         for i in 0..config.SIZES.len() {
             let size = config.SIZES[i]
-            let look = flat(if s.config.size == size { CHOSEN } else { WELL })
+            let look = if s.config.size == size { s.colors().chosen } else { s.colors().choice }
             control(mut v, s, "size$i", .Size(size), u * 0.92, u * 0.54, look, false, .Text { text: size.letters(), size: u * 0.27 })
         }
     }
@@ -76,8 +69,8 @@ fn stepper(mut v: ui.View<Msg>, s: State, number: config.Number) {
     steps(mut v, s, .Step { number, up: false }, .Step { number, up: true }, s.config.shown(number), 1.2, icons.MINUS, icons.PLUS)
 }
 
-fn reading(mut v: ui.View<Msg>, value: str, w: f32, size: f32) {
-    v.row("value", ui.Box { w: .Fixed(w), align: .Center, justify: .Center }) { mut v => text(mut v, "text", value, size, theme.INK) }
+fn reading(mut v: ui.View<Msg>, s: State, value: str, w: f32, size: f32) {
+    v.row("value", ui.Box { w: .Fixed(w), align: .Center, justify: .Center }) { mut v => text(mut v, "text", value, size, s.colors().ink) }
 }
 
 /// A value between two buttons that change it. `wide` is in key units.
@@ -85,9 +78,9 @@ fn steps(mut v: ui.View<Msg>, s: State, less: Action, more: Action, value: str, 
     let u = s.unit
     let h = u * 0.54
     well(mut v, s, "stepper") { mut v =>
-        control(mut v, s, "less", less, u * 0.8, h, flat(WELL), false, .Icon { path: less_icon.clone(), size: u * 0.3 })
-        reading(mut v, value, u * wide, u * 0.27)
-        control(mut v, s, "more", more, u * 0.8, h, flat(WELL), false, .Icon { path: more_icon.clone(), size: u * 0.3 })
+        control(mut v, s, "less", less, u * 0.8, h, s.colors().choice, false, .Icon { path: less_icon.clone(), size: u * 0.3 })
+        reading(mut v, s, value, u * wide, u * 0.27)
+        control(mut v, s, "more", more, u * 0.8, h, s.colors().choice, false, .Icon { path: more_icon.clone(), size: u * 0.3 })
     }
 }
 
@@ -96,7 +89,7 @@ fn corners(mut v: ui.View<Msg>, s: State) {
     well(mut v, s, "corners") { mut v =>
         for i in 0..config.CORNERS.len() {
             let where = config.CORNERS[i]
-            let look = flat(if s.config.hot_corner == where { CHOSEN } else { WELL })
+            let look = if s.config.hot_corner == where { s.colors().chosen } else { s.colors().choice }
             let shown: Face = match where {
                 .Off => .Text { text: "Off", size: u * 0.27 }
                 .TopLeft => .Icon { path: icons.TOP_LEFT, size: u * 0.42 }
@@ -119,7 +112,7 @@ fn tones(mut v: ui.View<Msg>, s: State) {
     well(mut v, s, "tones") { mut v =>
         for i in 0..config.TONES.len() {
             let tone = config.TONES[i]
-            let look = flat(if s.config.skin_tone == tone { CHOSEN } else { WELL })
+            let look = if s.config.skin_tone == tone { s.colors().chosen } else { s.colors().choice }
             control(mut v, s, "tone$i", .Tone(tone), u * 0.72, u * 0.54, look, false, .Dot { ink: swatch(tone), size: metrics.round(u * 0.3) })
         }
     }
@@ -128,7 +121,7 @@ fn tones(mut v: ui.View<Msg>, s: State) {
 fn settings_bar(mut v: ui.View<Msg>, s: State) {
     let h = metrics.title_height(s.unit)
     let side = 2.0 * h + metrics.gap(s.unit)
-    let tabs: [(str, Menu); 4] = [("General", .Options), ("Typing", .TypingOptions), ("Words", .WordOptions), ("Sound", .SpeechOptions)]
+    let tabs: [(str, Menu); 5] = [("General", .Options), ("Look", .LookOptions), ("Typing", .TypingOptions), ("Words", .WordOptions), ("Sound", .SpeechOptions)]
     v.row("title", ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         v.row("left", ui.Box { w: .Fixed(side), align: .Center }) { mut v =>
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
@@ -136,14 +129,14 @@ fn settings_bar(mut v: ui.View<Msg>, s: State) {
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
             well(mut v, s, "tabs") { mut v =>
                 for tab in tabs {
-                    let look = flat(if s.menu == tab.1 { CHOSEN } else { WELL })
+                    let look = if s.menu == tab.1 { s.colors().chosen } else { s.colors().choice }
                     control(mut v, s, tab.0, .Open(tab.1), s.unit * 1.9, h - 4.0, look, false, .Text { text: tab.0.clone(), size: h * 0.46 })
                 }
             }
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End }) { mut v =>
-            let look = theme.PLAIN
-            look.ink = theme.LINK
+            let look = s.colors().plain
+            look.ink = s.colors().link
             control(mut v, s, "done", .Open(.Closed), side, h - 2.0, look, false, .Text { text: "Done", size: h * 0.5 })
         }
     }
@@ -158,23 +151,32 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     let pair = std.f32.floor((all - 2.0 * between) / 3.0)
     let h = std.f32.floor((pair - 1.0) / 2.0)
     settings_bar(mut v, s)
+    if s.menu == .LookOptions { return look_settings(mut v, s, pair, h, between) }
     if s.menu == .TypingOptions { return typing_settings(mut v, s, pair, h, between) }
     if s.menu == .WordOptions { return word_settings(mut v, s, pair, h, between) }
     if s.menu == .SpeechOptions { return speech_settings(mut v, s, pair, h, between) }
     v.col("general", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
-        card(mut v, s, "look", pair) { mut v =>
-            line(mut v, s, "Size", h) { mut v => sizes(mut v, s) }
-            hairline(mut v)
+        card(mut v, s, "corner", h) { mut v =>
             line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
         }
         card(mut v, s, "dwell", pair) { mut v =>
             line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }
-            hairline(mut v)
+            hairline(mut v, s)
             line(mut v, s, "Dwell time", h) { mut v => stepper(mut v, s, .DwellTime) }
+        }
+    }
+}
+
+fn look_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
+    v.col("look", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
+        card(mut v, s, "size", pair) { mut v =>
+            line(mut v, s, "Size", h) { mut v => sizes(mut v, s) }
+            hairline(mut v, s)
+            switch(mut v, s, "High contrast", h, .HighContrast)
         }
         card(mut v, s, "fade", pair) { mut v =>
             line(mut v, s, "Fade after", h) { mut v => stepper(mut v, s, .FadeAfter) }
-            hairline(mut v)
+            hairline(mut v, s)
             line(mut v, s, "Faded opacity", h) { mut v => stepper(mut v, s, .FadedOpacity) }
         }
     }
@@ -188,7 +190,7 @@ fn switch(mut v: ui.View<Msg>, s: State, name: str, h: f32, which: config.Switch
 /// A remark below the cards.
 fn hint(mut v: ui.View<Msg>, s: State, words: str, h: f32) {
     v.row("hint", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-        text(mut v, "text", words, s.unit * 0.27, theme.DIM)
+        text(mut v, "text", words, s.unit * 0.27, s.colors().dim)
     }
 }
 
@@ -196,17 +198,17 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
     v.col("typing", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
         card(mut v, s, "fields", pair) { mut v =>
             switch(mut v, s, "Open in text fields", h, .OpenInFields)
-            hairline(mut v)
+            hairline(mut v, s)
             switch(mut v, s, "Hide when typing on a real keyboard", h, .HideOnTyping)
         }
         card(mut v, s, "presses", pair) { mut v =>
             line(mut v, s, "Ignore repeated clicks within", h) { mut v => stepper(mut v, s, .RepeatTime) }
-            hairline(mut v)
+            hairline(mut v, s)
             line(mut v, s, "Hold a key for accents", h) { mut v => stepper(mut v, s, .HoldTime) }
         }
         card(mut v, s, "emoji", pair) { mut v =>
             line(mut v, s, "Skin tone of emoji", h) { mut v => tones(mut v, s) }
-            hairline(mut v)
+            hairline(mut v, s)
             switch(mut v, s, "Remember recent emoji", h, .RecentEmoji)
         }
     }
@@ -216,12 +218,12 @@ fn word_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32)
     v.col("words", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
         card(mut v, s, "suggestions", pair) { mut v =>
             switch(mut v, s, "Suggestions", h, .Suggestions)
-            hairline(mut v)
+            hairline(mut v, s)
             switch(mut v, s, "Follow the text in the field", h, .ReadFields)
         }
         card(mut v, s, "help", pair) { mut v =>
             switch(mut v, s, "Swipe over letters to type a word", h, .Swipe)
-            hairline(mut v)
+            hairline(mut v, s)
             switch(mut v, s, "Correct words", h, .Autocorrect)
         }
         hint(mut v, s, "Swiping and correcting only work with suggestions.", h)
@@ -248,7 +250,7 @@ fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
             line(mut v, s, "Voice", h) { mut v =>
                 steps(mut v, s, .Voice { up: false }, .Voice { up: true }, s.voice_label(), 6.2, icons.BACK, icons.FORWARD)
             }
-            hairline(mut v)
+            hairline(mut v, s)
             line(mut v, s, "Speaking rate", h) { mut v => stepper(mut v, s, .SpeechRate) }
         }
         card(mut v, s, "controls", h) { mut v => switch(mut v, s, "Show controls while speaking", h, .SpeechControls) }

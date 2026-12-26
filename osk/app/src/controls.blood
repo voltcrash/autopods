@@ -125,14 +125,16 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
     }
 }
 
+fn State.colors(s: State) -> theme.Colors { theme.colors(s.config.high_contrast) }
+
 fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: str) {
     let h = button(s.unit)
-    let style = v.style(theme.button(theme.Look {}, true, h * 0.24, 0.0))
+    let style = v.style(theme.button(s.colors().key, true, h * 0.24, 0.0))
     v.col(name, ui.Box { style, w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
         if icon.is_empty() {
-            v.text("text", s.player.speed_label(), v.style(theme.label(h * 0.45, theme.INK)))
+            v.text("text", s.player.speed_label(), v.style(theme.label(h * 0.45, s.colors().ink)))
         } else {
-            theme.icon(mut v, icon, h * 0.56, theme.INK)
+            theme.icon(mut v, icon, h * 0.56, s.colors().ink)
         }
     }
     v.on_click(.Do(o))
@@ -142,7 +144,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.key(.Hotkey { id: s.orders.to_u32() }, ui.Mods {}, .Wake)
     if s.player.completion >= 0 { v.key(.Hotkey { id: s.player.completion.to_u32() }, ui.Mods {}, .Wake) }
     let one = button(s.unit)
-    let panel = v.style(theme.panel(one * 0.4))
+    let panel = v.style(theme.panel(s.colors(), one * 0.4))
     v.row("panel", ui.Box { style: panel, w: .Fill, h: .Fill, gap: GAP, align: .Center, pad: ui.Insets.all(PAD) }) { mut v =>
         key(mut v, s, "back", .Back, one, icons.PREVIOUS)
         key(mut v, s, "pause", .Pause, one, if s.player.status == .Paused { icons.PLAY } else { icons.PAUSE })

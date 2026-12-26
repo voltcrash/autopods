@@ -25,11 +25,14 @@ enum Face {
     Light { path: str, on: bool }
 }
 
+fn State.colors(s: State) -> theme.Colors { theme.colors(s.config.high_contrast) }
+
 fn text(mut v: ui.View<Msg>, key: str, words: str, size: f32, ink: u32) {
     v.text(key, words, v.style(theme.label(size, ink)))
 }
 
-fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
+fn face(mut v: ui.View<Msg>, s: State, f: Face, h: f32, ink: u32) {
+    let unit = s.unit
     match f {
         .Text { text: words, size } => text(mut v, "text", words, size, ink)
         .Icon { path, size } => theme.icon(mut v, path, size, ink)
@@ -41,7 +44,7 @@ fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
         .Pair { above, below } => {
             let half = std.f32.floor(h * 0.43)
             v.col("above", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
-                text(mut v, "text", above, unit * 0.28, theme.DIM)
+                text(mut v, "text", above, unit * 0.28, s.colors().dim)
             }
             v.col("below", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
                 text(mut v, "text", below, unit * 0.31, ink)
@@ -49,7 +52,7 @@ fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
         }
         .Light { path, on } => {
             let dot = metrics.round(unit * 0.11)
-            let light = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(if on { 0x30d158 } else { 0x545458 })), transition: .Curve(theme.EASE) })
+            let light = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(if on { s.colors().light } else { s.colors().light_off })), transition: .Curve(theme.EASE) })
             v.rect("light", ui.Box { style: light, w: .Fixed(dot), h: .Fixed(dot) })
             theme.icon(mut v, path, unit * 0.36, ink)
         }
@@ -74,7 +77,7 @@ fn button(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f3
         pad: if w > 0.0 { ui.Insets.unset() } else { ui.Insets.xy(side, 0.0) }
         gap: if f is .Light { std.f32.floor(s.unit * 0.05) } else { 0.0 }
     }
-    v.col(key, box) { mut v => face(mut v, f, s.unit, h, look.ink) }
+    v.col(key, box) { mut v => face(mut v, s, f, h, look.ink) }
     v.on_click(.Act(action))
 }
 
@@ -145,13 +148,13 @@ fn key_face(s: State, key: layout.Key, h: f32) -> Face {
 }
 
 fn key_look(s: State, key: layout.Key) -> theme.Look {
-    if key.kind != .Modifier { return theme.Look {} }
+    if key.kind != .Modifier { return s.colors().key }
     let held = s.model.held(key.modifier)
     let hold = if held.right == key.right { held.hold } else { model.Hold.Off }
-    if hold == .Locked { return theme.LOCKED }
+    if hold == .Locked { return s.colors().locked }
     // A real one lights up on both sides: the compositor doesn't say which it is.
-    if hold == .Latched || s.model.pressed(key.modifier) { return theme.LATCHED }
-    theme.Look {}
+    if hold == .Latched || s.model.pressed(key.modifier) { return s.colors().latched }
+    s.colors().key
 }
 
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
@@ -160,7 +163,7 @@ fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
     let repeats = s.is_repeater(action)
     if k.code == layout.SPACE {
         let f = if s.pressed == .Some(action) && s.repeating is .Some(_) { Face.Icon { path: icons.CURSOR, size: s.unit * 0.5 } } else { key_face(s, k, h) }
-        held_button(mut v, s, "key$at", action, w, h, theme.Look {}, f)
+        held_button(mut v, s, "key$at", action, w, h, s.colors().key, f)
         watch_space(mut v, s, action)
         return
     }
@@ -271,7 +274,7 @@ fn trail(mut v: ui.View<Msg>, s: State) {
         let from = std.num.max(s.trail.len(), TRAIL + 1) - TRAIL
         for i in from..s.trail.len() {
             let age = (s.trail.len() - i).to_f32() / TRAIL.to_f32()
-            let ink = ui.Color.from_rgb(theme.LINK, 0.9 * (1.0 - age))
+            let ink = ui.Color.from_rgb(s.colors().link, 0.9 * (1.0 - age))
             c.line(s.trail[i - 1], s.trail[i], ui.canvas.StrokeStyle { width: s.unit * 0.12, ink })
         }
     }
@@ -286,12 +289,12 @@ fn strip(mut v: ui.View<Msg>, s: State) {
     let (left, top) = metrics.strip_at(u, n, x, y)
     let h = metrics.row_height(1.0, u)
     v.col("above", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top } }) { mut v =>
-        let look = theme.panel(u * 0.15 + metrics.gap(u) * 0.6)
-        look.bg = .Some(theme.rgb(theme.RAISED))
+        let look = theme.panel(s.colors(), u * 0.15 + metrics.gap(u) * 0.6)
+        look.bg = .Some(theme.rgb(s.colors().raised))
         let box = ui.Box { style: v.style(look), w: .Fixed(metrics.strip(u, n)), h: .Hug, gap: metrics.gap(u), pad: ui.Insets.xy(metrics.gap(u), metrics.gap(u)) }
         v.row("strip", box) { mut v =>
             for i in 0..n {
-                let look = if s.chosen == .Some(i) { theme.LOCKED } else { theme.Look {} }
+                let look = if s.chosen == .Some(i) { s.colors().locked } else { s.colors().key }
                 let words: str = s.alternates[i].clone()
                 control(mut v, s, "alternate$i", .Alternate(i), metrics.span(i.to_f32(), 1.0, u), h, look, true, .Text { text: words, size: u * 0.4 })
             }
@@ -360,31 +363,31 @@ fn extra_row(mut v: ui.View<Msg>, s: State) {
     v.row("extra", box) { mut v =>
         match s.menu {
             .Closed => {
-                for i in 0..s.model.suggest.shown.len() { pill(mut v, s, "word$i", s.model.suggest.shown[i], .Suggestion(i), theme.Look {}) }
+                for i in 0..s.model.suggest.shown.len() { pill(mut v, s, "word$i", s.model.suggest.shown[i], .Suggestion(i), s.colors().key) }
                 return
             }
             .Power => {
-                pill(mut v, s, "lock", "Lock", .Session(.Lock), theme.Look {})
-                pill(mut v, s, "sleep", "Sleep", .Session(.Sleep), theme.Look {})
-                pill(mut v, s, "restart", "Restart", .Open(.Confirm(.Restart)), theme.Look {})
-                pill(mut v, s, "shutdown", "Shut Down", .Open(.Confirm(.ShutDown)), theme.Look {})
+                pill(mut v, s, "lock", "Lock", .Session(.Lock), s.colors().key)
+                pill(mut v, s, "sleep", "Sleep", .Session(.Sleep), s.colors().key)
+                pill(mut v, s, "restart", "Restart", .Open(.Confirm(.Restart)), s.colors().key)
+                pill(mut v, s, "shutdown", "Shut Down", .Open(.Confirm(.ShutDown)), s.colors().key)
             }
             .Confirm(which) => {
                 let restart = which == .Restart
                 let question = if restart { "Restart now? Open apps will close." } else { "Shut down now? Open apps will close." }
-                text(mut v, "question", question, s.unit * 0.3, theme.INK)
-                pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), theme.DANGER)
+                text(mut v, "question", question, s.unit * 0.3, s.colors().ink)
+                pill(mut v, s, "confirm", if restart { "Restart" } else { "Shut Down" }, .Session(which), s.colors().danger)
             }
-            .Options | .TypingOptions | .WordOptions | .SpeechOptions | .Picker => {}
+            .Options | .LookOptions | .TypingOptions | .WordOptions | .SpeechOptions | .Picker => {}
         }
         v.space()
-        pill(mut v, s, "cancel", "Cancel", .Open(.Closed), theme.Look {})
+        pill(mut v, s, "cancel", "Cancel", .Open(.Closed), s.colors().key)
     }
 }
 
 fn title_button(mut v: ui.View<Msg>, s: State, key: str, path: str, action: Action, on: bool) {
     let h = metrics.title_height(s.unit) - 4.0
-    control(mut v, s, key, action, h + 4.0, h, if on { theme.PLAIN_ON } else { theme.PLAIN }, false, .Icon { path: path.clone(), size: h * 0.72 })
+    control(mut v, s, key, action, h + 4.0, h, if on { s.colors().plain_on } else { s.colors().plain }, false, .Icon { path: path.clone(), size: h * 0.72 })
 }
 
 fn title_bar(mut v: ui.View<Msg>, s: State) {
@@ -396,11 +399,11 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
             if s.purpose is .Some(p) && s.menu == .Closed {
                 let label = if !s.standard { "ABC" } else { match p { .Number => "123", .Email => "@", .Url => "/" } }
-                control(mut v, s, "standard", .Standard, h * 1.9, h, theme.Look {}, true, .Text { text: label, size: h * 0.52 })
+                control(mut v, s, "standard", .Standard, h * 1.9, h, s.colors().key, true, .Text { text: label, size: h * 0.52 })
             }
         }
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
-            text(mut v, "text", if s.menu == .Picker { s.picker_title() } else { TITLE }, h * 0.5, theme.INK)
+            text(mut v, "text", if s.menu == .Picker { s.picker_title() } else { TITLE }, h * 0.5, s.colors().ink)
         }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "emoji", icons.SMILE, .Open(if s.menu == .Picker { .Closed } else { .Picker }), s.menu == .Picker)
@@ -433,7 +436,7 @@ fn draw_panel(mut v: ui.View<Msg>, s: State) {
         .Leaving => (0.002, 0.1)
         .Shown => if v.now_ns < s.arriving_until { (1.0, 0.08) } else if s.faded { (s.config.faded_percent.to_f32() / 100.0, 0.3) } else { (1.0, 0.3) }
     }
-    let panel = theme.panel(u * 0.15 + metrics.padding_h(u) * 0.6)
+    let panel = theme.panel(s.colors(), u * 0.15 + metrics.padding_h(u) * 0.6)
     panel.opacity = opacity
     panel.transition = if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) }
     let box = ui.Box {
@@ -449,7 +452,7 @@ fn draw_panel(mut v: ui.View<Msg>, s: State) {
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
     v.key(.Hotkey { id: s.inbox.to_u32() }, ui.Mods {}, .Inbox)
     v.col("panel", box) { mut v =>
-        if s.menu is .Options | .TypingOptions | .WordOptions | .SpeechOptions { return settings(mut v, s) }
+        if s.menu is .Options | .LookOptions | .TypingOptions | .WordOptions | .SpeechOptions { return settings(mut v, s) }
         if s.phase != .Hidden {
             if s.config.suggestions || s.menu is .Closed | .Picker { title_bar(mut v, s) }
             if s.menu == .Picker { return picker_page(mut v, s) }

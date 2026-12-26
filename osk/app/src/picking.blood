@@ -176,18 +176,18 @@ fn picker_controls(mut v: ui.View<Msg>, s: State) {
     let u = s.unit
     let h = s.tab(0).h
     v.row("tabs", ui.Box { h: .Fixed(h), gap: metrics.gap(u) }) { mut v =>
-        control(mut v, s, "keys", .Open(.Closed), metrics.span(0.0, 1.5, u), h, theme.LATCHED, true, .Text { text: "ABC", size: u * 0.31 })
+        control(mut v, s, "keys", .Open(.Closed), metrics.span(0.0, 1.5, u), h, s.colors().other, true, .Text { text: "ABC", size: u * 0.31 })
         for i in 0..picker.GROUPS.len() {
             let group = picker.GROUPS[i]
             let sign: Face = if group == .Recent { .Icon { path: icons.CLOCK, size: u * 0.42 } } else { s.signs.face(i, group.sign(), s.sign_size()) }
-            let look = if s.group == group { theme.LOCKED } else { theme.PLAIN }
+            let look = if s.group == group { s.colors().locked } else { s.colors().plain }
             control(mut v, s, "tab$i", .Group(group), s.tab(i).w, h, look, false, sign)
         }
         let start = layout.ROW_UNITS - 3.5
-        control(mut v, s, "back", .Turn { up: false }, metrics.span(start, 1.0, u), h, theme.Look {}, true, .Icon { path: icons.BACK, size: u * 0.42 })
-        control(mut v, s, "forward", .Turn { up: true }, metrics.span(start + 1.0, 1.0, u), h, theme.Look {}, true, .Icon { path: icons.FORWARD, size: u * 0.42 })
+        control(mut v, s, "back", .Turn { up: false }, metrics.span(start, 1.0, u), h, s.colors().key, true, .Icon { path: icons.BACK, size: u * 0.42 })
+        control(mut v, s, "forward", .Turn { up: true }, metrics.span(start + 1.0, 1.0, u), h, s.colors().key, true, .Icon { path: icons.FORWARD, size: u * 0.42 })
         let delete: Action = .Edit(layout.BACKSPACE)
-        held_button(mut v, s, "delete", delete, metrics.span(start + 2.0, 1.5, u), h, theme.Look {}, .Icon { path: icons.BACKSPACE, size: u * 0.4 })
+        held_button(mut v, s, "delete", delete, metrics.span(start + 2.0, 1.5, u), h, s.colors().key, .Icon { path: icons.BACKSPACE, size: u * 0.4 })
         watch_repeater(mut v, s, delete)
     }
     let tall = s.pick_height()
@@ -196,7 +196,7 @@ fn picker_controls(mut v: ui.View<Msg>, s: State) {
             for col in 0..picker.COLUMNS {
                 let i = row * picker.COLUMNS + col
                 if i >= s.picks.len() { break }
-                control(mut v, s, "pick$col", .Pick(i), s.place(i).w, tall, theme.PLAIN, false, s.pictures.face(i, s.picks[i], s.pick_size()))
+                control(mut v, s, "pick$col", .Pick(i), s.place(i).w, tall, s.colors().plain, false, s.pictures.face(i, s.picks[i], s.pick_size()))
             }
         }
     }
