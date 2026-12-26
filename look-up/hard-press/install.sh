@@ -8,6 +8,7 @@ cd "$(dirname -- "$0")"
 bin=/usr/local/libexec/hard-press
 unit=/etc/systemd/system/hard-press.service
 rules=/etc/udev/rules.d/70-hard-press.rules
+filter=/etc/systemd/system/hard-press.service.d/filter.conf
 [ "$(id -u)" = 0 ] || { echo "It needs sudo." >&2; exit 1; }
 
 apply() {
@@ -18,12 +19,19 @@ apply() {
 
 if [ "${1:-}" = remove ]; then
     systemctl stop hard-press.service || true
-    rm -f "$bin" "$unit" "$rules"
+    rm -f "$bin" "$unit" "$rules" "$filter"
     apply
     echo "Removed hard-press."
     exit
 fi
 
+case ${2:-} in
+    filter)
+        [ -c /dev/uinput ] || { echo "Load uinput first." >&2; exit 1; }
+        systemd-analyze compare-versions "$(systemctl --version | head -1 | cut -d" " -f2)" ge 253 || exit 1 ;;
+    ""|direct) ;;
+    *) echo "Use filter or direct." >&2; exit 1 ;;
+esac
 strength=${1:-}
 case $strength in
     '' | [1-9] | [1-9][0-9] | 1[0-9][0-9] | 2[0-4][0-9] | 25[0-5]) ;;
@@ -36,6 +44,10 @@ mv -f "$bin.new" "$bin"
 sed "s/@STRENGTH@/$strength/" hard-press.service > "$unit"
 chmod 644 "$unit"
 install -m 644 hard-press.rules "$rules"
+case ${2:-} in
+    filter) install -Dm644 filter.conf "$filter" ;;
+    direct) rm -f "$filter" ;;
+esac
 # For SELinux
 if command -v restorecon >/dev/null; then restorecon "$bin" "$unit" "$rules"; fi
 apply
