@@ -285,3 +285,88 @@ fn look_term(data: [u8], parts: Vec<str>) -> Vec<Entry> {
     }
     []
 }
+
+// ── Context-sensitive definition ordering ───────────────────────────────────
+
+const STOP_WORDS: str = " the and for with that this from are was were have has had been will would could should can may into onto over under near about after before between through during without within along across behind beyond because while where when what which who whom whose their there these those your his her its our they them him she you not but all any each few more most other some such only own same than too very just also then now here how why "
+
+fn context_tokens(context: str, headword: str) -> Vec<str> {
+    let head = letters.fold(headword)
+    let out: Vec<str> = []
+    for p in scan.parts(context) {
+        if p.kind != .Word { continue }
+        let w = p.text
+        if w.len() < 3 || w == head || STOP_WORDS.contains(" $w ") { continue }
+        let seen = false
+        for prev in out { if prev == w { seen = true; break } }
+        if !seen { out.push(w.clone()) }
+    }
+    out
+}
+
+fn token_score(haystack: Vec<str>, cue: str) -> u64 {
+    let best: u64 = 0
+    for h in haystack {
+        if h == cue { return 2 }
+        if cue.len() >= 4 && h.len() >= 4 && (h.starts_with(cue) || cue.starts_with(h)) {
+            best = 1
+        }
+    }
+    best
+}
+
+fn sense_score(s: Sense, cues: Vec<str>) -> u64 {
+    let words: Vec<str> = []
+    for p in scan.parts(s.meaning) { if p.kind == .Word && p.text.len() >= 3 { words.push(p.text.clone()) } }
+    for ex in s.examples { for p in scan.parts(ex) { if p.kind == .Word && p.text.len() >= 3 { words.push(p.text.clone()) } } }
+    for syn in s.synonyms { for p in scan.parts(syn) { if p.kind == .Word && p.text.len() >= 3 { words.push(p.text.clone()) } } }
+    let total: u64 = 0
+    for cue in cues { total += token_score(words, cue) }
+    total
+}
+
+/// Reorders senses and part-of-speech blocks by token overlap with the surrounding line,
+/// keeping the original dictionary order on ties.
+pub fn rank(move entries: Vec<Entry>, context: str, headword: str) -> Vec<Entry> {
+    let cues = context_tokens(context, headword)
+    if cues.is_empty() { return move entries }
+    let out: Vec<Entry> = []
+    for e in move entries {
+        let scored_blocks: Vec<(u64, Block)> = []
+        for b in move e.blocks {
+            let scored_senses: Vec<(u64, Sense)> = []
+            let best_block: u64 = 0
+            for s in move b.senses {
+                let sc = sense_score(s, cues)
+                if sc > best_block { best_block = sc }
+                scored_senses.push((sc, move s))
+            }
+            // Stable insertion sort by score descending.
+            let i: u64 = 1
+            while i < scored_senses.len() {
+                let j = i
+                while j > 0 && scored_senses[j].0 > scored_senses[j - 1].0 {
+                    scored_senses.swap(j, j - 1)
+                    j -= 1
+                }
+                i += 1
+            }
+            let ordered_senses: Vec<Sense> = []
+            for (_, s) in move scored_senses { ordered_senses.push(move s) }
+            scored_blocks.push((best_block, Block { senses: move ordered_senses, ..b }))
+        }
+        let i: u64 = 1
+        while i < scored_blocks.len() {
+            let j = i
+            while j > 0 && scored_blocks[j].0 > scored_blocks[j - 1].0 {
+                scored_blocks.swap(j, j - 1)
+                j -= 1
+            }
+            i += 1
+        }
+        let ordered_blocks: Vec<Block> = []
+        for (_, b) in move scored_blocks { ordered_blocks.push(move b) }
+        out.push(Entry { blocks: move ordered_blocks, ..e })
+    }
+    out
+}

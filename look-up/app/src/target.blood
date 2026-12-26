@@ -62,7 +62,8 @@ pub fn on(l: line.Line, around: line.Around, selection: Option<str>, book: [u8],
         let text = if same(seen, s.trim()) { s.trim() } else { seen.clone() }
         let (from, to) = span
         if detect.find(l.text, l.at, now) is .Some(t) && t.from >= from && t.to <= to { return .Some(found(l, move t)) }
-        return .Some(Target { entries: dictionary.look(book, text), place: .Some(l.place(span.0, span.1)), text })
+        let entries = dictionary.rank(dictionary.look(book, text), l.text, text)
+        return .Some(Target { entries: move entries, place: .Some(l.place(span.0, span.1)), text })
     }
     let thing = detect.find(l.text, l.at, now)
     if (thing is .None || thing is .Some(t) && t.kind is .Address) && address(l, around) is .Some(whole) { return .Some(move whole) }
@@ -109,10 +110,11 @@ fn word(l: line.Line, words: Vec<(u64, u64)>, i: u64, book: [u8]) -> Target {
     let last = i
     while last + 1 < words.len() && l.text[words[last].1..words[last + 1].0] == " " { last += 1 }
     for k in first..last + 1 { near.push(l.text[words[k].0..words[k].1].clone()) }
-    let own = dictionary.look(book, text)
+    let own = dictionary.rank(dictionary.look(book, text), l.text, text)
     if dictionary.term(book, near, i - first) is .Some(t) {
         let parts: Vec<str> = [near[k].clone() for k in t.from..t.to]
-        let entries = dictionary.look(book, std.text.join(parts, " "))
+        let term_text = std.text.join(parts, " ")
+        let entries = dictionary.rank(dictionary.look(book, term_text), l.text, term_text)
         if t.weak {
             own.append_move(move entries)
         } else {
@@ -122,8 +124,9 @@ fn word(l: line.Line, words: Vec<(u64, u64)>, i: u64, book: [u8]) -> Target {
     }
     if own.is_empty() {
         let (a, b) = piece(text, l.at - from)
-        let entries = dictionary.look(book, text[a..b].clone())
-        if !entries.is_empty() { return Target { text: text[a..b].clone(), place: .Some(l.place(from + a, from + b)), entries: move entries } }
+        let part_text = text[a..b].clone()
+        let entries = dictionary.rank(dictionary.look(book, part_text), l.text, part_text)
+        if !entries.is_empty() { return Target { text: part_text, place: .Some(l.place(from + a, from + b)), entries: move entries } }
     }
     Target { text, place: .Some(l.place(from, to)), entries: move own }
 }

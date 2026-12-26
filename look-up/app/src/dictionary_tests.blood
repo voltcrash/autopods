@@ -88,3 +88,14 @@ test "British and American spelling variants fall back to each other" {
     assert found_in(view, "grey") == "gray"
     assert found_in(view, "travelling") == "travel"
 }
+
+test "context-sensitive ranking promotes the matching sense" {
+    let line = "bank\tbank\tnoun\x1e\x1e\x1e\x1e\x1ea financial institution that accepts deposits\x1fdeposit money at the bank\x1fdepository\x1esloping land beside a river or lake\x1fhe sat on the river bank\x1fshore"
+    let e = entry(line) ?? { assert false; return }
+    let river = rank([e], "he sat on the river bank", "bank")
+    assert river[0].blocks[0].senses[0].meaning.contains("river")
+
+    let e2 = entry(line) ?? { assert false; return }
+    let finance = rank([e2], "deposit money at the bank", "bank")
+    assert finance[0].blocks[0].senses[0].meaning.contains("financial")
+}
