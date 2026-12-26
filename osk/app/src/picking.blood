@@ -176,7 +176,7 @@ fn picker_controls(mut v: ui.View<Msg>, s: State) {
     let u = s.unit
     let h = s.tab(0).h
     v.row("tabs", ui.Box { h: .Fixed(h), gap: metrics.gap(u) }) { mut v =>
-        control(mut v, s, "keys", .Open(.Closed), metrics.span(0.0, 1.5, u), h, s.colors().latched, true, .Text { text: "ABC", size: u * 0.31 })
+        control(mut v, s, "keys", .Open(.Closed), metrics.span(0.0, 1.5, u), h, s.colors().other, true, .Text { text: "ABC", size: u * 0.31 })
         for i in 0..picker.GROUPS.len() {
             let group = picker.GROUPS[i]
             let sign: Face = if group == .Recent { .Icon { path: icons.CLOCK, size: u * 0.42 } } else { s.signs.face(i, group.sign(), s.sign_size()) }

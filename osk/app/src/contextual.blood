@@ -56,10 +56,10 @@ fn keypad(mut v: ui.View<Msg>, s: State) {
             let icon = Face.Icon { path: icons[row].clone(), size: s.unit * 0.54 }
             let w = metrics.span(3.0 * width, width, s.unit)
             if s.is_repeater(.Edit(codes[row])) {
-                held_button(mut v, s, "edit", .Edit(codes[row]), w, h, s.colors().latched, icon)
+                held_button(mut v, s, "edit", .Edit(codes[row]), w, h, s.colors().other, icon)
                 watch_repeater(mut v, s, .Edit(codes[row]))
             } else {
-                control(mut v, s, "edit", .Edit(codes[row]), w, h, s.colors().latched, true, icon)
+                control(mut v, s, "edit", .Edit(codes[row]), w, h, s.colors().other, true, icon)
             }
         }
     }
