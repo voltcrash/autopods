@@ -881,6 +881,13 @@ test "the AirPods are connected again after Bluetooth was off" {
             s.d.next_discover = 0
             s.list([own_adapter(), paired()])?
             assert s.d.connect_error.is_empty()
+            // A connect that failed once it was back is news.
+            s.d.powered = false
+            let _ = s.ask("reconnect")
+            s.list([own_adapter(), paired()])?
+            s.answer_call("Connect", "br-connection-page-timeout")?
+            s.list([own_adapter(), paired()])?
+            assert s.d.connect_error.starts_with("Could not reach the AirPods.")
             s.hear(ble.Presence { usage: .Idle, worn: true, hosts: 1 }, 0)
             assert (s.d.step == .Connecting) != released
             s.end()?

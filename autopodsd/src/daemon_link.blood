@@ -43,6 +43,15 @@ fn Daemon.discover(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
     d.bluez.ask(bluez.get_objects(), .Find, BLUEZ_TIMEOUT_MS)
 }
 
+/// Notices when Bluetooth goes off or comes back.
+fn Daemon.see_power(mut d: Daemon, objects: Vec<bluez.Object>) {
+    let on = bluez.any_powered(objects)
+    if d.powered && !on { d.arrival.cut_off() }
+    // Whatever failed before, it was without Bluetooth.
+    if !d.powered && on { d.connect_error = "" }
+    d.powered = on
+}
+
 /// BlueZ listed its devices: open the AAP channel if the AirPods are among them.
 fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     if d.step != .Finding { return } // someone wanted something else meanwhile
@@ -54,11 +63,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         return
     }
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
-    let on = bluez.any_powered(objects)
-    if d.powered && !on { d.arrival.cut_off() }
-    // Whatever failed before, it was without Bluetooth.
-    if !d.powered && on { d.connect_error = "" }
-    d.powered = on
+    d.see_power(objects)
     let found: Option<proto.Device> = if d.powered { bluez.pick(objects, d.prefer) } else { .None }
     let paired: Option<proto.Device> = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
     d.host = bluez.host(objects, if found is .Some(_) { found.clone() } else { paired.clone() })
@@ -147,6 +152,7 @@ fn Daemon.on_paired(mut d: Daemon, answer: requests.Answer) needs { sys.C, std.s
         return
     }
     let objects = bluez.objects(m)
+    d.see_power(objects)
     let .Some(paired) = bluez.pick_paired(objects, d.prefer) else {
         d.finish_connect(if bluez.any_powered(objects) { "No paired AirPods. Pair them from the Bluetooth menu first." } else { "Could not connect the AirPods: Bluetooth was off." })
         return
