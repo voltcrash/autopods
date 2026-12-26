@@ -5,6 +5,8 @@
 # To take it out again: sudo sh install.sh remove
 set -eu
 cd "$(dirname -- "$0")"
+settings=/etc/hard-press.conf
+editor=/usr/local/bin/hard-press-settings
 bin=/usr/local/libexec/hard-press
 unit=/etc/systemd/system/hard-press.service
 rules=/etc/udev/rules.d/70-hard-press.rules
@@ -19,7 +21,7 @@ apply() {
 
 if [ "${1:-}" = remove ]; then
     systemctl stop hard-press.service || true
-    rm -f "$bin" "$unit" "$rules" "$filter"
+    rm -f "$bin" "$unit" "$rules" "$filter" "$settings" "$editor"
     apply
     echo "Removed hard-press."
     exit
@@ -37,6 +39,13 @@ case $strength in
     '' | [1-9] | [1-9][0-9] | 1[0-9][0-9] | 2[0-4][0-9] | 25[0-5]) ;;
     *) echo "The strength is a number, 1 to 255." >&2; exit 1 ;;
 esac
+case ${3:-} in
+    live)
+        : "${SUDO_UID:?Run with sudo from your desktop account}"
+        command -v setfacl >/dev/null || { echo "Install acl first." >&2; exit 1; } ;;
+    "") ;;
+    *) echo "Use live to enable settings." >&2; exit 1 ;;
+esac
 mkdir -p "${bin%/*}"
 ${CC:-cc} -std=c11 -D_GNU_SOURCE -O2 -Wall hard-press.c -o "$bin.new"
 chmod 755 "$bin.new"
@@ -48,6 +57,18 @@ case ${2:-} in
     filter) install -Dm644 filter.conf "$filter" ;;
     direct) rm -f "$filter" ;;
 esac
+if [ "${3:-}" = live ]; then
+    if [ ! -e "$settings" ]; then
+        printf 'medium %s 24 short\n' "${strength:-144}" > "$settings"
+    fi
+    chmod 644 "$settings"
+    setfacl -b "$settings"
+    setfacl -m "u:$SUDO_UID:rw" "$settings"
+    install -Dm755 hard-press-settings "$editor"
+fi
+if [ -e "$settings" ] && [ -n "$strength" ]; then
+    "$editor" --strength "$strength"
+fi
 # For SELinux
 if command -v restorecon >/dev/null; then restorecon "$bin" "$unit" "$rules"; fi
 apply
