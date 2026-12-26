@@ -54,6 +54,7 @@ pub enum Action {
     Session(system.Session)
     Flip(config.Switch)
     Size(config.Size)
+    Hand(config.Hand)
     HotCorner(config.Corner)
     Tone(config.Tone)
     Step { number: config.Number, up: bool }
@@ -272,7 +273,7 @@ fn State.swipes(s: State, row: u64, key: u64) -> bool {
 /// Types the word that the pointer or finger went over.
 fn State.end_swipe(mut s: State) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     let line: Vec<ui.canvas.Pt> = []
-    for p in s.trail { line.push(metrics.on_keys(s.unit, s.config.suggestions, p)) }
+    for p in s.trail { line.push(metrics.on_keys(s.unit, s.config.suggestions, p, s.config.hand)) }
     let shift = s.model.active(.Shift)
     let case: suggest.Case = if s.model.capital() || s.model.held(.Shift).hold == .Locked { .Capitals } else if shift { .Capital } else { .Plain }
     let text = s.model.suggest.swiped(swipe.guesses(line, swipe.letters(s.rows)), case, MAX_SUGGESTIONS)
@@ -464,6 +465,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             if which == .SpeakKeys && s.config.speak_keys && !player.installed("espeak-ng") { player.tell("Install espeak-ng to have keys spoken.") }
         }
         .Size(size) => s.config.size = size
+        .Hand(hand) => s.config.hand = hand
         .HotCorner(where) => s.config.hot_corner = where
         .Tone(tone) => s.config.skin_tone = tone
         .Step { number, up } => {

@@ -281,7 +281,7 @@ fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
     let n = if s.held == .Some((row, at)) { s.alternates.len() } else { 0 }
     let chosen = s.chosen
     let unit = s.unit
-    let (x, y) = metrics.key_at(unit, s.config.suggestions, row, s.start(row, at))
+    let (x, y) = metrics.key_at(unit, s.config.suggestions, row, s.start(row, at), s.config.hand)
     let left = metrics.strip_at(unit, n, x, y).0
     // The key may be smaller than its cell.
     let (in_x, in_y) = metrics.inset(unit, s.config.key_spacing, metrics.row_height(layout.HEIGHTS[row], unit))
@@ -330,7 +330,7 @@ fn strip(mut v: ui.View<Msg>, s: State) {
     let .Some(from) = s.held else { return }
     let n = s.alternates.len()
     let u = s.unit
-    let (x, y) = metrics.key_at(u, s.config.suggestions, from.0, s.start(from.0, from.1))
+    let (x, y) = metrics.key_at(u, s.config.suggestions, from.0, s.start(from.0, from.1), s.config.hand)
     let (left, top) = metrics.strip_at(u, n, x, y)
     let h = metrics.row_height(1.0, u)
     v.col("above", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top } }) { mut v =>
@@ -366,7 +366,9 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
     let h = metrics.row_height(layout.HEIGHTS[row], s.unit)
     let half = std.f32.floor((h - 2.0) / 2.0)
     let y = (row + 1).to_f32() / s.rows.len().to_f32()
-    v.row("row$row", ui.Box { h: .Fixed(h), gap: metrics.gap(s.unit) }) { mut v =>
+    let hand = s.config.hand
+    let gap = metrics.gap(s.unit)
+    v.row("row$row", ui.Box { w: .Fill, h: .Fixed(h), gap, justify: if hand == .Right { .End } else { .Start } }) { mut v =>
         // The rows stay, for the keys to come into.
         if s.phase == .Hidden { return }
         let start: f32 = 0.0
@@ -375,7 +377,7 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
             // Drawn in the cell of the key above it.
             if place == .Lower { continue }
             let units = s.rows[row].keys[at].width
-            let w = metrics.span(start, units, s.unit)
+            let w = metrics.span(start, units, s.unit, hand)
             start += units
             let style = v.style(s.entrance(v.now_ns, (start - units / 2.0) / layout.ROW_UNITS, y))
             v.col("cell$at", ui.Box { style, w: .Fixed(w), h: .Fixed(h), gap: 2.0, justify: .End }) { mut v =>
