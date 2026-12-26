@@ -109,7 +109,11 @@ osk speak    # read the selected text aloud, or stop
 - **Key sounds** tell you that a click counted: a short tick, lower for the space bar and
   keys like delete and shift. Set how loud they are in the settings, under *Sound*. They are off at
   first. They need ALSA's library, `libasound`, which PipeWire and PulseAudio can play through.
-- **Dwell clicking** (the clock) clicks whatever the pointer rests on.
+- **Dwell clicking** (the clock) clicks whatever the pointer rests on. Set how long in the settings. Keys that type
+  nothing, like return, delete and the buttons in the title bar, can take longer than letters.
+- **A shaky pointer** can be steadied: set in the settings for how long it may slip off a key. If it
+  is back by then, a dwell click goes on, and a key it only brushes isn't clicked. A key on the keyboard you
+  press also counts if you let go just off it. To type a letter twice by dwelling, stay away longer than that.
 - **The function row** controls brightness, media, volume and more. It asks
   Noctalia when that is running, and otherwise uses `brightnessctl`,
   `playerctl`, `wpctl` and the like, whichever are installed.
@@ -179,6 +183,8 @@ you can also edit; osk reads it each time it shows.
 | `hold_ms` | `500` | How long to hold a key for accents, up to 2000; `0` turns it off. Raise it if you click slowly. |
 | `dwell` | `false` | Dwell clicking |
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
+| `dwell_extra_ms` | `0` | How much longer that is for keys and buttons that type nothing, up to 3000 |
+| `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
 | `key_spacing` | `100` | How wide the gaps between keys are, in percent of the usual, 100 to 300 |
