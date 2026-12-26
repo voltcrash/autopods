@@ -346,8 +346,7 @@ fn extra_row(mut v: ui.View<Msg>, s: State) {
     v.row("extra", box) { mut v =>
         match s.menu {
             .Closed => {
-                let words = s.model.suggest.completions(MAX_SUGGESTIONS)
-                for i in 0..words.len() { pill(mut v, s, "word$i", words[i], .Suggestion(i), theme.Look {}) }
+                for i in 0..s.model.suggest.shown.len() { pill(mut v, s, "word$i", s.model.suggest.shown[i], .Suggestion(i), theme.Look {}) }
                 return
             }
             .Power => {

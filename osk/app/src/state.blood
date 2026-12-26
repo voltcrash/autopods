@@ -1,7 +1,7 @@
 /// What the keyboard shows, and what clicks, hovering, time and other osk processes do to it.
 namespace view
 
-const MAX_SUGGESTIONS: u64 = 6
+pub const MAX_SUGGESTIONS: u64 = 6
 /// How long a pressed key stays lit before it eases back.
 const FLASH_MS: i64 = 60
 const DWELL_FRAME_MS: i64 = 33
@@ -361,9 +361,9 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             s.type_text(field_key(p, i))
         }
         .Suggestion(i) => {
-            let words = s.model.suggest.completions(MAX_SUGGESTIONS)
-            if i < words.len() {
-                let (back, rest) = s.model.suggest.accept(words[i])
+            if i < s.model.suggest.shown.len() {
+                let word = s.model.suggest.shown[i].clone()
+                let (back, rest) = s.model.suggest.accept(word)
                 for _ in 0..back { s.stroke(false, layout.BACKSPACE, 0) }
                 s.type_text(rest)
             }
