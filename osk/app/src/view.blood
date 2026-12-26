@@ -200,7 +200,7 @@ fn key_button(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32, 
         watch_space(mut v, s, action)
         return
     }
-    if !repeats && !s.swipes(row, at) && s.offers(row, at).is_empty() && s.pressed != .Some(action) {
+    if !repeats && !s.swipes(row, at) && s.offers(row, at).is_empty() && s.pressed != .Some(action) && s.slack() == 0.0 {
         control(mut v, s, "key$at", action, w, h, key_look(s, k), true, f)
         return
     }
@@ -215,19 +215,23 @@ fn held_button(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, 
     button(mut v, s, key, action, w, h, look, true, if down { 1.0 } else { s.dwell_progress(action, v.now_ns) }, f)
 }
 
-fn is_inside(e: ui.InputEvent) -> bool { e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h }
+/// How far off a key the pointer or a finger may slip before it is let go, and still press it.
+fn State.slack(s: State) -> f32 { if s.config.steady_ms > 0 { s.unit * 0.3 } else { 0.0 } }
+
+fn is_on(e: ui.InputEvent, slack: f32) -> bool { e.x >= -slack && e.y >= -slack && e.x < e.rect.w + slack && e.y < e.rect.h + slack }
 
 /// `watch` for a key that repeats while it is down, until the pointer or finger leaves it.
 fn watch_repeater(mut v: ui.View<Msg>, s: State, action: Action) {
+    let slack = s.slack()
     let here = s.hovered == .Some(action)
     let down = s.pressed == .Some(action)
     v.on_input { move e =>
         match e.kind {
             .Down { button: .Left, .. } => .Send(.Press(action))
             .Move => if down {
-                if is_inside(e) { .Take } else { .Send(.Lift { on_key: false }) }
+                if is_on(e, slack) { .Take } else { .Send(.Lift { on_key: false }) }
             } else if here { .Pass } else { .Send(.Enter(action)) }
-            .Up { button: .Left } => .Send(.Lift { on_key: is_inside(e) })
+            .Up { button: .Left } => .Send(.Lift { on_key: is_on(e, slack) })
             .Cancel => .Send(.Lift { on_key: false })
             .Leave => if here { .Send(.Leave) } else { .Pass }
             _ => .Pass
@@ -237,6 +241,7 @@ fn watch_repeater(mut v: ui.View<Msg>, s: State, action: Action) {
 
 /// `watch` for the space bar, which moves the cursor when the pointer or finger slides along it.
 fn watch_space(mut v: ui.View<Msg>, s: State, action: Action) {
+    let slack = s.slack()
     let here = s.hovered == .Some(action)
     let down = s.pressed == .Some(action)
     let sliding = s.repeating is .Some(_)
@@ -249,7 +254,7 @@ fn watch_space(mut v: ui.View<Msg>, s: State, action: Action) {
             .Move => if down {
                 if metrics.steps(unit, sliding, grip, at) == 0 { .Take } else { .Send(.Pull(at)) }
             } else if here { .Pass } else { .Send(.Enter(action)) }
-            .Up { button: .Left } => .Send(.Lift { on_key: is_inside(e) })
+            .Up { button: .Left } => .Send(.Lift { on_key: is_on(e, slack) })
             .Cancel => .Send(.Lift { on_key: false })
             .Leave => if here { .Send(.Leave) } else { .Pass }
             _ => .Pass
@@ -264,9 +269,10 @@ fn State.start(s: State, row: u64, at: u64) -> f32 {
     start
 }
 
-/// `watch` for a key that offers alternatives, or that a swipe can start on. It keeps the pointer or finger while it is down, so it
+/// `watch` for a key that offers alternatives, that a swipe can start on, or that the pointer may slip off. It keeps the pointer or finger while it is down, so it
 /// also does what `on_click` does for the others.
 fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
+    let slack = s.slack()
     let action: Action = .Key { row, key: at }
     let here = s.hovered == .Some(action)
     let down = s.pressed == .Some(action)
@@ -295,7 +301,7 @@ fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
                 if over == chosen { .Take } else { .Send(.Slide(over)) }
             } else if here { .Pass } else { .Send(.Enter(action)) }
             // The pointer left, as when the screen gets locked: see ui/hold.patch.
-            .Up { button: .Left } => if to_x < 0 && to_y < 0 { .Send(.Drop) } else { .Send(.Lift { on_key: is_inside(e) }) }
+            .Up { button: .Left } => if to_x < 0 && to_y < 0 { .Send(.Drop) } else { .Send(.Lift { on_key: is_on(e, slack) }) }
             .Cancel => .Send(.Drop)
             .Leave => if here { .Send(.Leave) } else { .Pass }
             _ => .Pass
