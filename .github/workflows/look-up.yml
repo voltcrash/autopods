@@ -111,5 +111,6 @@ jobs:
             look-up/dictionary.txt
             look-up/dictionary/NOTICE.txt
             look-up/install.sh
+            look-up/hard-press
             look-up/README.md
           if-no-files-found: error
