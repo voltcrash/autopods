@@ -6,6 +6,7 @@
 # pins, copies them here, and leaves out their tests, which need more packages.
 set -eu
 cd "$(dirname -- "$0")"
+if [ -z "${WGPU_NATIVE:-}" ]; then ./build-wgpu.sh; fi
 # Older versions would be copied along with the pinned one.
 rm -rf pkg ui/.blood/pkgs
 (cd ui && blood pkg fetch)

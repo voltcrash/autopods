@@ -5,5 +5,5 @@
 set -eu
 out=$(readlink -f -- "${1:-$(dirname -- "$0")/osk}")
 cd "$(dirname -- "$0")"
-[ -d pkg ] || ./setup.sh
+[ -d pkg ] && [ -f "${WGPU_NATIVE:-$PWD/.wgpu}/lib/libwgpu_native.so" ] || ./setup.sh
 BLOOD_CC="$PWD/cc.sh" BLOOD_CPU=generic exec blood build osk.main --release -o "$out"
