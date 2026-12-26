@@ -368,12 +368,12 @@ fn Popover.draw_arrow(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
 }
 
 /// Put the grip opposite the arrow, in the margin outside page actions.
-pub fn Popover.grab(p: Popover, wide: f32) -> Option<place.Drag> {
+pub fn Popover.grab(p: Popover) -> Option<place.Drag> {
     let b = p.place.at
     let (x, y) = p.pointer
     let dx = if p.left_grip { x - b.x } else { b.right() - x }
     let dy = if p.place.side == .Bottom { y - b.y } else { b.bottom() - y }
-    if dx < 18.0 && dy < 18.0 { .Some(p.place.drag(wide, x, y)) } else { .None }
+    if dx < 18.0 && dy < 18.0 { .Some(p.place.drag(p.left_grip, x, y)) } else { .None }
 }
 
 fn Popover.draw_grip(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {

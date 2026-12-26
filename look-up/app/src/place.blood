@@ -64,8 +64,8 @@ pub struct Drag { start: Place, x: f32, y: f32, left: bool }
 
 pub fn Place.left_grip(p: Place, wide: f32) -> bool { p.at.x > wide - p.at.right() + 1.0 }
 
-pub fn Place.drag(p: Place, wide: f32, x: f32, y: f32) -> Drag {
-    Drag { start: p, x, y, left: p.left_grip(wide) }
+pub fn Place.drag(p: Place, left: bool, x: f32, y: f32) -> Drag {
+    Drag { start: p, x, y, left }
 }
 
 pub fn Drag.resize(d: Drag, x: f32, y: f32, wide: f32, tall: f32) -> Place {
