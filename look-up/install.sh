@@ -15,6 +15,9 @@ put() {
 }
 put 755 look-up look-up
 put 644 accessible.py accessible.py
+put 644 dictionary/build.py build.py
+put 755 dictionary/packs.py packs.py
+ln -sfn ../lib/look-up/packs.py "$prefix/bin/look-up-packs"
 put 644 dictionary.txt dictionary.txt
 put 644 dictionary/NOTICE.txt NOTICE.txt
 ln -sfn ../lib/look-up/look-up "$prefix/bin/look-up"

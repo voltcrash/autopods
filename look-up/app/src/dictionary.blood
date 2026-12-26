@@ -20,6 +20,7 @@ pub struct Block {
 }
 
 pub struct Entry {
+    pub reference: bool = false
     pub word: str
     /// With dots between its syllables, or empty.
     pub syllables: str
@@ -27,7 +28,7 @@ pub struct Entry {
 }
 
 /// Where the dictionary is, plus an optional user dictionary.
-pub struct Dictionary { path: str, extra: str }
+pub struct Dictionary { path: str, extra: str, packs: str }
 
 pub fn beside_program(name: str) -> str needs { std.sys.Fs } {
     let program = std.sys.Fs.resolve("/proc/self/exe") ?? return ""
@@ -35,17 +36,17 @@ pub fn beside_program(name: str) -> str needs { std.sys.Fs } {
     "${program[..slash]}/$name"
 }
 
-fn user_extra() -> str needs { std.sys.Env } {
-    if std.sys.Env.var_non_empty("LOOK_UP_EXTRA_DICTIONARY") is .Some(p) { return p }
+fn data_dir() -> str needs { std.sys.Env } {
     let base = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${std.sys.Env.var_non_empty("HOME") ?? ""}/.local/share"
-    "$base/look-up/custom.txt"
+    "$base/look-up"
 }
 
 /// The dictionary, which lies next to the program, plus an optional user dictionary.
 pub fn Dictionary.find() -> Dictionary needs { std.sys.Env, std.sys.Fs } {
     Dictionary {
         path: std.sys.Env.var_non_empty("LOOK_UP_DICTIONARY") ?? beside_program("dictionary.txt")
-        extra: user_extra()
+        extra: std.sys.Env.var_non_empty("LOOK_UP_EXTRA_DICTIONARY") ?? "${data_dir()}/custom.txt"
+        packs: "${data_dir()}/packs.txt"
     }
 }
 
@@ -57,11 +58,22 @@ pub fn Dictionary.open(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
     std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.path)) ?? std.ReadMap.empty()
 }
 
-/// Optional user dictionary (`~/.local/share/look-up/custom.txt` or `LOOK_UP_EXTRA_DICTIONARY`),
-/// in the same sorted TSV format as `dictionary.txt`.
-pub fn Dictionary.open_extra(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
-    if d.extra.is_empty() { return std.ReadMap.empty() }
-    std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.extra)) ?? std.ReadMap.empty()
+/// Keep downloaded entries separate from hand-written definitions. Packs use exact
+/// keys so English stemming never changes a foreign headword.
+pub fn Dictionary.supplement(d: Dictionary, mut t: target.Target) needs { std.sys.Fs } {
+    if t.thing is .Some(_) { return }
+    let extra = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.extra)) ?? std.ReadMap.empty()
+    defer extra.close() ?? ()
+    if !extra.view_of().is_empty() {
+        let more = rank(look(extra.view_of(), t.text), t.around, t.text)
+        t.entries.append_move(move more)
+    }
+    let packs = std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.packs)) ?? std.ReadMap.empty()
+    defer packs.close() ?? ()
+    if !packs.view_of().is_empty() {
+        for e in move exact(packs.view_of(), t.text) { t.entries.push(Entry { reference: true, ..e }) }
+    }
+    if t.entries.is_empty() && phrasebook(t.text) is .Some(e) { t.entries.push(move e) }
 }
 
 /// Where the line that `at` is in starts.
