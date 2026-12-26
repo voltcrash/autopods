@@ -61,6 +61,9 @@ pub enum Msg {
     /// A modifier went down or up on a real keyboard.
     RealModifiers
     Layout
+    /// The title bar was pressed, so the keyboard goes where the pointer goes. Then it was let go.
+    Drag
+    Dragged
 }
 
 /// A hidden keyboard keeps its window, without anything in it, so that it can show at once.
@@ -272,6 +275,7 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
             return
         }
         s.wanted = false
+        if s.config.position is .Free { x, y } { sys.C.place(s.host, x, y) }
         let _ = ui.WindowHost.set_visible(s.host, 1)
     }
     sys.C.place_popup(s.host, if s.popup { 1 } else { 0 })
@@ -419,6 +423,19 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         }
         .Layout => {
             try { if s.typist.follow()? { layout.relabel(mut s.rows) } } catch { e => log.say("cannot follow the system layout: $e") }
+        }
+        .Drag => {
+            if s.phase != .Shown { return }
+            s.faded = false
+            s.fade_turn += 1
+            sys.C.drag(s.host)
+        }
+        .Dragged => {
+            // The window is there already, so unlike other settings this needs no new one.
+            let at = sys.C.placed(s.host)
+            s.config.position = .Free { x: at >> 16, y: at & 0xffff }
+            s.save()
+            if s.hovered is .None { s.fade_later(mut cmds) }
         }
         .RealModifiers => s.model.real = sys.C.real_mods()
         .SpeechCheck(turn) => {

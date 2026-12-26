@@ -2,6 +2,8 @@
 namespace view
 
 const TITLE: str = "Keyboard"
+/// What ui/drag.patch sends when a drag ends. No descriptor gets that high.
+const DRAGGED: u32 = 0x6f736b
 
 /// What is printed on a control.
 enum Face {
@@ -226,6 +228,7 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
             text(mut v, "text", TITLE, h * 0.5, theme.INK)
         }
+        v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Drag) } else { .Pass } }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "speak", icons.VOLUME_UP, .Speak, s.speaking)
             title_button(mut v, s, "dwell", icons.CLOCK, .Flip(.Dwell), s.config.dwell)
@@ -249,6 +252,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         style: v.style(panel), w: .Fill, h: .Fill, gap: metrics.gap(u)
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
+    v.key(.Hotkey { id: DRAGGED }, ui.Mods {}, .Dragged)
     v.key(.Hotkey { id: 2 }, ui.Mods {}, .Layout)
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
     v.key(.Hotkey { id: s.inbox.to_u32() }, ui.Mods {}, .Inbox)
