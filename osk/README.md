@@ -52,7 +52,10 @@ osk speak    # read the selected text aloud, or stop
   next one, going by the sentence. They come from fixed lists of English words;
   nothing you type is learned or stored. There are none in password fields.
 - **Text fields** can open the keyboard: turn on *Open in text fields* in the
-  settings, and it comes when you enter one and goes when you leave. See
+  settings, and it comes when you enter one and goes when you leave. If the keyboard opens
+  under the pointer, it tries the opposite vertical edge for that opening only. Wayland does
+  not give osk the field’s screen position, so this works best when you click into a field.
+  Touch or keyboard focus can leave the pointer elsewhere. Manual opens keep your position. See
   [Text fields](#text-fields).
 - **Dwell clicking** (the clock) clicks whatever the pointer rests on.
 - **The function row** controls brightness, media, volume and more. It asks
@@ -151,6 +154,7 @@ It also applies these patches to that library:
 | `ui/repeats.patch` | Ignores a press that arrives twice |
 | `ui/modifiers.patch` | Tells which modifiers are held on a real keyboard |
 | `ui/unmap.patch` | Keeps a window that hides right after it showed from ending the program |
+| `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Draws with graphics drivers that don't claim to conform to Vulkan, and only loads the one that draws on the processor when no other works |
 | `ui/memory.patch` | Requests smaller Vulkan allocation blocks for the keyboard and speech controls |
