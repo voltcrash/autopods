@@ -7,7 +7,7 @@
 +    bool avoid_pointer;
      char app_id[256]; // from the opening title: later titles do not rename the app
  } WaylandRegistry;
- 
+
 @@ -53,6 +54,13 @@
      WaylandRegistry *reg = wayland_registry(s);
      return reg && reg->surface;
@@ -20,12 +20,12 @@
 +    if (reg && reg->surface) reg->avoid_pointer = true;
 +}
  #endif
- 
+
  #define WL_CLIP_MAX              (4u * 1024u * 1024u)
 @@ -1316,11 +1324,40 @@
      else if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
  }
- 
+
 +// Input-method v2 has no global caret coordinates. A pointer already inside
 +// the first frame may be over the field that opened us. Never chase later motion.
 +static void avoid_field(LinuxShell *s) {
