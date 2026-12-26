@@ -109,6 +109,10 @@ osk speak    # read the selected text aloud, or stop
 - **Key sounds** tell you that a click counted: a short tick, lower for the space bar and
   keys like delete and shift. Set how loud they are in the settings, under *Sound*. They are off at
   first. They need ALSA's library, `libasound`, which PipeWire and PulseAudio can play through.
+- **Spoken keys** say what each click typed: letters, signs, words, and keys like delete and shift. Turn
+  on *Say what is typed* in the settings, under *Sound*. It needs `espeak-ng`; Piper voices are
+  too slow to start for this. In password and PIN fields, osk doesn't say the characters. It only knows
+  them where the app tells the compositor what a field is for, which terminals, for one, don't.
 - **Dwell clicking** (the clock) clicks whatever the pointer rests on. Set how long in the settings. Keys that type
   nothing, like return, delete and the buttons in the title bar, can take longer than letters.
 - **A shaky pointer** can be steadied: set in the settings for how long it may slip off a key. If it
@@ -191,6 +195,7 @@ you can also edit; osk reads it each time it shows.
 | `label_size` | `100` | How large what is printed on the keys is, in percent of the usual, 100 to 160 |
 | `high_contrast` | `false` | White on black, with thicker outlines |
 | `sound_volume` | `0` | How loud the keys sound, 1 to 100; 0 is off |
+| `speak_keys` | `false` | Whether what you type is said aloud |
 | `speech_voice` | `""` | A voice of eSpeak NG (the File column of `espeak-ng --voices`), or the full path of a Piper `.onnx` voice |
 | `speech_rate` | `0` | -100 is half the normal speed, 100 double |
 | `speech_controls` | `true` | Show the controls while something is read aloud |
@@ -294,6 +299,7 @@ sentence by command, then checks that two short sentences finish on their own.
 | `app/src/speaking.blood` | Speak Selection, a process of its own |
 | `app/src/player.blood` | Reading sentences one after another, and the orders for that |
 | `app/src/controls.blood` | The controls that show while it speaks |
+| `app/src/saying.blood`, `naming.blood` | Saying what is typed, and what keys are called |
 | `app/src/speech.blood` | Splitting text into sentences, and the engines' commands |
 | `app/src/panel.blood`, `place.blood` | Opening the windows, and where they go on the screen |
 | `app/src/instance.blood` | Keeps to one of each process, finds them, and delivers messages |

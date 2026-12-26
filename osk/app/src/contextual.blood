@@ -14,7 +14,8 @@ fn State.context(s: State) -> Option<field.Purpose> {
 }
 
 fn State.field_changed(mut s: State, f: field.Field) needs { sys.C } {
-    let purpose: Option<field.Purpose> = if f is .Special(p) { .Some(p) } else { .None }
+    let purpose: Option<field.Purpose> = match f { .Special(p) => .Some(p), .Pin => .Some(.Number), _ => .None }
+    s.secret = f is .Secret | .Pin
     if purpose != s.purpose {
         s.purpose = purpose
         s.standard = false

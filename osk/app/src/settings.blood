@@ -253,8 +253,10 @@ fn State.voice_label(s: State) -> str {
 
 fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
     v.col("speech", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
-        card(mut v, s, "clicks", h) { mut v =>
+        card(mut v, s, "clicks", pair) { mut v =>
             line(mut v, s, "Key sounds", h) { mut v => stepper(mut v, s, .SoundVolume) }
+            hairline(mut v, s)
+            switch(mut v, s, "Say what is typed", h, .SpeakKeys)
         }
         card(mut v, s, "sound", pair) { mut v =>
             line(mut v, s, "Voice", h) { mut v =>
@@ -265,6 +267,6 @@ fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
         }
         card(mut v, s, "controls", h) { mut v => switch(mut v, s, "Show controls while speaking", h, .SpeechControls) }
 
-        hint(mut v, s, "Select text in any app, then click the speaker on the keyboard.", h)
+        hint(mut v, s, "Select text in any app, then click the speaker on the keyboard.", h - between)
     }
 }

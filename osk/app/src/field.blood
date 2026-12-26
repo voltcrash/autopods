@@ -24,10 +24,14 @@ pub enum Purpose { Number, Email, Url }
 pub enum Field {
     /// None has the focus, or the app doesn't tell.
     None
-    /// No place for words: a password, a number, a date.
+    /// No place for words: a phone number, a date.
     Wordless
+    /// A password.
+    Secret
     /// Only the purpose crosses the socket, never the contents.
     Special(Purpose)
+    /// Numbers that nobody else should hear.
+    Pin
     /// The app doesn't tell what is in it.
     Silent
     /// `before` is the text before the cursor, and `after` whether a word goes on after it.
@@ -45,14 +49,15 @@ pub struct Draft {
 /// Wayland text-input-v3 content purposes. A PIN can also carry the hidden hint.
 fn Draft.settled(d: Draft) -> Field {
     if !d.active { return .None }
-    if d.purpose == 9 { return .Special(.Number) }
-    if (d.hint & HIDDEN_TEXT) != 0 { return .Wordless }
+    if d.purpose == 9 { return .Pin }
+    if (d.hint & HIDDEN_TEXT) != 0 { return .Secret }
     match d.purpose {
         2 | 3 => .Special(.Number)
         5 => .Special(.Url)
         6 => .Special(.Email)
-        // Phone number, password, date, time, date and time.
-        4 | 8 | 10 | 11 | 12 => .Wordless
+        8 => .Secret
+        // Phone number, date, time, date and time.
+        4 | 10 | 11 | 12 => .Wordless
         _ => d.text.clone()
     }
 }

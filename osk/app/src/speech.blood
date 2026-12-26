@@ -89,6 +89,13 @@ pub fn command(engine: Engine, voice: str, speed: f64, rate: i64) -> str {
     }
 }
 
+/// The same for `words` that a key typed. Punctuation has its name read, except in a word like "don't", and
+/// capitals sound higher. Piper takes too long to start for this, so its voices don't count.
+pub fn naming(voice: str, speed: f64, words: str) -> str {
+    let marks = if words.len() > 1 && words.contains("'") { "" } else { " --punct" }
+    "${command(.Espeak, voice, speed, 0)}$marks -k 20"
+}
+
 /// The speed for a rate setting from -100 (half) to 100 (double), times the controls' factor.
 pub fn speed(rate: i64, factor: f64) -> f64 {
     std.num.clamp(std.f64.exp2(rate.to_f64() / 100.0) * factor, 0.25, 4.0)

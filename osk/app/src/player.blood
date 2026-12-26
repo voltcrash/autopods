@@ -43,7 +43,7 @@ pub struct Player {
 pub fn tell(what: str) needs { std.sys.Process, std.sys.Stdio } {
     log.say(what)
     let note = std.sys.command("notify-send")
-    for a in ["--app-name=osk", "Speak Selection", what.clone()] { std.sys.arg(mut note, a) }
+    for a in ["--app-name=osk", "osk", what.clone()] { std.sys.arg(mut note, a) }
     note.timeout_ns = 2_000_000_000
     // The log has it when there is nothing to show notifications.
     let _ = std.sys.Process.run_status(note) ?? return
@@ -63,7 +63,7 @@ fn selection() -> str needs { std.sys.Process } {
     if text.trim().is_empty() { output("wl-paste", ["--no-newline", "--type", "text"]) } else { text }
 }
 
-fn installed(program: str) -> bool needs { std.sys.Process } {
+pub fn installed(program: str) -> bool needs { std.sys.Process } {
     !output("/bin/sh", ["-c", "command -v \"$$1\"", "sh", program.clone()]).is_empty()
 }
 
