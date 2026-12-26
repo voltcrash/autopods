@@ -1,0 +1,27 @@
+namespace mini
+
+test "the default strip has seven separate real key strokes" {
+    let row = keys(DEFAULT)
+    assert row.len() == 7
+    let codes = [8u32, 22, 36, 50, 13, 13, 105]
+    for i in 0..row.len() {
+        assert row[i].code == codes[i]
+        assert row[i].mask == (if i == 5 { typist.SHIFT } else { 0 })
+    }
+    assert row[6].label == "←"
+}
+
+test "a custom strip keeps order and rejects unknown or overflowing lists as a whole" {
+    let row = keys("  Left  a  ! ← ")
+    assert row.len() == 4 && row[0] == row[3]
+    assert row[1].code == 30 && row[2].mask == typist.SHIFT
+    assert keys("U Bad M").is_empty() && keys(" ").is_empty()
+    assert keys("1 2 3 4 5 6 7 8 9 0 - = +").is_empty()
+}
+
+test "dragging preserves custom mini settings" {
+    let text = "keys = \"+ = Left\"\nsize = \"small\"\nhigh_contrast = true\n"
+    let c = config.mini_settings(config.put(text, "", ("position", "\"center\"")))
+    assert c.keys == "+ = Left" && c.size == .Small && c.high_contrast
+    assert c.position == config.Position { x: 500, y: 500 }
+}
