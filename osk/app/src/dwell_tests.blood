@@ -4,7 +4,7 @@ test "every keyboard position has its own dwell setting" {
     let seen: Vec<str> = []
     for row in layout.rows() {
         for k in row.keys {
-            let name = dwell_key(k)
+            let name = key_name(k)
             assert !name.is_empty()
             for other in seen { assert name != other }
             seen.push(name.clone())
