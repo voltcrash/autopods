@@ -32,7 +32,6 @@ pub extern service C {
     fn unlink(@ptr path: [u8]) -> i32 fails { std.os.Errno } = "unlink";
     fn ftruncate(fd: i32, size: i64) -> i32 fails { std.os.Errno } = "ftruncate";
     fn flock(fd: i32, op: i32) -> i32 fails { std.os.Errno } = "flock";
-    fn lseek(fd: i32, offset: i64, whence: i32) -> i64 fails { std.os.Errno } = "lseek";
     fn pread(fd: i32, mut data: [u8], at: i64) -> i64 fails { std.os.Errno } = "pread";
     fn pipe2(@ptr mut ends: [i32], flags: i32) -> i32 fails { std.os.Errno } = "pipe2";
     fn fork() -> i32 fails { std.os.Errno } = "fork";
@@ -78,7 +77,6 @@ const EPOLL_CTL_ADD: i32 = 1
 const LOCK_SH: i32 = 1
 const LOCK_EX: i32 = 2
 const O_NOFOLLOW: i32 = 0x20000
-const SEEK_SET: i32 = 0
 
 /// Has large blocks of memory go back to the system as soon as they are freed, instead of being
 /// kept for later.
@@ -327,7 +325,6 @@ pub fn write_locked(path: str, text: str) needs { C } fails { std.os.Errno } {
     let fd = C.open(raw.view_of(), std.os.O_RDWR | std.os.O_CLOEXEC | O_NOFOLLOW, 0)?
     defer close_fd(fd)
     let _ = C.flock(fd, LOCK_EX)?
-    let _ = C.lseek(fd, 0, SEEK_SET)?
     let at: u64 = 0
     while at < text.len() { at += C.write(fd, text[at..])?.to_u64() }
     let _ = C.ftruncate(fd, text.len().to_i64())?

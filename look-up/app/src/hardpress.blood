@@ -17,10 +17,6 @@ pub struct Settings {
 @derive(Copy, Eq, Show)
 pub enum Change { Sensitivity, StrengthDown, StrengthUp, Gap, Shape, Reset }
 
-pub fn config_path() -> str needs { std.sys.Env } {
-    std.sys.Env.var_non_empty("LOOK_UP_HARD_PRESS_CONF") ?? DEFAULT_PATH
-}
-
 /// Parses a single `hard-press.conf` line (`"<preset> <strength> <gap> <shape>\n"`).
 pub fn parse(text: str) -> Option<Settings> {
     let parts: Vec<str> = [p.clone() for p in text.trim().split(" ") if !p.is_empty()]
@@ -52,14 +48,14 @@ pub fn Settings.apply(mut s: Settings, c: Change) {
     }
 }
 
-/// Loads `/etc/hard-press.conf` (or `$LOOK_UP_HARD_PRESS_CONF`) under a shared flock.
-pub fn load() -> Settings needs { sys.C, std.sys.Env } {
-    let (text, writable) = sys.read_locked(config_path(), 128) ?? return Settings {}
+/// Loads `/etc/hard-press.conf` under a shared flock.
+pub fn load() -> Settings needs { sys.C } {
+    let (text, writable) = sys.read_locked(DEFAULT_PATH, 128) ?? return Settings {}
     let parsed = parse(text) ?? Settings { available: true }
     Settings { available: true, writable, ..parsed }
 }
 
 /// Writes `s` back under an exclusive flock, matching `hard-press-settings`.
-pub fn save(s: Settings) needs { sys.C, std.sys.Env } fails { std.os.Errno } {
-    sys.write_locked(config_path(), format(s))?
+pub fn save(s: Settings) needs { sys.C } fails { std.os.Errno } {
+    sys.write_locked(DEFAULT_PATH, format(s))?
 }
