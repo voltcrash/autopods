@@ -97,3 +97,14 @@ test "IPv4 addresses and CIDR ranges are classified offline" {
 
     assert find("version 1.2.3.999", 10) is .None
 }
+
+test "common emoji report name, meaning, and codepoint" {
+    let party = find("shipped 🎉 today", 8) ?? { assert false; return }
+    assert party.result.title == "Party Popper"
+    assert party.result.subtitle == "Emoji · U+1F389"
+    assert party.result.copy == "🎉"
+
+    let heart = find("love ❤️ it", 5) ?? { assert false; return }
+    assert heart.result.title == "Red Heart"
+    assert heart.result.copy == "❤️"
+}

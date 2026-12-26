@@ -786,11 +786,112 @@ fn ip_addr(text: str, at: u64) -> Option<Found> {
     })
 }
 
+// ── Common emoji inspector (🎉, 🔥, ❤️, 🚀, etc.) ──────────────────────────
+
+fn hex_codepoint(cp: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = ""
+    let v = cp
+    while v > 0 || out.len() < 4 {
+        let d = (v & 0xf).to_u64()
+        out = "${digits[d..d + 1]}$out"
+        v = v >> 4
+    }
+    "U+$out"
+}
+
+fn emoji_info(cp: u32) -> Option<(str, str)> {
+    match cp {
+        0x1f389 => .Some(("Party Popper", "Celebration, congratulations, party"))
+        0x1f525 => .Some(("Fire", "Hot, exciting, trending, lit"))
+        0x2764 => .Some(("Red Heart", "Love, affection, appreciation"))
+        0x1f44d => .Some(("Thumbs Up", "Approval, agreement, well done"))
+        0x1f44e => .Some(("Thumbs Down", "Disapproval, disagreement"))
+        0x1f680 => .Some(("Rocket", "Launch, fast progress, space"))
+        0x1f602 => .Some(("Face with Tears of Joy", "Laughing hard, hilarious"))
+        0x1f60a => .Some(("Smiling Face with Smiling Eyes", "Warm happiness, friendliness"))
+        0x1f60d => .Some(("Smiling Face with Heart-Eyes", "Adoration, love, enthusiasm"))
+        0x1f914 => .Some(("Thinking Face", "Pondering, questioning, considering"))
+        0x1f62d => .Some(("Loudly Crying Face", "Deep sadness, or overwhelmed laughter"))
+        0x1f64f => .Some(("Folded Hands", "Thanks, please, gratitude, namaste"))
+        0x1f44f => .Some(("Clapping Hands", "Applause, praise, congratulations"))
+        0x2728 => .Some(("Sparkles", "Magic, clean, shiny, special"))
+        0x26a1 => .Some(("High Voltage", "Fast, energy, electricity"))
+        0x2705 => .Some(("Check Mark Button", "Done, approved, verified"))
+        0x274c => .Some(("Cross Mark", "Error, rejected, no"))
+        0x26a0 => .Some(("Warning", "Caution, alert, attention needed"))
+        0x1f4a1 => .Some(("Light Bulb", "Idea, insight, inspiration"))
+        0x1f4af => .Some(("Hundred Points", "100%, total agreement, perfection"))
+        0x1f3af => .Some(("Bullseye", "Direct hit, goal achieved, spot on"))
+        0x1f60e => .Some(("Smiling Face with Sunglasses", "Cool, confident, relaxed"))
+        0x1f605 => .Some(("Grinning Face with Sweat", "Relief, nervous laughter"))
+        0x1f643 => .Some(("Upside-Down Face", "Sarcasm, silliness, irony"))
+        0x1f62e => .Some(("Face with Open Mouth", "Surprise, astonishment"))
+        0x1f621 => .Some(("Enraged Face", "Anger, frustration"))
+        0x1f480 => .Some(("Skull", "Dead laughing, extreme shock"))
+        0x1f92f => .Some(("Exploding Head", "Mind blown, shocked"))
+        0x1f973 => .Some(("Partying Face", "Celebrating, birthday, festive"))
+        0x1f440 => .Some(("Eyes", "Looking closely, curiosity, drama"))
+        0x1f512 => .Some(("Locked", "Security, privacy, encrypted"))
+        0x1f513 => .Some(("Unlocked", "Open, accessible, unlocked"))
+        0x1f4cc => .Some(("Pushpin", "Pinned, important, bookmark"))
+        0x1f4ce => .Some(("Paperclip", "Attachment, linked file"))
+        0x1f4c5 => .Some(("Calendar", "Date, schedule, event"))
+        0x1f4e7 => .Some(("E-Mail", "Email message, inbox"))
+        0x1f30d => .Some(("Globe Showing Europe-Africa", "World, global, earth"))
+        0x1f30e => .Some(("Globe Showing Americas", "World, global, earth"))
+        0x1f30f => .Some(("Globe Showing Asia-Australia", "World, global, earth"))
+        0x2600 => .Some(("Sun", "Sunny, bright, warm weather"))
+        0x1f319 => .Some(("Crescent Moon", "Night, sleep, dark mode"))
+        0x2615 => .Some(("Hot Beverage", "Coffee, tea, break"))
+        0x1f355 => .Some(("Pizza", "Pizza slice, food"))
+        0x1f3b5 => .Some(("Musical Note", "Music, song, audio"))
+        0x1f4bb => .Some(("Laptop", "Computer, coding, work"))
+        0x1f41b => .Some(("Bug", "Software bug, insect"))
+        0x1f527 => .Some(("Wrench", "Fix, tool, settings"))
+        0x1f6e0 => .Some(("Hammer and Wrench", "Build, maintenance, engineering"))
+        0x1f4e6 => .Some(("Package", "Parcel, release, software package"))
+        0x1f3c6 => .Some(("Trophy", "Winner, achievement, award"))
+        0x1f499 => .Some(("Blue Heart", "Trust, loyalty, support"))
+        0x1f49a => .Some(("Green Heart", "Nature, health, growth"))
+        0x1f49c => .Some(("Purple Heart", "Compassion, admiration"))
+        0x1f5a4 => .Some(("Black Heart", "Dark aesthetic, sorrow, irony"))
+        0x1f90d => .Some(("White Heart", "Pure love, peace, support"))
+        _ => .None
+    }
+}
+
+fn emoji(text: str, at: u64) -> Option<Found> {
+    let pts = letters.points(text)
+    for i in 0..pts.len() {
+        let from = pts[i].1
+        let to = if i + 1 < pts.len() { pts[i + 1].1 } else { text.len() }
+        // Include trailing variation selector U+FE0F when present.
+        let end = if i + 1 < pts.len() && pts[i + 1].0 == 0xfe0f {
+            if i + 2 < pts.len() { pts[i + 2].1 } else { text.len() }
+        } else { to }
+        if at < from || at >= end { continue }
+        let (name, meaning) = emoji_info(pts[i].0) ?? return .None
+        let glyph = text[from..end].clone()
+        return .Some(Found {
+            from, to: end
+            result: Result {
+                title: name
+                subtitle: "Emoji · ${hex_codepoint(pts[i].0)}"
+                rows: [("Meaning", meaning), ("Unicode", hex_codepoint(pts[i].0))]
+                copy: glyph
+            }
+        })
+    }
+    .None
+}
+
 /// Finds a convertible or inspectable item at byte `at` in `text`.
 pub fn find(text: str, at: u64) -> Option<Found> {
     if at >= text.len() { return .None }
     if color_hex(text, at) is .Some(c) { return .Some(move c) }
     if color_rgb(text, at) is .Some(c) { return .Some(move c) }
+    if emoji(text, at) is .Some(c) { return .Some(move c) }
     if currency(text, at) is .Some(c) { return .Some(move c) }
     if units(text, at) is .Some(c) { return .Some(move c) }
     if ip_addr(text, at) is .Some(c) { return .Some(move c) }
