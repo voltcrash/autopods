@@ -495,8 +495,16 @@ fn State.lose_aim_later(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
 /// What was under the pointer has gone.
 fn State.lose_pointer(mut s: State, now: Option<Action>) {
     s.hovered = now
-    s.aim = now
+    s.rest_clicked()
+}
+
+/// What the pointer is on had its click, so resting there on doesn't click again.
+fn State.rest_clicked(mut s: State) {
+    s.aim = s.hovered
+    s.dwelt = true
     s.dwell_turn += 1
+    s.strayed = false
+    s.stray_turn += 1
 }
 
 /// The pointer went somewhere else. If it was on something, it may come back.
@@ -696,7 +704,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         .Act(action) => {
             if s.phase != .Shown { return }
             // A click counts as the dwell, so the dwell doesn't click again.
-            s.dwelt = true
+            s.rest_clicked()
             s.faded = false
             s.act(action, mut cmds)
             // A finger comes and goes without hovering.
@@ -708,7 +716,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.pressed = .Some(action)
             s.press_turn += 1
             // Holding it isn't resting on it.
-            s.dwelt = true
+            s.rest_clicked()
             s.faded = false
             s.fade_turn += 1
             let repeats = s.is_repeater(action)
@@ -797,6 +805,8 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             if s.dwell_progress(action, std.sys.Clock.now()) >= 1.0 {
                 s.dwelt = true
                 s.act(action, mut cmds)
+                // What it strayed to may have gone with that. It tells if it is still there.
+                if s.strayed && s.hovered is .Some(_) { s.hovered = .Some(.Panel) }
             } else {
                 cmds.after(std.time.millis(DWELL_FRAME_MS), .DwellTick(turn))
             }
