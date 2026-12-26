@@ -140,6 +140,15 @@ you can also edit; osk reads it each time it shows.
 | `speech_rate` | `0` | -100 is half the normal speed, 100 double |
 | `speech_controls` | `true` | Show the controls while something is read aloud |
 
+A screen on which you moved or resized the keyboard has its own `position` and `size`, in a
+section after these:
+
+```toml
+[screen.DP-1]
+size = "120.0%"
+position = "50.0% 100.0%"
+```
+
 ## Building
 
 Run the commands below from `osk/` so the compiler wrapper finds `.wgpu/`.
@@ -177,6 +186,7 @@ It also applies these patches to that library:
 | `ui/unmap.patch` | Ignores a size the compositor sends while the window hides. Answering it is a protocol error, and the compositor disconnects osk |
 | `ui/drag.patch` | Moves the panel with the pointer or a finger, and puts it back there later |
 | `ui/resize.patch` | Resizes the panel with the pointer or a finger while the opposite edge stays still |
+| `ui/screen.patch` | Finds out which screen the panel goes to before it shows |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |
