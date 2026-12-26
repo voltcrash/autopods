@@ -18,6 +18,7 @@ pub enum Kind {
     Address
     Flight { airline: str, code: str }
     Parcel { carrier: Carrier, number: str }
+    Converted(convert.Result)
 }
 
 /// Something in a text, from byte `from` to byte `to`.
@@ -255,5 +256,6 @@ pub fn find(text: str, at: u64, now: dates.Now) -> Option<Thing> {
     if phone(text, at) is .Some(t) { return .Some(move t) }
     if flight(text, at) is .Some(t) { return .Some(move t) }
     if addresses.find(text, at) is .Some(a) { return .Some(Thing { from: a.0, to: a.1, kind: .Address }) }
+    if convert.find(text, at) is .Some(c) { return .Some(Thing { from: c.from, to: c.to, kind: .Converted(move c.result) }) }
     .None
 }

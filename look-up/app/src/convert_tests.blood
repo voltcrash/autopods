@@ -1,0 +1,18 @@
+namespace convert
+
+test "hex and rgb colours are detected with swatch and formats" {
+    let c = find("accent #FF5733 here", 9) ?? { assert false; return }
+    assert c.from == 7 && c.to == 14
+    assert c.result.title == "#FF5733"
+    assert c.result.swatch == .Some(0xff5733)
+    assert c.result.rows[0].1 == "rgb(255, 87, 51)"
+
+    let short = find("color: #0f8;", 8) ?? { assert false; return }
+    assert short.result.title == "#00FF88"
+    assert short.result.swatch == .Some(0x00ff88)
+
+    let rgb = find("background: rgb(255, 87, 51)", 16) ?? { assert false; return }
+    assert rgb.result.title == "#FF5733"
+    assert rgb.result.swatch == .Some(0xff5733)
+    assert find("#12345", 2) is .None
+}

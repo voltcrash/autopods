@@ -1,0 +1,158 @@
+/// Offline data detectors and conversions: colours, currencies, units, time zones, math,
+/// IP addresses, and common emoji.
+namespace convert
+
+/// A computed result shown in the popover.
+@derive(Eq, Show)
+pub struct Result {
+    pub title: str
+    pub subtitle: str
+    pub rows: Vec<(str, str)>
+    pub copy: str
+    /// Optional 24-bit RGB colour swatch drawn in the card header.
+    pub swatch: Option<u32> = .None
+}
+
+@derive(Eq, Show)
+pub struct Found {
+    pub from: u64
+    pub to: u64
+    pub result: Result
+}
+
+// ── Formatting helpers ──────────────────────────────────────────────────────
+
+fn hex_val(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { .Some((b - '0').to_u32()) }
+    else if b >= 'a' && b <= 'f' { .Some((b - 'a' + 10).to_u32()) }
+    else if b >= 'A' && b <= 'F' { .Some((b - 'A' + 10).to_u32()) }
+    else { .None }
+}
+
+fn hex_byte(v: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let hi = ((v >> 4) & 0xf).to_u64()
+    let lo = (v & 0xf).to_u64()
+    "${digits[hi..hi + 1]}${digits[lo..lo + 1]}"
+}
+
+/// Formats a floating-point number with up to `places` decimal digits, trimming trailing zeros.
+pub fn fmt(value: f64, places: u64) -> str {
+    let neg = value < 0.0
+    let v = if neg { -value } else { value }
+    let scale: f64 = 1.0
+    for _ in 0..places { scale *= 10.0 }
+    let scaled = std.f64.round(v * scale).to_u64()
+    let factor = scale.to_u64()
+    let whole = scaled / factor
+    let frac = scaled % factor
+    let sign = if neg && scaled > 0 { "-" } else { "" }
+    if places == 0 || frac == 0 { return "$sign$whole" }
+    let f = "$frac"
+    while f.len() < places { f = "0$f" }
+    while f.ends_with("0") { f = f[..f.len() - 1].clone() }
+    "$sign$whole.$f"
+}
+
+/// Formats a floating-point number with exactly 2 decimal places.
+pub fn fmt2(value: f64) -> str {
+    let neg = value < 0.0
+    let v = if neg { -value } else { value }
+    let scaled = std.f64.round(v * 100.0).to_u64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    let sign = if neg && scaled > 0 { "-" } else { "" }
+    let f = if frac < 10 { "0$frac" } else { "$frac" }
+    "$sign$whole.$f"
+}
+
+// ── Colours (#FF5733, #abc, rgb(255, 87, 51)) ───────────────────────────────
+
+fn color_result(r: u32, g: u32, b: u32) -> Result {
+    let rgb = (r << 16) | (g << 8) | b
+    let hex = "#${hex_byte(r)}${hex_byte(g)}${hex_byte(b)}"
+    let rf = r.to_f64() / 255.0
+    let gf = g.to_f64() / 255.0
+    let bf = b.to_f64() / 255.0
+    let hi = std.num.max(rf, std.num.max(gf, bf))
+    let lo = std.num.min(rf, std.num.min(gf, bf))
+    let d = hi - lo
+    let l = (hi + lo) / 2.0
+    let s: f64 = if d == 0.0 { 0.0 } else { d / (1.0 - std.f64.abs(2.0 * l - 1.0)) }
+    let h: f64 = if d == 0.0 {
+        0.0
+    } else if hi == rf {
+        let raw = (gf - bf) / d
+        60.0 * (if raw < 0.0 { raw + 6.0 } else { raw })
+    } else if hi == gf {
+        60.0 * ((bf - rf) / d + 2.0)
+    } else {
+        60.0 * ((rf - gf) / d + 4.0)
+    }
+    let hi_deg = std.f64.round(h).to_u64() % 360
+    let sp = std.f64.round(s * 100.0).to_u64()
+    let lp = std.f64.round(l * 100.0).to_u64()
+    let hsl = "hsl($hi_deg°, $sp%, $lp%)"
+    let rgb_str = "rgb($r, $g, $b)"
+    Result {
+        title: hex.clone()
+        subtitle: "Colour"
+        rows: [("RGB", rgb_str), ("HSL", hsl), ("Hex", hex.clone())]
+        copy: hex
+        swatch: .Some(rgb)
+    }
+}
+
+fn color_hex(text: str, at: u64) -> Option<Found> {
+    let from = at
+    while from > 0 && text.byte(from - 1) != ' ' && text.byte(from - 1) != '(' && text.byte(from - 1) != '"' && text.byte(from - 1) != '\'' {
+        if text.byte(from) == '#' { break }
+        from -= 1
+    }
+    if from >= text.len() || text.byte(from) != '#' { return .None }
+    let to = from + 1
+    while to < text.len() && hex_val(text.byte(to)) is .Some(_) { to += 1 }
+    let n = to - from - 1
+    if !(n == 3 || n == 6) || at < from || at >= to { return .None }
+    if to < text.len() && letters.is_word(text.byte(to).to_u32()) { return .None }
+    if n == 3 {
+        let r = hex_val(text.byte(from + 1))? * 17
+        let g = hex_val(text.byte(from + 2))? * 17
+        let b = hex_val(text.byte(from + 3))? * 17
+        return .Some(Found { from, to, result: color_result(r, g, b) })
+    }
+    let r = hex_val(text.byte(from + 1))? * 16 + hex_val(text.byte(from + 2))?
+    let g = hex_val(text.byte(from + 3))? * 16 + hex_val(text.byte(from + 4))?
+    let b = hex_val(text.byte(from + 5))? * 16 + hex_val(text.byte(from + 6))?
+    .Some(Found { from, to, result: color_result(r, g, b) })
+}
+
+fn color_rgb(text: str, at: u64) -> Option<Found> {
+    let low = letters.fold(text)
+    let search: u64 = 0
+    while search < low.len() {
+        let pos = std.text.find(low[search..], "rgb(") ?? return .None
+        let from = search + pos
+        let close = std.text.find(low[from..], ")") ?? return .None
+        let to = from + close + 1
+        search = to
+        if at < from || at >= to { continue }
+        let inner = text[from + 4..to - 1].clone()
+        let parts: Vec<str> = [p.trim().clone() for p in inner.split(",")]
+        if parts.len() != 3 { continue }
+        let r = std.num.parse_u64(parts[0]) ?? continue
+        let g = std.num.parse_u64(parts[1]) ?? continue
+        let b = std.num.parse_u64(parts[2]) ?? continue
+        if r > 255 || g > 255 || b > 255 { continue }
+        return .Some(Found { from, to, result: color_result(r.to_u32(), g.to_u32(), b.to_u32()) })
+    }
+    .None
+}
+
+/// Finds a convertible or inspectable item at byte `at` in `text`.
+pub fn find(text: str, at: u64) -> Option<Found> {
+    if at >= text.len() { return .None }
+    if color_hex(text, at) is .Some(c) { return .Some(move c) }
+    if color_rgb(text, at) is .Some(c) { return .Some(move c) }
+    .None
+}

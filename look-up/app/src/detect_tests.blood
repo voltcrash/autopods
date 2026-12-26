@@ -10,6 +10,7 @@ fn at(marked: str) -> str {
     let what = match t.kind {
         .Link { url } => "link $url", .Mail => "mail", .Phone { number } => "phone $number", .When(_) => "when", .Address => "address"
         .Flight { airline, code } => "$airline $code", .Parcel { carrier, number } => "${carrier.name()} $number"
+        .Converted(r) => "converted ${r.title}"
     }
     "$what: ${text[t.from..t.to]}"
 }
