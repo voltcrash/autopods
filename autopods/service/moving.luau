@@ -185,6 +185,7 @@ function M.letGo(state)
 		media.pause()
 	end
 	sentAway = true
+	ears.forget()
 	-- Nor may a move under way bring them back, or go on playing.
 	move, takeSince = nil, nil
 	lookAgain()
