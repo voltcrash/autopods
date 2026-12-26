@@ -1,0 +1,103 @@
+#!/bin/sh
+# Install or refresh user tools from this checkout.
+set -eu
+# Resolve user-supplied locations before entering each component directory.
+case ${PREFIX:-} in ""|/*) ;; *) export PREFIX="$PWD/$PREFIX" ;; esac
+case ${WGPU_NATIVE:-} in ""|/*) ;; *) export WGPU_NATIVE="$PWD/$WGPU_NATIVE" ;; esac
+cd "$(dirname -- "$0")"
+
+usage() {
+    echo 'Usage: ./qol install|update|doctor look-up|osk|autopods|all [...]'
+}
+
+case ${1:-} in
+    help|-h|--help) usage; exit 0 ;;
+    install|update|doctor) action=$1; shift ;;
+    *) usage >&2; exit 2 ;;
+esac
+[ "$#" -gt 0 ] || { usage >&2; exit 2; }
+if [ "$1" = all ] && [ "$#" = 1 ]; then set -- look-up osk autopods; fi
+for tool do
+    case "$tool" in
+        look-up|osk|autopods) ;;
+        *) usage >&2; exit 2 ;;
+    esac
+done
+
+missing=0
+need() {
+    for name do
+        command -v "$name" >/dev/null || { echo "  missing command: $name"; missing=1; }
+    done
+}
+
+doctor() {
+    echo "$1"
+    if [ "$1" = autopods ]; then
+        need noctalia wpctl busctl
+        return
+    fi
+    need blood clang git pkg-config
+    if command -v blood >/dev/null; then
+        if version=$(blood --version 2>/dev/null); then
+            echo "  $version"
+        else
+            echo '  cannot run blood --version'
+            missing=1
+        fi
+    fi
+    libs="fontconfig freetype2 harfbuzz"
+    if [ "$1" = look-up ]; then
+        need python3 fc-match tesseract
+        libs="$libs cairo"
+        if command -v tesseract >/dev/null && ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
+            echo "  missing default OCR language: eng"
+            missing=1
+        fi
+        for name in curl espeak-ng gsettings; do
+            command -v "$name" >/dev/null || echo "  optional command unavailable: $name"
+        done
+        if [ -w /etc/hard-press.conf ]; then echo '  live Force Click settings available'; fi
+    else
+        libs="$libs wayland-client xcb xkbcommon"
+        if [ -z "${WGPU_NATIVE:-}" ]; then
+            need cargo
+        elif [ ! -f "$WGPU_NATIVE/lib/libwgpu_native.so" ]; then
+            echo "  missing library under WGPU_NATIVE"
+            missing=1
+        fi
+    fi
+    if command -v pkg-config >/dev/null; then
+        for lib in $libs; do
+            pkg-config --exists "$lib" || { echo "  missing development files: $lib"; missing=1; }
+        done
+    fi
+    [ -n "${WAYLAND_DISPLAY:-}" ] || echo '  no Wayland display in this shell'
+    program="${PREFIX:-$HOME/.local}/bin/$1"
+    if [ -x "$program" ]; then echo "  installed at $program"; else echo '  not installed here'; fi
+}
+
+if [ "$action" = doctor ]; then
+    for tool do doctor "$tool"; done
+    exit "$missing"
+fi
+
+for tool do
+    case "$tool" in
+        look-up|osk)
+            (
+                cd "$tool"
+                ./setup.sh
+                ./build.sh
+                if [ "$tool" = look-up ]; then python3 dictionary/build.py; fi
+                sh install.sh
+            ) ;;
+        autopods)
+            if [ "$action" = install ]; then
+                noctalia msg plugins source add autopods git https://github.com/voltcrash/autopods
+                noctalia msg plugins enable voltcrash/autopods
+            else
+                noctalia msg plugins update autopods
+            fi ;;
+    esac
+done
