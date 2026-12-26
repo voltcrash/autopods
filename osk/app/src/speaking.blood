@@ -26,13 +26,14 @@ fn claim(order: Option<player.Order>) -> Option<u8> needs { sys.C, std.sys.Env, 
 fn tell_keyboard(speaking: bool) needs { sys.C, std.sys.Env } { instance.tell(.Speaking(speaking)) ?? () }
 
 /// Opens the speech controls where they belong.
-fn open_controls(mut s: controls.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
+fn open_controls(mut s: controls.State) -> Option<ui.Window> needs { sys.C, std.sys.Env, std.sys.Fs, ui.WindowHost, ui.WaylandHost } {
     loop {
         let window = panel.open("osk-speech", s.width(), s.height(), s.place(), false) ?? return .None
+        let name = sys.screen(window.host_handle())
         let screen = window.window_display() ?? return .Some(window)
         let size = std.simd.f32x4.to_array(screen.frame)
         // It takes a window to know the screen. At most one more try, as the size is known then.
-        if !s.measure(size[2], size[3]) { return .Some(window) }
+        if !s.measure(name, size[2], size[3]) { return .Some(window) }
         window.close()
     }
 }
