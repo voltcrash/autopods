@@ -186,7 +186,22 @@ fn rows(p: screen.Picture, py: f32) -> (u64, u64) {
     let below = bottom
     while above > 0 && top - above <= gap && blank(p, above - 1) { above -= 1 }
     while below < p.h && below - bottom <= gap && blank(p, below) { below += 1 }
-    let first = if top - above > gap { top - pad } else { 0 }
-    let end = if below - bottom > gap { bottom + pad } else { p.h }
+    let first = if top - above > gap { top - pad } else { beyond(p, above, true, pad) }
+    let end = if below - bottom > gap { bottom + pad } else { beyond(p, below, false, pad) }
     (first, end)
+}
+
+/// In dense paragraphs only the immediately neighbouring lines are useful.
+/// Leave a margin of blank rows so dots and accents stay with their letters.
+fn beyond(p: screen.Picture, start: u64, up: bool, pad: u64) -> u64 {
+    let edge = if up { 0 } else { p.h }
+    let at = start
+    let space: u64 = 0
+    while at != edge {
+        let y = if up { at - 1 } else { at }
+        space = if blank(p, y) { space + 1 } else { 0 }
+        at = if up { at - 1 } else { at + 1 }
+        if space >= pad { break }
+    }
+    at
 }
