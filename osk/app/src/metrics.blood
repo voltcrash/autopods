@@ -19,9 +19,11 @@ pub const EXTRA_ROW: f32 = 0.85
 
 /// How much smaller than its cell a key `h` tall is on each side, across and along, for the gaps to be
 /// `spacing` percent of the usual ones. The keyboard keeps its size. Low keys keep most of their height.
-pub fn inset(unit: f32, spacing: i64, h: f32) -> (f32, f32) {
+pub fn inset(unit: f32, spacing: i64, h: f32, hand: config.Hand = .Full) -> (f32, f32) {
     let side = round(unit * 0.125 * (spacing - 100).to_f32() / 200.0)
-    (side, std.num.min(side, std.f32.floor(h * 0.15)))
+    // Keep at least half a unit for the label and border on narrow keys.
+    let across = if hand == .Full { side } else { std.num.min(side, std.f32.floor(unit * 0.08)) }
+    (across, std.num.min(side, std.f32.floor(h * 0.15)))
 }
 
 /// Width of a cell from `start` units on, so every row ends exactly where the others do.
