@@ -97,3 +97,9 @@ test "a new line goes to the end of its section" {
     assert put("", "[screen.DP-1]", ("b", "2")) == "[screen.DP-1]\nb = 2\n"
     assert put("[screen.DP-1]\nb = 2\n", "", ("a", "1")) == "a = 1\n[screen.DP-1]\nb = 2\n"
 }
+
+test "learning guide reads only its section and ignores unusable labels and margins" {
+    assert guide("key = F12\n[learn]\nkey = \"\"\nmargin = -1\nedge = left") == Guide {}
+    let text = "[learn]\nkey = \"F12\"\nedge = \"top\"\nmargin = 0\n[screen.DP-1]\nmargin = 40"
+    assert guide(put(text, "", ("suggestions", "false"))) == Guide { key: "F12", top: true, margin: 0 }
+}

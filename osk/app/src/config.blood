@@ -429,3 +429,30 @@ pub fn save(c: Config) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError
     if !std.sys.Fs.exists(folder())? { std.sys.Fs.create_dir(folder())? }
     std.sys.Fs.write_atomic("${folder()}/config.toml", std.bytes.of_str(t))?
 }
+
+/// The guide has no settings window. Leave its section alone when saving the keyboard.
+@derive(Eq, Show)
+pub struct Guide {
+    pub key: str = "Caps Lock"
+    pub top: bool = false
+    pub margin: i32 = 32
+}
+
+pub fn guide(text: str) -> Guide {
+    let g = Guide {}
+    let inside = false
+    for line in text.split("\n") {
+        if header(line) is .Some(name) { inside = name == "[learn]"; continue }
+        if !inside { continue }
+        let (key, value) = setting(line) ?? continue
+        match key {
+            "key" => if !value.is_empty() && value.len() <= 12 { g.key = value.clone() }
+            "edge" => if value == "top" || value == "bottom" { g.top = value == "top" }
+            "margin" => if std.num.parse_i64(value) is .Some(n) && n >= 0 && n <= 200 { g.margin = n.to_i32() }
+            _ => ()
+        }
+    }
+    move g
+}
+
+pub fn load_guide() -> Guide needs { std.sys.Env, std.sys.Fs } { guide(text() ?? "") }
