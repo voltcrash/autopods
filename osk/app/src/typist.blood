@@ -31,6 +31,7 @@ pub struct Typist {
     manager: u32
     system: u32 = 0
     group: u32 = 0
+    revision: u64 = 0
 }
 
 /// Adds a virtual keyboard to the session.
@@ -67,6 +68,13 @@ pub fn Typist.screens(mut t: Typist) -> u64 needs { sys.C } { if t.connected() {
 
 /// Install the compositor's map before changing any legends.
 pub fn Typist.follow(mut t: Typist) -> bool needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let id = sys.C.layout_id()
+    let group = (id & 0xffff_ffff).to_u32()
+    if id >> 32 == t.revision {
+        if t.group == group { return false }
+        t.group = group
+        return true
+    }
     let map = std.bytes.Bytes.new()
     let buf: [u8; 4096] = [0; 4096]
     loop {
@@ -80,7 +88,8 @@ pub fn Typist.follow(mut t: Typist) -> bool needs { sys.C, std.Unsafe } fails { 
         t.wire.send(t.manager, 0, [t.seat, t.system])?
     }
     t.wire.send_file(t.system, 0, [1, map.len().to_u32()], map.view_of())?
-    t.group = sys.C.layout_group()
+    t.group = group
+    t.revision = id >> 32
     true
 }
 
