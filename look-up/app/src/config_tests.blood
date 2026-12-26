@@ -1,7 +1,7 @@
 namespace config
 
 test "settings survive being saved" {
-    let c = Config { wikipedia: false, wikipedia_language: "de", previews: false, thesaurus: false, british: true, atspi: true, reads: "eng+deu" }
+    let c = Config { wikipedia: false, wikipedia_language: "de", previews: false, thesaurus: false, british: true, atspi: true, light: true, reads: "eng+deu" }
     assert parse(written(c, "")) == c
     assert parse(written(Config {}, "")) == Config {}
 }
@@ -16,7 +16,7 @@ test "what can't be read keeps its default" {
 }
 
 test "every setting can be changed and changed back" {
-    for s in [Setting.Thesaurus, .Pronunciation, .Wikipedia, .Previews] {
+    for s in [Setting.Thesaurus, .Pronunciation, .Wikipedia, .Previews, .Theme] {
         let c = Config {}
         c.change(s)
         assert c != Config {}

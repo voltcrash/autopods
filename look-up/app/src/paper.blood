@@ -1,21 +1,67 @@
-/// The popover's colours.
+/// The popover's colours, in dark and light themes.
 namespace paper
 
-// Always dark, whatever the rest of the desktop is: nobody wants to be blinded by a word.
-pub const GROUND: u32 = 0x2a2a2d
-pub const EDGE: u32 = 0x5e5e63
-pub const TITLE: u32 = 0xdadadd
-pub const DIM: u32 = 0x9d9da3
-pub const RULE: u32 = 0x434347
-/// The bar with the tabs.
-pub const BAR: u32 = 0x37373b
-pub const TAB: u32 = 0x47474b
-pub const TAB_ON: u32 = 0x626267
+@derive(Copy, Eq, Show)
+pub struct Palette {
+    pub ground: u32
+    pub edge: u32
+    pub title: u32
+    pub text: u32
+    pub dim: u32
+    pub faint: u32
+    pub accent: u32
+    pub on_accent: u32
+    pub rule: u32
+    pub bar: u32
+    pub tab: u32
+    pub tab_on: u32
+    pub row: u32
+    pub row_pressed: u32
+}
 
-/// A row under the pointer, and while it is pressed.
-pub const ROW: u32 = 0x47474b
-pub const ROW_PRESSED: u32 = 0x56565a
+pub const DARK: Palette = Palette {
+    ground: 0x2a2a2d
+    edge: 0x5e5e63
+    title: 0xdadadd
+    text: 0xf1f1f3
+    dim: 0x9d9da3
+    faint: 0x77777d
+    accent: 0x6aa1ff
+    on_accent: 0xffffff
+    rule: 0x434347
+    bar: 0x37373b
+    tab: 0x47474b
+    tab_on: 0x626267
+    row: 0x47474b
+    row_pressed: 0x56565a
+}
 
-pub fn ink(i: flow.Ink) -> u32 {
-    match i { .Text => 0xf1f1f3, .Title => TITLE, .Dim => DIM, .Faint => 0x77777d, .Accent => 0x6aa1ff, .OnAccent => 0xffffff }
+pub const LIGHT: Palette = Palette {
+    ground: 0xf6f6f8
+    edge: 0xc8c8ce
+    title: 0x1c1c1e
+    text: 0x1d1d1f
+    dim: 0x5e5e64
+    faint: 0x8a8a90
+    accent: 0x0066cc
+    on_accent: 0xffffff
+    rule: 0xdcdce0
+    bar: 0xeaeaee
+    tab: 0xdcdce2
+    tab_on: 0xffffff
+    row: 0xe6e6ea
+    row_pressed: 0xd6d6dc
+}
+
+pub fn palette(light: bool) -> Palette { if light { LIGHT } else { DARK } }
+
+pub fn Palette.ink(p: Palette, i: flow.Ink) -> u32 {
+    match i {
+        .Text => p.text
+        .Title => p.title
+        .Dim => p.dim
+        .Faint => p.faint
+        .Accent => p.accent
+        .OnAccent => p.on_accent
+    }
 }

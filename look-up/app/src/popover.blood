@@ -41,6 +41,7 @@ pub struct Popover {
     pub cover: Option<image.Image> = .None
     /// How much of it there is, from 0 to 1.
     pub strength: f32 = 1.0
+    pub palette: paper.Palette = paper.DARK
 
     /// Pixels per point.
     scale: f32 = 1.0
@@ -84,13 +85,13 @@ pub fn Popover.set(mut p: Popover) needs { sys.C, font.C } {
     let runs = std.mem.replace(mut p.card.page.runs, [])
     for r in runs {
         let (above, _) = p.card.page.fonts.height(r.face, r.size)
-        p.card.page.fonts.place(r.face, r.size, r.text, r.x * k, (r.y + above) * k, paper.ink(r.ink), mut out)
+        p.card.page.fonts.place(r.face, r.size, r.text, r.x * k, (r.y + above) * k, p.palette.ink(r.ink), mut out)
     }
     for i in p.card.page.icons {
         let a = p.pixels(i.at)
         let size = std.num.max(1, a.w).to_u64()
         let mask = p.card.page.fonts.keep(size, size, icons.draw(i.path, size))
-        out.push(font.Placed { mask, x: a.x, y: a.y, rgb: paper.ink(i.ink) })
+        out.push(font.Placed { mask, x: a.x, y: a.y, rgb: p.palette.ink(i.ink) })
     }
     p.letters = move out
     let out: Vec<font.Placed> = []
@@ -100,7 +101,7 @@ pub fn Popover.set(mut p: Popover) needs { sys.C, font.C } {
             let w = p.card.page.fonts.width(.Sans, TAB_TEXT, t.1)
             // Capitals are this much of a font's size.
             let y = b.y + (b.h + TAB_TEXT * 0.71) / 2.0
-            p.card.page.fonts.place(.Sans, TAB_TEXT, t.1, (b.x + (b.w - w) / 2.0) * k, y * k, if on == t.0 { paper.TITLE } else { paper.DIM }, mut out)
+            p.card.page.fonts.place(.Sans, TAB_TEXT, t.1, (b.x + (b.w - w) / 2.0) * k, y * k, if on == t.0 { p.palette.title } else { p.palette.dim }, mut out)
         }
     }
     p.tab_letters = move out
@@ -245,12 +246,12 @@ pub fn Popover.draw(p: Popover, mut c: canvas.Canvas) {
     let body = p.pixels(p.place.at)
     let radius = RADIUS * p.scale
     c.shadow(p.shadows[0])
-    c.fill(body, radius, paper.GROUND)
+    c.fill(body, radius, p.palette.ground)
     c.only(body)
     p.draw_page(mut c, body, radius)
     if p.tab is .Some(on) { p.draw_tabs(mut c, body, on) }
     c.show_all()
-    c.outline(body, radius, std.num.max(1, p.scale_up(1.0)), paper.EDGE)
+    c.outline(body, radius, std.num.max(1, p.scale_up(1.0)), p.palette.edge)
     p.draw_arrow(mut c, body)
     c.fade(p.strength)
 }
@@ -258,7 +259,7 @@ pub fn Popover.draw(p: Popover, mut c: canvas.Canvas) {
 fn Popover.draw_page(p: Popover, mut c: canvas.Canvas, body: canvas.Area, radius: f32) {
     let page = p.card.page
     let down = body.y - p.scale_up(p.scrolled)
-    for r in page.rules { c.fill(moved(p.pixels(line.Box { x: r.x, y: r.y, w: r.w, h: 1.0 }), body.x, down), 0.0, paper.RULE) }
+    for r in page.rules { c.fill(moved(p.pixels(line.Box { x: r.x, y: r.y, w: r.w, h: 1.0 }), body.x, down), 0.0, p.palette.rule) }
     for b in page.patches { c.fill(moved(p.pixels(b.at), body.x, down), b.radius * p.scale, b.rgb) }
     for i in page.images {
         let picture = if i.picture == .Portrait { p.portrait } else { p.cover }
@@ -268,7 +269,7 @@ fn Popover.draw_page(p: Popover, mut c: canvas.Canvas, body: canvas.Area, radius
         if picture is .Some(m) { c.picture(m, a, frame, round) }
     }
     if p.over is .Hit(i) && i < page.hits.len() && page.hits[i].row {
-        c.fill(moved(p.pixels(page.hits[i].at), body.x, down), 7.0 * p.scale, if p.pressed == p.over { paper.ROW_PRESSED } else { paper.ROW })
+        c.fill(moved(p.pixels(page.hits[i].at), body.x, down), 7.0 * p.scale, if p.pressed == p.over { p.palette.row_pressed } else { p.palette.row })
     }
     let ink = page.fonts.ink.view_of()
     for l in p.letters { c.stamp(l, ink, body.x, down) }
@@ -279,10 +280,10 @@ fn moved(a: canvas.Area, x: i32, y: i32) -> canvas.Area { canvas.Area { x: a.x +
 fn Popover.draw_tabs(p: Popover, mut c: canvas.Canvas, body: canvas.Area, on: flow.Tab) {
     let bar = moved(p.pixels(p.bar()), body.x, body.y)
     c.shadow(p.shadows[p.shadows.len() - 1])
-    c.fill(bar, bar.h.to_f32() / 2.0, paper.BAR)
+    c.fill(bar, bar.h.to_f32() / 2.0, p.palette.bar)
     for t in TABS {
         let is_lit = t.0 == on || p.over == .Tab(t.0)
-        c.fill(moved(p.pixels(p.tab_box(t.0)), body.x, body.y), 5.0 * p.scale, if is_lit { paper.TAB_ON } else { paper.TAB })
+        c.fill(moved(p.pixels(p.tab_box(t.0)), body.x, body.y), 5.0 * p.scale, if is_lit { p.palette.tab_on } else { p.palette.tab })
     }
     for l in p.tab_letters { c.stamp(l, p.card.page.fonts.ink.view_of(), body.x, body.y) }
 }
@@ -305,8 +306,8 @@ fn Popover.draw_arrow(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
         for row in -line..high.to_i32() + 2 {
             let y = if up { body.y - 1 - row } else { body.bottom() + row }
             let at = row.to_f32() + 0.5
-            if row >= 0 { c.dot(x, y, paper.EDGE, top - at + 0.5) }
-            c.dot(x, y, paper.GROUND, inner - at + 0.5)
+            if row >= 0 { c.dot(x, y, p.palette.edge, top - at + 0.5) }
+            c.dot(x, y, p.palette.ground, inner - at + 0.5)
         }
     }
 }

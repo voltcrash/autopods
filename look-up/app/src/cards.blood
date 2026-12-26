@@ -71,6 +71,7 @@ pub fn settings(move fonts: font.Fonts, s: config.Config) -> Card needs { sys.C,
     c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 12.0, y: top, w: 28.0, h: 26.0 }, action: .Back, row: true })
     c.page.line(sans("Configure Dictionaries", 19.0, .Title), LEFT + 18.0, RIGHT, 26.0)
     c.page.space(10.0)
+    c.setting("Theme", if s.light { "Light" } else { "Dark" }, .Theme)
     c.setting("Thesaurus", if s.thesaurus { "On" } else { "Off" }, .Thesaurus)
     c.setting("Pronunciation", if s.british { "British" } else { "American" }, .Pronunciation)
     c.setting("Wikipedia", if s.wikipedia { "On" } else { "Off" }, .Wikipedia)

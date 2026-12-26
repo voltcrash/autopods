@@ -299,6 +299,7 @@ fn State.compose(mut s: State) needs { System } {
     fonts.scale = s.window.scale_on(spot)
     let shown = s.shown
     let t = shown.target
+    s.popover.palette = paper.palette(s.config.light)
     let article = s.online.article is .Some(_)
     s.popover.tab = if shown.paging == .Card && article && !t.entries.is_empty() { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Settings {
