@@ -19,8 +19,7 @@
 #include <time.h>
 #include "feel.h"
 
-// The driver's own numbers. An ordinary click is 130 to 350.
-enum { HARD = 500, EASED = 350 };
+#include "pressure.h"
 // How far a finger can go before the press is a drag, in mm. Pressing hard moves it a little.
 enum { DRAG = 5 };
 // Of the second click. The driver would use 0x37, which is hard to feel after the first one.
@@ -49,7 +48,7 @@ static bool step(struct press *p, struct touch t, int x_mm, int y_mm) {
     if (labs(dx) > (long)DRAG * x_mm || labs(dy) > (long)DRAG * y_mm) p->drag = true;
     // A hard press that starts to move stays one until it eases.
     if (p->drag && !p->hard) return false;
-    return p->hard = t.pressure >= (p->hard ? EASED : HARD);
+    return p->hard = t.pressure >= (p->hard ? sensitivity.eased : sensitivity.hard);
 }
 
 #ifndef TEST
@@ -132,6 +131,11 @@ static void feedback(int key, int motor, int strength, bool hard, long long star
 #include "relay.h"
 
 int main(int argc, char **argv) {
+    const char *preset = getenv("HARD_PRESS_SENSITIVITY");
+    if (preset && !pressure_for(preset, &sensitivity)) {
+        fprintf(stderr, "Use light, medium or firm.\n");
+        return 2;
+    }
     int strength = argc == 5 ? atoi(argv[4]) : STRENGTH;
     if (argc < 4 || argc > 5 || strength < 1 || strength > 255) {
         fprintf(stderr, "hard-press TRACKPAD KEY MOTOR [STRENGTH]\n");

@@ -50,5 +50,13 @@ int main(void) {
     assert(pulse(144, false).size == 14);
     assert(pulse(144, true).size == 19);
     assert(pulse(144, true).data[2] == 144);
+    assert(pressure_for("firm", &sensitivity));
+    assert(!PRESS(false, 0, 0));
+    assert(!PRESS(true, 600, 0));
+    assert(PRESS(true, 700, 0));
+    assert(!PRESS(false, 0, 0));
+    assert(pressure_for("light", &sensitivity));
+    assert(PRESS(true, 420, 0));
+    assert(!pressure_for("unknown", &sensitivity));
     puts("hard-press: ok");
 }
