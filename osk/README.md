@@ -119,8 +119,8 @@ you can also edit; osk reads it each time it shows.
 
 ## Building
 
-Needs Blood 0.0.22, Clang 19+, [wgpu-native](https://github.com/gfx-rs/wgpu-native/releases)
-v29 in `~/.local/wgpu-native` (or `$WGPU_NATIVE`), and the development packages
+Needs Blood 0.0.22, Clang 19+, Git, libclang, stable Rust with Cargo,
+and the development packages
 for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig. On Fedora those
 are `wayland-devel libxcb-devel libxkbcommon-devel freetype-devel harfbuzz-devel
 fontconfig-devel`.
@@ -131,6 +131,12 @@ fontconfig-devel`.
 blood check app/src && blood lint app/src
 BLOOD_CC=$PWD/cc.sh blood test app/src
 ```
+
+`setup.sh` builds a pinned revision of wgpu-native under `.wgpu/` with Vulkan and WGSL.
+The first build compiles Rust dependencies. Subsequent builds reuse them. The published
+v29.0.1.1 headers lack the memory hints osk uses. To supply your own build, set
+`WGPU_NATIVE` to a matching prefix with `include/webgpu/` and `lib/` during setup, build
+and installation. CI downloads already include the shared library.
 
 `setup.sh` fetches Blood's `ui` library into `pkg/`, pinned by
 `ui/package.lock`. It exists because Blood can't build `ui` on Linux as an
@@ -145,6 +151,7 @@ It also applies these patches to that library:
 | `ui/unmap.patch` | Keeps a window that hides right after it showed from ending the program |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Draws with graphics drivers that don't claim to conform to Vulkan, and only loads the one that draws on the processor when no other works |
+| `ui/memory.patch` | Requests smaller Vulkan allocation blocks for the keyboard and speech controls |
 | `ui/atlas.patch` | Doesn't clear the image of all letters before the first letter is drawn |
 
 Each file has its tests next to it in `<name>_tests.blood`.

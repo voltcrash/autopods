@@ -1,6 +1,6 @@
 #!/bin/sh
 # Build osk: ./build.sh [output file]
-# Needs Clang 19+, wgpu-native v29 in $WGPU_NATIVE (default ~/.local/wgpu-native), and the
+# Needs Clang 19+, the graphics build described in README.md and the
 # development packages for Wayland, XCB, xkbcommon, FreeType, HarfBuzz and Fontconfig.
 set -eu
 out=$(readlink -f -- "${1:-$(dirname -- "$0")/osk}")
