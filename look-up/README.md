@@ -112,7 +112,7 @@ dictionary is on your computer too. These go online, only for what you look up:
   of the button for the app, so that you don't drag or select anything.
 - **Reading the screen has limits.** Very small, very decorated or faint text can be misread, and
   what is covered can't be read at all.
-- **Nothing stays running.** look-up starts with a press, which takes about a sixth of a second, and
+- **Nothing stays running**, except `hard-press` if you installed that. look-up starts with a press, which takes about a sixth of a second, and
   ends when the popover closes. While that is open, look-up takes 5 to 7 MB of memory. It only stays
   longer when you copied something from it, as it is what hands that out, until something else is
   copied.
@@ -177,6 +177,7 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/calendar.blood` | Events for your calendar app |
 | `app/src/config.blood`, `locale.blood` | The settings, and how your country writes dates |
 | `app/src/job.blood`, `sys.blood` | Running other programs, and libc calls |
+| `hard-press/` | Hard presses on an M1 MacBook Air, as a service of its own |
 | `dictionary/build.py`, `small.txt` | Makes the dictionary, and the small words it needs besides |
 
 ## Thanks
