@@ -26,8 +26,8 @@ pub struct Entry {
     pub blocks: Vec<Block>
 }
 
-/// Where the dictionary is.
-pub struct Dictionary { path: str }
+/// Where the dictionary is, plus an optional user dictionary.
+pub struct Dictionary { path: str, extra: str }
 
 pub fn beside_program(name: str) -> str needs { std.sys.Fs } {
     let program = std.sys.Fs.resolve("/proc/self/exe") ?? return ""
@@ -35,9 +35,18 @@ pub fn beside_program(name: str) -> str needs { std.sys.Fs } {
     "${program[..slash]}/$name"
 }
 
-/// The dictionary, which lies next to the program.
+fn user_extra() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("LOOK_UP_EXTRA_DICTIONARY") is .Some(p) { return p }
+    let base = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${std.sys.Env.var_non_empty("HOME") ?? ""}/.local/share"
+    "$base/look-up/custom.txt"
+}
+
+/// The dictionary, which lies next to the program, plus an optional user dictionary.
 pub fn Dictionary.find() -> Dictionary needs { std.sys.Env, std.sys.Fs } {
-    Dictionary { path: std.sys.Env.var_non_empty("LOOK_UP_DICTIONARY") ?? beside_program("dictionary.txt") }
+    Dictionary {
+        path: std.sys.Env.var_non_empty("LOOK_UP_DICTIONARY") ?? beside_program("dictionary.txt")
+        extra: user_extra()
+    }
 }
 
 pub fn Dictionary.is_there(d: Dictionary) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(d.path) ?? false }
@@ -46,6 +55,13 @@ pub fn Dictionary.is_there(d: Dictionary) -> bool needs { std.sys.Fs } { std.sys
 /// looked at are read from the disk.
 pub fn Dictionary.open(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
     std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.path)) ?? std.ReadMap.empty()
+}
+
+/// Optional user dictionary (`~/.local/share/look-up/custom.txt` or `LOOK_UP_EXTRA_DICTIONARY`),
+/// in the same sorted TSV format as `dictionary.txt`.
+pub fn Dictionary.open_extra(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
+    if d.extra.is_empty() { return std.ReadMap.empty() }
+    std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.extra)) ?? std.ReadMap.empty()
 }
 
 /// Where the line that `at` is in starts.
@@ -297,8 +313,7 @@ fn context_tokens(context: str, headword: str) -> Vec<str> {
         if p.kind != .Word { continue }
         let w = p.text
         if w.len() < 3 || w == head || STOP_WORDS.contains(" $w ") { continue }
-        let seen = false
-        for prev in out { if prev == w { seen = true; break } }
+        let seen = for prev in out { if prev == w { break true } } else { false }
         if !seen { out.push(w.clone()) }
     }
     out

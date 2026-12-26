@@ -236,13 +236,21 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
             // Tesseract isn't done yet, so this takes no extra time.
             s.popover.card.page.fonts.warm_up()
             let book = s.dictionary.open()
+            let extra = s.dictionary.open_extra()
             let read = g.read(book.view_of(), now)
             book.close() ?? ()
             match move read {
-                .Err(t) => s.tell(move t, now)?
+                .Err(t) => { extra.close() ?? (); s.tell(move t, now)? }
                 // What is up stays, and otherwise there won't be anything.
-                .Ok(.None) => if s.phase == .Hidden { s.window.hide()? }
-                .Ok(.Some(found)) => s.show(move found.target, now, move found.mark, true)?
+                .Ok(.None) => { extra.close() ?? (); if s.phase == .Hidden { s.window.hide()? } }
+                .Ok(.Some(found)) => {
+                    if found.target.thing is .None && !extra.view_of().is_empty() {
+                        let more = dictionary.rank(dictionary.look(extra.view_of(), found.target.text), found.target.around, found.target.text)
+                        found.target.entries.append_move(move more)
+                    }
+                    extra.close() ?? ()
+                    s.show(move found.target, now, move found.mark, true)?
+                }
             }
         }
     }
@@ -259,7 +267,16 @@ fn State.tell(mut s: State, move t: look.Trouble, now: dates.Now) needs { System
 fn State.given(s: State, text: str, now: dates.Now) -> target.Target needs { std.sys.Fs } {
     let book = s.dictionary.open()
     defer book.close() ?? ()
-    target.given(text, book.view_of(), now)
+    let t = target.given(text, book.view_of(), now)
+    if t.thing is .None {
+        let extra = s.dictionary.open_extra()
+        defer extra.close() ?? ()
+        if !extra.view_of().is_empty() {
+            let more = dictionary.look(extra.view_of(), t.text)
+            t.entries.append_move(move more)
+        }
+    }
+    t
 }
 
 /// Lets go of what was shown, for `next`.
