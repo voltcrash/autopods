@@ -1,21 +1,17 @@
-/// The settings, in `~/.config/osk/config.toml`: one `key = value` per line.
+/// The settings, in `~/.config/osk/config.toml`: one `key = value` per line. After them, each screen that
+/// the keyboard was moved or resized on has a section of its own, like `[screen.DP-1]`.
 namespace config
 
 /// `Free` is what the keyboard was resized to, in thousandths of `Medium`.
 @derive(Copy, Eq, Show)
 pub enum Size { Small, Medium, Large, ExtraLarge, Free(u32) }
 
-/// `Free` is where the keyboard was dragged to, in thousandths of the way from the left and from the top.
-/// So it stays on the screen whatever its size and the screen's.
+/// Where the keyboard is, in thousandths of the way from the left and from the top. So it stays on the
+/// screen whatever its size and the screen's. At first that is near the top right corner.
 @derive(Copy, Eq, Show)
-pub enum Position { TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight, Free { x: u32, y: u32 } }
+pub struct Position { pub x: u32 = 980, pub y: u32 = 32 }
 
 pub const SIZES: [Size; 4] = [.Small, .Medium, .Large, .ExtraLarge]
-/// Row by row, as on a screen.
-pub const POSITIONS: [Position; 9] = [
-    .TopLeft, .TopCenter, .TopRight, .MiddleLeft, .Center, .MiddleRight, .BottomLeft, .BottomCenter, .BottomRight,
-]
-
 /// The corner of the screen that shows and hides the keyboard.
 @derive(Copy, Eq, Show)
 pub enum Corner { Off, TopLeft, TopRight, BottomLeft, BottomRight }
@@ -31,8 +27,10 @@ pub fn Corner.name(c: Corner) -> str {
 
 @derive(Eq, Show)
 pub struct Config {
+    /// The screen that the size and the position are for, or empty when it isn't known.
+    pub screen: str = ""
     pub size: Size = .Medium
-    pub position: Position = .TopRight
+    pub position: Position = Position {}
     pub hot_corner: Corner = .Off
     pub suggestions: bool = true
     /// Whether the suggestions go by the text in the field, and not only by the keys clicked.
@@ -82,19 +80,15 @@ pub fn Size.unit(s: Size) -> f32 {
     match s { .Small => 36.0, .Medium => MEDIUM, .Large => 56.0, .ExtraLarge => 66.0, .Free(n) => MEDIUM * n.to_f32() / 1000.0 }
 }
 
-pub fn Position.name(p: Position) -> str {
-    match p {
-        .TopLeft => "top_left", .TopCenter => "top_center", .TopRight => "top_right"
-        .MiddleLeft => "middle_left", .Center => "center", .MiddleRight => "middle_right"
-        .BottomLeft => "bottom_left", .BottomCenter => "bottom_center", .BottomRight => "bottom_right"
-        .Free { x, y } => "${percent(x)} ${percent(y)}"
-    }
-}
-/// The word in the file, or a place like "40% 12.5%".
+pub fn Position.name(p: Position) -> str { "${percent(p.x)} ${percent(p.y)}" }
+/// A place like "40% 12.5%", or one of the names that older settings have for it, like "top_right".
 fn position(value: str) -> Option<Position> {
-    for p in POSITIONS { if p.name() == value { return .Some(p) } }
+    let across: [(str, u32); 3] = [("left", 20), ("center", 500), ("right", 980)]
+    let along: [(str, u32); 3] = [("top", 32), ("middle", 500), ("bottom", 968)]
+    for a in along { for b in across { if value == "${a.0}_${b.0}" { return .Some(Position { x: b.1, y: a.1 }) } } }
+    if value == "center" { return .Some(Position { x: 500, y: 500 }) }
     let at = value.find(" ") ?? return .None
-    .Some(.Free { x: thousandths(value[..at], 0, 1000)?, y: thousandths(value[at + 1..], 0, 1000)? })
+    .Some(Position { x: thousandths(value[..at], 0, 1000)?, y: thousandths(value[at + 1..], 0, 1000)? })
 }
 fn percent(thousandths: u32) -> str { "${thousandths / 10}.${thousandths % 10}%" }
 /// Reads a percentage. Beyond `low` and `high` it is no good.
@@ -104,19 +98,11 @@ fn thousandths(value: str, low: u32, high: u32) -> Option<u32> {
     let n = std.num.parse_f64(text[..text.len() - 1]) ?? return .None
     if n * 10.0 >= low.to_f64() && n * 10.0 <= high.to_f64() { .Some((n * 10.0 + 0.5).to_u32()) } else { .None }
 }
-pub fn Position.label(p: Position) -> str {
-    match p {
-        .TopLeft => "Top left", .TopCenter => "Top", .TopRight => "Top right"
-        .MiddleLeft => "Left", .Center => "Center", .MiddleRight => "Right"
-        .BottomLeft => "Bottom left", .BottomCenter => "Bottom", .BottomRight => "Bottom right"
-        .Free { .. } => "Custom"
-    }
-}
 /// Whether it is in this third of the screen.
-pub fn Position.top(p: Position) -> bool { if p is .Free { y, .. } { y < 333 } else { p == .TopLeft || p == .TopCenter || p == .TopRight } }
-pub fn Position.bottom(p: Position) -> bool { if p is .Free { y, .. } { y > 667 } else { p == .BottomLeft || p == .BottomCenter || p == .BottomRight } }
-pub fn Position.left(p: Position) -> bool { if p is .Free { x, .. } { x < 333 } else { p == .TopLeft || p == .MiddleLeft || p == .BottomLeft } }
-pub fn Position.right(p: Position) -> bool { if p is .Free { x, .. } { x > 667 } else { p == .TopRight || p == .MiddleRight || p == .BottomRight } }
+pub fn Position.top(p: Position) -> bool { p.y < 333 }
+pub fn Position.bottom(p: Position) -> bool { p.y > 667 }
+pub fn Position.left(p: Position) -> bool { p.x < 333 }
+pub fn Position.right(p: Position) -> bool { p.x > 667 }
 
 /// Whether the keyboard has a use for the text in the field.
 pub fn Config.reads(c: Config) -> bool { c.suggestions && c.read_fields }
@@ -236,11 +222,31 @@ fn setting(line: str) -> Option<(str, str)> {
     .Some((text[..at].trim().clone(), value[..end].trim().trim_matches("\"").clone()))
 }
 
-/// Reads the settings in `text`. Anything missing or unreadable keeps its default.
-pub fn parse(text: str) -> Config {
-    let c = Config {}
+/// The start of a section, or nothing for other lines.
+fn header(line: str) -> Option<str> {
+    let text = line[..line.find("#") ?? line.len()].trim()
+    if text.starts_with("[") && text.ends_with("]") { .Some(text.clone()) } else { .None }
+}
+
+/// The start of the section for `screen`. Quotes are for names with something else than these in them.
+fn header_of(screen: str) -> str {
+    for i in 0..screen.len() {
+        let c = screen.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return "[screen.\"$screen\"]" }
+    }
+    "[screen.$screen]"
+}
+
+/// Reads the settings in `text`, with the size and the position for `screen`. Anything missing or
+/// unreadable keeps its default.
+pub fn parse(text: str, screen: str) -> Config {
+    let c = Config { screen: screen.clone() }
+    let own = header_of(screen)
+    let section = ""
     for line in text.split("\n") {
+        if header(line) is .Some(name) { section = name.clone() }
         let (key, value) = setting(line) ?? continue
+        if !section.is_empty() && (section != own || key != "size" && key != "position") { continue }
         match key {
             "size" => c.size = size(value) ?? c.size
             "position" => c.position = position(value) ?? c.position
@@ -255,19 +261,32 @@ pub fn parse(text: str) -> Config {
     c
 }
 
-/// `text` with `key` set to `value`: its line replaced, or a new one at the end.
-pub fn put(text: str, key: str, value: str) -> str {
+/// `text` with `key` set to `value` in the section that starts with `place`, or before all sections if
+/// that is empty: its line replaced, or a new one at the end of them.
+pub fn put(text: str, place: str, entry: (str, str)) -> str {
+    let (key, value) = entry
     let out: Vec<str> = []
+    let section = ""
+    // Where a new line would go.
+    let end: Option<u64> = if place.is_empty() { .Some(0) } else { .None }
     let found = false
     for line in text.trim_end().split("\n") {
-        if setting(line) is .Some(pair) && pair.0 == key {
+        if header(line) is .Some(name) { section = name.clone() }
+        if section == place && setting(line) is .Some(pair) && pair.0 == key {
             out.push("$key = $value")
             found = true
         } else if !(line.is_empty() && out.is_empty()) {
             out.push(line.clone())
         }
+        if section == place && !line.trim().is_empty() { end = .Some(out.len()) }
     }
-    if !found { out.push("$key = $value") }
+    if !found {
+        if end is .Some(at) { out.insert(at, "$key = $value") ?? () } else {
+            if !out.is_empty() { out.push("") }
+            out.push(place.clone())
+            out.push("$key = $value")
+        }
+    }
     "${std.text.join(out, "\n")}\n"
 }
 
@@ -281,13 +300,11 @@ fn text() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.
     if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { "" }
 }
 
-pub fn load() -> Config needs { std.sys.Env, std.sys.Fs } { parse(text() ?? "") }
+pub fn load(screen: str) -> Config needs { std.sys.Env, std.sys.Fs } { parse(text() ?? "", screen) }
 
-/// Everything as it is in the file.
+/// Everything that is the same on all screens, as it is in the file.
 fn Config.entries(c: Config) -> Vec<(str, str)> {
     [
-        ("size", "\"${c.size.name()}\""),
-        ("position", "\"${c.position.name()}\""),
         ("hot_corner", "\"${c.hot_corner.name()}\""),
         ("suggestions", "${c.suggestions}"),
         ("read_fields", "${c.read_fields}"),
@@ -306,7 +323,12 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
 /// `text`, the settings file, with these settings in it. The rest stays as it is.
 fn Config.written(c: Config, text: str) -> str {
     let out: str = text.clone()
-    for entry in c.entries() { out = put(out, entry.0, entry.1) }
+    for entry in c.entries() { out = put(out, "", entry) }
+    let place = if c.screen.is_empty() { "" } else { header_of(c.screen) }
+    // A screen only gets a size or a position of its own once it has another one than the rest.
+    let before = parse(text, c.screen)
+    if c.size != before.size { out = put(out, place, ("size", "\"${c.size.name()}\"")) }
+    if c.position != before.position { out = put(out, place, ("position", "\"${c.position.name()}\"")) }
     out
 }
 

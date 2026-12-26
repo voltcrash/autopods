@@ -1,0 +1,145 @@
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -66,6 +66,8 @@
+         struct wl_proxy *motion;
+     } drag;
+     struct wl_proxy *motions; // zwp_relative_pointer_manager_v1
++    struct wl_shm *shm;
++    char screens[MAX_OUTPUTS][64]; // what the outputs are called, like "DP-1"
+     // Set while the drag resizes the panel, and until the next one. Also x then y: how large the panel and
+     // the room around it were at the press, which way the edges go to make it larger, and which part of
+     // the growth goes left or up: 0 holds the left or top edge still, 1 the other one.
+@@ -755,6 +757,86 @@
+     return true;
+ }
+ 
++static void find_entered(void *d, struct wl_surface *surface, struct wl_output *out) { (void)surface; *(struct wl_output **)d = out; }
++static void find_left(void *d, struct wl_surface *surface, struct wl_output *out) { (void)d; (void)surface; (void)out; }
++static const struct wl_surface_listener find_l = { .enter = find_entered, .leave = find_left };
++
++static void find_configure(void *d, struct zwlr_layer_surface_v1 *l, uint32_t serial, uint32_t w, uint32_t h) {
++    (void)w; (void)h;
++    zwlr_layer_surface_v1_ack_configure(l, serial);
++    *(bool *)d = true;
++}
++static const struct zwlr_layer_surface_v1_listener find_layer_l = { .configure = find_configure, .closed = probe_closed };
++
++int memfd_create(const char *name, unsigned flags); // only declared with _GNU_SOURCE
++
++// The compositor picks the output for a panel, and only tells once something shows on it. So this shows one
++// clear pixel, which goes to the same output.
++static struct wl_output *find_output(LinuxShell *s, WaylandRegistry *reg) {
++    struct wl_output *found = NULL;
++    bool configured = false;
++    int fd = reg->shm ? memfd_create("osk-pixel", 1u /* MFD_CLOEXEC */) : -1;
++    struct wl_event_queue *queue = fd >= 0 && ftruncate(fd, 4) == 0 ? wl_display_create_queue(s->wl_dpy) : NULL;
++    struct wl_compositor *comp = queue ? wl_proxy_create_wrapper(s->wl_comp) : NULL;
++    struct zwlr_layer_shell_v1 *manager = queue ? wl_proxy_create_wrapper(reg->manager) : NULL;
++    if (comp && manager) {
++        wl_proxy_set_queue((struct wl_proxy *)comp, queue);
++        wl_proxy_set_queue((struct wl_proxy *)manager, queue);
++        struct wl_surface *surface = wl_compositor_create_surface(comp);
++        struct wl_region *nowhere = wl_compositor_create_region(comp);
++        struct wl_shm_pool *pool = wl_shm_create_pool(reg->shm, fd, 4);
++        struct wl_buffer *pixel = wl_shm_pool_create_buffer(pool, 0, 1, 1, 4, WL_SHM_FORMAT_ARGB8888);
++        struct zwlr_layer_surface_v1 *layer = zwlr_layer_shell_v1_get_layer_surface(manager, surface, NULL, reg->request.layer, "osk-screen");
++        wl_surface_add_listener(surface, &find_l, &found);
++        zwlr_layer_surface_v1_add_listener(layer, &find_layer_l, &configured);
++        zwlr_layer_surface_v1_set_size(layer, 1, 1);
++        wl_surface_set_input_region(surface, nowhere);
++        wl_surface_commit(surface);
++        wl_display_roundtrip_queue(s->wl_dpy, queue);
++        if (configured) {
++            wl_surface_attach(surface, pixel, 0, 0);
++            wl_surface_commit(surface);
++            // Some tell at once, and others with their next frame.
++            for (int i = 0; i < 50 && !found && wl_display_roundtrip_queue(s->wl_dpy, queue) >= 0; i++)
++                if (!found) nanosleep(&(struct timespec){ .tv_nsec = 4000000 }, NULL);
++        }
++        zwlr_layer_surface_v1_destroy(layer);
++        wl_buffer_destroy(pixel);
++        wl_shm_pool_destroy(pool);
++        wl_region_destroy(nowhere);
++        wl_surface_destroy(surface);
++    }
++    if (comp) wl_proxy_wrapper_destroy(comp);
++    if (manager) wl_proxy_wrapper_destroy(manager);
++    if (queue) wl_event_queue_destroy(queue);
++    if (fd >= 0) close(fd);
++    return found;
++}
++
++// Finds out which screen the panel is on, or goes to when it shows, and writes what the compositor calls it.
++// Returns the length, or 0 if it can't tell. Its size is the one that blood_ui_window_display() gives then.
++uint64_t osk_screen(uint64_t handle, uint8_t *name, uint64_t size) {
++    BORROW_SHELL(s, handle);
++    WaylandRegistry *reg = s && !s->dead && s->kind == UI_SURFACE_WAYLAND ? wayland_registry(s) : NULL;
++    if (!reg || !reg->manager) return 0;
++    if (!s->has_active_out) {
++        uint32_t last = 0, count = 0;
++        for (uint32_t i = 0; i < s->out_n; i++) if (s->wl_out[i]) { last = i; count++; }
++        if (count > 1) {
++            struct wl_output *out = find_output(s, reg);
++            for (count = 0; out && count < s->out_n && s->wl_out[count] != out; count++);
++            if (!out || count == s->out_n) return 0;
++            last = count;
++        } else if (!count) return 0;
++        s->active_out = last;
++        s->has_active_out = true;
++    }
++    uint64_t length = strlen(reg->screens[s->active_out]);
++    if (length > size) return 0;
++    memcpy(name, reg->screens[s->active_out], length);
++    return length;
++}
++
+ // Takes effect with the next commit, and again whenever the panel is mapped.
+ static void put_panel(WaylandRegistry *reg, int32_t x, int32_t y) {
+     LayerRequest *r = &reg->request;
+@@ -1199,7 +1281,14 @@
+         if (s->wl_out[i] == o) s->out_scale[i] = factor;
+     }
+ }
+-static const struct wl_output_listener out_l = { .geometry = out_geometry, .mode = out_mode, .done = out_done, .scale = out_scale };
++static void out_called(void *d, struct wl_output *o, const char *name) {
++    LinuxShell *s = d;
++    WaylandRegistry *reg = wayland_registry(s);
++    for (uint32_t i = 0; reg && i < s->out_n; i++)
++        if (s->wl_out[i] == o) snprintf(reg->screens[i], sizeof(reg->screens[i]), "%s", name);
++}
++static void out_described(void *d, struct wl_output *o, const char *text) { (void)d; (void)o; (void)text; }
++static const struct wl_output_listener out_l = { .geometry = out_geometry, .mode = out_mode, .done = out_done, .scale = out_scale, .name = out_called, .description = out_described };
+ 
+ static void output_left(LinuxShell *s, uint32_t out) {
+     s->out_shows[out] = false;
+@@ -1424,6 +1513,8 @@
+         state->manager = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, ver < 4u ? ver : 4u);
+     } else if (s->is_panel && !state->motions && strcmp(iface, relative_manager_interface.name) == 0) {
+         state->motions = wl_registry_bind(reg, name, &relative_manager_interface, 1);
++    } else if (s->is_panel && !state->shm && strcmp(iface, wl_shm_interface.name) == 0) {
++        state->shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
+     } else if (strcmp(iface, wl_compositor_interface.name) == 0 && !s->wl_comp) {
+         uint32_t bind_ver = ver < 4u ? ver : 4u;
+         s->wl_comp = wl_registry_bind(reg, name, &wl_compositor_interface, bind_ver);
+@@ -1460,11 +1551,12 @@
+     } else if (strcmp(iface, wl_output_interface.name) == 0 && ver >= 2u) {
+         uint32_t i = 0;
+         while (i < s->out_n && s->wl_out[i]) i++;
+-        struct wl_output *out = i < MAX_OUTPUTS ? wl_registry_bind(reg, name, &wl_output_interface, ver < 3u ? ver : 3u) : NULL;
++        struct wl_output *out = i < MAX_OUTPUTS ? wl_registry_bind(reg, name, &wl_output_interface, ver < 4u ? ver : 4u) : NULL;
+         if (out) {
+             if (i == s->out_n) s->out_n++;
+             s->out_scale[i] = 1;
+             s->out_name[i] = name;
++            state->screens[i][0] = '\0';
+             s->wl_out[i] = out;
+             wl_output_add_listener(out, &out_l, s);
+         }
+@@ -1554,6 +1646,7 @@
+     if (reg && reg->drag.motion) wl_proxy_marshal_flags(reg->drag.motion, 0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
+     if (reg) memset(&reg->drag, 0, sizeof(reg->drag));
+     if (reg && reg->motions) wl_proxy_marshal_flags(reg->motions, 0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
++    if (reg && reg->shm) wl_shm_destroy(reg->shm);
+     if (reg && reg->surface) zwlr_layer_surface_v1_destroy(reg->surface);
+     if (reg && reg->manager) {
+         if (zwlr_layer_shell_v1_get_version(reg->manager) >= ZWLR_LAYER_SHELL_V1_DESTROY_SINCE_VERSION)

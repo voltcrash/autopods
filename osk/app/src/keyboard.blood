@@ -15,14 +15,16 @@ fn no_panel() -> str needs { sys.C, std.sys.Env } {
     "this compositor can't float a panel over other windows (it has no layer-shell)"
 }
 
-/// Opens the window, still hidden, in the size and place the settings ask for.
-fn open(mut s: view.State) -> Option<ui.Window> needs { ui.WindowHost, ui.WaylandHost } {
+/// Opens the window, still hidden, in the size and place the settings ask for on its screen.
+fn open(mut s: view.State) -> Option<ui.Window> needs { sys.C, std.sys.Env, std.sys.Fs, ui.WindowHost, ui.WaylandHost } {
     let window = panel.open("osk", metrics.width(s.unit), s.height(), place.at(s.config.position), true) ?? return .None
     s.host = window.host_handle()
-    let unit = s.fitting()
-    if unit != s.unit {
-        s.unit = unit
-        window.set_logical_size(metrics.width(unit).to_u32(), s.height().to_u32())
+    let guess = (metrics.width(s.unit), s.height())
+    // It takes the window to know the screen.
+    s.config = config.load(sys.screen(s.host))
+    s.unit = s.fitting()
+    if (metrics.width(s.unit), s.height()) != guess {
+        window.set_logical_size(metrics.width(s.unit).to_u32(), s.height().to_u32())
     }
     .Some(window)
 }
@@ -62,7 +64,7 @@ fn rest(mut s: view.State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
     while s.typist.connected() {
         s.hear()
         if s.wanted {
-            s.config = config.load()
+            s.config = config.load("")
             return true
         }
         sys.wait_any([s.inbox, s.typist.source()], -1) ?? return false
@@ -97,7 +99,7 @@ pub fn run(order: message.Order) -> u8 needs { sys.System, std.Unsafe, ui.Window
         log.say("can't type here: $e")
         return 1
     } }
-    let settings = config.load()
+    let settings = config.load("")
     let state = view.State {
         rows: layout.rows(), model: model.Model.new(), typist: move t, inbox, mark
         unit: settings.size.unit(), config: move settings, wanted: order != .Ready, popup: order == .Popup
