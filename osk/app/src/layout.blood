@@ -110,10 +110,10 @@ pub fn rows() -> Vec<Row> {
         Key { kind: .Named, code: SPACE, width: 5.0 },
         modifier(.Command, true, 1.25, icons.COMMAND, ""),
         modifier(.Option, true, 1.0, icons.OPTION, ""),
-        Key { kind: .Named, code: 105, icon: icons.LEFT, fn_code: 102, fn_text: "home", place: .Low },
+        Key { kind: .Named, code: LEFT, icon: icons.LEFT, fn_code: 102, fn_text: "home", place: .Low },
         Key { kind: .Named, code: 103, icon: icons.UP, fn_code: 104, fn_text: "pg up", place: .Upper },
         Key { kind: .Named, code: 108, icon: icons.DOWN, fn_code: 109, fn_text: "pg dn", place: .Lower },
-        Key { kind: .Named, code: 106, icon: icons.RIGHT, fn_code: 107, fn_text: "end", place: .Low },
+        Key { kind: .Named, code: RIGHT, icon: icons.RIGHT, fn_code: 107, fn_text: "end", place: .Low },
     ]
     [
         function_row(),
@@ -129,6 +129,8 @@ pub const SPACE: u32 = 57
 pub const RETURN: u32 = 28
 pub const TAB: u32 = 15
 pub const BACKSPACE: u32 = 14
+pub const LEFT: u32 = 105
+pub const RIGHT: u32 = 106
 
 /// The keycode and modifier mask that type `c`, when a key does.
 pub fn stroke_for(rows: Vec<Row>, c: u8) -> Option<(u32, u32)> {

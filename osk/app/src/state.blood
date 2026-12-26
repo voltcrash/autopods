@@ -66,6 +66,9 @@ pub enum Msg {
     Press(Action)
     Slide(Option<u64>)
     Lift { on_key: bool }
+    /// The space bar went down at `at`, or what is on it moved there, in whole points from its left edge.
+    Grab { action: Action, at: i64 }
+    Pull(i64)
     /// The key is still down.
     Held(u64)
     /// Timers. Each carries the turn it was set in, and does nothing once that has passed.
@@ -155,9 +158,12 @@ pub struct State {
     /// The key that is down, if it does something when it is held.
     pressed: Option<Action> = .None
     press_turn: u64 = 0
-    /// What it types over and over, and how often it has.
+    /// What it types over and over, and how often it has. For the space bar, the arrow key that moves the
+    /// cursor, once something slides along it.
     repeating: Option<Repeat> = .None
     repeats: u32 = 0
+    /// Where the pointer or finger on the space bar last moved the cursor.
+    grip: i64 = 0
     /// The key whose alternatives show, by row and place.
     held: Option<(u64, u64)> = .None
     alternates: Vec<str> = []
@@ -233,6 +239,24 @@ fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sy
     s.repeats += 1
     let wait = std.num.max(REPEAT_FAST_MS, REPEAT_SLOW_MS - 2 * s.repeats.to_i64())
     cmds.after(std.time.millis(wait), .Held(s.press_turn))
+}
+
+/// Moves the cursor with a pointer or finger that slides along the space bar, now at `at`.
+fn State.pull(mut s: State, at: i64) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
+    let sliding = s.repeating is .Some(_)
+    let steps = metrics.steps(s.unit, sliding, s.grip, at)
+    if s.pressed is .None || steps == 0 { return }
+    let code = if steps < 0 { layout.LEFT } else { layout.RIGHT }
+    let mask = match s.repeating {
+        .Some(r) => r.mask
+        // Modifiers that wait for a key count until it is let go.
+        .None => if s.model.press(layout.Key { kind: .Named, code }) is .Stroke { mask, .. } { mask } else { 0 }
+    }
+    s.repeating = .Some(Repeat { physical: true, code, mask })
+    // Only by whole steps, or it would shake at the border between two.
+    let first: i64 = if sliding { 0 } else if steps < 0 { 0 - 1 } else { 1 }
+    s.grip += (steps + first) * metrics.step(s.unit)
+    for _ in 0..steps.abs() { s.stroke(true, code, mask) }
 }
 
 /// Lets go of the held key, and takes its alternatives away.
@@ -564,6 +588,13 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             let wait = if repeats { REPEAT_AFTER_MS } else { s.config.hold_ms }
             cmds.after(std.time.millis(wait), .Held(s.press_turn))
         }
+        .Grab { action, at } => {
+            if s.phase != .Shown { return }
+            s.update(.Press(action), mut cmds)
+            s.grip = at
+            sys.C.follow_touch(1)
+        }
+        .Pull(at) => s.pull(at)
         .Held(turn) => {
             let .Some(action) = s.pressed else { return }
             if turn != s.press_turn || s.phase != .Shown { return }

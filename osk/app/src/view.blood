@@ -144,6 +144,12 @@ fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
     let k = s.rows[row].keys[at]
     let action: Action = .Key { row, key: at }
     let repeats = s.is_repeater(action)
+    if k.code == layout.SPACE {
+        let f = if s.pressed == .Some(action) && s.repeating is .Some(_) { Face.Icon { path: icons.CURSOR, size: s.unit * 0.5 } } else { key_face(s, k, h) }
+        held_button(mut v, s, "key$at", action, w, h, theme.Look {}, f)
+        watch_space(mut v, s, action)
+        return
+    }
     if !repeats && s.offers(row, at).is_empty() && s.pressed != .Some(action) {
         control(mut v, s, "key$at", action, w, h, key_look(s, k), true, key_face(s, k, h))
         return
@@ -170,6 +176,28 @@ fn watch_repeater(mut v: ui.View<Msg>, s: State, action: Action) {
             .Down { button: .Left, .. } => .Send(.Press(action))
             .Move => if down {
                 if is_inside(e) { .Take } else { .Send(.Lift { on_key: false }) }
+            } else if here { .Pass } else { .Send(.Enter(action)) }
+            .Up { button: .Left } => .Send(.Lift { on_key: is_inside(e) })
+            .Cancel => .Send(.Lift { on_key: false })
+            .Leave => if here { .Send(.Leave) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// `watch` for the space bar, which moves the cursor when the pointer or finger slides along it.
+fn watch_space(mut v: ui.View<Msg>, s: State, action: Action) {
+    let here = s.hovered == .Some(action)
+    let down = s.pressed == .Some(action)
+    let sliding = s.repeating is .Some(_)
+    let grip = s.grip
+    let unit = s.unit
+    v.on_input { move e =>
+        let at = std.f32.floor(e.x).to_i64()
+        match e.kind {
+            .Down { button: .Left, .. } => .Send(.Grab { action, at })
+            .Move => if down {
+                if metrics.steps(unit, sliding, grip, at) == 0 { .Take } else { .Send(.Pull(at)) }
             } else if here { .Pass } else { .Send(.Enter(action)) }
             .Up { button: .Left } => .Send(.Lift { on_key: is_inside(e) })
             .Cancel => .Send(.Lift { on_key: false })

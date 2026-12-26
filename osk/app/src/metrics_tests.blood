@@ -18,3 +18,11 @@ test "the margin around the keys is what resizes the keyboard" {
     assert grip(46.0, 681.0, 344.0, 340.0, 3.0) == TOP && grip(46.0, 681.0, 344.0, 340.0, 340.0) == BOTTOM
     assert grip(46.0, 681.0, 344.0, 4.0, 20.0) == LEFT | TOP && grip(46.0, 681.0, 344.0, 660.0, 341.0) == RIGHT | BOTTOM
 }
+
+test "sliding along the space bar moves the cursor, but a tap that slips doesn't" {
+    // A step is 12 points here.
+    assert steps(46.0, false, 100, 123) == 0 && steps(46.0, false, 100, 77) == 0
+    assert steps(46.0, false, 100, 124) == 1 && steps(46.0, false, 100, 76) == 0 - 1
+    // Once it moves, every step counts, also back.
+    assert steps(46.0, true, 124, 136) == 1 && steps(46.0, true, 124, 135) == 0 && steps(46.0, true, 136, 124) == 0 - 1
+}
