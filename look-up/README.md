@@ -111,8 +111,11 @@ dictionary is on your computer too. These go online, only for what you look up:
   link as well. macOS apps wait for the harder press; on Linux nothing tells them to. look-up lets go
   of the button for the app, so that you don't drag or select anything.
 - **Reading the screen has limits.** Very small, very decorated or faint text can be misread, and
-  what is covered can't be read at all.
-- **Nothing stays running**, except `hard-press` if you installed that. look-up starts with a press, which takes about a sixth of a second, and
+  what is covered can't be read at all. A small ring shows where look-up is reading. The word
+  turns yellow once recognised. Dense paragraphs can take longer than isolated lines.
+- **Selections** need to arrive within 40 ms of requesting the text. If the app takes longer,
+  look-up uses the word or phrase under the pointer instead.
+- **Nothing stays running**, except `hard-press` if you installed that. look-up starts with a press and
   ends when the popover closes. While that is open, look-up takes 5 to 7 MB of memory. It only stays
   longer when you copied something from it, as it is what hands that out, until something else is
   copied.
