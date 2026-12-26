@@ -1,0 +1,15 @@
+namespace recent
+
+test "the last one picked comes first, and only once" {
+    let list: Vec<str> = []
+    for text in ["a", "b", "a"] { add(mut list, text) }
+    assert std.text.join(list, " ") == "a b"
+    for i in 0..100 { add(mut list, "$i") }
+    assert list.len() == picker.PAGE && list[0] == "99"
+}
+
+test "a file that someone changed does no harm" {
+    assert std.text.join(read("❤️\n\n0123456789x\nb\n"), " ") == "❤️ b"
+    let long: Vec<str> = ["x" for _ in 0..100]
+    assert read(std.text.join(long, "\n")).len() == picker.PAGE
+}
