@@ -195,7 +195,202 @@ fn currency(text: str, at: u64) -> Option<Found> {
     .None
 }
 
-// ── Colours (#FF5733, #abc, rgb(255, 87, 51)) ───────────────────────────────
+// ── Units (72°F, 22°C, 6'2", 5 km, 150 lb, 2 gal, 60 mph, 10 GB) ───────────
+
+fn parse_signed(raw: str) -> Option<f64> {
+    if raw.is_empty() { return .None }
+    if raw.starts_with("-") {
+        let v = parse_amount(raw[1..].clone())?
+        return .Some(-v)
+    }
+    parse_amount(raw)
+}
+
+fn height_imperial(text: str, at: u64) -> Option<Found> {
+    // 6'2" or 5'11" or 6'2
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == '\'' || b == 0xe2 && i + 2 < text.len() && text.byte(i + 1) == 0x80 && text.byte(i + 2) == 0x99 {
+            let quote_len: u64 = if b == '\'' { 1 } else { 3 }
+            let from = i
+            while from > 0 && letters.is_digit_byte(text.byte(from - 1)) { from -= 1 }
+            let after = i + quote_len
+            let inch_end = after
+            while inch_end < text.len() && letters.is_digit_byte(text.byte(inch_end)) { inch_end += 1 }
+            let to = inch_end
+            if to < text.len() && text.byte(to) == '"' { to += 1 }
+            else if to + 2 < text.len() && text.byte(to) == 0xe2 && text.byte(to + 1) == 0x80 && text.byte(to + 2) == 0x9d { to += 3 }
+            if from < i && inch_end > after && at >= from && at < to {
+                let ft = std.num.parse_u64(text[from..i]) ?? 999
+                let inch = std.num.parse_u64(text[after..inch_end]) ?? 999
+                if ft <= 12 && inch < 12 {
+                    let total_in = (ft * 12 + inch).to_f64()
+                    let cm = total_in * 2.54
+                    let m = cm / 100.0
+                    let cm_str = "${fmt(cm, 1)} cm"
+                    return .Some(Found {
+                        from, to
+                        result: Result {
+                            title: cm_str.clone()
+                            subtitle: "${ft} ft ${inch} in"
+                            rows: [("Centimetres", cm_str.clone()), ("Metres", "${fmt(m, 2)} m"), ("Inches", "${fmt(total_in, 0)} in")]
+                            copy: cm_str
+                        }
+                    })
+                }
+            }
+            i += quote_len
+        } else { i += 1 }
+    }
+    .None
+}
+
+fn unit_result(value: f64, unit: str, source: str) -> Option<Result> {
+    let u = letters.fold(unit)
+    if u == "°f" || u == "f" && source.contains("°") {
+        let c = (value - 32.0) * 5.0 / 9.0
+        let k = c + 273.15
+        let c_str = "${fmt(c, 1)}°C"
+        return .Some(Result { title: c_str.clone(), subtitle: "$source · Temperature", rows: [("Celsius", c_str.clone()), ("Kelvin", "${fmt(k, 1)} K")], copy: c_str })
+    }
+    if u == "°c" || u == "c" && source.contains("°") {
+        let f = value * 9.0 / 5.0 + 32.0
+        let k = value + 273.15
+        let f_str = "${fmt(f, 1)}°F"
+        return .Some(Result { title: f_str.clone(), subtitle: "$source · Temperature", rows: [("Fahrenheit", f_str.clone()), ("Kelvin", "${fmt(k, 1)} K")], copy: f_str })
+    }
+    if u == "k" && value >= 0.0 && value <= 10000.0 && unit == "K" {
+        let c = value - 273.15
+        let f = c * 9.0 / 5.0 + 32.0
+        let c_str = "${fmt(c, 1)}°C"
+        return .Some(Result { title: c_str.clone(), subtitle: "$source · Temperature", rows: [("Celsius", c_str.clone()), ("Fahrenheit", "${fmt(f, 1)}°F")], copy: c_str })
+    }
+    match u {
+        "km" => {
+            let mi = value * 0.621371
+            let out = "${fmt(mi, 2)} mi"
+            .Some(Result { title: out.clone(), subtitle: "$source · Distance", rows: [("Miles", out.clone()), ("Metres", "${fmt(value * 1000.0, 0)} m")], copy: out })
+        }
+        "mi" | "mile" | "miles" => {
+            let km = value * 1.609344
+            let out = "${fmt(km, 2)} km"
+            .Some(Result { title: out.clone(), subtitle: "$source · Distance", rows: [("Kilometres", out.clone()), ("Metres", "${fmt(km * 1000.0, 0)} m")], copy: out })
+        }
+        "cm" => {
+            let inch = value / 2.54
+            let out = "${fmt(inch, 2)} in"
+            .Some(Result { title: out.clone(), subtitle: "$source · Length", rows: [("Inches", out.clone()), ("Feet", "${fmt(inch / 12.0, 2)} ft")], copy: out })
+        }
+        "in" | "inch" | "inches" => {
+            let cm = value * 2.54
+            let out = "${fmt(cm, 2)} cm"
+            .Some(Result { title: out.clone(), subtitle: "$source · Length", rows: [("Centimetres", out.clone()), ("Millimetres", "${fmt(cm * 10.0, 1)} mm")], copy: out })
+        }
+        "mm" => {
+            let inch = value / 25.4
+            let out = "${fmt(inch, 3)} in"
+            .Some(Result { title: out.clone(), subtitle: "$source · Length", rows: [("Inches", out.clone()), ("Centimetres", "${fmt(value / 10.0, 2)} cm")], copy: out })
+        }
+        "ft" | "feet" | "foot" => {
+            let m = value * 0.3048
+            let out = "${fmt(m, 2)} m"
+            .Some(Result { title: out.clone(), subtitle: "$source · Length", rows: [("Metres", out.clone()), ("Centimetres", "${fmt(m * 100.0, 1)} cm")], copy: out })
+        }
+        "kg" => {
+            let lb = value * 2.2046226
+            let out = "${fmt(lb, 2)} lb"
+            .Some(Result { title: out.clone(), subtitle: "$source · Weight", rows: [("Pounds", out.clone()), ("Grams", "${fmt(value * 1000.0, 0)} g")], copy: out })
+        }
+        "lb" | "lbs" | "pound" | "pounds" => {
+            let kg = value * 0.45359237
+            let out = "${fmt(kg, 2)} kg"
+            .Some(Result { title: out.clone(), subtitle: "$source · Weight", rows: [("Kilograms", out.clone()), ("Grams", "${fmt(kg * 1000.0, 0)} g")], copy: out })
+        }
+        "oz" | "ounce" | "ounces" => {
+            let g = value * 28.349523
+            let out = "${fmt(g, 1)} g"
+            .Some(Result { title: out.clone(), subtitle: "$source · Weight", rows: [("Grams", out.clone()), ("Kilograms", "${fmt(g / 1000.0, 3)} kg")], copy: out })
+        }
+        "gal" | "gallon" | "gallons" => {
+            let l = value * 3.7854118
+            let out = "${fmt(l, 2)} L"
+            .Some(Result { title: out.clone(), subtitle: "$source · Volume", rows: [("Litres", out.clone()), ("Millilitres", "${fmt(l * 1000.0, 0)} ml")], copy: out })
+        }
+        "ml" => {
+            let oz = value / 29.57353
+            let out = "${fmt(oz, 2)} fl oz"
+            .Some(Result { title: out.clone(), subtitle: "$source · Volume", rows: [("US fl oz", out.clone()), ("Litres", "${fmt(value / 1000.0, 3)} L")], copy: out })
+        }
+        "mph" => {
+            let kph = value * 1.609344
+            let out = "${fmt(kph, 1)} km/h"
+            .Some(Result { title: out.clone(), subtitle: "$source · Speed", rows: [("km/h", out.clone()), ("m/s", "${fmt(kph / 3.6, 2)} m/s")], copy: out })
+        }
+        "km/h" | "kph" => {
+            let mph = value * 0.621371
+            let out = "${fmt(mph, 1)} mph"
+            .Some(Result { title: out.clone(), subtitle: "$source · Speed", rows: [("mph", out.clone()), ("m/s", "${fmt(value / 3.6, 2)} m/s")], copy: out })
+        }
+        "gb" => {
+            let gib = value * 1000.0 * 1000.0 * 1000.0 / (1024.0 * 1024.0 * 1024.0)
+            let out = "${fmt(gib, 2)} GiB"
+            .Some(Result { title: out.clone(), subtitle: "$source · Data", rows: [("Binary", out.clone()), ("Megabytes", "${fmt(value * 1000.0, 0)} MB")], copy: out })
+        }
+        "gib" => {
+            let gb = value * 1024.0 * 1024.0 * 1024.0 / (1000.0 * 1000.0 * 1000.0)
+            let out = "${fmt(gb, 2)} GB"
+            .Some(Result { title: out.clone(), subtitle: "$source · Data", rows: [("Decimal", out.clone()), ("MiB", "${fmt(value * 1024.0, 0)} MiB")], copy: out })
+        }
+        "mb" => {
+            let mib = value * 1000.0 * 1000.0 / (1024.0 * 1024.0)
+            let out = "${fmt(mib, 2)} MiB"
+            .Some(Result { title: out.clone(), subtitle: "$source · Data", rows: [("Binary", out.clone()), ("Kilobytes", "${fmt(value * 1000.0, 0)} KB")], copy: out })
+        }
+        "tb" => {
+            let tib = value * 1000.0 * 1000.0 * 1000.0 * 1000.0 / (1024.0 * 1024.0 * 1024.0 * 1024.0)
+            let out = "${fmt(tib, 2)} TiB"
+            .Some(Result { title: out.clone(), subtitle: "$source · Data", rows: [("Binary", out.clone()), ("Gigabytes", "${fmt(value * 1000.0, 0)} GB")], copy: out })
+        }
+        _ => .None
+    }
+}
+
+fn units(text: str, at: u64) -> Option<Found> {
+    if height_imperial(text, at) is .Some(h) { return .Some(move h) }
+    // Find a number + optional space + unit token covering `at`.
+    let i: u64 = 0
+    while i < text.len() {
+        let neg = text.byte(i) == '-' && i + 1 < text.len() && letters.is_digit_byte(text.byte(i + 1)) && (i == 0 || !letters.is_word(text.byte(i - 1).to_u32()))
+        if !(neg || letters.is_digit_byte(text.byte(i)) && (i == 0 || !letters.is_word(text.byte(i - 1).to_u32()))) {
+            i += 1
+            continue
+        }
+        let from = i
+        if neg { i += 1 }
+        while i < text.len() && is_num_char(text.byte(i)) { i += 1 }
+        while i > from && (text.byte(i - 1) == '.' || text.byte(i - 1) == ',') { i -= 1 }
+        let num_end = i
+        let u_start = num_end
+        if u_start < text.len() && text.byte(u_start) == ' ' { u_start += 1 }
+        let u_end = u_start
+        while u_end < text.len() {
+            let b = text.byte(u_end)
+            if letters.is_plain(b) || b == '/' || b == 0xc2 && u_end + 1 < text.len() && text.byte(u_end + 1) == 0xb0 {
+                u_end += if b == 0xc2 { 2 } else { 1 }
+            } else { break }
+        }
+        if u_end > u_start && at >= from && at < u_end {
+            let num_str = text[from..num_end].clone()
+            let unit_str = text[u_start..u_end].clone()
+            if parse_signed(num_str) is .Some(v) && unit_result(v, unit_str, text[from..u_end].clone()) is .Some(res) {
+                return .Some(Found { from, to: u_end, result: move res })
+            }
+        }
+        i = std.num.max(i + 1, u_end)
+    }
+    .None
+}
 
 fn color_result(r: u32, g: u32, b: u32) -> Result {
     let rgb = (r << 16) | (g << 8) | b
@@ -284,5 +479,6 @@ pub fn find(text: str, at: u64) -> Option<Found> {
     if color_hex(text, at) is .Some(c) { return .Some(move c) }
     if color_rgb(text, at) is .Some(c) { return .Some(move c) }
     if currency(text, at) is .Some(c) { return .Some(move c) }
+    if units(text, at) is .Some(c) { return .Some(move c) }
     .None
 }

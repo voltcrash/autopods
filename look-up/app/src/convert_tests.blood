@@ -32,3 +32,26 @@ test "currencies convert offline with Indian grouping" {
     let rs = find("price Rs. 2500", 8) ?? { assert false; return }
     assert rs.result.rows[0].0 == "USD"
 }
+
+test "units convert temperature, height, distance, weight, speed, and data" {
+    let f = find("it is 72°F outside", 7) ?? { assert false; return }
+    assert f.result.title == "22.2°C"
+
+    let c = find("water boils at 100°C", 16) ?? { assert false; return }
+    assert c.result.title == "212°F"
+
+    let h = find("he is 6'2\" tall", 7) ?? { assert false; return }
+    assert h.result.title == "188 cm"
+
+    let km = find("run 5 km daily", 5) ?? { assert false; return }
+    assert km.result.title == "3.11 mi"
+
+    let lb = find("weighs 150 lb", 8) ?? { assert false; return }
+    assert lb.result.title == "68.04 kg"
+
+    let sp = find("speed 60 mph", 7) ?? { assert false; return }
+    assert sp.result.title == "96.6 km/h"
+
+    let gb = find("disk 10 GB", 6) ?? { assert false; return }
+    assert gb.result.title == "9.31 GiB"
+}
