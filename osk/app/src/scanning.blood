@@ -1,0 +1,103 @@
+/// Switch scanning, for those who can press one button but not point: rows light up one after another. A
+/// press chooses the one that is lit, then parts of it light up, and in the end one key.
+///
+/// The rows are only known by how many keys they have here. One without any is skipped.
+namespace scanning
+
+/// How often everything lights up before it gives up.
+const PASSES: u64 = 2
+/// A row with more keys than `SHORT` is split into blocks of up to `BLOCK`.
+const SHORT: u64 = 6
+const BLOCK: u64 = 5
+
+@derive(Copy, Eq, Show)
+enum Stage { Rows, Blocks, Keys }
+
+@derive(Copy, Eq, Show)
+pub struct Scan {
+    stage: Stage
+    row: u64
+    block: u64 = 0
+    /// Within the row.
+    key: u64 = 0
+    /// How many more steps there are before it goes back, or ends.
+    left: u64
+}
+
+/// What a press comes to.
+@derive(Copy, Eq, Show)
+pub enum Choice {
+    Closer(Scan)
+    Key { row: u64, key: u64 }
+}
+
+fn blocks(n: u64) -> u64 { if n <= SHORT { 1 } else { (n + BLOCK - 1) / BLOCK } }
+
+/// The first key of a block in a row of `n`. That of the block after the last one is `n`.
+fn first(n: u64, block: u64) -> u64 { block * n / blocks(n) }
+
+/// Starts with the first row that has keys. Nothing if none has.
+pub fn start(rows: Vec<u64>) -> Option<Scan> {
+    let filled: u64 = 0
+    for n in rows { if n > 0 { filled += 1 } }
+    for i in 0..rows.len() { if rows[i] > 0 { return .Some(Scan { stage: .Rows, row: i, left: PASSES * filled - 1 }) } }
+    .None
+}
+
+/// Whether nothing happened since it started.
+pub fn Scan.is_fresh(s: Scan, rows: Vec<u64>) -> bool { start(rows) == .Some(s) }
+
+/// Goes on to the next row, block or key. After the last time, it goes back to the rows, and from there it
+/// ends.
+pub fn Scan.next(s: Scan, rows: Vec<u64>) -> Option<Scan> {
+    if s.left == 0 { return if s.stage == .Rows { .None } else { start(rows) } }
+    let to = s
+    to.left -= 1
+    let n = rows[s.row]
+    match s.stage {
+        .Rows => {
+            to.row = (s.row + 1) % rows.len()
+            while rows[to.row] == 0 { to.row = (to.row + 1) % rows.len() }
+        }
+        .Blocks => to.block = (s.block + 1) % blocks(n)
+        .Keys => to.key = if s.key + 1 == first(n, s.block + 1) { first(n, s.block) } else { s.key + 1 }
+    }
+    .Some(to)
+}
+
+/// Chooses what is lit.
+pub fn Scan.choose(s: Scan, rows: Vec<u64>) -> Choice {
+    let n = rows[s.row]
+    match s.stage {
+        .Rows => if n == 1 { .Key { row: s.row, key: 0 } } else if blocks(n) == 1 { s.keys(n, 0) } else {
+            .Closer(Scan { stage: .Blocks, row: s.row, left: PASSES * blocks(n) - 1 })
+        }
+        .Blocks => s.keys(n, s.block)
+        .Keys => .Key { row: s.row, key: s.key }
+    }
+}
+
+fn Scan.keys(s: Scan, n: u64, block: u64) -> Choice {
+    .Closer(Scan { stage: .Keys, row: s.row, block, key: first(n, block), left: PASSES * (first(n, block + 1) - first(n, block)) - 1 })
+}
+
+/// Stays on what was just chosen for one step, to choose it again.
+pub fn Scan.again(s: Scan) -> Scan {
+    let to = s
+    to.left = 0
+    // A row of one key was chosen as a row, and that is where a scan may end.
+    if s.stage == .Rows { to.stage = .Keys }
+    to
+}
+
+/// The keys of its row that are lit: from the first up to the second.
+pub fn Scan.lit(s: Scan, rows: Vec<u64>) -> (u64, u64) {
+    let n = rows[s.row]
+    match s.stage {
+        .Rows => (0, n)
+        .Blocks => (first(n, s.block), first(n, s.block + 1))
+        .Keys => (s.key, s.key + 1)
+    }
+}
+
+pub fn Scan.row(s: Scan) -> u64 { s.row }
