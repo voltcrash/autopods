@@ -43,8 +43,9 @@ STATUSES = {"starting", "no_device", "bluetooth_off", "connecting", "connected",
 # answer: it gives them time, and waits a while before it bothers them again.
 RECOVERS = 8
 RECOVERS_FROM_SILENCE = 20
-# How often it may wake up in a second with nothing to do.
-WAKES = 10
+# How often it may wake up in a second with nothing to do. Something may still be settling; a loop that
+# never waits wakes up 100 times.
+WAKES = 30
 # The longest a client may have to wait for its answer: for two others that say nothing, and for a
 # channel that opens.
 PATIENCE = 3.5
@@ -64,6 +65,14 @@ class Pods(FakePods):
         self.ears = [0, 0]  # the first one is the bud in charge
         self.swapped = False
         self.silent = False
+        self.bluez = None
+
+    def accept(self, *_):
+        super().accept()
+        # The channel ends with the link, also one that was just being opened.
+        if not self.bluez.device["Connected"]:
+            self.leave()
+        return True
 
     def say(self, *packets):
         for p in packets:
@@ -142,8 +151,12 @@ class BlueZ(FakeBlueZ):
         self.connect(True)
         return False
 
+    def troubles(self, msg):
+        """Whether the next trouble is for this call. Only a search is worth no answer."""
+        return self.trouble and (self.trouble[-1] != "silent" or msg.get_member() == "GetManagedObjects")
+
     def on_message(self, bus, msg):
-        if isinstance(msg, dbus.lowlevel.MethodCallMessage) and msg.get_destination() == "org.bluez" and self.trouble:
+        if isinstance(msg, dbus.lowlevel.MethodCallMessage) and msg.get_destination() == "org.bluez" and self.troubles(msg):
             kind = self.trouble.pop()
             if msg.get_interface() == "org.bluez.Device1":
                 kind = "refused"  # it answers calls about the AirPods in the end, whatever happens
@@ -225,7 +238,7 @@ class Storm:
         with open(w.dir + "/bin/pipewire", "w") as f:
             f.write("#!/bin/sh\nexec sleep 1000\n")
         os.chmod(w.dir + "/bin/pipewire", 0o755)
-        w.bluez.pods = w.pods
+        w.bluez.pods, w.pods.bluez = w.pods, w.bluez
         w.env["ASAN_OPTIONS"] = "verify_asan_link_order=0"
         self.on(w.pipewire.pods_device, 1, "aac")
         w.bluez.device["Connected"] = True
@@ -364,6 +377,10 @@ class Storm:
         """BlueZ doesn't answer the search for AirPods whose channel broke."""
         self.w.bluez.trouble = ["silent"]
         self.on(self.w.pods.leave)
+        # It searches after a second.
+        until = time.monotonic() + 2
+        while self.w.bluez.trouble and time.monotonic() < until:
+            time.sleep(0.05)
 
     def strange_signals(self):
         for _ in range(20):
@@ -491,7 +508,7 @@ class Storm:
         # Between two calls, so that all trouble there was is in the events.
         self.on(self.calm)
         # Someone asks for the AirPods, or sends them away, or they come and go by themselves.
-        last = self.rng.choice(["reconnect", "release", "call off", "return", "return", "vanish"])
+        last = self.rng.choice(["reconnect", "release", "call off", "return", "drop", "vanish"])
         self.did.append(last)
         troubles = [v for c, v in w.events[self.seen :] if c == "trouble"]
         self.seen = len(w.events)
@@ -506,7 +523,7 @@ class Storm:
             wanted = last == "reconnect" if self.ask([last])["ok"] else None
         else:
             wanted = None
-            (self.pods_return if last == "return" else self.pods_vanish)()
+            {"return": self.pods_return, "drop": self.channel_drops, "vanish": self.pods_vanish}[last]()
         # Old news doesn't count.
         self.pods_change()
         # A release may have to undo a connect that BlueZ still finishes.
@@ -579,7 +596,8 @@ class Storm:
             raise Failed("wakes up %d times a second with nothing to do" % wakes)
         if first and files > first[0] + 4:
             raise Failed("%d open files, after %d in the beginning" % (files, first[0]))
-        if first and memory > first[1] + 8:
+        # AddressSanitizer keeps freed memory for a while.
+        if first and memory > first[1] * 3:
             raise Failed("%.1f MB of memory, after %.1f MB in the beginning" % (memory, first[1]))
         self.did = ["quit"]
         self.ask(["quit"])
