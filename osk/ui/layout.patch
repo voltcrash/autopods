@@ -85,7 +85,8 @@
      close(fd);
 @@ -555,6 +624,10 @@
  static void real_mods(void *d, struct wl_keyboard *k, uint32_t ser, uint32_t dep, uint32_t lat, uint32_t lock, uint32_t grp) {
-     (void)k; (void)ser; (void)grp;
+-    (void)k; (void)ser; (void)grp;
++    (void)k; (void)ser;
      LinuxShell *s = d;
 +    if (!s->own_keymap && osk_map && grp != osk_group && grp < xkb_keymap_num_layouts(osk_map)) {
 +        osk_group = grp;
