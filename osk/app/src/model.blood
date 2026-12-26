@@ -61,7 +61,7 @@ fn Model.cycle(mut m: Model, which: layout.Modifier, right: bool) {
     m.mods[which.index()] = Held { hold, right }
 }
 
-fn Model.release_latched(mut m: Model) {
+pub fn Model.release_latched(mut m: Model) {
     for i in 0..5u64 { if m.mods[i].hold == .Latched { m.mods[i].hold = .Off } }
 }
 

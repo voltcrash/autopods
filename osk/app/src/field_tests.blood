@@ -20,8 +20,8 @@ test "a field counts once it is settled, and until it is left" {
     assert d.take(plain(DONE, [])) == .Some(.None)
 }
 
-test "passwords and numbers never show their text" {
-    for kind in [(0u32, 8u32), (HIDDEN_TEXT, 0u32), (0u32, 9u32), (0u32, 3u32)] {
+test "passwords never show their text" {
+    for kind in [(0u32, 8u32), (HIDDEN_TEXT, 0u32), (HIDDEN_TEXT, 6u32)] {
         let d = Draft {}
         d.take(plain(ACTIVATE, []))
         d.take(text("secret", 6, 6))
@@ -50,4 +50,14 @@ test "text is never cut inside a character" {
     let long = "é".repeat(150)
     let f = around("x$long", 301, 301)
     assert f is .Text { before, .. } && before.len() == 200 && before.starts_with("é")
+}
+
+test "special fields expose only their purpose, even for a hidden PIN" {
+    for pair in [(2u32, Purpose.Number), (3u32, .Number), (9u32, .Number), (5u32, .Url), (6u32, .Email)] {
+        let d = Draft {}
+        d.take(plain(ACTIVATE, []))
+        d.take(text("secret", 6, 6))
+        d.take(plain(CONTENT_TYPE, [if pair.0 == 9 { HIDDEN_TEXT } else { 0 }, pair.0]))
+        assert d.take(plain(DONE, [])) == .Some(.Special(pair.1))
+    }
 }

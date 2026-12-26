@@ -57,6 +57,11 @@ osk speak    # read the selected text aloud, or stop
   not give osk the field’s screen position, so this works best when you click into a field.
   Touch or keyboard focus can leave the pointer elsewhere. Manual opens keep your position. See
   [Text fields](#text-fields).
+- **Field layouts** show a keypad for numbers, digits and PINs. Email and URL fields get
+  shortcuts such as `@`, `https://` and `.com`. Use **ABC** to return to the full keyboard
+  and the same button to switch back. These layouts use the field type reported by the app
+  when *Open in text fields* or both *Suggestions* and *Follow the text in the field* are enabled.
+  They do not offer predictions or send field contents to the keyboard.
 - **Dwell clicking** (the clock) clicks whatever the pointer rests on.
 - **The function row** controls brightness, media, volume and more. It asks
   Noctalia when that is running, and otherwise uses `brightnessctl`,
@@ -182,6 +187,7 @@ Each file has its tests next to it in `<name>_tests.blood`.
 | `app/src/instance.blood` | Keeps to one of each process, finds them, and delivers messages |
 | `app/src/message.blood` | What the other processes tell the keyboard |
 | `app/src/layout.blood` | The keys, row by row |
+| `app/src/contextual.blood` | Number pad and address shortcuts for the focused field |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words they come from, and which follow which |
 | `nextwords.py` | Makes `next.blood` from the sentences of [Tatoeba](https://tatoeba.org) (CC BY 2.0 France) |

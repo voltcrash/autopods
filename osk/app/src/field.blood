@@ -17,12 +17,17 @@ const HIDDEN_TEXT: u32 = 0x40
 /// How much of the text before the cursor matters.
 const REACH: u64 = 200
 
+@derive(Copy, Eq, Show)
+pub enum Purpose { Number, Email, Url }
+
 @derive(Eq, Show)
 pub enum Field {
     /// None has the focus, or the app doesn't tell.
     None
     /// No place for words: a password, a number, a date.
     Wordless
+    /// Only the purpose crosses the socket, never the contents.
+    Special(Purpose)
     /// The app doesn't tell what is in it.
     Silent
     /// `before` is the text before the cursor, and `after` whether a word goes on after it.
@@ -37,12 +42,18 @@ pub struct Draft {
     text: Field = .Silent
 }
 
-fn is_wordless(hint: u32, purpose: u32) -> bool {
-    if (hint & HIDDEN_TEXT) != 0 { return true }
-    match purpose {
-        // Digits, number, phone number, password, PIN, date, time, date and time.
-        2 | 3 | 4 | 8 | 9 | 10 | 11 | 12 => true
-        _ => false
+/// Wayland text-input-v3 content purposes. A PIN can also carry the hidden hint.
+fn Draft.settled(d: Draft) -> Field {
+    if !d.active { return .None }
+    if d.purpose == 9 { return .Special(.Number) }
+    if (d.hint & HIDDEN_TEXT) != 0 { return .Wordless }
+    match d.purpose {
+        2 | 3 => .Special(.Number)
+        5 => .Special(.Url)
+        6 => .Special(.Email)
+        // Phone number, password, date, time, date and time.
+        4 | 8 | 10 | 11 | 12 => .Wordless
+        _ => d.text.clone()
     }
 }
 
@@ -76,10 +87,7 @@ pub fn Draft.take(mut d: Draft, e: wire.Event) -> Option<Field> {
             d.hint = e.word(0)
             d.purpose = e.word(1)
         }
-        DONE => {
-            if !d.active { return .Some(.None) }
-            return .Some(if is_wordless(d.hint, d.purpose) { .Wordless } else { d.text.clone() })
-        }
+        DONE => return .Some(d.settled())
         _ => {}
     }
     .None
