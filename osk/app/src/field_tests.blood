@@ -53,11 +53,11 @@ test "text is never cut inside a character" {
 }
 
 test "special fields expose only their purpose, even for a hidden PIN" {
-    for pair in [(2u32, Purpose.Number), (3u32, .Number), (9u32, .Number), (5u32, .Url), (6u32, .Email)] {
+    for pair in [(9u32, Field.Pin), (2u32, .Special(.Number)), (3u32, .Special(.Number)), (5u32, .Special(.Url)), (6u32, .Special(.Email))] {
         let d = Draft {}
         d.take(plain(ACTIVATE, []))
         d.take(text("secret", 6, 6))
         d.take(plain(CONTENT_TYPE, [if pair.0 == 9 { HIDDEN_TEXT } else { 0 }, pair.0]))
-        assert d.take(plain(DONE, [])) == .Some(.Special(pair.1))
+        assert d.take(plain(DONE, [])) == .Some(pair.1.clone())
     }
 }

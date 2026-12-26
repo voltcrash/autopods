@@ -28,6 +28,8 @@ pub enum Field {
     Wordless
     /// Only the purpose crosses the socket, never the contents.
     Special(Purpose)
+    /// Numbers that nobody else should hear.
+    Pin
     /// The app doesn't tell what is in it.
     Silent
     /// `before` is the text before the cursor, and `after` whether a word goes on after it.
@@ -45,7 +47,7 @@ pub struct Draft {
 /// Wayland text-input-v3 content purposes. A PIN can also carry the hidden hint.
 fn Draft.settled(d: Draft) -> Field {
     if !d.active { return .None }
-    if d.purpose == 9 { return .Special(.Number) }
+    if d.purpose == 9 { return .Pin }
     if (d.hint & HIDDEN_TEXT) != 0 { return .Wordless }
     match d.purpose {
         2 | 3 => .Special(.Number)

@@ -142,6 +142,8 @@ struct Repeat { physical: bool, code: u32, mask: u32 }
 pub struct State {
     pub rows: Vec<layout.Row>
     purpose: Option<field.Purpose> = .None
+    /// It may be a password or a PIN.
+    secret: bool = false
     standard: bool = false
     pub model: model.Model
     pub config: config.Config
@@ -643,6 +645,7 @@ fn State.forget(mut s: State) needs { sys.C } {
     s.settle_key()
     s.model = model.Model.new()
     s.purpose = .None
+    s.secret = false
     s.standard = false
     s.menu = .Closed
     s.pictures = Pictures {}
