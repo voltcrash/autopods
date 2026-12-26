@@ -1,0 +1,156 @@
+/// A small, independent row of replacement keys.
+namespace mini
+
+const DEFAULT: str = "7 U J M = + Left"
+
+@derive(Eq, Show)
+struct Key { label: str, code: u32, mask: u32 = 0 }
+
+/// Letter names identify keys, regardless of case. Punctuation names the
+/// exact symbol, so = and + can both have their own button.
+fn key(rows: Vec<layout.Row>, name: str) -> Option<Key> {
+    match name {
+        "Left" | "←" => .Some(Key { label: "←", code: layout.LEFT })
+        "Right" | "→" => .Some(Key { label: "→", code: layout.RIGHT })
+        "Up" | "↑" => .Some(Key { label: "↑", code: 103 })
+        "Down" | "↓" => .Some(Key { label: "↓", code: 108 })
+        "Space" => .Some(Key { label: "M 3 9 L 3 15 L 21 15 L 21 9", code: layout.SPACE })
+        "Backspace" => .Some(Key { label: icons.BACKSPACE, code: layout.BACKSPACE })
+        "Enter" => .Some(Key { label: icons.RETURN, code: layout.RETURN })
+        _ => {
+            if name.len() != 1 { return .None }
+            let c = name.byte(0)
+            let lower = if c >= 'A' && c <= 'Z' { c + 32 } else { c }
+            let (code, mask) = layout.stroke_for(rows, lower)?
+            .Some(Key { label: name.clone(), code, mask })
+        }
+    }
+}
+
+fn keys(spec: str) -> Vec<Key> {
+    let rows = layout.rows()
+    let result: Vec<Key> = []
+    for name in spec.split(" ") {
+        if name.is_empty() { continue }
+        if result.len() == 12 { return [] }
+        result.push(key(rows, name) ?? return [])
+    }
+    result
+}
+
+@derive(Copy, Eq, Show)
+pub enum Order { Show, Hide, Toggle }
+
+@derive(Copy, Eq, Show)
+enum Msg { Drag, Dropped, Close, Type(u64) }
+
+struct State {
+    keys: Vec<Key>
+    unit: f32
+    colors: theme.Colors
+    host: u64
+    typist: typist.Typist
+}
+
+const GAP: f32 = 5.0
+const PAD: f32 = 7.0
+
+/// The grip and close button each take three quarters of a key.
+fn width(count: u64, unit: f32) -> f32 {
+    (count.to_f32() + 1.5) * unit + (count + 1).to_f32() * GAP + 2.0 * PAD
+}
+
+const GRIP: str = "R 9 5 0.7 0 360 R 15 5 0.7 0 360 R 9 12 0.7 0 360 R 15 12 0.7 0 360 R 9 19 0.7 0 360 R 15 19 0.7 0 360"
+
+fn draw(s: State, mut v: ui.View<Msg>) {
+    v.key(.Hotkey { id: view.DRAGGED }, ui.Mods {}, .Dropped)
+    let u = s.unit
+    let style = v.style(theme.panel(s.colors, u * 0.32))
+    let side = ui.Box { w: .Fixed(u * 0.75), h: .Fixed(u), align: .Center, justify: .Center }
+    v.row("mini", ui.Box { style, w: .Fill, h: .Fill, gap: GAP, align: .Center, pad: ui.Insets.all(PAD) }) { mut v =>
+        v.col("grip", side) { mut v =>
+            theme.icon(mut v, GRIP, u * 0.60, s.colors.dim)
+        }
+        v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Drag) } else { .Pass } }
+        for i in 0..s.keys.len() {
+            let key = s.keys[i]
+            let look = v.style(theme.button(s.colors.key, true, u * 0.16, 0.0))
+            v.col("key$i", ui.Box { style: look, w: .Fixed(u), h: .Fixed(u), align: .Center, justify: .Center }) { mut v =>
+                if key.code == layout.SPACE || key.code == layout.BACKSPACE || key.code == layout.RETURN {
+                    theme.icon(mut v, key.label, u * 0.56, s.colors.ink)
+                } else {
+                    v.text("label", key.label, v.style(theme.label(u * 0.48, s.colors.ink)))
+                }
+            }
+            v.on_click(.Type(i))
+        }
+        v.col("close", side) { mut v => theme.icon(mut v, icons.CLOSE, u * 0.55, s.colors.dim) }
+        v.on_click(.Close)
+    }
+}
+
+fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.System } {
+    match msg {
+        .Close => cmds.quit()
+        .Drag => sys.C.drag(s.host, 0)
+        .Dropped => {
+            let at = sys.C.placed(s.host)
+            config.save_mini_position(config.Position { x: at >> 16, y: at & 0xffff }) ?? log.say("cannot save mini.toml")
+        }
+        .Type(i) => {
+            let key = s.keys[i]
+            try { s.typist.stroke(false, key.code, key.mask)? } catch { e => log.say("cannot type: $e") }
+        }
+    }
+}
+
+fn start(order: Order) -> bool needs { sys.C, std.sys.Env, std.sys.Clock } fails { std.os.Errno } {
+    if order == .Hide { instance.end(.Mini)?; return false }
+    if instance.claim(.Mini)? is .None { return true }
+    if order == .Toggle { instance.end(.Mini)? }
+    false
+}
+
+pub fn run(order: Order) -> u8 needs { sys.System, std.Unsafe, ui.WindowHost, ui.WaylandHost } {
+    try { if !start(order)? { return 0 } } catch { std.os.Errno { code } => {
+        log.failed("cannot control the mini keyboard", code)
+        return 1
+    } }
+    let c = config.mini_settings(config.mini_text() ?? "")
+    let row = keys(c.keys)
+    if row.is_empty() {
+        if !c.keys.is_empty() { log.say("invalid mini keys, using defaults") }
+        row = keys(DEFAULT)
+    }
+    let t = try { typist.Typist.open()? } catch { e => {
+        log.say("cannot type here: $e")
+        return 1
+    } }
+    let u = c.size.unit()
+    let window = panel.open("osk-mini", width(row.len(), u), u + 2.0 * PAD, place.at(c.position), true) ?? {
+        log.say("cannot open the mini panel on this screen")
+        return 2
+    }
+    let host = window.host_handle()
+    let screen: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+    if ui.WindowHost.window_display(host, mut screen) == 1 {
+        let frame = std.simd.f32x4.to_array(screen[0].frame)
+        let available = frame[2] - 2.0 * metrics.EDGE.to_f32() - width(row.len(), 0.0)
+        u = std.num.max(12.0, std.num.min(u, std.f32.floor(available / (row.len().to_f32() + 1.5))))
+    }
+    let w = metrics.round(width(row.len(), u))
+    let h = metrics.round(u + 2.0 * PAD)
+    window.set_logical_size(w.to_u32(), h.to_u32())
+    let state = State { keys: move row, unit: u, colors: theme.colors(c.high_contrast), host, typist: move t }
+    let scene = ui.Scene.new<Msg>(w, h)
+    sys.C.place(host, c.position.x, c.position.y)
+    let _ = ui.WindowHost.set_visible(host, 1)
+    provide { sys.Live, ui.WindowHost } {
+        window.run_with(mut scene, mut state, 16, draw) { mut s, move msg, move cmds =>
+            s.update(msg, mut cmds)
+            move cmds
+        }
+    }
+    window.close()
+    0
+}

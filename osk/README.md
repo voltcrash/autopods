@@ -25,6 +25,66 @@ This puts osk and its graphics library in `~/.local/lib/osk`, the command in
 compositor. To uninstall, run `osk quit`, then delete `~/.local/lib/osk`, `~/.local/bin/osk` and
 `~/.local/share/applications/osk.desktop`.
 
+## Replacement keys
+
+Run `osk mini` for a floating strip of **7 U J M = + ←**. Drag the six dots to
+move it. It stays up until you click × or run `osk mini hide`. Bind
+`osk mini toggle` to a working key or mouse button in your compositor.
+`osk mini show` leaves an open strip in place. The strip runs separately,
+so `osk toggle` and `osk quit` still control only the full keyboard.
+
+To try it without installing or changing your saved settings, run these
+commands from the repository root in a Wayland session with the build
+dependencies available. Use the same shell throughout and start with no
+other mini strip running.
+
+```sh
+cd osk
+./build.sh
+trial=$(mktemp -d)
+mkdir "$trial/osk"
+XDG_CONFIG_HOME="$trial" ./osk mini &
+```
+
+Click the keys in a text editor, then drag the dots. With the strip
+still visible, run the following to hide it and try a different layout.
+
+```sh
+XDG_CONFIG_HOME="$trial" ./osk mini toggle
+# Change the order or size before reopening.
+printf '%s\n' 'keys = "Left M J U 7 + ="' 'size = "large"' >> "$trial/osk/mini.toml"
+XDG_CONFIG_HOME="$trial" ./osk mini toggle &
+```
+
+To undo the trial, close the strip and remove its temporary settings.
+
+```sh
+XDG_CONFIG_HOME="$trial" ./osk mini hide
+rm -f "$trial/osk/mini.toml"
+rmdir "$trial/osk" "$trial"
+```
+
+For normal use, the optional file is `~/.config/osk/mini.toml` (under
+`$XDG_CONFIG_HOME` if set). Changes take effect on the next launch.
+
+```toml
+keys = "7 U J M = + Left"
+size = "medium"
+position = "98% 96.8%"
+high_contrast = false
+```
+
+- Choose 1–12 space-separated US key names. Use letters, digits, symbols
+  such as `=` and `+`, or `Left`, `Right`, `Up`, `Down`, `Space`, `Enter`,
+  `Backspace`. Arrow glyphs work too. Avoid quotes, backslashes and `#`
+  in the list. Empty or unrecognized lists use the defaults.
+- Each click sends one virtual keystroke. Letters send the unshifted key,
+  `+` sends Shift with `=`, and Left moves the cursor. The strip uses the
+  US map without tracking physical modifiers or providing hold-to-repeat.
+- Sizes are `small`, `medium`, `large`, `extra_large` or a percentage.
+  Dragging saves one position for all screens. Reopen after changing
+  screens or display scale. The strip has no automatic hiding or fading.
+
 ## Using it
 
 ```sh

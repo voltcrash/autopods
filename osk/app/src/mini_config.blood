@@ -1,0 +1,36 @@
+/// Keep the strip independent of the full keyboard, including drag saves.
+namespace config
+
+pub struct Mini {
+    pub keys: str = ""
+    pub size: Size = .Medium
+    pub position: Position = Position { x: 980, y: 968 }
+    pub high_contrast: bool = false
+}
+
+pub fn mini_settings(text: str) -> Mini {
+    let c = Mini {}
+    for line in text.split("\n") {
+        if header(line) is .Some(_) { break }
+        let (key, value) = setting(line) ?? continue
+        match key {
+            "keys" => c.keys = value.clone()
+            "position" => c.position = position(value) ?? c.position
+            "size" => c.size = size(value) ?? c.size
+            "high_contrast" => c.high_contrast = value == "true"
+            _ => {}
+        }
+    }
+    c
+}
+
+pub fn mini_text() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "${folder()}/mini.toml"
+    if std.sys.Fs.exists(path)? { std.sys.Fs.read_text(path)? } else { "" }
+}
+
+pub fn save_mini_position(p: Position) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let updated = put(mini_text()?, "", ("position", "\"${p.name()}\""))
+    std.sys.Fs.make_dir_all(folder())?
+    std.sys.Fs.write_atomic("${folder()}/mini.toml", std.bytes.of_str(updated))?
+}

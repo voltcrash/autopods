@@ -5,6 +5,8 @@ const HELP: str = """
     osk - an on-screen keyboard for Wayland
 
       osk [show]     show the keyboard
+      osk mini [show | hide | toggle]
+                     control the independent strip of replacement keys
       osk hide       hide it
       osk toggle     show it, or hide it when it is showing
       osk switch     for a switch: light up the keys in turn, and choose what is lit
@@ -24,6 +26,7 @@ const HELP: str = """
 @derive(Copy)
 enum Command {
     Keyboard(message.Order)
+    Mini(mini.Order)
     Speak(Option<player.Order>)
     Watch
     Quit
@@ -34,6 +37,16 @@ enum Command {
 fn command(args: [str]) -> Option<Command> {
     if args.is_empty() { return .Some(.Keyboard(.Show)) }
     let name = args[0]
+    if name == "mini" {
+        if args.len() == 1 { return .Some(.Mini(.Show)) }
+        if args.len() != 2 { return .None }
+        return match args[1] {
+            "show" => .Some(.Mini(.Show))
+            "hide" => .Some(.Mini(.Hide))
+            "toggle" => .Some(.Mini(.Toggle))
+            _ => .None
+        }
+    }
     if name == "speak" && args.len() == 2 { return .Some(.Speak(.Some(player.order(args[1]) ?? return .None))) }
     if name == "switch" && args.len() == 2 && args[1] == "next" { return .Some(.Keyboard(.Next)) }
     if args.len() > 1 { return .None }
@@ -56,6 +69,7 @@ pub fn main() -> u8 {
             return 2
         }
         match asked {
+            .Mini(order) => mini.run(order)
             .Keyboard(order) => keyboard.run(order)
             .Speak(order) => speaking.run(order)
             .Watch => watch.run()

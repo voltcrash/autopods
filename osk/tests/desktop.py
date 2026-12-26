@@ -228,6 +228,50 @@ class Pointer(Client):
         time.sleep(0.5)
 
 
+def check_mini(root, env, settings, pointer):
+    before = settings.read_bytes()
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    heard = root / "strokes"
+    expected = ["7", "u", "j", "m", "equal", "Shift+equal", "Left"]
+    for key in expected:
+        swaymsg(root, env, "bindsym", key, "exec", f"echo {key} >> {heard}")
+    with running(env, OSK, "mini", "toggle") as strip:
+        screen = settled(env, empty, True)
+        x, y, right, bottom = ImageChops.difference(screen, empty).getbbox()
+        assert (right - x, bottom - y) == (445, 60)
+        subprocess.run([OSK, "mini", "show"], env=env, check=True, timeout=5)
+        for i, key in enumerate(expected):
+            pointer.move_to(x + 70 + 51 * i, y + 30)
+            pointer.button(1)
+            pointer.button(0)
+            deadline = time.monotonic() + 3
+            while not heard.exists() or len(heard.read_text().splitlines()) <= i:
+                if time.monotonic() >= deadline:
+                    raise AssertionError(f"no stroke for {key}")
+                time.sleep(0.02)
+        assert heard.read_text().splitlines() == expected
+        pointer.drag(x + 24, y + 30, *[(-15, -10)] * 10)
+        moved = ImageChops.difference(capture(env), empty).getbbox()
+        assert moved[:2] == (x - 150, y - 100)
+        subprocess.run([OSK, "mini", "toggle"], env=env, check=True, timeout=5)
+        strip.wait(timeout=5)
+    settled(env, empty, False)
+    for key in expected:
+        swaymsg(root, env, "unbindsym", key)
+    with running(env, OSK, "mini") as strip:
+        screen = settled(env, empty, True)
+        assert ImageChops.difference(screen, empty).getbbox() == moved
+        pointer.move_to(moved[2] - 24, moved[1] + 30)
+        pointer.button(1)
+        pointer.button(0)
+        assert strip.wait(timeout=5) == 0
+    settled(env, empty, False)
+    assert settings.read_bytes() == before
+    print("mini sends all seven strokes, remembers its drag and closes independently")
+
+
 def check_drag(env, settings, pointer):
     pointer.move_to(5, 715)
     time.sleep(0.2)
@@ -545,6 +589,7 @@ def run(root):
         check_stall(root, env, empty, sway)
         settled(env, empty, False)
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
+        check_mini(root, env, settings, pointer)
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
         check_accents(env, settings, pointer)
