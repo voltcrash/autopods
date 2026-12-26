@@ -78,5 +78,16 @@ int main(void) {
     assert(!parse_settings("light 256 24 short\n", &cfg));
     assert(!parse_settings("light 150 61 short\n", &cfg));
     assert(cfg.strength == 144 && cfg.pressure.hard == 700);
+
+    // State resets cleanly on button-up after suspend/reconnect and activates again on the next press.
+    struct press rp = {0};
+    struct motion rm = {0};
+    struct contacts active_c = {.down = true, .at = {{true, MT_TOOL_FINGER, {true, 7, 600, 100, 100}}}};
+    struct contacts released_c = {.down = false};
+    assert(decide(&rp, &rm, &active_c, 20, 20));
+    assert(!decide(&rp, &rm, &released_c, 20, 20));
+    assert(!rp.down && !rp.hard);
+    assert(decide(&rp, &rm, &active_c, 20, 20));
+
     puts("hard-press: ok");
 }

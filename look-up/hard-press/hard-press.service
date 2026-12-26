@@ -3,6 +3,7 @@ Description=Hard presses on the trackpad
 # udev starts it with the devices, and starts it again when they come back.
 BindsTo=dev-hardpress-trackpad.device dev-hardpress-key.device dev-hardpress-motor.device
 After=dev-hardpress-trackpad.device dev-hardpress-key.device dev-hardpress-motor.device
+StartLimitIntervalSec=0
 
 [Service]
 ExecStart=/usr/local/libexec/hard-press /dev/hardpress/trackpad /dev/hardpress/key /dev/hardpress/motor @STRENGTH@
