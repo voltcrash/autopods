@@ -4,8 +4,10 @@ namespace config
 @derive(Copy, Eq, Show)
 pub enum Size { Small, Medium, Large, ExtraLarge }
 
+/// `Free` is where the keyboard was dragged to, in thousandths of the way from the left and from the top.
+/// So it stays on the screen whatever its size and the screen's.
 @derive(Copy, Eq, Show)
-pub enum Position { TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight }
+pub enum Position { TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight, Free { x: u32, y: u32 } }
 
 pub const SIZES: [Size; 4] = [.Small, .Medium, .Large, .ExtraLarge]
 /// Row by row, as on a screen.
@@ -68,19 +70,34 @@ pub fn Position.name(p: Position) -> str {
         .TopLeft => "top_left", .TopCenter => "top_center", .TopRight => "top_right"
         .MiddleLeft => "middle_left", .Center => "center", .MiddleRight => "middle_right"
         .BottomLeft => "bottom_left", .BottomCenter => "bottom_center", .BottomRight => "bottom_right"
+        .Free { x, y } => "${x / 10}.${x % 10}% ${y / 10}.${y % 10}%"
     }
+}
+/// The word in the file, or a place like "40% 12.5%".
+fn position(value: str) -> Option<Position> {
+    for p in POSITIONS { if p.name() == value { return .Some(p) } }
+    let at = value.find(" ") ?? return .None
+    .Some(.Free { x: thousandths(value[..at])?, y: thousandths(value[at + 1..])? })
+}
+fn thousandths(percent: str) -> Option<u32> {
+    let text = percent.trim()
+    if !text.ends_with("%") { return .None }
+    let n = std.num.parse_f64(text[..text.len() - 1]) ?? return .None
+    if n >= 0.0 && n <= 100.0 { .Some((n * 10.0 + 0.5).to_u32()) } else { .None }
 }
 pub fn Position.label(p: Position) -> str {
     match p {
         .TopLeft => "Top left", .TopCenter => "Top", .TopRight => "Top right"
         .MiddleLeft => "Left", .Center => "Center", .MiddleRight => "Right"
         .BottomLeft => "Bottom left", .BottomCenter => "Bottom", .BottomRight => "Bottom right"
+        .Free { .. } => "Custom"
     }
 }
-pub fn Position.top(p: Position) -> bool { p == .TopLeft || p == .TopCenter || p == .TopRight }
-pub fn Position.bottom(p: Position) -> bool { p == .BottomLeft || p == .BottomCenter || p == .BottomRight }
-pub fn Position.left(p: Position) -> bool { p == .TopLeft || p == .MiddleLeft || p == .BottomLeft }
-pub fn Position.right(p: Position) -> bool { p == .TopRight || p == .MiddleRight || p == .BottomRight }
+/// Whether it is in this third of the screen.
+pub fn Position.top(p: Position) -> bool { if p is .Free { y, .. } { y < 333 } else { p == .TopLeft || p == .TopCenter || p == .TopRight } }
+pub fn Position.bottom(p: Position) -> bool { if p is .Free { y, .. } { y > 667 } else { p == .BottomLeft || p == .BottomCenter || p == .BottomRight } }
+pub fn Position.left(p: Position) -> bool { if p is .Free { x, .. } { x < 333 } else { p == .TopLeft || p == .MiddleLeft || p == .BottomLeft } }
+pub fn Position.right(p: Position) -> bool { if p is .Free { x, .. } { x > 667 } else { p == .TopRight || p == .MiddleRight || p == .BottomRight } }
 
 /// Whether the keyboard has a use for the text in the field.
 pub fn Config.reads(c: Config) -> bool { c.suggestions && c.read_fields }
@@ -207,7 +224,7 @@ pub fn parse(text: str) -> Config {
         let (key, value) = setting(line) ?? continue
         match key {
             "size" => for s in SIZES { if s.name() == value { c.size = s } }
-            "position" => for p in POSITIONS { if p.name() == value { c.position = p } }
+            "position" => c.position = position(value) ?? c.position
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
             "speech_voice" => c.speech_voice = value.clone()
             _ => {

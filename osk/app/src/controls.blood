@@ -42,7 +42,8 @@ pub fn State.height(s: State) -> f32 { button(s.unit) + 2.0 * PAD }
 
 pub fn State.place(s: State) -> ui.WaylandOptions {
     if !s.beside { return place.at(s.config.position) }
-    place.beside(s.config.position, metrics.height(s.unit, s.config.suggestions), s.height(), s.screen.1)
+    let keyboard = (metrics.width(s.unit), metrics.height(s.unit, s.config.suggestions))
+    place.beside(s.config.position, keyboard, (s.width(), s.height()), s.screen)
 }
 
 fn State.fit(mut s: State) { s.unit = metrics.fit(s.config.size.unit(), s.screen.0, s.screen.1) }

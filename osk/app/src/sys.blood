@@ -49,6 +49,11 @@ pub extern service C {
     fn layout_text(offset: u64, mut buf: [u8]) -> u64 = "osk_layout_text";
     fn legend(code: u32, shift: u32, mut buf: [u8]) -> u64 = "osk_legend";
     fn place_popup(handle: u64, popup: u32) = "osk_place_popup";
+    /// From ui/drag.patch: moves the window with the press that is on now, puts it somewhere before it
+    /// shows, and tells where it was dragged to. Places are in thousandths of the way across the screen.
+    fn drag(handle: u64) = "osk_drag";
+    fn place(handle: u64, x: u32, y: u32) = "osk_place";
+    fn placed(handle: u64) -> u32 = "osk_placed";
 }
 
 /// Everything osk uses of the system.

@@ -41,6 +41,9 @@ osk speak    # read the selected text aloud, or stop
   a fresh keyboard takes a few frames longer. When no keyboard is running, `osk` and
   `osk toggle` become the keyboard and stay in the foreground until it exits.
   With multiple screens, reopening can take longer to switch to the active screen.
+- **Drag the title bar** with the pointer or a finger to put the keyboard anywhere. It stays
+  clear of bars and the edges of the screen, and comes back to the same place. The settings
+  can still send it to a corner, an edge or the middle.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
@@ -119,7 +122,7 @@ you can also edit; osk reads it each time it shows.
 | Setting | Default | |
 | --- | --- | --- |
 | `size` | `"medium"` | `small`, `medium`, `large` or `extra_large`. It shrinks to fit a small screen. |
-| `position` | `"top_right"` | `top_left`, `top_center`, `top_right`, `middle_left`, `center`, `middle_right`, `bottom_left`, `bottom_center` or `bottom_right` |
+| `position` | `"top_right"` | `top_left`, `top_center`, `top_right`, `middle_left`, `center`, `middle_right`, `bottom_left`, `bottom_center`, `bottom_right`, or where you dragged it: `"40% 12.5%"` of the free space from the left and the top |
 | `hot_corner` | `"off"` | `off`, `top_left`, `top_right`, `bottom_left` or `bottom_right`. After editing the file, run `osk watch`. |
 | `suggestions` | `true` | |
 | `read_fields` | `true` | Whether suggestions go by the text in the field. Otherwise they only go by the keys you click. |
@@ -168,6 +171,7 @@ It also applies these patches to that library:
 | `ui/modifiers.patch` | Tells which modifiers are held on a real keyboard |
 | `ui/layout.patch` | Reads the compositor keymap and active group, ignoring osk’s own virtual keyboards |
 | `ui/unmap.patch` | Ignores a size the compositor sends while the window hides. Answering it is a protocol error, and the compositor disconnects osk |
+| `ui/drag.patch` | Moves the panel with the pointer or a finger, and puts it back there later |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |

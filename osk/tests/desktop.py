@@ -3,6 +3,8 @@ import io
 import os
 from pathlib import Path
 import signal
+import socket
+import struct
 import subprocess
 import tempfile
 import time
@@ -135,6 +137,94 @@ def check_stall(root, env, empty, sway):
         print("hiding survived a stalled compositor")
 
 
+class Pointer:
+    """A virtual mouse. Headless Sway has none, and swaymsg can't stand in for one."""
+
+    def __init__(self, path):
+        self.socket = socket.socket(socket.AF_UNIX)
+        self.socket.settimeout(5)
+        self.socket.connect(str(path))
+        self.send(1, 1, struct.pack("=I", 2))  # get_registry
+        self.send(1, 0, struct.pack("=I", 3))  # sync
+        names, data, done = {}, b"", False
+        while not done:
+            data += self.socket.recv(65536)
+            while len(data) >= 8:
+                sender, header = struct.unpack_from("=II", data)
+                size = header >> 16
+                if len(data) < size:
+                    break
+                if sender == 2:
+                    name, length = struct.unpack_from("=II", data, 8)
+                    names[data[16:15 + length]] = name
+                done = done or sender == 3
+                data = data[size:]
+        manager = b"zwlr_virtual_pointer_manager_v1\0"
+        self.send(2, 0, struct.pack("=II", names[manager[:-1]], len(manager)) + manager + struct.pack("=II", 1, 4))
+        self.send(4, 0, struct.pack("=II", 0, 5))
+
+    def send(self, target, opcode, body=b""):
+        self.socket.sendall(struct.pack("=II", target, (len(body) + 8) << 16 | opcode) + body)
+
+    def act(self, opcode, *values):
+        self.send(5, opcode, struct.pack("=I" + "i" * len(values), time.monotonic_ns() // 1000000 & 0xffffffff, *values))
+        self.send(5, 4)
+        time.sleep(0.02)
+
+    def move_to(self, x, y):
+        self.act(1, x, y, 1280, 720)
+
+    def move_by(self, x, y):
+        self.act(0, x * 256, y * 256)
+
+    def button(self, down):
+        self.act(2, 0x110, down)
+
+
+def check_drag(root, env, settings):
+    pointer = Pointer(root / env["WAYLAND_DISPLAY"])
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+
+    def drag(x, y, *steps):
+        pointer.move_to(x, y)
+        time.sleep(0.1)
+        pointer.button(1)
+        time.sleep(0.1)
+        for step in steps:
+            pointer.move_by(*step)
+        time.sleep(0.1)
+        pointer.button(0)
+        pointer.move_to(5, 715)
+        time.sleep(0.5)
+
+    def expect(what, x, y):
+        bounds = ImageChops.difference(empty, settled(env, empty, True)).getbbox()
+        if bounds != (x, y, x + 681, y + 344):
+            raise AssertionError(f"{what}: keyboard bounds {bounds}, expected it at {x}, {y}")
+
+    with running(env, OSK, "show"):
+        expect("before dragging", 587, 12)
+        drag(927, 30, *[(-20, 10)] * 15)
+        expect("after a drag", 287, 162)
+        drag(627, 180, (2, 1))
+        expect("after a shaky click", 287, 162)
+        drag(627, 180, *[(0, 60)] * 10)
+        expect("after a drag past the edge", 287, 376)
+        drag(627, 394, *[(0, -20)] * 10)
+        subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+        settled(env, empty, False)
+        subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+        expect("after hiding", 287, 176)
+    settled(env, empty, False)
+    if 'position = "47.9% 46.8%"' not in settings.read_text():
+        raise AssertionError(f"dragged position not saved: {settings.read_text()}")
+    with running(env, OSK, "show"):
+        expect("in a new process", 287, 176)
+    print("dragging works, and the keyboard stays where it was put")
+
+
 def check_speech(root, env, settings, empty):
     # Hold the first sentence until a command skips it. The next two must
     # advance on child exit alone, including when the engine exits immediately.
@@ -205,6 +295,7 @@ def run(root):
         settled(env, empty, False)
         check_stall(root, env, empty, sway)
         settled(env, empty, False)
+        check_drag(root, env, settings)
         check_speech(root, env, settings, empty)
 
 
