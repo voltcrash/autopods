@@ -53,6 +53,8 @@ osk speak    # read the selected text aloud, or stop
   or let go first and click one. Other keys than letters also offer what they type with Shift. This
   works in every layout: osk types these characters with a keymap of its own. Set how long to hold
   in the settings, or turn it off there. While Control, Option or Command is on, keys offer nothing.
+- **Hold backspace** to delete faster and faster, also on the number pad. Let go or slide off
+  the key to stop. With Control on, most apps delete a word at a time.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
@@ -201,7 +203,7 @@ It also applies these patches to that library:
 | `ui/screen.patch` | Finds out which screen the panel goes to before it shows |
 | `ui/output.patch` | Knows how large a screen is when it is turned or at a scale like 1.75, and tells when that changes |
 | `ui/typing.patch` | Tells when another keyboard was used after osk’s own |
-| `ui/hold.patch` | Tells where a finger goes while it is down, for sliding to an accent |
+| `ui/hold.patch` | Tells where a finger goes while it is down, for sliding to an accent, and lets go of a key when the pointer leaves during a click, as when the screen gets locked |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |

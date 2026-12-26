@@ -20,7 +20,6 @@ fn State.field_changed(mut s: State, f: field.Field) needs { sys.C } {
         s.standard = false
         s.hovered = .None
         s.dwell_turn += 1
-        s.pressed = .None
         s.settle_key()
     }
     s.model.suggest.look(f)
@@ -55,7 +54,13 @@ fn keypad(mut v: ui.View<Msg>, s: State) {
                 control(mut v, s, "digit$col", .Insert(.Number, i), w, h, theme.Look {}, true, label)
             }
             let icon = Face.Icon { path: icons[row].clone(), size: s.unit * 0.54 }
-            control(mut v, s, "edit", .Edit(codes[row]), metrics.span(3.0 * width, width, s.unit), h, theme.LATCHED, true, icon)
+            let w = metrics.span(3.0 * width, width, s.unit)
+            if s.is_repeater(.Edit(codes[row])) {
+                held_button(mut v, s, "edit", .Edit(codes[row]), w, h, theme.LATCHED, icon)
+                watch_repeater(mut v, s, .Edit(codes[row]))
+            } else {
+                control(mut v, s, "edit", .Edit(codes[row]), w, h, theme.LATCHED, true, icon)
+            }
         }
     }
 }

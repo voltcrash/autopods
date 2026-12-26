@@ -1,6 +1,27 @@
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -1215,11 +1215,16 @@
+@@ -1099,15 +1099,17 @@
+     return true;
+ }
+ 
+-// Nothing is under a pointer that has left: the scene sees it move outside the window. As on macOS,
+-// not while the button is down, when the move would drag what it holds there.
++// Nothing is under a pointer that has left: the scene sees it move outside the window. It normally stays
++// until the button is up. If not, as when the screen gets locked, nobody will tell when that is, so it
++// lets go of what it holds, without a click.
+ static void pointer_left(LinuxShell *s) {
+     bool dragging = s->ptr_down;
+     if (drag_end(s, false)) dragging = false;
+     s->ptr_inside = false;
+     s->ptr_down = false;
+     if (s->no_key) set_real_mods(s, 0);
+-    if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
++    if (dragging) push_point(s, EV_UP, xkb_mods(s->xkb_st), -1.0, -1.0);
++    push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
+ }
+ static void ptr_leave(void *d, struct wl_pointer *p, uint32_t ser, struct wl_surface *sf) {
+     (void)p; (void)ser;
+@@ -1215,11 +1217,16 @@
      s->lift_ms = time;
      if (s->touching && id == s->touch_id) touch_end(s, true);
  }
