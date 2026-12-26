@@ -167,12 +167,12 @@ It also applies these patches to that library:
 | `ui/repeats.patch` | Ignores a press that arrives twice |
 | `ui/modifiers.patch` | Tells which modifiers are held on a real keyboard |
 | `ui/layout.patch` | Reads the compositor keymap and active group, ignoring osk’s own virtual keyboards |
-| `ui/unmap.patch` | Keeps a window that hides right after it showed from ending the program |
+| `ui/unmap.patch` | Ignores a size the compositor sends while the window hides. Answering it is a protocol error, and the compositor disconnects osk |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |
 | `ui/memory.patch` | Requests smaller Vulkan allocation blocks for the keyboard and speech controls |
-| `ui/atlas.patch` | Doesn't clear the image of all letters before the first letter is drawn |
+| `ui/atlas.patch` | Doesn't write zeros over the blank image of all letters, which keeps about 4 MiB from being resident |
 
 Each file has its tests next to it in `<name>_tests.blood`.
 
@@ -192,6 +192,9 @@ Run `OSK_TEST_RETIRE=1 python3 tests/desktop.py` to also check that it exits aft
 a minute hidden and that `osk toggle` starts a fresh keyboard with the same appearance.
 Each two-second idle sample allows 3% of one CPU and 15 voluntary main-thread
 context switches per second, enough headroom to catch a return to frame polling.
+
+The test also freezes its Sway session during a show and hides the keyboard before Sway
+resumes. The same keyboard process has to survive that and show again.
 
 The same idle limits apply to speech with and without the controls visible.
 The test substitutes a clipboard and a silent speech engine. It skips a long

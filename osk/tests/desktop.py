@@ -2,6 +2,7 @@
 import io
 import os
 from pathlib import Path
+import signal
 import subprocess
 import tempfile
 import time
@@ -14,8 +15,8 @@ OSK = HERE.parent / "osk"
 
 
 @contextmanager
-def running(env, *command):
-    with subprocess.Popen(command, env=env) as process:
+def running(env, *command, stderr=None):
+    with subprocess.Popen(command, env=env, stderr=stderr) as process:
         try:
             yield process
         finally:
@@ -101,6 +102,39 @@ def check_idle(keyboard, phase):
         raise AssertionError(f"unexpected activity while {phase}")
 
 
+def check_stall(root, env, empty, sway):
+    # Sway sends a second size once the first frame arrives. Freeze it in between,
+    # so that size is still to come when osk gives up waiting and hides. Answering
+    # it then is a protocol error, which would end the keyboard (ui/unmap.patch).
+    log = root / "wayland.log"
+    debug = dict(env, WAYLAND_DEBUG="client")
+    with log.open("w") as out, running(debug, OSK, "show", stderr=out) as keyboard:
+        settled(env, empty, True)
+        subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+        settled(env, empty, False)
+        with log.open() as lines:
+            lines.seek(0, os.SEEK_END)
+            subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+            deadline = time.monotonic() + 5
+            while "ack_configure" not in (line := lines.readline()):
+                if time.monotonic() >= deadline:
+                    raise AssertionError("keyboard was not told its size")
+                if not line:
+                    time.sleep(0.0005)
+        sway.send_signal(signal.SIGSTOP)
+        try:
+            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+            time.sleep(0.5)
+        finally:
+            sway.send_signal(signal.SIGCONT)
+        settled(env, empty, False)
+        subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+        settled(env, empty, True)
+        if keyboard.poll() is not None or "wrong configure serial" in log.read_text():
+            raise AssertionError("keyboard did not survive a stalled compositor")
+        print("hiding survived a stalled compositor")
+
+
 def check_speech(root, env, settings, empty):
     # Hold the first sentence until a command skips it. The next two must
     # advance on child exit alone, including when the engine exits immediately.
@@ -168,6 +202,8 @@ def run(root):
                 with running(env, OSK, "toggle"):
                     compare(empty, settled(env, empty, True))
 
+        settled(env, empty, False)
+        check_stall(root, env, empty, sway)
         settled(env, empty, False)
         check_speech(root, env, settings, empty)
 
