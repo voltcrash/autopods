@@ -317,8 +317,9 @@ pub fn State.hear(mut s: State) needs { sys.C } {
     while sys.next_datagram(s.inbox) is .Some(text) {
         match message.read(text) {
             .Some(.Order(o)) => {
+                if o == .Ready { continue }
                 s.popup = o == .Popup
-                if o != .Ready { s.wanted = if o == .Toggle { !s.wanted } else { o != .Hide } }
+                s.wanted = if o == .Toggle { !s.wanted } else { o != .Hide }
             }
             _ => {}
         }
