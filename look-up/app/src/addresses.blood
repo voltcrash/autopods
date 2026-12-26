@@ -2,15 +2,15 @@
 namespace addresses
 
 /// What street names end with, in lower case.
-const STREETS: str = "street st avenue ave road rd boulevard blvd drive dr lane ln way court ct place pl square sq terrace parkway pkwy highway hwy circle cir trail alley crescent close mews loop row walk quay embankment plaza"
+const STREETS: str = "street st avenue ave road rd boulevard blvd drive dr lane ln way court ct place pl square sq terrace parkway pkwy highway hwy circle cir trail alley crescent close mews loop row walk quay embankment plaza marg nagar layout cross main sector block phase colony vihar enclave puram"
 /// What they start with elsewhere.
 const LEADS: str = "rue avenue boulevard place quai via viale piazza corso calle plaza paseo avenida rua praça travessa"
 /// What they end with in one word in German, Dutch and the Nordic countries.
 const TAILS: [str; 10] = ["straße", "strasse", "gasse", "platz", "allee", "straat", "laan", "gracht", "gatan", "gade"]
 const UNITS: str = "apt apartment suite ste unit floor fl room rm #"
-/// States of the US, and the provinces of Canada.
-const STATES: str = "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc on qc bc ab mb sk ns nb nl pe"
-const COUNTRIES: str = "usa uk us canada germany france italy spain austria switzerland netherlands belgium ireland australia deutschland österreich schweiz"
+/// States of the US, provinces of Canada, and states of India.
+const STATES: str = "al ak az ar ca co ct de fl ga hi id il in ia ks ky la me md ma mi mn ms mo mt ne nv nh nj nm ny nc nd oh ok or pa ri sc sd tn tx ut vt va wa wv wi wy dc on qc bc ab mb sk ns nb nl pe ka mh dl tn tg kl gj rj wb up mp hr pb br or as jh cg uk hp ga ap"
+const COUNTRIES: str = "usa uk us canada germany france italy spain austria switzerland netherlands belgium ireland australia india deutschland österreich schweiz"
 
 /// A house number: 1600, 221B, 12-14.
 fn house(mut r: scan.Reader) -> bool {
@@ -87,14 +87,15 @@ fn street_then_number(mut r: scan.Reader) -> bool {
     false
 }
 
-/// A postal code: 20500, 20500-0003, SW1A 2AA, 10115, 1012 AB, K1A 0B1.
+/// A postal code: 20500, 20500-0003, 560001, SW1A 2AA, 10115, 1012 AB, K1A 0B1.
 fn code(mut r: scan.Reader) -> bool {
     let start = r.at
-    if r.is_kind(0, .Number) && r.word(0).len() is 4 | 5 {
-        let short = r.word(0).len() == 4
+    if r.is_kind(0, .Number) && r.word(0).len() is 4 | 5 | 6 {
+        let len = r.word(0).len()
+        if len == 6 && r.word(0).byte(0) == '0' { return false }
         r.at += 1
-        if !short && r.word(0) == "-" && r.joined(0) && r.word(1).len() == 4 && r.is_kind(1, .Number) { r.at += 2 }
-        else if short && r.is_kind(0, .Word) && r.word(0).len() == 2 && r.capital(0) { r.at += 1 }
+        if len == 5 && r.word(0) == "-" && r.joined(0) && r.word(1).len() == 4 && r.is_kind(1, .Number) { r.at += 2 }
+        else if len == 4 && r.is_kind(0, .Word) && r.word(0).len() == 2 && r.capital(0) { r.at += 1 }
         return true
     }
     // Letters and digits in turn.

@@ -23,6 +23,11 @@ test "British and other European addresses" {
     assert at("^Via Roma 15, 50123 Firenze") == "Via Roma 15, 50123 Firenze"
 }
 
+test "Indian addresses with PIN codes" {
+    assert at("Office at 42 ^MG Road, Bengaluru, KA 560001, India.") == "42 MG Road, Bengaluru, KA 560001, India"
+    assert at("18 ^Janpath Marg, New Delhi 110001") == "18 Janpath Marg, New Delhi 110001"
+}
+
 test "sentences with numbers are not addresses" {
     for text in ["we saw 5 ^Things on the way", "in ^2027 They moved", "version 3 ^Drive it", "The ^Street was empty", "^12 people walk", "on ^May 14 Close the door"] { assert at(text) == "none" }
     assert at("^We live at 12 Elm Street") == "none"

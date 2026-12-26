@@ -36,6 +36,7 @@ test "phone numbers" {
     assert at("555-^0134") == "phone 5550134: 555-0134"
     assert at("020 ^7946 0958") == "phone 02079460958: 020 7946 0958"
     assert at("^98765 43210") == "phone 9876543210: 98765 43210"
+    assert at("^+91 98765 43210") == "phone +919876543210: +91 98765 43210"
 }
 
 test "other numbers are not phone numbers" {
