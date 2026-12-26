@@ -26,3 +26,18 @@ test "sliding along the space bar moves the cursor, but a tap that slips doesn't
     // Once it moves, every step counts, also back.
     assert steps(46.0, true, 124, 136) == 1 && steps(46.0, true, 124, 135) == 0 && steps(46.0, true, 136, 124) == 0 - 1
 }
+
+test "one-handed rows meet the chosen edge and swipe points still land on their letters" {
+    for u in [22.0f32, 43.01, 46.0, 66.0] {
+        for hand in config.HANDS {
+            let (x, y) = key_at(u, true, 2, 0.0, hand)
+            let end = x + span(0.0, layout.ROW_UNITS, u, hand)
+            if hand != .Right { assert x == padding_h(u) }
+            if hand != .Left { assert end == width(u) - padding_h(u) }
+            let (q, _) = key_at(u, true, 2, 1.5, hand)
+            let centre = q + span(1.5, 1.0, u, hand) / 2.0
+            let point = on_keys(u, true, ui.canvas.Pt.new(centre, y), hand)
+            assert (point.x - 2.0).abs() < 0.04
+        }
+    }
+}

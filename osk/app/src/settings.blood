@@ -65,6 +65,18 @@ fn sizes(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+fn hands(mut v: ui.View<Msg>, s: State) {
+    let u = s.unit
+    well(mut v, s, "hands") { mut v =>
+        for i in 0..config.HANDS.len() {
+            let hand = config.HANDS[i]
+            let look = if s.config.hand == hand { s.colors().chosen } else { s.colors().choice }
+            let label = match hand { .Full => "Full", .Left => "Left", .Right => "Right" }
+            control(mut v, s, "hand$i", .Hand(hand), u * 1.12, u * 0.54, look, false, .Text { text: label, size: u * 0.27 })
+        }
+    }
+}
+
 fn stepper(mut v: ui.View<Msg>, s: State, number: config.Number) {
     steps(mut v, s, .Step { number, up: false }, .Step { number, up: true }, s.config.shown(number), 1.2, icons.MINUS, icons.PLUS)
 }
@@ -174,10 +186,20 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     }
 }
 
+fn layout_choices(mut v: ui.View<Msg>, s: State, h: f32) {
+    v.row("layout", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: s.unit * 0.24 }) { mut v =>
+        text(mut v, "sizeLabel", "Size", s.unit * 0.29, s.colors().ink)
+        sizes(mut v, s)
+        v.space()
+        text(mut v, "handLabel", "One hand", s.unit * 0.29, s.colors().ink)
+        hands(mut v, s)
+    }
+}
+
 fn look_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32) {
     v.col("look", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
         card(mut v, s, "size", pair) { mut v =>
-            line(mut v, s, "Size", h) { mut v => sizes(mut v, s) }
+            layout_choices(mut v, s, h)
             hairline(mut v, s)
             switch(mut v, s, "High contrast", h, .HighContrast)
         }

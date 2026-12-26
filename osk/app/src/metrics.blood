@@ -19,14 +19,17 @@ pub const EXTRA_ROW: f32 = 0.85
 
 /// How much smaller than its cell a key `h` tall is on each side, across and along, for the gaps to be
 /// `spacing` percent of the usual ones. The keyboard keeps its size. Low keys keep most of their height.
-pub fn inset(unit: f32, spacing: i64, h: f32) -> (f32, f32) {
+pub fn inset(unit: f32, spacing: i64, h: f32, hand: config.Hand = .Full) -> (f32, f32) {
     let side = round(unit * 0.125 * (spacing - 100).to_f32() / 200.0)
-    (side, std.num.min(side, std.f32.floor(h * 0.15)))
+    // Keep at least half a unit for the label and border on narrow keys.
+    let across = if hand == .Full { side } else { std.num.min(side, std.f32.floor(unit * 0.08)) }
+    (across, std.num.min(side, std.f32.floor(h * 0.15)))
 }
 
 /// Width of a cell from `start` units on, so every row ends exactly where the others do.
-pub fn span(start: f32, units: f32, unit: f32) -> f32 {
-    round((start + units) * unit) - gap(unit) - round(start * unit)
+pub fn span(start: f32, units: f32, unit: f32, hand: config.Hand = .Full) -> f32 {
+    let step = pitch(unit, hand)
+    round((start + units) * step) - gap(unit) - round(start * step)
 }
 
 pub fn width(unit: f32) -> f32 { span(0.0, layout.ROW_UNITS, unit) + 2.0 * padding_h(unit) }
@@ -39,19 +42,33 @@ pub fn height(unit: f32, extra: bool) -> f32 {
     h
 }
 
+/// Shorten reach by a fifth while keeping the key height.
+fn pitch(unit: f32, hand: config.Hand) -> f32 {
+    if hand == .Full { unit } else { unit * 0.8 }
+}
+
+/// Round both widths separately so the last key meets the edge after resizing.
+fn spare(unit: f32, hand: config.Hand) -> f32 {
+    round(layout.ROW_UNITS * unit) - round(layout.ROW_UNITS * pitch(unit, hand))
+}
+
+fn offset(unit: f32, hand: config.Hand) -> f32 {
+    if hand == .Right { spare(unit, hand) } else { 0.0 }
+}
+
 /// Where the key in `row` sits that starts `start` units from the left, on the whole keyboard.
-pub fn key_at(unit: f32, extra: bool, row: u64, start: f32) -> (f32, f32) {
+pub fn key_at(unit: f32, extra: bool, row: u64, start: f32, hand: config.Hand = .Full) -> (f32, f32) {
     let y = padding_v(unit) + title_height(unit) + gap(unit)
     if extra { y += row_height(EXTRA_ROW, unit) + gap(unit) }
     for i in 0..row { y += row_height(layout.HEIGHTS[i], unit) + gap(unit) }
-    (padding_h(unit) + round(start * unit), y)
+    (padding_h(unit) + offset(unit, hand) + round(start * pitch(unit, hand)), y)
 }
 
 /// A place on the whole keyboard in key units from the top left of the keys.
-pub fn on_keys(unit: f32, extra: bool, at: ui.canvas.Pt) -> ui.canvas.Pt {
-    let (x, y) = key_at(unit, extra, 0, 0.0)
+pub fn on_keys(unit: f32, extra: bool, at: ui.canvas.Pt, hand: config.Hand = .Full) -> ui.canvas.Pt {
+    let (x, y) = key_at(unit, extra, 0, 0.0, hand)
     // Each key has half of the gap around it.
-    ui.canvas.Pt.new((at.x - x + gap(unit) / 2.0) / unit, (at.y - y + gap(unit) / 2.0) / unit)
+    ui.canvas.Pt.new((at.x - x + gap(unit) / 2.0) / pitch(unit, hand), (at.y - y + gap(unit) / 2.0) / unit)
 }
 
 /// How wide a strip of `n` keys is, with the space around them.

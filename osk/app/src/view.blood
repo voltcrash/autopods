@@ -180,7 +180,7 @@ fn key_look(s: State, key: layout.Key) -> theme.Look {
 
 /// Draws a key in a cell of this size, smaller if there should be wider gaps. `body` gets the size.
 fn spaced(mut v: ui.View<Msg>, s: State, key: str, w: f32, h: f32, body: |mut ui.View<Msg>, f32, f32| -> ()) {
-    let (x, y) = metrics.inset(s.unit, s.config.key_spacing, h)
+    let (x, y) = metrics.inset(s.unit, s.config.key_spacing, h, s.config.hand)
     if x == 0.0 { return body(mut v, w, h) }
     v.col(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v => body(mut v, w - 2.0 * x, h - 2.0 * y) }
 }
@@ -281,10 +281,10 @@ fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
     let n = if s.held == .Some((row, at)) { s.alternates.len() } else { 0 }
     let chosen = s.chosen
     let unit = s.unit
-    let (x, y) = metrics.key_at(unit, s.config.suggestions, row, s.start(row, at))
+    let (x, y) = metrics.key_at(unit, s.config.suggestions, row, s.start(row, at), s.config.hand)
     let left = metrics.strip_at(unit, n, x, y).0
     // The key may be smaller than its cell.
-    let (in_x, in_y) = metrics.inset(unit, s.config.key_spacing, metrics.row_height(layout.HEIGHTS[row], unit))
+    let (in_x, in_y) = metrics.inset(unit, s.config.key_spacing, metrics.row_height(layout.HEIGHTS[row], unit), s.config.hand)
     x += in_x
     y += in_y
     // What is held shows what it offers, and a swipe is over then.
@@ -330,7 +330,7 @@ fn strip(mut v: ui.View<Msg>, s: State) {
     let .Some(from) = s.held else { return }
     let n = s.alternates.len()
     let u = s.unit
-    let (x, y) = metrics.key_at(u, s.config.suggestions, from.0, s.start(from.0, from.1))
+    let (x, y) = metrics.key_at(u, s.config.suggestions, from.0, s.start(from.0, from.1), s.config.hand)
     let (left, top) = metrics.strip_at(u, n, x, y)
     let h = metrics.row_height(1.0, u)
     v.col("above", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top } }) { mut v =>
@@ -362,11 +362,17 @@ fn State.entrance(s: State, now: u64, x: f32, y: f32) -> ui.Style {
     }
 }
 
+/// Keep the number pad, address shortcuts and main keys against the same edge.
+fn State.row_box(s: State, h: f32) -> ui.Box {
+    ui.Box { w: .Fill, h: .Fixed(h), gap: metrics.gap(s.unit), justify: if s.config.hand == .Right { .End } else { .Start } }
+}
+
 fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
     let h = metrics.row_height(layout.HEIGHTS[row], s.unit)
     let half = std.f32.floor((h - 2.0) / 2.0)
     let y = (row + 1).to_f32() / s.rows.len().to_f32()
-    v.row("row$row", ui.Box { h: .Fixed(h), gap: metrics.gap(s.unit) }) { mut v =>
+    let hand = s.config.hand
+    v.row("row$row", s.row_box(h)) { mut v =>
         // The rows stay, for the keys to come into.
         if s.phase == .Hidden { return }
         let start: f32 = 0.0
@@ -375,7 +381,7 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
             // Drawn in the cell of the key above it.
             if place == .Lower { continue }
             let units = s.rows[row].keys[at].width
-            let w = metrics.span(start, units, s.unit)
+            let w = metrics.span(start, units, s.unit, hand)
             start += units
             let style = v.style(s.entrance(v.now_ns, (start - units / 2.0) / layout.ROW_UNITS, y))
             v.col("cell$at", ui.Box { style, w: .Fixed(w), h: .Fixed(h), gap: 2.0, justify: .End }) { mut v =>

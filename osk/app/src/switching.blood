@@ -166,7 +166,7 @@ fn changes(number: config.Number) -> Vec<Action> { [.Step { number, up: false },
 /// The settings line by line, as `settings` draws them.
 fn State.scan_settings(s: State) -> Vec<Vec<Action>> {
     let rows: Vec<Vec<Action>> = match s.menu {
-        .LookOptions => [[.Size(size) for size in config.SIZES], [.Flip(.HighContrast)], changes(.KeySpacing), changes(.LabelSize), changes(.FadeAfter), changes(.FadedOpacity)]
+        .LookOptions => [[.Size(size) for size in config.SIZES], [.Hand(hand) for hand in config.HANDS], [.Flip(.HighContrast)], changes(.KeySpacing), changes(.LabelSize), changes(.FadeAfter), changes(.FadedOpacity)]
         .TypingOptions => [[.Flip(.OpenInFields)], [.Flip(.HideOnTyping)], changes(.RepeatTime), changes(.HoldTime), [.Tone(tone) for tone in config.TONES], [.Flip(.RecentEmoji)]]
         .WordOptions => [[.Flip(.Suggestions)], [.Flip(.ReadFields)], [.Flip(.Swipe)], [.Flip(.Autocorrect)]]
         .SpeechOptions => [changes(.SoundVolume), [.Flip(.SpeakKeys)], [.Voice { up: false }, .Voice { up: true }], changes(.SpeechRate), [.Flip(.SpeechControls)]]

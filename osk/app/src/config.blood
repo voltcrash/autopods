@@ -6,6 +6,16 @@ namespace config
 @derive(Copy, Eq, Show)
 pub enum Size { Small, Medium, Large, ExtraLarge, Free(u32) }
 
+/// Which side the typing rows sit on.
+@derive(Copy, Eq, Show)
+pub enum Hand { Full, Left, Right }
+
+pub const HANDS: [Hand; 3] = [.Full, .Left, .Right]
+
+pub fn Hand.name(h: Hand) -> str {
+    match h { .Full => "full", .Left => "left", .Right => "right" }
+}
+
 /// Where the keyboard is, in thousandths of the way from the left and from the top. So it stays on the
 /// screen whatever its size and the screen's. At first that is near the top right corner.
 @derive(Copy, Eq, Show)
@@ -49,6 +59,7 @@ pub struct Config {
     /// The screen that the size and the position are for, or empty when it isn't known.
     pub screen: str = ""
     pub size: Size = .Medium
+    pub hand: Hand = .Full
     pub position: Position = Position {}
     pub hot_corner: Corner = .Off
     pub suggestions: bool = true
@@ -326,6 +337,7 @@ pub fn parse(text: str, screen: str) -> Config {
         match key {
             "size" => c.size = size(value) ?? c.size
             "position" => c.position = position(value) ?? c.position
+            "hand" => for h in HANDS { if h.name() == value { c.hand = h } }
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
             "skin_tone" => for t in TONES { if t.name() == value { c.skin_tone = t } }
             "speech_voice" => c.speech_voice = value.clone()
@@ -382,6 +394,7 @@ pub fn load(screen: str) -> Config needs { std.sys.Env, std.sys.Fs } { parse(tex
 /// Everything that is the same on all screens, as it is in the file.
 fn Config.entries(c: Config) -> Vec<(str, str)> {
     [
+        ("hand", "\"${c.hand.name()}\""),
         ("hot_corner", "\"${c.hot_corner.name()}\""),
         ("suggestions", "${c.suggestions}"),
         ("read_fields", "${c.read_fields}"),
