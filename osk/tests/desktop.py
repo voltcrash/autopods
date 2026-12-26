@@ -395,6 +395,40 @@ def keys_heard(listener, name):
     return [keymap.rpartition(b"<" + name + b">")[2].partition(b"};")[0] for keymap in maps]
 
 
+def check_pointer_entry(root, env, settings, pointer):
+    settings.write_text("fade_seconds = 0\nread_fields = false\ndwell = true\ndwell_ms = 300\n")
+    # Count actual M presses on this isolated seat, including any on show.
+    presses = root / "presses"
+    presses.touch()
+    swaymsg(root, env, "bindcode 58 exec echo m >> ~/presses")
+    try:
+        pointer.move_to(995, 283)
+        time.sleep(0.2)
+        empty = capture(env)
+        with running(env, OSK, "show"):
+            for count in range(2):
+                if count:
+                    subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+                    settled(env, empty, False)
+                    subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+                settled(env, empty, True)
+                if presses.read_text() != "m\n" * count:
+                    raise AssertionError("showing beneath a stationary pointer typed M")
+                pointer.move_to(5, 715)
+                time.sleep(0.2)
+                pointer.move_to(995, 283)  # One jump, no follow-up motion.
+                deadline = time.monotonic() + 3
+                while time.monotonic() < deadline and presses.read_text() == "m\n" * count:
+                    time.sleep(0.05)
+                time.sleep(0.5)
+                if presses.read_text() != "m\n" * (count + 1):
+                    raise AssertionError("landing directly on M should type it once")
+    finally:
+        swaymsg(root, env, "unbindcode 58")
+        pointer.move_to(5, 715)
+    print("entering on a key starts dwell, opening under the pointer does not")
+
+
 def check_key_release(env, settings, pointer):
     settings.write_text("fade_seconds = 0\nread_fields = false\n")
     pointer.move_to(5, 715)
@@ -579,6 +613,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_pointer_entry(root, env, settings, pointer)
         check_key_release(env, settings, pointer)
         check_accents(env, settings, pointer)
         check_picker(root, env, settings, pointer)
