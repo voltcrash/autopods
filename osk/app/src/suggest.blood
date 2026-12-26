@@ -86,6 +86,7 @@ pub fn Suggest.reset(mut s: Suggest) {
     s.before = ""
     s.whole = false
     s.after = false
+    s.ended = false
     s.stale = true
 }
 
@@ -160,7 +161,6 @@ fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
         for i in 1..std.num.min(limit + 1, s.meant.len()) { out.push(s.meant[i].clone()) }
         return out
     }
-    if s.is_corrected() is .Some(from) { out.push(from) }
     let start = s.word_start()
     let typed: str = s.before[start..].clone()
     let context = s.context(start)
@@ -175,6 +175,10 @@ fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
     }
     if typed.is_empty() {
         if context.len() == 1 && context[0] == "^" { for word in mut out { word = capitalized(word) } }
+        if s.is_corrected() is .Some(from) {
+            out.insert(0, from) ?? ()
+            out.truncate(limit)
+        }
         return out
     }
     for line in words.LIST.split("\n") {
@@ -206,8 +210,9 @@ fn Suggest.is_corrected(s: Suggest) -> Option<str> {
 /// Corrects the word that the last key ended, if it did and the word is misspelt. Returns how many
 /// characters to delete before that key types something, and what to type instead.
 pub fn Suggest.correct(mut s: Suggest) -> Option<(u64, str)> {
-    if !s.ended || s.after || s.wordless || !s.on { return .None }
+    let ended = s.ended
     s.ended = false
+    if !ended || s.after || s.wordless || !s.on { return .None }
     let end = s.before.len() - 1
     let key: str = s.before[end..].clone()
     let s_before: str = s.before.clone()
@@ -218,7 +223,8 @@ pub fn Suggest.correct(mut s: Suggest) -> Option<(u64, str)> {
     // It may have begun before what is known, or belong to a path or an address.
     let alone = if start == 0 { s.whole } else { " \n\"(".contains(s.before[start - 1..start]) }
     let typed: str = s.before[start..end].clone()
-    if !alone || typed.is_empty() || !is_plain(typed) { return .None }
+    // An apostrophe at the end belongs there: "my friends' house".
+    if !alone || typed.is_empty() || !is_plain(typed) || typed.ends_with("'") { return .None }
     let lower = typed.ascii_lower_str()
     if s.right.contains(lower) { return .None }
     // Anything else with a capital is a name or an abbreviation.
@@ -264,6 +270,7 @@ pub fn Suggest.swiped(mut s: Suggest, guesses: Vec<swipe.Guess>, case: Case, lim
     let end = s.before.len()
     let spaced = end > 0 && (is_word(s.before.byte(end - 1)) || ".,!?;:)".contains(s.before[end - 1..]))
     if spaced { s.typed(' ') }
+    s.ended = false
     let context = s.context(s.before.len())
     let after_one = if context.is_empty() { "" } else { " ${followers(context[context.len() - 1])} " }
     let after_two = if context.len() < 2 { "" } else { " ${followers("${context[0]} ${context[1]}")} " }

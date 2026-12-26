@@ -174,7 +174,7 @@ test "a word is corrected when it ends" {
 }
 
 test "names, addresses and code are not corrected" {
-    for text in ["so Teh ", "so TEH ", "so ./teh ", "so teh_", "so x-teh ", "so teh2 "] { assert correcting(after(text)) == text }
+    for text in ["so Teh ", "so TEH ", "so ./teh ", "so teh_", "so x-teh ", "so teh2 ", "my friends' "] { assert correcting(after(text)) == text }
 }
 
 test "a corrected word can be put back, and stays" {
@@ -183,6 +183,17 @@ test "a corrected word can be put back, and stays" {
     assert s.completions(6)[0] == "teh"
     assert s.accept("teh") == (4, "teh ") && s.before == "so teh "
     for i in 0..4u64 { s.typed("teh ".byte(i)) }
+    assert s.correct() is .None
+    // A new sentence doesn't give it a capital.
+    let end = after("so teh.")
+    let _ = end.correct()
+    assert end.completions(6)[0] == "teh" && end.accept("teh") == (4, "teh.")
+}
+
+test "only the key that ends a word corrects it" {
+    let s = after("go")
+    let _ = s.swiped(meant("on in"), .Plain, 6)
+    s.reset()
     assert s.correct() is .None
 }
 
