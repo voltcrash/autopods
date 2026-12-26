@@ -16,12 +16,14 @@ pub struct Card { pub page: flow.Page, pub tasks: Vec<Task> = [] }
 @derive(Copy)
 pub struct Size { pub w: f32, pub h: f32 }
 
-/// As wide as on macOS.
+/// As wide as on macOS, and wider when expanded for longer articles.
 pub const WIDTH: f32 = 385.0
+pub const WIDE: f32 = 480.0
 const LEFT: f32 = 25.0
-const RIGHT: f32 = 359.0
 
-fn Card.new(move fonts: font.Fonts) -> Card { Card { page: flow.Page.new(move fonts, WIDTH) } }
+fn Card.new(move fonts: font.Fonts, width: f32 = WIDTH) -> Card { Card { page: flow.Page.new(move fonts, width) } }
+
+fn Card.right(c: Card) -> f32 { c.page.width - 26.0 }
 
 fn Card.task(mut c: Card, move t: Task) -> flow.Action {
     c.tasks.push(move t)
@@ -33,14 +35,15 @@ fn bold(text: str, size: f32, ink: flow.Ink) -> flow.Span { flow.Span { text: te
 
 /// A line of its own at the end of a page, with an icon, that does something.
 fn Card.row(mut c: Card, text: str, icon: str, action: flow.Action) needs { sys.C, font.C } {
+    let right = c.right()
     let top = c.page.y
-    c.page.rule(LEFT, RIGHT)
+    c.page.rule(LEFT, right)
     c.page.space(7.5)
-    c.page.line(bold(text, 13.0, .Title), LEFT + 4.0, RIGHT - 24.0, 18.0)
+    c.page.line(bold(text, 13.0, .Title), LEFT + 4.0, right - 24.0, 18.0)
     c.page.space(8.0)
     let h = c.page.y - top
-    c.page.icons.push(flow.Icon { at: line.Box { x: RIGHT - 19.0, y: top + (h - 17.0) / 2.0, w: 17.0, h: 17.0 }, path: icon.clone(), ink: .Dim })
-    c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: RIGHT - LEFT + 16.0, h: h - 1.0 }, action, row: true })
+    c.page.icons.push(flow.Icon { at: line.Box { x: right - 19.0, y: top + (h - 17.0) / 2.0, w: 17.0, h: 17.0 }, path: icon.clone(), ink: .Dim })
+    c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: right - LEFT + 16.0, h: h - 1.0 }, action, row: true })
 }
 
 /// Such a line that does one of the tasks.
@@ -50,11 +53,12 @@ fn Card.does(mut c: Card, text: str, icon: str, move t: Task) needs { sys.C, fon
 }
 
 /// When there is nothing about a word, or something went wrong.
-pub fn message(move fonts: font.Fonts, title: str, text: str, search: str) -> Card needs { sys.C, font.C } {
-    let c = Card.new(move fonts)
+pub fn message(move fonts: font.Fonts, title: str, text: str, search: str, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts, width)
+    let right = c.right()
     c.page.space(18.0)
-    c.page.paragraph([bold(title, 15.0, .Title)], LEFT, LEFT, RIGHT, 21.0)
-    if !text.is_empty() { c.page.paragraph([sans(text, 13.0, .Dim)], LEFT, LEFT, RIGHT, 18.0) }
+    c.page.paragraph([bold(title, 15.0, .Title)], LEFT, LEFT, right, 21.0)
+    if !text.is_empty() { c.page.paragraph([sans(text, 13.0, .Dim)], LEFT, LEFT, right, 18.0) }
     c.page.space(12.0)
     if !search.is_empty() {
         c.does("Search the Web", icons.SEARCH, .Open { url: "https://duckduckgo.com/?q=${url.escaped(search)}" })
@@ -63,33 +67,35 @@ pub fn message(move fonts: font.Fonts, title: str, text: str, search: str) -> Ca
     c
 }
 
-pub fn settings(move fonts: font.Fonts, s: config.Config) -> Card needs { sys.C, font.C } {
-    let c = Card.new(move fonts)
+pub fn settings(move fonts: font.Fonts, s: config.Config, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts, width)
+    let right = c.right()
     c.page.space(12.0)
     let top = c.page.y
     c.page.icons.push(flow.Icon { at: line.Box { x: LEFT - 7.0, y: top + 4.0, w: 18.0, h: 18.0 }, path: icons.BACK, ink: .Accent })
     c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 12.0, y: top, w: 28.0, h: 26.0 }, action: .Back, row: true })
-    c.page.line(sans("Configure Dictionaries", 19.0, .Title), LEFT + 18.0, RIGHT, 26.0)
+    c.page.line(sans("Configure Dictionaries", 19.0, .Title), LEFT + 18.0, right - 60.0, 26.0)
     c.page.space(10.0)
     c.setting("Theme", if s.light { "Light" } else { "Dark" }, .Theme)
     c.setting("Thesaurus", if s.thesaurus { "On" } else { "Off" }, .Thesaurus)
     c.setting("Pronunciation", if s.british { "British" } else { "American" }, .Pronunciation)
     c.setting("Wikipedia", if s.wikipedia { "On" } else { "Off" }, .Wikipedia)
     c.setting("Previews of Links and Addresses", if s.previews { "On" } else { "Off" }, .Previews)
-    c.page.rule(LEFT, RIGHT)
+    c.page.rule(LEFT, right)
     c.page.space(10.0)
-    c.page.paragraph([sans("Words are looked up on this computer. Wikipedia and previews send what you look up to Wikipedia, OpenStreetMap or the site a link goes to.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, RIGHT, 15.5)
+    c.page.paragraph([sans("Words are looked up on this computer. Wikipedia and previews send what you look up to Wikipedia, OpenStreetMap or the site a link goes to.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, right, 15.5)
     c.page.space(16.0)
     c
 }
 
 fn Card.setting(mut c: Card, name: str, value: str, s: config.Setting) needs { sys.C, font.C } {
+    let right = c.right()
     let top = c.page.y
-    c.page.rule(LEFT, RIGHT)
+    c.page.rule(LEFT, right)
     c.page.space(8.0)
-    c.page.line(sans(name, 13.0, .Text), LEFT + 4.0, RIGHT - 80.0, 18.0)
+    c.page.line(sans(name, 13.0, .Text), LEFT + 4.0, right - 80.0, 18.0)
     c.page.y -= 18.0
-    c.page.line(sans(value, 13.0, .Dim), RIGHT - 4.0 - c.page.fonts.width(.Sans, 13.0, value), RIGHT, 18.0)
+    c.page.line(sans(value, 13.0, .Dim), right - 4.0 - c.page.fonts.width(.Sans, 13.0, value), right, 18.0)
     c.page.space(8.0)
-    c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: RIGHT - LEFT + 16.0, h: 33.0 }, action: .Change(s), row: true })
+    c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 8.0, y: top + 1.0, w: right - LEFT + 16.0, h: 33.0 }, action: .Change(s), row: true })
 }

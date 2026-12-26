@@ -17,6 +17,8 @@ pub enum Action {
     Back
     NavBack
     NavForward
+    Pin
+    Expand
     Change(config.Setting)
 }
 

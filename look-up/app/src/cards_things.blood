@@ -3,13 +3,14 @@ namespace cards
 
 /// A line in large letters with a smaller one below it, next to an icon.
 fn Card.title(mut c: Card, icon: str, title: str, below: str) needs { sys.C, font.C } {
+    let right = c.right()
     c.page.space(18.0)
     let top = c.page.y
     c.page.patches.push(flow.Patch { at: line.Box { x: LEFT, y: top, w: 40.0, h: 40.0 }, radius: 10.0, rgb: 0x0a7aff })
     c.page.icons.push(flow.Icon { at: line.Box { x: LEFT + 9.0, y: top + 9.0, w: 22.0, h: 22.0 }, path: icon.clone(), ink: .OnAccent })
     if below.is_empty() { c.page.space(9.0) }
-    c.page.line(bold(title, 16.0, .Title), LEFT + 52.0, RIGHT, 22.0)
-    if !below.is_empty() { c.page.line(sans(below, 13.0, .Dim), LEFT + 52.0, RIGHT, 18.0) }
+    c.page.line(bold(title, 16.0, .Title), LEFT + 52.0, right - 54.0, 22.0)
+    if !below.is_empty() { c.page.line(sans(below, 13.0, .Dim), LEFT + 52.0, right, 18.0) }
     c.page.y = top + 40.0 + 14.0
 }
 
@@ -23,8 +24,9 @@ fn away(days: i64) -> str {
 
 /// The month with the day in it, as a small calendar.
 fn Card.month(mut c: Card, day: std.time.Date, today: std.time.Date) needs { sys.C, font.C } {
-    c.page.paragraph([bold(std.time.month_long(day.month), 13.0, .Title), sans(" ${day.year}", 13.0, .Dim)], LEFT + 4.0, LEFT, RIGHT, 24.0)
-    let cell = (RIGHT - LEFT) / 7.0
+    let right = c.right()
+    c.page.paragraph([bold(std.time.month_long(day.month), 13.0, .Title), sans(" ${day.year}", 13.0, .Dim)], LEFT + 4.0, LEFT, right, 24.0)
+    let cell = (right - LEFT) / 7.0
     let first = std.time.add_days(day, 1 - day.day.to_i64())
     let place = std.time.days_from_civil(first)
     // 1970 began on a Thursday; weeks here begin on Sunday.
@@ -67,21 +69,22 @@ pub fn when(m: dates.Moment, halves: bool) -> (str, str) {
 pub struct Preview { pub title: str = "", pub text: str = "", pub picture: Option<Size> = .None }
 
 /// A link, date or other thing. `around` is the text it was found in.
-pub fn thing(move fonts: font.Fonts, t: detect.Thing, text: str, around: str, now: dates.Now, halves: bool, p: Preview) -> Card needs { sys.C, font.C } {
-    let c = Card.new(move fonts)
+pub fn thing(move fonts: font.Fonts, t: detect.Thing, text: str, around: str, now: dates.Now, halves: bool, p: Preview, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts, width)
+    let right = c.right()
     match t.kind {
         .Link { url: address } => {
             if p.picture is .Some(image) && image.w > 0.0 {
-                let h = std.num.min(WIDTH * image.h / image.w, 202.0)
-                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, picture: .Cover, radius: 0.0 })
+                let h = std.num.min(width * image.h / image.w, 202.0)
+                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: width, h }, picture: .Cover, radius: 0.0 })
                 c.page.y = h - 4.0
             }
             c.page.space(16.0)
-            c.page.paragraph([bold(if p.title.is_empty() { url.name(address) } else { p.title.clone() }, 15.0, .Title)], LEFT, LEFT, RIGHT, 20.0)
-            c.page.line(sans(if p.title.is_empty() { address.clone() } else { url.name(address) }, 12.5, .Dim), LEFT, RIGHT, 18.0)
+            c.page.paragraph([bold(if p.title.is_empty() { url.name(address) } else { p.title.clone() }, 15.0, .Title)], LEFT, LEFT, right - 54.0, 20.0)
+            c.page.line(sans(if p.title.is_empty() { address.clone() } else { url.name(address) }, 12.5, .Dim), LEFT, right, 18.0)
             if !p.text.is_empty() {
                 c.page.space(5.0)
-                c.page.paragraph([sans(p.text, 13.0, .Text)], LEFT, LEFT, RIGHT, 17.5)
+                c.page.paragraph([sans(p.text, 13.0, .Text)], LEFT, LEFT, right, 17.5)
             }
             c.page.space(11.0)
             c.does("Open Link", icons.OPEN, .Open { url: address.clone() })
@@ -108,14 +111,14 @@ pub fn thing(move fonts: font.Fonts, t: detect.Thing, text: str, around: str, no
         }
         .Address => {
             if p.picture is .Some(image) && image.w > 0.0 {
-                let h = WIDTH * image.h / image.w
-                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: WIDTH, h }, picture: .Cover, radius: 0.0 })
-                c.page.icons.push(flow.Icon { at: line.Box { x: WIDTH / 2.0 - 15.0, y: h / 2.0 - 28.0, w: 30.0, h: 30.0 }, path: icons.PIN, ink: .Accent })
+                let h = width * image.h / image.w
+                c.page.images.push(flow.Image { at: line.Box { x: 0.0, y: 0.0, w: width, h }, picture: .Cover, radius: 0.0 })
+                c.page.icons.push(flow.Icon { at: line.Box { x: width / 2.0 - 15.0, y: h / 2.0 - 28.0, w: 30.0, h: 30.0 }, path: icons.PIN, ink: .Accent })
                 c.page.y = h
-                c.page.line(sans("© OpenStreetMap contributors", 9.5, .Faint), LEFT, RIGHT, 14.0)
+                c.page.line(sans("© OpenStreetMap contributors", 9.5, .Faint), LEFT, right, 14.0)
                 c.page.space(4.0)
             } else { c.page.space(16.0) }
-            c.page.paragraph([bold(text, 15.0, .Title)], LEFT, LEFT, RIGHT, 21.0)
+            c.page.paragraph([bold(text, 15.0, .Title)], LEFT, LEFT, right, 21.0)
             c.page.space(11.0)
             c.does("Open in Maps", icons.PIN, .Open { url: "https://www.openstreetmap.org/search?query=${url.escaped(text)}" })
             c.does("Copy Address", icons.COPY, .Copy { text: text.clone() })

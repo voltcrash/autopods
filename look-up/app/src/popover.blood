@@ -38,7 +38,7 @@ const NOWHERE: (f32, f32) = (-1.0, -1.0)
 
 pub struct Popover {
     pub card: cards.Card = cards.Card { page: flow.Page.new(font.Fonts {}, cards.WIDTH) }
-    pub place: place.Place = place.middle(cards.WIDTH, 0.0, 0.0, 0.0)
+    pub place: place.Place = place.middle(cards.WIDTH, 0.0, 0.0, 0.0, place.TALLEST)
     /// The tab that is on, when there are any.
     pub tab: Option<flow.Tab> = .None
     /// The word, marked where it is.
@@ -50,6 +50,8 @@ pub struct Popover {
     pub palette: paper.Palette = paper.DARK
     pub can_back: bool = false
     pub can_forward: bool = false
+    pub pinned: bool = false
+    pub expanded: bool = false
 
     /// Pixels per point.
     scale: f32 = 1.0
@@ -148,6 +150,8 @@ fn Popover.tools(p: Popover) -> Vec<Tool> {
     let items: Vec<(str, flow.Action, bool)> = []
     if p.can_back { items.push((icons.BACK, .NavBack, false)) }
     if p.can_forward { items.push((icons.FORWARD, .NavForward, false)) }
+    items.push((icons.EXPAND, .Expand, p.expanded))
+    items.push((icons.TACK, .Pin, p.pinned))
     let out: Vec<Tool> = []
     let n = items.len()
     let right = p.place.at.w - 14.0

@@ -1,8 +1,9 @@
 /// Where the popover goes: next to the word, with an arrow to it.
 namespace place
 
-/// How tall the popover gets, before its text scrolls.
+/// How tall the popover gets, before its text scrolls (compact and expanded).
 pub const TALLEST: f32 = 400.0
+pub const TALLEST_WIDE: f32 = 540.0
 /// The arrow, from the popover's edge to its tip and from side to side.
 pub const ARROW: f32 = 9.0
 pub const ARROW_WIDTH: f32 = 25.0
@@ -35,11 +36,11 @@ fn clamp(v: f32, low: f32, high: f32) -> f32 { std.num.max(low, std.num.min(v, h
 
 /// The place for a popover of `w` by `h` that belongs to `word`, on a screen of `wide` by `tall`.
 /// It is on the same side of the word however tall it is, so that it doesn't jump when it grows.
-pub fn beside(word: line.Box, w: f32, h: f32, wide: f32, tall: f32) -> Place {
+pub fn beside(word: line.Box, w: f32, h: f32, wide: f32, tall: f32, tallest: f32 = TALLEST) -> Place {
     let below = tall - EDGE - (word.bottom() + GAP + ARROW)
     let above = word.y - GAP - ARROW - EDGE
     let under = below >= ENOUGH || below >= above
-    let height = std.num.min(h, std.num.min(TALLEST, if under { below } else { above }))
+    let height = std.num.min(h, std.num.min(tallest, if under { below } else { above }))
     let middle = word.x + word.w / 2.0
     let x = std.f32.floor(clamp(middle - w / 2.0, EDGE, std.num.max(EDGE, wide - EDGE - w)))
     let y = if under { word.bottom() + GAP + ARROW } else { word.y - GAP - ARROW - height }
@@ -51,7 +52,7 @@ pub fn beside(word: line.Box, w: f32, h: f32, wide: f32, tall: f32) -> Place {
 }
 
 /// The place for one that belongs to nothing on the screen.
-pub fn middle(w: f32, h: f32, wide: f32, tall: f32) -> Place {
-    let height = std.num.min(h, std.num.min(TALLEST, tall - 2.0 * EDGE))
-    Place { at: line.Box { x: std.f32.floor((wide - w) / 2.0), y: std.f32.floor(std.num.max(EDGE, (tall - TALLEST) / 2.5)), w, h: std.f32.floor(height) }, side: .Nowhere, tip: 0.0 }
+pub fn middle(w: f32, h: f32, wide: f32, tall: f32, tallest: f32 = TALLEST) -> Place {
+    let height = std.num.min(h, std.num.min(tallest, tall - 2.0 * EDGE))
+    Place { at: line.Box { x: std.f32.floor((wide - w) / 2.0), y: std.f32.floor(std.num.max(EDGE, (tall - tallest) / 2.5)), w, h: std.f32.floor(height) }, side: .Nowhere, tip: 0.0 }
 }

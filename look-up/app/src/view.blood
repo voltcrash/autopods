@@ -77,6 +77,8 @@ pub struct State {
     shown: Shown = Shown {}
     back: Vec<Entry> = []
     forward: Vec<Entry> = []
+    pinned: bool = false
+    expanded: bool = false
     online: online.Online
 }
 
@@ -327,36 +329,40 @@ fn State.compose(mut s: State) needs { System } {
     fonts.scale = s.window.scale_on(spot)
     let shown = s.shown
     let t = shown.target
+    let width = if s.expanded { cards.WIDE } else { cards.WIDTH }
+    let tallest = if s.expanded { place.TALLEST_WIDE } else { place.TALLEST }
     s.popover.palette = paper.palette(s.config.light)
     s.popover.can_back = shown.paging == .Card && !s.back.is_empty()
     s.popover.can_forward = shown.paging == .Card && !s.forward.is_empty()
+    s.popover.pinned = s.pinned
+    s.popover.expanded = s.expanded
     let article = s.online.article is .Some(_)
     s.popover.tab = if shown.paging == .Card && article && !t.entries.is_empty() { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Settings {
-        cards.settings(move fonts, s.config)
+        cards.settings(move fonts, s.config, width)
     } else if shown.trouble is .Some(trouble) {
-        cards.message(move fonts, trouble.title, trouble.text, "")
+        cards.message(move fonts, trouble.title, trouble.text, "", width)
     } else if t.thing is .Some(thing) {
         let preview = cards.Preview { picture: size_of(s.popover.cover) }
         if s.online.site is .Some(site) {
             preview.title = site.title.clone()
             preview.text = site.text.clone()
         }
-        cards.thing(move fonts, thing, t.text, t.around, shown.now, locale.halves(), preview)
+        cards.thing(move fonts, thing, t.text, t.around, shown.now, locale.halves(), preview, width)
     } else if s.online.article is .Some(article) && (shown.tab != .Main || t.entries.is_empty()) {
-        cards.wikipedia(move fonts, article, size_of(s.popover.portrait))
+        cards.wikipedia(move fonts, article, size_of(s.popover.portrait), width)
     } else if !t.entries.is_empty() {
         cards.word(move fonts, t.text, t.entries, cards.Shown {
             all_meanings: shown.all_meanings, all_synonyms: shown.all_synonyms, british: s.config.british, thesaurus: s.config.thesaurus
-        })
+        }, width)
     } else if !s.dictionary.is_there() {
-        cards.message(move fonts, "The dictionary is missing", "It belongs next to the program. The README says how to build it.", t.text)
+        cards.message(move fonts, "The dictionary is missing", "It belongs next to the program. The README says how to build it.", t.text, width)
     } else {
         let text = if s.online.asks_wikipedia() { "Asking Wikipedia…" } else { "No entries found." }
-        cards.message(move fonts, "“${t.text}”", text, t.text)
+        cards.message(move fonts, "“${t.text}”", text, t.text, width)
     }
     let h = s.popover.height()
-    s.popover.place = if t.place is .Some(word) { place.beside(word, cards.WIDTH, h, spot.wide, spot.tall) } else { place.middle(cards.WIDTH, h, spot.wide, spot.tall) }
+    s.popover.place = if t.place is .Some(word) { place.beside(word, width, h, spot.wide, spot.tall, tallest) } else { place.middle(width, h, spot.wide, spot.tall, tallest) }
     s.popover.set()
     s.is_stale = true
 }
@@ -397,6 +403,8 @@ fn State.vanish(mut s: State) needs { System } fails { wire.Problem } {
     s.enter(.Hidden)
     s.back = []
     s.forward = []
+    s.pinned = false
+    s.expanded = false
     s.forget()
     // It may stay for a long time, only for what was copied.
     if s.window.has_copied() { sys.give_back() }
@@ -442,7 +450,10 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
     match input {
         .Point { x, y } => s.popover.point(x, y)
         .Press => {
-            if !s.popover.is_under() { s.dismiss(); return }
+            if !s.popover.is_under() {
+                if !s.pinned { s.dismiss() }
+                return
+            }
             s.popover.press()
             s.is_stale = true
         }
@@ -451,7 +462,10 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
             if s.popover.release() is .Some(action) { s.act(action)? }
         }
         .Scroll { by, smooth } => {
-            if !s.popover.is_under() { s.dismiss(); return }
+            if !s.popover.is_under() {
+                if !s.pinned { s.dismiss() }
+                return
+            }
             let now = std.sys.Clock.now()
             s.popover.scroll(by, smooth, between(s.scrolled, now))
             s.scrolled = now
@@ -491,6 +505,8 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .Back => { s.shown.paging = .Card; s.popover.rewind() }
         .NavBack => { s.navigate(false)?; return }
         .NavForward => { s.navigate(true)?; return }
+        .Pin => s.pinned = !s.pinned
+        .Expand => s.expanded = !s.expanded
         .Change(setting) => {
             s.config.change(setting)
             try { config.save(s.config)? } catch {
