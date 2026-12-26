@@ -179,5 +179,6 @@ fn Daemon.audio_command(mut d: Daemon, args: Vec<str>) -> control.Reply needs { 
 fn Daemon.on_client(mut d: Daemon, conn: i32) needs { System } {
     let reply = try { d.command(control.read_request(conn)?) } catch { util.Refused { why } => control.failed(why) }
     control.answer(conn, reply)
-    if reply.changed { d.emit(false) }
+    // A command can also find out that the AirPods are gone.
+    if reply.changed || !d.session.connected() { d.emit(false) }
 }

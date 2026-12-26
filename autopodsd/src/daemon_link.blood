@@ -15,6 +15,7 @@ fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock,
     d.mic.hang_up(d.session.fd, sys.now())
     if d.session.connected() { d.left = sys.now() }
     d.session.close()
+    if d.status == .Connected { d.status = .NoDevice }
     d.audio = .None
     if !reason.is_empty() { util.log("disconnected: $reason") }
     d.next_discover = sys.now() + sys.SEC

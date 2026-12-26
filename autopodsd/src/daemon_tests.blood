@@ -221,7 +221,7 @@ test "settings commands" {
         sys.close(mut s.pods)
         assert s.error("set volume_swipe on").starts_with("Lost the AirPods connection: [Errno ")
         assert s.error("mode anc") == "No AirPods connected"
-        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"connected\",\"error\":\"\",\"bluetooth\":true,\"shared\":false,\"connected\":false,\"nearby\":null}}"
+        assert s.ask("status") == "{\"ok\":true,\"state\":{\"type\":\"state\",\"schema\":1,\"status\":\"no_device\",\"error\":\"\",\"bluetooth\":true,\"shared\":false,\"connected\":false,\"nearby\":null}}"
         s.end()?
     }
 }
@@ -625,6 +625,8 @@ test "a channel that never says anything is opened less and less often" {
         s.end()?
         let t = stage(audio.Graph.new())?
         t.d.drop_session("channel closed")
+        t.d.emit(false)
+        assert shown("status")? == "\"no_device\"" && shown("connected")? == "false"
         assert t.d.next_discover <= sys.now() + sys.SEC && t.d.backoff == DISCOVER
         t.end()?
     }
