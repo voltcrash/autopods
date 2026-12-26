@@ -207,6 +207,7 @@ fn State.offers(s: State, row: u64, key: u64) -> Vec<str> {
 fn State.is_repeater(s: State, action: Action) -> bool {
     match action {
         .Key { row, key } => s.rows[row].keys[key].code == layout.BACKSPACE
+        .Edit(code) => code == layout.BACKSPACE
         _ => false
     }
 }
@@ -220,6 +221,7 @@ fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sy
                 .Stroke { code, mask } => Repeat { physical: true, code, mask }
                 _ => return
             }
+            .Edit(code) => { s.model.release_latched(); Repeat { physical: false, code, mask: 0 } }
             _ => return
         }
         s.repeats = 0
