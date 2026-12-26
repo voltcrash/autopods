@@ -31,7 +31,6 @@ pub enum Action {
     Session(system.Session)
     Flip(config.Switch)
     Size(config.Size)
-    Position(config.Position)
     HotCorner(config.Corner)
     Step { number: config.Number, up: bool }
     Voice { up: bool }
@@ -204,7 +203,6 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         }
         .Flip(which) => s.config.turn(which, !s.config.is_on(which))
         .Size(size) => s.config.size = size
-        .Position(position) => s.config.position = position
         .HotCorner(where) => s.config.hot_corner = where
         .Step { number, up } => s.config.step(number, up)
         .Voice { up } => s.config.speech_voice = s.next_voice(up)

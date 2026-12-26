@@ -109,26 +109,6 @@ fn corners(mut v: ui.View<Msg>, s: State) {
     }
 }
 
-/// A small screen with a keyboard in each place it can go.
-fn screen(mut v: ui.View<Msg>, s: State, w: f32, h: f32) {
-    let style = v.style(ui.Style { bg: .Some(theme.rgb(WELL)), border: .Some(theme.rgb(theme.PANEL_BORDER)), border_w: 1.0, radius: s.rounding() })
-    let inset: f32 = 4.0
-    let cell_w = std.f32.floor((w - 2.0 * inset) / 3.0)
-    let cell_h = std.f32.floor((h - 2.0 * inset) / 3.0)
-    let box = ui.Box { style, w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }
-    v.col("screen", box) { mut v =>
-        for row in 0..3u64 {
-            v.row("row$row", ui.Box { w: .Hug, h: .Hug }) { mut v =>
-                for column in 0..3u64 {
-                    let position = config.POSITIONS[row * 3 + column]
-                    let spot: Face = .Spot { w: cell_w * 0.66, h: cell_h * 0.5, on: s.config.position == position }
-                    control(mut v, s, "spot$column", .Position(position), cell_w, cell_h, flat(WELL), false, spot)
-                }
-            }
-        }
-    }
-}
-
 fn settings_bar(mut v: ui.View<Msg>, s: State) {
     let h = metrics.title_height(s.unit)
     let side = 2.0 * h + metrics.gap(s.unit)
@@ -161,36 +141,24 @@ fn settings(mut v: ui.View<Msg>, s: State) {
     let all = s.height() - 2.0 * metrics.padding_v(u) - metrics.title_height(u) - metrics.gap(u)
     let pair = std.f32.floor((all - 2.0 * between) / 3.0)
     let h = std.f32.floor((pair - 1.0) / 2.0)
-    let half = std.f32.floor((metrics.width(u) - 2.0 * metrics.padding_h(u) - between) / 2.0)
     settings_bar(mut v, s)
     if s.menu == .TypingOptions { return typing_settings(mut v, s, pair, h, between) }
     if s.menu == .SpeechOptions { return speech_settings(mut v, s, pair, h, between) }
-    v.row("settings", ui.Box { h: .Fixed(all), gap: between }) { mut v =>
-        v.col("left", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
-            card(mut v, s, "look", pair) { mut v =>
-                line(mut v, s, "Size", h) { mut v => sizes(mut v, s) }
-                hairline(mut v)
-                line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
-            }
-            card(mut v, s, "dwell", pair) { mut v =>
-                line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }
-                hairline(mut v)
-                line(mut v, s, "Dwell time", h) { mut v => stepper(mut v, s, .DwellTime) }
-            }
-            card(mut v, s, "fade", pair) { mut v =>
-                line(mut v, s, "Fade after", h) { mut v => stepper(mut v, s, .FadeAfter) }
-                hairline(mut v)
-                line(mut v, s, "Faded opacity", h) { mut v => stepper(mut v, s, .FadedOpacity) }
-            }
+    v.col("general", ui.Box { w: .Fill, h: .Hug, gap: between }) { mut v =>
+        card(mut v, s, "look", pair) { mut v =>
+            line(mut v, s, "Size", h) { mut v => sizes(mut v, s) }
+            hairline(mut v)
+            line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
         }
-        v.col("right", ui.Box { w: .Fixed(half), h: .Fill, gap: between }) { mut v =>
-            card(mut v, s, "place", all) { mut v =>
-                line(mut v, s, "Position", h) { mut v =>
-                    text(mut v, "value", s.config.position.label(), u * 0.27, theme.DIM)
-                }
-                let side = u * 0.3
-                screen(mut v, s, half - 2.0 * side, all - h - side)
-            }
+        card(mut v, s, "dwell", pair) { mut v =>
+            line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }
+            hairline(mut v)
+            line(mut v, s, "Dwell time", h) { mut v => stepper(mut v, s, .DwellTime) }
+        }
+        card(mut v, s, "fade", pair) { mut v =>
+            line(mut v, s, "Fade after", h) { mut v => stepper(mut v, s, .FadeAfter) }
+            hairline(mut v)
+            line(mut v, s, "Faded opacity", h) { mut v => stepper(mut v, s, .FadedOpacity) }
         }
     }
 }
