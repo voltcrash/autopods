@@ -215,6 +215,10 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
     v.row("title", ui.Box { h: .Fixed(h), align: .Center }) { mut v =>
         v.row("left", ui.Box { w: .Fixed(side), align: .Center }) { mut v =>
             title_button(mut v, s, "close", icons.CLOSE, .Close, false)
+            if s.purpose is .Some(p) {
+                let label = if !s.standard { "ABC" } else { match p { .Number => "123", .Email => "@", .Url => "/" } }
+                control(mut v, s, "standard", .Standard, h * 1.9, h, theme.Look {}, true, .Text { text: label, size: h * 0.52 })
+            }
         }
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
             text(mut v, "text", TITLE, h * 0.5, theme.INK)
@@ -248,7 +252,14 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.menu is .Options | .TypingOptions | .SpeechOptions { return settings(mut v, s) }
         if s.phase != .Hidden {
             if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
-            if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
+            if s.menu == .Closed && s.context() is .Some(p) && p != .Number {
+                let h = if s.config.suggestions { s.extra_height() } else { metrics.row_height(layout.HEIGHTS[0], u) }
+                address_row(mut v, s, p, h)
+                if !s.config.suggestions {
+                    for row in 1..s.rows.len() { key_row(mut v, s, row) }
+                    return
+                }
+            } else if s.config.suggestions || s.menu != .Closed { extra_row(mut v, s) }
         }
         for row in 0..s.rows.len() { key_row(mut v, s, row) }
     }
