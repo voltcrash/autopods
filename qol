@@ -1,6 +1,9 @@
 #!/bin/sh
 # Install or refresh user tools from this checkout.
 set -eu
+# Resolve user-supplied locations before entering each component directory.
+case ${PREFIX:-} in ""|/*) ;; *) export PREFIX="$PWD/$PREFIX" ;; esac
+case ${WGPU_NATIVE:-} in ""|/*) ;; *) export WGPU_NATIVE="$PWD/$WGPU_NATIVE" ;; esac
 cd "$(dirname -- "$0")"
 
 usage() {
@@ -35,10 +38,15 @@ doctor() {
         return
     fi
     need blood clang git pkg-config
+    if command -v blood >/dev/null; then blood --version; fi
     libs="fontconfig freetype2 harfbuzz"
     if [ "$1" = look-up ]; then
         need python3 fc-match tesseract
         libs="$libs cairo"
+        if command -v tesseract >/dev/null && ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
+            echo "  missing default OCR language: eng"
+            missing=1
+        fi
         for name in curl espeak-ng gsettings; do
             command -v "$name" >/dev/null || echo "  optional command unavailable: $name"
         done
