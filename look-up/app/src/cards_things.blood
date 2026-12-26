@@ -2,12 +2,17 @@
 namespace cards
 
 /// A line in large letters with a smaller one below it, next to an icon.
-fn Card.title(mut c: Card, icon: str, title: str, below: str) needs { sys.C, font.C } {
+fn Card.title(mut c: Card, icon: str, title: str, below: str, glyph: str = "") needs { sys.C, font.C } {
     let right = c.right()
     c.page.space(34.0)
     let top = c.page.y
-    c.page.patches.push(flow.Patch { at: line.Box { x: LEFT, y: top, w: 40.0, h: 40.0 }, radius: 10.0, rgb: 0x0a7aff })
-    c.page.icons.push(flow.Icon { at: line.Box { x: LEFT + 9.0, y: top + 9.0, w: 22.0, h: 22.0 }, path: icon.clone(), ink: .OnAccent })
+    if !glyph.is_empty() {
+        c.page.line(sans(glyph, 30.0, .Title), LEFT, LEFT + 48.0, 40.0)
+        c.page.y = top
+    } else {
+        c.page.patches.push(flow.Patch { at: line.Box { x: LEFT, y: top, w: 40.0, h: 40.0 }, radius: 10.0, rgb: 0x0a7aff })
+        c.page.icons.push(flow.Icon { at: line.Box { x: LEFT + 9.0, y: top + 9.0, w: 22.0, h: 22.0 }, path: icon.clone(), ink: .OnAccent })
+    }
     if below.is_empty() { c.page.space(9.0) }
     if title.contains(" ") {
         c.page.paragraph([bold(title, 16.0, .Title)], LEFT + 52.0, LEFT + 52.0, right, 21.0)
@@ -149,7 +154,7 @@ pub fn thing(move fonts: font.Fonts, t: detect.Thing, text: str, around: str, no
                 if !r.subtitle.is_empty() { c.page.line(sans(r.subtitle, 13.0, .Dim), LEFT + 52.0, right, 18.0) }
                 c.page.y = std.num.max(c.page.y + 6.0, top + 40.0 + 14.0)
             } else {
-                c.title(icons.SEARCH, r.title, r.subtitle)
+                c.title(icons.SEARCH, r.title, r.subtitle, if r.emoji { r.copy.clone() } else { "" })
             }
             for row in r.rows {
                 c.page.rule(LEFT, right)
