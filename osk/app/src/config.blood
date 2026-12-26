@@ -74,6 +74,8 @@ pub struct Config {
     /// 0 never fades.
     pub fade_seconds: i64 = 10
     pub faded_percent: i64 = 35
+    /// How loud the keys sound; 0 is silent.
+    pub sound_volume: i64 = 0
     /// A voice of eSpeak NG, the path of a Piper voice, or empty for the usual one.
     pub speech_voice: str = ""
     /// -100 is half the normal speed, 100 double.
@@ -186,14 +188,14 @@ pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
 
 /// The settings that are numbers, which the keyboard changes step by step.
 @derive(Copy, Eq, Show)
-pub enum Number { RepeatTime, HoldTime, DwellTime, FadeAfter, FadedOpacity, SpeechRate }
+pub enum Number { RepeatTime, HoldTime, DwellTime, FadeAfter, FadedOpacity, SoundVolume, SpeechRate }
 
-const NUMBERS: [Number; 6] = [.RepeatTime, .HoldTime, .DwellTime, .FadeAfter, .FadedOpacity, .SpeechRate]
+const NUMBERS: [Number; 7] = [.RepeatTime, .HoldTime, .DwellTime, .FadeAfter, .FadedOpacity, .SoundVolume, .SpeechRate]
 
 fn Number.name(n: Number) -> str {
     match n {
         .RepeatTime => "repeat_ms", .HoldTime => "hold_ms", .DwellTime => "dwell_ms", .FadeAfter => "fade_seconds"
-        .FadedOpacity => "faded_percent", .SpeechRate => "speech_rate"
+        .FadedOpacity => "faded_percent", .SoundVolume => "sound_volume", .SpeechRate => "speech_rate"
     }
 }
 
@@ -205,6 +207,7 @@ fn Number.scale(n: Number) -> (i64, i64, i64) {
         .DwellTime => (200, 5000, 100)
         .FadeAfter => (0, 3600, 5)
         .FadedOpacity => (10, 100, 5)
+        .SoundVolume => (0, 100, 10)
         .SpeechRate => (-100, 100, 10)
     }
 }
@@ -212,7 +215,7 @@ fn Number.scale(n: Number) -> (i64, i64, i64) {
 pub fn Config.number(c: Config, n: Number) -> i64 {
     match n {
         .RepeatTime => c.repeat_ms, .HoldTime => c.hold_ms, .DwellTime => c.dwell_ms, .FadeAfter => c.fade_seconds
-        .FadedOpacity => c.faded_percent, .SpeechRate => c.speech_rate
+        .FadedOpacity => c.faded_percent, .SoundVolume => c.sound_volume, .SpeechRate => c.speech_rate
     }
 }
 
@@ -226,6 +229,7 @@ fn Config.set(mut c: Config, n: Number, value: i64) {
         .DwellTime => c.dwell_ms = v
         .FadeAfter => c.fade_seconds = v
         .FadedOpacity => c.faded_percent = v
+        .SoundVolume => c.sound_volume = v
         .SpeechRate => c.speech_rate = v
     }
 }
@@ -245,6 +249,7 @@ pub fn Config.shown(c: Config, n: Number) -> str {
         .DwellTime => "${c.dwell_ms / 1000}.${c.dwell_ms / 100 % 10} s"
         .FadeAfter => if c.fade_seconds == 0 { "Never" } else { "${c.fade_seconds} s" }
         .FadedOpacity => "${c.faded_percent}%"
+        .SoundVolume => if c.sound_volume == 0 { "Off" } else { "${c.sound_volume}%" }
         .SpeechRate => speech.speed_label(speech.speed(c.speech_rate, 1.0))
     }
 }
@@ -358,6 +363,7 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
         ("dwell_ms", "${c.dwell_ms}"),
         ("fade_seconds", "${c.fade_seconds}"),
         ("faded_percent", "${c.faded_percent}"),
+        ("sound_volume", "${c.sound_volume}"),
         ("speech_voice", "\"${c.speech_voice}\""),
         ("speech_rate", "${c.speech_rate}"),
         ("speech_controls", "${c.speech_controls}"),
