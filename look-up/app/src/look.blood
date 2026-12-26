@@ -54,6 +54,57 @@ pub fn unread(p: ocr.Problem, place: Option<line.Box> = .None) -> Trouble {
 /// The part of the screen around `spot` that is read.
 pub fn picture(mut screens: screen.Screens, spot: screen.Spot) -> screen.Picture needs { sys.C, std.Unsafe } fails { wire.Problem } { screens.picture(spot, WIDE, TALL)? }
 
+/// Extracts a JSON string field value (simple unescaped substring) from a JSON object slice.
+fn json_str(obj: str, key: str) -> str {
+    let needle = "\"$key\":"
+    let at = scan.index(obj, needle) ?? return ""
+    let i = at + needle.len()
+    while i < obj.len() && obj.byte(i) == ' ' { i += 1 }
+    if i >= obj.len() || obj.byte(i) != '"' { return "" }
+    let start = i + 1
+    let end = start
+    while end < obj.len() && obj.byte(end) != '"' {
+        if obj.byte(end) == '\\' && end + 1 < obj.len() { end += 2 } else { end += 1 }
+    }
+    obj[start..end].clone()
+}
+
+/// Whether the focused window in `umbriel windows --json` matches any comma-separated entry
+/// in `exclude_apps` (by `app_id` or `title`, case-insensitive).
+pub fn is_excluded(exclude_apps: str, windows_json: str) -> bool {
+    if exclude_apps.trim().is_empty() || windows_json.is_empty() { return false }
+    let patterns: Vec<str> = []
+    for raw in exclude_apps.split(",") {
+        let p = letters.fold(raw.trim())
+        if !p.is_empty() { patterns.push(move p) }
+    }
+    if patterns.is_empty() { return false }
+    let pos: u64 = 0
+    while pos < windows_json.len() {
+        let open = scan.index(windows_json[pos..], "{") ?? break
+        let start = pos + open
+        let close = scan.index(windows_json[start..], "}") ?? break
+        let obj = windows_json[start..start + close + 1].clone()
+        pos = start + close + 1
+        if !(obj.contains("\"focused\":true") || obj.contains("\"focused\": true")) { continue }
+        let app_id = letters.fold(json_str(obj, "app_id"))
+        let title = letters.fold(json_str(obj, "title"))
+        for p in patterns {
+            if app_id.contains(p) || title.contains(p) { return true }
+        }
+        return false
+    }
+    false
+}
+
+/// Checks whether the currently focused Umbriel window is in `exclude_apps`.
+pub fn is_focused_excluded(exclude_apps: str) -> bool needs { sys.C, std.sys.Env } {
+    if exclude_apps.trim().is_empty() || std.sys.Env.var_non_empty("UMBRIEL_SOCKET") is .None { return false }
+    let reader = job.start(["umbriel", "windows", "--json"]) ?? return false
+    let data = reader.finish(50) ?? return false
+    is_excluded(exclude_apps, std.text.from_utf8_lossy(data.view_of()))
+}
+
 /// Ask only a known compositor. The helper checks the surface and text bounds.
 /// Its absence, timeout and unsupported widgets all take the ordinary OCR path.
 fn application(spot: screen.Spot) -> Vec<ocr.Word> needs { sys.C, std.sys.Fs, std.sys.Env } {

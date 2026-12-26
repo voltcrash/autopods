@@ -11,3 +11,11 @@ test "only confidence at the pointer matters, and a matching selection wins" {
     assert quality(words, 40.0, 10.0, .Some("red")) == 39.0
     assert quality(words, 85.0, 10.0, .None) == 0.0
 }
+
+test "excluded applications match focused window app_id or title" {
+    let sample = "[{\"app_id\":\"firefox\",\"title\":\"Docs\",\"focused\":false},{\"app_id\":\"org.keepassxc.KeePassXC\",\"title\":\"Vault\",\"focused\":true}]"
+    assert is_excluded("keepassxc,bitwarden", sample)
+    assert is_excluded("vault", sample)
+    assert !is_excluded("firefox,bitwarden", sample)
+    assert !is_excluded("", sample)
+}

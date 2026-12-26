@@ -19,6 +19,8 @@ pub struct Config {
     pub atspi: bool = false
     /// Whether to use the light theme instead of the default dark theme.
     pub light: bool = false
+    /// Comma-separated app IDs or window titles where Look Up is suppressed (e.g. "keepassxc,bitwarden").
+    pub exclude_apps: str = ""
 }
 
 /// What the popover can change.
@@ -66,6 +68,14 @@ fn is_plain(text: str) -> bool {
     !text.is_empty() && !text.starts_with("-")
 }
 
+fn is_app_list(text: str) -> bool {
+    for i in 0..text.len() {
+        let c = text.byte(i)
+        if c < 32 || c == '"' || c == '\n' || c == '\r' || c == '#' { return false }
+    }
+    true
+}
+
 /// Reads the settings in `text`. Anything missing or unreadable keeps its default.
 pub fn parse(text: str) -> Config {
     let c = Config {}
@@ -82,6 +92,7 @@ pub fn parse(text: str) -> Config {
             "pronunciation" => c.british = value == "uk"
             "atspi" => c.atspi = value == "true"
             "theme" => c.light = value == "light"
+            "exclude_apps" => if is_app_list(value) { c.exclude_apps = value.clone() }
             "reads" => if is_plain(value) { c.reads = value.clone() }
             _ => {}
         }
@@ -129,6 +140,7 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "offline", "${c.offline}")
     t = put(t, "atspi", "${c.atspi}")
     t = put(t, "theme", if c.light { "\"light\"" } else { "\"dark\"" })
+    if !c.exclude_apps.is_empty() || text.contains("exclude_apps") { t = put(t, "exclude_apps", "\"${c.exclude_apps}\"") }
     put(t, "reads", "\"${c.reads}\"")
 }
 

@@ -171,6 +171,7 @@ fn State.begin(mut s: State, move order: instance.Order) needs { System } fails 
 fn State.look(mut s: State) needs { System } fails { wire.Problem } {
     // Once the compositor shows the screen without us, there will be another look.
     if s.phase == .Clearing { return }
+    if !s.config.exclude_apps.is_empty() && look.is_focused_excluded(s.config.exclude_apps) { return }
     // Tesseract takes a while to start, so it does that while the rest goes on.
     if !s.config.atspi && s.reading is .None { s.reading = ocr.start(s.config.reads) }
     let (spot, picture) = try { s.see()? ?? return } catch { p => {
