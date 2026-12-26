@@ -70,7 +70,7 @@ osk speak    # read the selected text aloud, or stop
   settings. The compositor only tells osk that another keyboard was used, never with which key.
   So shortcuts and volume keys hide it too. A modifier you hold for a click on osk doesn't, where the
   compositor tells about real modifiers. This was tried on Sway and umbriel. Other compositors may
-  not tell.
+  not tell, and with Fcitx or IBus running osk may stay.
 - **Field layouts** show a keypad for numbers, digits and PINs. Email and URL fields get
   shortcuts such as `@`, `https://` and `.com`. Use **ABC** to return to the full keyboard
   and the same button to switch back. These layouts use the field type reported by the app
