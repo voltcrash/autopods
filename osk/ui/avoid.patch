@@ -4,11 +4,11 @@
      uint32_t requested_w, requested_h;
      bool closed;
      bool unmapping;
-+    bool avoid_pointer, displaced;
++    bool avoid_pointer, displaced, skip_frame;
      char app_id[256]; // from the opening title: later titles do not rename the app
  } WaylandRegistry;
 
-@@ -53,6 +54,22 @@
+@@ -53,6 +54,24 @@
      WaylandRegistry *reg = wayland_registry(s);
      return reg && reg->surface;
  }
@@ -19,6 +19,8 @@
 +    WaylandRegistry *reg = wayland_registry(s);
 +    if (!reg || !reg->surface) return;
 +    reg->avoid_pointer = popup != 0;
++    // A callback already in flight belongs to the previous placement.
++    reg->skip_frame = s->frame_cb != NULL;
 +    // Reopening during a fade skips the unmap that normally resets placement.
 +    if (reg->displaced) {
 +        const LayerRequest *r = &reg->request;
@@ -31,7 +33,7 @@
  #endif
 
  #define WL_CLIP_MAX              (4u * 1024u * 1024u)
-@@ -1316,11 +1333,41 @@
+@@ -1316,11 +1335,42 @@
      else if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
  }
 
@@ -40,6 +42,7 @@
 +static void avoid_field(LinuxShell *s) {
 +    WaylandRegistry *reg = wayland_registry(s);
 +    if (!reg || !reg->avoid_pointer) return;
++    if (reg->skip_frame) { reg->skip_frame = false; return; }
 +    reg->avoid_pointer = false;
 +    if (!s->ptr_inside || s->ptr_down || !reg->surface) return;
 +
@@ -73,7 +76,7 @@
      if (!s->frame_skipped) return;
      s->frame_skipped = false;
      // The host counts a skipped frame as shown; only a resize makes it paint again.
-@@ -1370,6 +1417,7 @@
+@@ -1370,6 +1420,7 @@
  UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s) {
      WaylandRegistry *reg = wayland_registry(s);
      if (!ui_shell_core_is_visible(&s->core)) {
