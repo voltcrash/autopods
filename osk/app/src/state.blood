@@ -61,8 +61,12 @@ pub enum Msg {
     /// A modifier went down or up on a real keyboard.
     RealModifiers
     Layout
-    /// The title bar was pressed, so the keyboard goes where the pointer goes. Then it was let go.
-    Drag
+    /// The pointer is at these `metrics` edges, or at none.
+    Edges(u32)
+    /// The title bar was pressed, so the keyboard goes where the pointer goes. Or these edges were, so
+    /// they do. Then it was let go.
+    Drag(u32)
+    Grow
     Dragged
 }
 
@@ -103,6 +107,9 @@ pub struct State {
     arriving_until: u64 = 0
     pub menu: Menu = .Closed
     hovered: Option<Action> = .None
+    edges: u32 = 0
+    /// The key unit when the edges were pressed.
+    grown_from: f32 = 0.0
     /// When the pointer came to rest on `hovered`, and whether that was a click already.
     since: u64 = 0
     dwelt: bool = false
@@ -244,7 +251,15 @@ pub fn State.renew(mut s: State) {
     s.phase = .Hidden
     s.unit = s.config.size.unit()
     s.hovered = .None
+    s.edges = 0
     s.lit = .None
+}
+
+/// Shows whether a press would take hold of the edges.
+fn State.point(mut s: State, edges: u32) needs { sys.C } {
+    if edges == s.edges { return }
+    s.edges = edges
+    sys.C.edges(s.host, edges)
 }
 
 /// The key unit with which the keyboard fits on the screen it is on.
@@ -401,7 +416,12 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             // A finger comes and goes without hovering.
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
+        .Edges(edges) => {
+            if s.hovered is .None { s.update(.Enter(.Panel), mut cmds) }
+            s.point(edges)
+        }
         .Enter(action) => {
+            if action != .Panel { s.point(0) }
             s.hovered = .Some(action)
             s.faded = false
             s.fade_turn += 1
@@ -412,6 +432,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         }
         .Leave => {
             s.hovered = .None
+            s.point(0)
             s.dwell_turn += 1
             s.fade_later(mut cmds)
         }
@@ -429,17 +450,23 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         .Layout => {
             try { if s.typist.follow()? { layout.relabel(mut s.rows) } } catch { e => log.say("cannot follow the system layout: $e") }
         }
-        .Drag => {
+        .Drag(edges) => {
             if s.phase != .Shown { return }
             s.faded = false
             // A finger that only taps says nothing more.
             if s.hovered is .None { s.fade_later(mut cmds) }
-            sys.C.drag(s.host, 0)
+            s.grown_from = s.unit
+            sys.C.drag(s.host, edges)
+        }
+        .Grow => {
+            s.config.size = config.Size.of(s.grown_from * sys.C.grown(s.host).to_f32() / 10_000.0)
+            s.unit = s.fitting()
+            sys.C.resize(s.host, metrics.width(s.unit).to_u32(), s.height().to_u32())
         }
         .Dragged => {
             // The window is there already, so unlike other settings this needs no new one.
             let at = sys.C.placed(s.host)
-            s.config.position = .Free { x: at >> 16, y: at & 0xffff }
+            if at != 0xffffffff { s.config.position = .Free { x: at >> 16, y: at & 0xffff } }
             s.faded = false
             s.save()
             if s.hovered is .None { s.fade_later(mut cmds) }

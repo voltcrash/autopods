@@ -2,8 +2,10 @@
 namespace view
 
 const TITLE: str = "Keyboard"
-/// What ui/drag.patch sends when a drag ends. No descriptor gets that high.
+/// What ui/drag.patch sends when a drag ends, and ui/resize.patch when the pointer has pulled the edges
+/// further. No descriptor gets that high.
 const DRAGGED: u32 = 0x6f736b
+const GROW: u32 = 0x6f736c
 
 /// What is printed on a control.
 enum Face {
@@ -67,11 +69,27 @@ fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f
 /// Tells the keyboard when the pointer comes to rest on the node just drawn, and leaves it.
 fn watch(mut v: ui.View<Msg>, s: State, action: Action) {
     let here = s.hovered == .Some(action)
-    // Movement reaches the panel too, after the control on it that has the pointer.
-    let taken = if action == .Panel { s.hovered is .Some(_) } else { here }
     v.on_input { move e =>
         match e.kind {
-            .Move => if taken { .Pass } else { .Send(.Enter(action)) }
+            .Move => if here { .Pass } else { .Send(.Enter(action)) }
+            .Leave => if here { .Send(.Leave) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// The same for the panel, whose edges can be dragged.
+fn watch_panel(mut v: ui.View<Msg>, s: State) {
+    let here = s.hovered == .Some(.Panel)
+    // Movement gets here after the control that has the pointer.
+    let taken = s.hovered is .Some(_)
+    let was = s.edges
+    let unit = s.unit
+    v.on_input { move e =>
+        let edges = metrics.grip(unit, e.rect.w, e.rect.h, e.x, e.y)
+        match e.kind {
+            .Down { button: .Left, .. } => if edges != 0 { .Send(.Drag(edges)) } else { .Pass }
+            .Move => if edges != was { .Send(.Edges(edges)) } else if taken { .Pass } else { .Send(.Enter(.Panel)) }
             .Leave => if here { .Send(.Leave) } else { .Pass }
             _ => .Pass
         }
@@ -228,7 +246,7 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
             text(mut v, "text", TITLE, h * 0.5, theme.INK)
         }
-        v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Drag) } else { .Pass } }
+        v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Drag(0)) } else { .Pass } }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "speak", icons.VOLUME_UP, .Speak, s.speaking)
             title_button(mut v, s, "dwell", icons.CLOCK, .Flip(.Dwell), s.config.dwell)
@@ -253,6 +271,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
     }
     v.key(.Hotkey { id: DRAGGED }, ui.Mods {}, .Dragged)
+    v.key(.Hotkey { id: GROW }, ui.Mods {}, .Grow)
     v.key(.Hotkey { id: 2 }, ui.Mods {}, .Layout)
     v.key(.Hotkey { id: 1 }, ui.Mods {}, .RealModifiers)
     v.key(.Hotkey { id: s.inbox.to_u32() }, ui.Mods {}, .Inbox)
@@ -272,5 +291,5 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         }
         for row in 0..s.rows.len() { key_row(mut v, s, row) }
     }
-    watch(mut v, s, .Panel)
+    watch_panel(mut v, s)
 }
