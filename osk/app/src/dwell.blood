@@ -30,16 +30,16 @@ fn dwell_key(k: layout.Key) -> str {
 
 /// Switch scanning can change the delay while the pointer rests on a key.
 fn State.dwell_wait(s: State, action: Action) -> i64 {
-    let fallback = s.config.dwell_ms + if s.writes(action) { 0 } else { s.config.dwell_extra_ms }
-    if s.config.dwell_keys.is_empty() { return fallback }
+    let wait = s.config.dwell_ms + if s.writes(action) { 0 } else { s.config.dwell_extra_ms }
+    if s.config.dwell_keys.is_empty() { return wait }
     let name = match action {
         .Key { row, key } => dwell_key(s.rows[row].keys[key])
         .Edit(code) => edit_name(code)
         .Insert(.Number, i) => match DIGITS[i] {
             "-" => "minus", "." => "period", _ => DIGITS[i].clone()
         }
-        _ => return fallback
+        _ => return wait
     }
-    for (key, ms) in s.config.dwell_keys { if key == name { return ms } }
-    fallback
+    for (key, ms) in s.config.dwell_keys { if key == name { wait = ms } }
+    wait
 }
