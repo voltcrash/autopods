@@ -82,28 +82,28 @@ struct fingers {
     int of[FINGERS];
 };
 
-static struct fingers fingers(int pad, int axis) {
-    struct fingers f = {.axis = axis};
+static bool fingers(int pad, int axis, struct fingers *out) {
+    out->axis = axis;
     // Those it doesn't have aren't there.
-    for (int i = 0; i < FINGERS; i++) f.of[i] = -1;
-    if (ioctl(pad, EVIOCGMTSLOTS(sizeof f), &f) < 0) fail("can't ask for the fingers");
-    return f;
+    for (int i = 0; i < FINGERS; i++) out->of[i] = -1;
+    return ioctl(pad, EVIOCGMTSLOTS(sizeof *out), out) >= 0;
 }
 
-static struct contacts now(int pad) {
+static bool now(int pad, struct contacts *out) {
     unsigned char keys[KEY_CNT / 8] = {0};
-    if (ioctl(pad, EVIOCGKEY(sizeof keys), keys) < 0) fail("can't ask for the button");
-    struct contacts t = {.down = keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1};
-    if (!t.down) return t;
+    if (ioctl(pad, EVIOCGKEY(sizeof keys), keys) < 0) return false;
+    *out = (struct contacts){.down = keys[BTN_LEFT / 8] >> BTN_LEFT % 8 & 1};
+    if (!out->down) return true;
 
-    struct fingers id = fingers(pad, ABS_MT_TRACKING_ID), tool = fingers(pad, ABS_MT_TOOL_TYPE);
-    struct fingers pressure = fingers(pad, ABS_MT_PRESSURE);
-    struct fingers x = fingers(pad, ABS_MT_POSITION_X), y = fingers(pad, ABS_MT_POSITION_Y);
+    struct fingers id, tool, pressure, x, y;
+    if (!fingers(pad, ABS_MT_TRACKING_ID, &id) || !fingers(pad, ABS_MT_TOOL_TYPE, &tool) ||
+        !fingers(pad, ABS_MT_PRESSURE, &pressure) || !fingers(pad, ABS_MT_POSITION_X, &x) ||
+        !fingers(pad, ABS_MT_POSITION_Y, &y)) return false;
     for (int i = 0; i < FINGERS; i++) {
-        t.at[i] = (struct contact){id.of[i] >= 0, tool.of[i],
-                                  {true, id.of[i], pressure.of[i], x.of[i], y.of[i]}};
+        out->at[i] = (struct contact){id.of[i] >= 0, tool.of[i],
+                                      {true, id.of[i], pressure.of[i], x.of[i], y.of[i]}};
     }
-    return t;
+    return true;
 }
 
 // Of events of `type`, only listen for `code`, or for none if that is -1.
@@ -181,7 +181,13 @@ int main(int argc, char **argv) {
     bool listening = false, hard = false;
     for (;;) {
         // The events only say when to look, so that none can be missed.
-        struct contacts t = now(pad);
+        struct contacts t;
+        if (!now(pad, &t)) {
+            int why = errno;
+            if (hard) send(key, false);
+            errno = why;
+            fail("can't read trackpad state");
+        }
         if (t.down != listening) {
             listen_for(pad, EV_ABS, t.down ? ABS_MT_PRESSURE : -1);
             if (t.down) started = begin_press();
