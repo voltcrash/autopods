@@ -148,7 +148,8 @@ fn legend(code: u32, shift: u32) -> (str, bool) needs { sys.C } {
     let result = sys.C.legend(code, shift, mut buf)
     let bytes = std.bytes.Bytes.new()
     bytes.push_bytes(buf[..result & 0xffff_ffff])
-    (bytes.into_str() ?? "", result >> 32 != 0)
+    let label = bytes.into_str() ?? ""
+    (accent(label), result >> 32 != 0)
 }
 
 pub fn relabel(mut rows: Vec<Row>) needs { sys.C } {
@@ -161,5 +162,21 @@ pub fn relabel(mut rows: Vec<Row>) needs { sys.C } {
             key.shift_label = move upper
             key.letter = letter
         }
+    }
+}
+
+/// Show the accent on a dead key while leaving composition to the application.
+fn accent(label: str) -> str {
+    match label {
+        "dead_grave" => "`"
+        "dead_acute" => "´"
+        "dead_circumflex" => "^"
+        "dead_tilde" => "~"
+        "dead_diaeresis" => "¨"
+        "dead_cedilla" => "¸"
+        "dead_abovering" => "˚"
+        "dead_caron" => "ˇ"
+        "dead_macron" => "¯"
+        _ => label.clone()
     }
 }
