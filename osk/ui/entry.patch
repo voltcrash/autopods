@@ -1,0 +1,42 @@
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -60,6 +60,7 @@
+     bool closed;
+     bool unmapping;
+     bool avoid_pointer, displaced, skip_frame;
++    bool keyboard, accept_entry;
+     // While `displaced`, whether avoid_field() put it at the bottom, and how far from that edge.
+     bool went_down;
+     int32_t away;
+@@ -113,6 +114,8 @@
+     if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND) return;
+     WaylandRegistry *reg = wayland_registry(s);
+     if (!reg || !reg->surface) return;
++    reg->keyboard = true;
++    reg->accept_entry = false;
+     reg->avoid_pointer = popup != 0;
+     // A callback already in flight belongs to the previous placement.
+     reg->skip_frame = s->frame_cb != NULL;
+@@ -740,6 +743,10 @@
+     double us = (double)ui_scale_of(s);
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
++    // A jump from another surface can end here without a motion event.
++    WaylandRegistry *reg = wayland_registry(s);
++    if (reg && reg->accept_entry && !s->ptr_down && !s->touching && !reg->drag.on)
++        push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+ }
+ // Layer-shell never tells where a panel is, or how much of the screen the bars leave. But a surface that
+ // asks for all of it is told how large that is. This one never shows: it gets no buffer.
+@@ -1902,7 +1909,10 @@
+ // the first frame may be over the field that opened us. Never chase later motion.
+ static void avoid_field(LinuxShell *s) {
+     WaylandRegistry *reg = wayland_registry(s);
+-    if (!reg || !reg->avoid_pointer) return;
++    if (!reg || !reg->keyboard) return;
+     if (reg->skip_frame) { reg->skip_frame = false; return; }
++    // Mapping beneath a stationary pointer must not start dwell.
++    reg->accept_entry = true;
++    if (!reg->avoid_pointer) return;
+     reg->avoid_pointer = false;
+     if (!s->ptr_inside || s->ptr_down || !reg->surface) return;
