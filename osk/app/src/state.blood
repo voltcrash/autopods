@@ -24,6 +24,8 @@ const RELISTEN_MS: i64 = 37
 const REPEAT_AFTER_MS: i64 = 500
 const REPEAT_SLOW_MS: i64 = 100
 const REPEAT_FAST_MS: i64 = 30
+/// How many of the last points of a swipe show.
+const TRAIL: u64 = 60
 /// How long an echo may take. A key is drawn as well before osk hears it.
 const KEY_ECHO_MS: u32 = 50
 const NUDGE_ECHO_MS: u32 = 15
@@ -66,9 +68,13 @@ pub enum Msg {
     Press(Action)
     Slide(Option<u64>)
     Lift { on_key: bool }
-    /// The space bar went down at `at`, or what is on it moved there, in whole points from its left edge.
-    Grab { action: Action, at: i64 }
+    /// Nothing is on the key any more, and it wasn't let go.
+    Drop
+    /// The space bar or a letter went down at this place, in whole points. Then the pointer or finger moved:
+    /// along the space bar, or from a letter to others.
+    Grab { action: Action, x: i64, y: i64 }
     Pull(i64)
+    Trace { x: i64, y: i64 }
     /// The key is still down.
     Held(u64)
     /// Timers. Each carries the turn it was set in, and does nothing once that has passed.
@@ -164,6 +170,10 @@ pub struct State {
     repeats: u32 = 0
     /// Where the pointer or finger on the space bar last moved the cursor.
     grip: i64 = 0
+    /// Where the pointer or finger has been since it pressed a letter, on the whole keyboard, and whether
+    /// it went far enough for a swipe.
+    trail: Vec<ui.canvas.Pt> = []
+    swiping: bool = false
     /// The key whose alternatives show, by row and place.
     held: Option<(u64, u64)> = .None
     alternates: Vec<str> = []
@@ -207,6 +217,22 @@ fn State.offers(s: State, row: u64, key: u64) -> Vec<str> {
     let shifted = if k.shift_label.is_empty() { character(k.shifted) } else { k.shift_label.clone() }
     let (typed, other) = if s.model.shifted(k) { (shifted, plain) } else { (plain, shifted) }
     alternates.of(typed, if model.is_letter(k) { "" } else { other })
+}
+
+/// Whether a swipe can start on the key, as things are now.
+fn State.swipes(s: State, row: u64, key: u64) -> bool {
+    s.config.swipe && s.model.suggest.takes_words() && !s.model.shortcut() && swipe.letter(s.rows[row].keys[key]) is .Some(_)
+}
+
+/// Types the word that the pointer or finger went over.
+fn State.end_swipe(mut s: State) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
+    let line: Vec<ui.canvas.Pt> = []
+    for p in s.trail { line.push(metrics.on_keys(s.unit, s.config.suggestions, p)) }
+    let shift = s.model.active(.Shift)
+    let case: suggest.Case = if s.model.capital() || s.model.held(.Shift).hold == .Locked { .Capitals } else if shift { .Capital } else { .Plain }
+    let text = s.model.suggest.swiped(swipe.guesses(line, swipe.letters(s.rows)), case, MAX_SUGGESTIONS)
+    s.model.release_latched()
+    s.type_text(text)
 }
 
 /// Whether holding `action` does it again and again.
@@ -266,6 +292,8 @@ fn State.settle_key(mut s: State) needs { sys.C } {
     s.held = .None
     s.alternates = []
     s.chosen = .None
+    s.trail = []
+    s.swiping = false
     sys.C.follow_touch(0)
 }
 
@@ -589,11 +617,25 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             let wait = if repeats { REPEAT_AFTER_MS } else { s.config.hold_ms }
             cmds.after(std.time.millis(wait), .Held(s.press_turn))
         }
-        .Grab { action, at } => {
+        .Grab { action, x, y } => {
             if s.phase != .Shown { return }
             s.update(.Press(action), mut cmds)
-            s.grip = at
+            s.grip = x
+            s.trail = [ui.canvas.Pt.new(x.to_f32(), y.to_f32())]
             sys.C.follow_touch(1)
+        }
+        .Trace { x, y } => {
+            if s.pressed is .None || s.held is .Some(_) { return }
+            s.trail.push(ui.canvas.Pt.new(x.to_f32(), y.to_f32()))
+            // Not far enough is a tap that slips.
+            if s.swiping || s.trail[0].dist(s.trail[s.trail.len() - 1]) < s.unit * 0.75 { return }
+            s.swiping = true
+            // It isn't held any more.
+            s.press_turn += 1
+        }
+        .Drop => {
+            s.settle_key()
+            if s.hovered is .None { s.fade_later(mut cmds) }
         }
         .Pull(at) => s.pull(at)
         .Held(turn) => {
@@ -612,6 +654,11 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         .Slide(at) => s.chosen = at
         .Lift { on_key } => {
             let .Some(action) = s.pressed else { return }
+            if s.swiping {
+                s.end_swipe()
+                s.update(.Drop, mut cmds)
+                return
+            }
             let repeated = s.repeating is .Some(_)
             s.pressed = .None
             s.repeating = .None

@@ -40,6 +40,13 @@ pub fn key_at(unit: f32, extra: bool, row: u64, start: f32) -> (f32, f32) {
     (padding_h(unit) + round(start * unit), y)
 }
 
+/// A place on the whole keyboard in key units from the top left of the keys.
+pub fn on_keys(unit: f32, extra: bool, at: ui.canvas.Pt) -> ui.canvas.Pt {
+    let (x, y) = key_at(unit, extra, 0, 0.0)
+    // Each key has half of the gap around it.
+    ui.canvas.Pt.new((at.x - x + gap(unit) / 2.0) / unit, (at.y - y + gap(unit) / 2.0) / unit)
+}
+
 /// How wide a strip of `n` keys is, with the space around them.
 pub fn strip(unit: f32, n: u64) -> f32 { span(0.0, n.to_f32(), unit) + 2.0 * gap(unit) }
 

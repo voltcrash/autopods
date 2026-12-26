@@ -150,7 +150,7 @@ fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
         watch_space(mut v, s, action)
         return
     }
-    if !repeats && s.offers(row, at).is_empty() && s.pressed != .Some(action) {
+    if !repeats && !s.swipes(row, at) && s.offers(row, at).is_empty() && s.pressed != .Some(action) {
         control(mut v, s, "key$at", action, w, h, key_look(s, k), true, key_face(s, k, h))
         return
     }
@@ -195,7 +195,7 @@ fn watch_space(mut v: ui.View<Msg>, s: State, action: Action) {
     v.on_input { move e =>
         let at = std.f32.floor(e.x).to_i64()
         match e.kind {
-            .Down { button: .Left, .. } => .Send(.Grab { action, at })
+            .Down { button: .Left, .. } => .Send(.Grab { action, x: at, y: 0 })
             .Move => if down {
                 if metrics.steps(unit, sliding, grip, at) == 0 { .Take } else { .Send(.Pull(at)) }
             } else if here { .Pass } else { .Send(.Enter(action)) }
@@ -214,7 +214,7 @@ fn State.start(s: State, row: u64, at: u64) -> f32 {
     start
 }
 
-/// `watch` for a key that offers alternatives. It keeps the pointer or finger while it is down, so it
+/// `watch` for a key that offers alternatives, or that a swipe can start on. It keeps the pointer or finger while it is down, so it
 /// also does what `on_click` does for the others.
 fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
     let action: Action = .Key { row, key: at }
@@ -225,18 +225,40 @@ fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
     let unit = s.unit
     let (x, y) = metrics.key_at(unit, s.config.suggestions, row, s.start(row, at))
     let left = metrics.strip_at(unit, n, x, y).0
+    // What is held shows what it offers, and a swipe is over then.
+    let swipes = down && s.held is .None && s.swipes(row, at)
+    let last = if s.trail.is_empty() { ui.canvas.Pt.new(0.0, 0.0) } else { s.trail[s.trail.len() - 1] }
     v.on_input { move e =>
+        let (to_x, to_y) = (std.f32.floor(x + e.x).to_i64(), std.f32.floor(y + e.y).to_i64())
         match e.kind {
-            .Down { button: .Left, .. } => .Send(.Press(action))
-            .Move => if down {
+            .Down { button: .Left, .. } => .Send(.Grab { action, x: to_x, y: to_y })
+            .Move => if swipes {
+                let near = ui.canvas.Pt.new(to_x.to_f32(), to_y.to_f32()).dist(last) < unit * 0.1
+                if near { .Take } else { .Send(.Trace { x: to_x, y: to_y }) }
+            } else if down {
                 // Anywhere above the key: a finger hides what it is on.
                 let over: Option<u64> = if n > 0 && e.y < 0.0 { .Some(metrics.strip_key(unit, n, left, x + e.x)) } else { .None }
                 if over == chosen { .Take } else { .Send(.Slide(over)) }
             } else if here { .Pass } else { .Send(.Enter(action)) }
-            .Up { button: .Left } => .Send(.Lift { on_key: is_inside(e) })
-            .Cancel => .Send(.Lift { on_key: false })
+            // The pointer left, as when the screen gets locked: see ui/hold.patch.
+            .Up { button: .Left } => if to_x < 0 && to_y < 0 { .Send(.Drop) } else { .Send(.Lift { on_key: is_inside(e) }) }
+            .Cancel => .Send(.Drop)
             .Leave => if here { .Send(.Leave) } else { .Pass }
             _ => .Pass
+        }
+    }
+}
+
+/// Where a swipe has been, for as far as it was a moment ago.
+fn trail(mut v: ui.View<Msg>, s: State) {
+    if !s.swiping { return }
+    let size = ui.Size { w: metrics.width(s.unit), h: s.height() }
+    v.canvas_static("trail", size) { mut c =>
+        let from = std.num.max(s.trail.len(), TRAIL + 1) - TRAIL
+        for i in from..s.trail.len() {
+            let age = (s.trail.len() - i).to_f32() / TRAIL.to_f32()
+            let ink = ui.Color.from_rgb(theme.LINK, 0.9 * (1.0 - age))
+            c.line(s.trail[i - 1], s.trail[i], ui.canvas.StrokeStyle { width: s.unit * 0.12, ink })
         }
     }
 }
@@ -385,6 +407,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
     v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
         draw_panel(mut v, s)
         strip(mut v, s)
+        trail(mut v, s)
     }
 }
 
