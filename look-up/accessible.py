@@ -49,8 +49,6 @@ def text_at(api, window, x, y):
         node = child
     else:
         return
-    if node.get_role() == api.Role.PASSWORD_TEXT:
-        return
     parent = node.get_parent()
     if parent and parent.get_role() == api.Role.PASSWORD_TEXT:
         return

@@ -115,7 +115,8 @@ dictionary is on your computer too. These go online, only for what you look up:
 - a link, to its own site, for the preview. Not to addresses in your own network.
 - an address, to OpenStreetMap, for the map.
 
-*Configure Dictionaries* in the popover turns off the first, or the other two.
+*Configure Dictionaries* in the popover can switch on *Offline Mode* (blocking all three), set
+Wikipedia to *On demand* or *Off*, and toggle *Link Previews* and *Address Maps* independently.
 
 ## Good to know
 
