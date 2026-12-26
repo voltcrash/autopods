@@ -33,6 +33,8 @@ from gi.repository import GLib
 from world import ADAPTER, ADDRESS, DEVICE, PROPERTIES, FakeBlueZ, FakePods, World, pod
 
 ASK_STATE = bytes.fromhex("040004000f00ffffffff")
+ASK_KEYS = bytes.fromhex("0400040030000500")
+KEYS = packet("3100", "02 01001000 " + IRK.hex() + " 04001000 " + ENC.hex())
 CONTROL = bytes.fromhex("040004000900")
 MODES = {1: "off", 2: "anc", 3: "transparency", 4: "adaptive"}
 EARS = ["in", "out", "case"]
@@ -46,8 +48,6 @@ WAKES = 10
 # The longest a client may have to wait for its answer: for two others that say nothing, and for a
 # channel that opens.
 PATIENCE = 3.5
-# These run instead of the real ones, which would talk to the real PipeWire.
-SLEEPER = "#!/bin/sh\nexec sleep 1000\n"
 
 
 class Failed(Exception):
@@ -89,6 +89,8 @@ class Pods(FakePods):
             return
         if data == ASK_STATE:
             self.report()
+        elif data == ASK_KEYS:
+            self.say(KEYS)
         elif data.startswith(CONTROL) and len(data) >= 11:
             self.controls[data[6]] = data[7:11]
             self.say(data)
@@ -113,9 +115,7 @@ class BlueZ(FakeBlueZ):
 
     def connect(self, on):
         self.log("pods", "connected" if on else "disconnected")
-        if self.late:
-            GLib.source_remove(self.late)
-            self.late = 0
+        self.unlink()
         if not on and self.pods:
             self.pods.leave()
         super().connect(on)
@@ -181,12 +181,25 @@ class BlueZ(FakeBlueZ):
             msg.append(5, signature="i")
         self.bus.send_message(msg)
 
+    def cut_off(self):
+        """The link to the AirPods is gone at once, and so is one that was on its way."""
+        connecting, self.connecting = self.connecting, None
+        if connecting:
+            self.refuse(connecting, "org.bluez.Error.Failed", "br-connection-canceled")
+        self.unlink()
+        self.pods.leave()
+        self.device["Connected"] = False
+
+    def unlink(self):
+        if self.late:
+            GLib.source_remove(self.late)
+            self.late = 0
+
     def restart(self):
         """The Bluetooth service goes away and comes back. All it was doing is forgotten."""
+        self.cut_off()
         self.bus.release_name("org.bluez")
         self.scanner = self.provider = None
-        self.device["Connected"] = False
-        self.connecting = None
         self.trouble = []
 
     def restarted(self):
@@ -208,10 +221,10 @@ class Storm:
         self.profile = "a2dp"
         self.deck = []
         self.w = w = World(binary, Pods, BlueZ)
-        for program in ("pipewire", "pw-loopback", "pw-cat", "pacat", "paplay"):
-            with open(w.dir + "/bin/" + program, "w") as f:
-                f.write(SLEEPER)
-            os.chmod(w.dir + "/bin/" + program, 0o755)
+        # The real one would talk to the real PipeWire.
+        with open(w.dir + "/bin/pipewire", "w") as f:
+            f.write("#!/bin/sh\nexec sleep 1000\n")
+        os.chmod(w.dir + "/bin/pipewire", 0o755)
         w.bluez.pods = w.pods
         w.env["ASAN_OPTIONS"] = "verify_asan_link_order=0"
         self.on(w.pipewire.pods_device, 1, "aac")
@@ -225,7 +238,7 @@ class Storm:
     def damaged_packets(self):
         """What the AirPods never send, or not like this."""
         good = [packet("0400", "03 02015a0201 04014e0201 0801ff0401"), packet("0900", "0d 02000000"), metadata("Pods"),
-                packet("3100", "02 01001000 " + IRK.hex() + " 04001000 " + ENC.hex()), packet("2e00", "01 00 02 00")]
+                KEYS, packet("2e00", "01 00 02 00")]
         for _ in range(self.rng.randrange(1, 200)):
             kind = self.rng.randrange(3)
             if kind == 0:
@@ -314,15 +327,13 @@ class Storm:
 
     def bluetooth_blinks(self):
         self.dark = True
-        self.on(self.w.pods.leave)
-        self.w.bluez.device["Connected"] = False
+        self.on(self.w.bluez.cut_off)
         self.on(self.w.bluez.power, False)
         self.rest()
         self.on(self.w.bluez.power, True)
 
     def bluez_restarts(self):
         self.dark = True
-        self.on(self.w.pods.leave)
         self.on(self.w.bluez.restart)
         self.rest()
         self.on(self.w.bluez.restarted)
@@ -470,11 +481,15 @@ class Storm:
             got["profile"] = (s["audio"] or {}).get("profile")
         return ["%s is %s, not %s" % (k, got.get(k), v) for k, v in want.items() if got.get(k) != v]
 
+    def calm(self):
+        self.w.bluez.trouble = []
+        self.w.pods.silent = False
+
     def recover(self):
         """Everything works again. The helper has to notice by itself."""
         w = self.w
-        w.bluez.trouble = []
-        w.pods.silent = False
+        # Between two calls, so that all trouble there was is in the events.
+        self.on(self.calm)
         # Someone asks for the AirPods, or sends them away, or they come and go by themselves.
         last = self.rng.choice(["reconnect", "release", "call off", "return", "return", "vanish"])
         self.did.append(last)
@@ -483,7 +498,6 @@ class Storm:
         # BlueZ only refuses to list its devices while it isn't there.
         self.dark |= any(t in (["refused", "GetManagedObjects"], ["strange", "GetManagedObjects"]) for t in troubles)
         self.silence |= any(t[0] == "silent" for t in troubles)
-        soon = RECOVERS_FROM_SILENCE if self.silence else RECOVERS
         w.log("trouble", "over: " + last)
         if last == "call off":
             wanted = False if self.call_off()["ok"] else None
@@ -497,6 +511,7 @@ class Storm:
         self.pods_change()
         # A release may have to undo a connect that BlueZ still finishes.
         stays = w.bluez.slow + 1 if last in ("release", "call off") else 0.5
+        soon = (RECOVERS_FROM_SILENCE if self.silence else RECOVERS) + stays
         began = time.monotonic()
         right_since = None
         while True:
@@ -553,7 +568,7 @@ class Storm:
                 self.rest()
                 self.alive()
             self.recover()
-            if rounds == 5:
+            if rounds == 1:
                 first = self.usage()
         self.did = ["quiet"]
         time.sleep(1)
