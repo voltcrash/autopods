@@ -448,7 +448,10 @@ pub fn guide(text: str) -> Guide {
         match key {
             "key" => if !value.is_empty() && value.len() <= 12 { g.key = value.clone() }
             "edge" => if value == "top" || value == "bottom" { g.top = value == "top" }
-            "margin" => if std.num.parse_i64(value) is .Some(n) && n >= 0 && n <= 200 { g.margin = n.to_i32() }
+            "margin" => {
+                let n = std.num.parse_i64(value) ?? continue
+                if n >= 0 && n <= 200 { g.margin = n.to_i32() }
+            }
             _ => ()
         }
     }
