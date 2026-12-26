@@ -1,0 +1,26 @@
+namespace theme
+
+/// The share of light in one of the three parts of a colour, `shift` bits from the right.
+fn part(hex: u32, shift: u32) -> f32 {
+    let c = (hex >> shift & 0xff).to_f32() / 255.0
+    if c <= 0.04045 { c / 12.92 } else { std.f32.pow((c + 0.055) / 1.055, 2.4) }
+}
+fn light(hex: u32) -> f32 { 0.2126 * part(hex, 16) + 0.7152 * part(hex, 8) + 0.0722 * part(hex, 0) }
+
+/// How far apart two colours are, from 1 to 21, as WCAG 2 has it.
+fn contrast(a: u32, b: u32) -> f32 {
+    let (x, y) = (light(a), light(b))
+    (std.num.max(x, y) + 0.05) / (std.num.min(x, y) + 0.05)
+}
+
+test "high contrast is 7 to 1 for everything there is to read" {
+    assert contrast(0x000000, 0xffffff) > 20.9
+    let c = colors(true)
+    for ink in [c.ink, c.dim, c.link, c.light] { assert contrast(ink, c.panel) >= 7.0 && contrast(ink, c.card) >= 7.0 }
+    assert contrast(c.ink, c.well) >= 7.0
+    for look in [c.key, c.latched, c.locked, c.danger, c.plain, c.plain_on, c.choice, c.chosen, c.on] {
+        for fill in [look.fill, look.hover, look.pressed] { assert contrast(look.ink, fill) >= 7.0 }
+    }
+    // What shows where a control is needs less.
+    for edge in [c.key.border, c.line, c.off.fill, c.light_off] { assert contrast(edge, c.panel) >= 3.0 }
+}
