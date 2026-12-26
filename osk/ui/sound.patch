@@ -1,0 +1,129 @@
+--- a/pkg/ui/package.blood
++++ b/pkg/ui/package.blood
+@@ -27,7 +27,7 @@
+         // when their headers exist via `__has_include`. `optional=<lib>` allowlists `.deplibs`
+         // entries without forcing `-l<lib>` on headless builds where the headers/libs are absent.
+         linux: Link {
+-            c_sources: ["linux/wayland_stubs.c", "linux/shell_linux.c", "linux/wgpu_linux.c", "linux/text_linux.c", "linux/a11y_linux.c", "linux/protocols_linux.c"]
++            c_sources: ["linux/wayland_stubs.c", "linux/shell_linux.c", "linux/wgpu_linux.c", "linux/text_linux.c", "linux/a11y_linux.c", "linux/protocols_linux.c", "linux/sound_linux.c"]
+             include_dirs: ["linux", "linux/third_party", "mac"]
+             c_flags: ["-std=c23", "-I/usr/include/freetype2", "-I/usr/include/harfbuzz", "-I/usr/local/include"]
+             libs: [
+--- /dev/null
++++ b/pkg/ui/linux/sound_linux.c
+@@ -0,0 +1,115 @@
++// The sound of a key. A thread of its own plays it, so that a sound server that hangs holds up no typing.
++// It is ALSA's default device, which PipeWire and PulseAudio stand in for, and only loaded once there is
++// something to play.
++#define _GNU_SOURCE
++#include <dlfcn.h>
++#include <math.h>
++#include <pthread.h>
++#include <stdbool.h>
++#include <stdint.h>
++#include <time.h>
++
++enum { RATE = 48000, FRAMES = RATE / 40, KINDS = 2 };
++
++#define ALSA_CALLS(X) \
++    X(int, snd_pcm_open, (void **, const char *, int, int)) \
++    X(int, snd_pcm_set_params, (void *, int, int, unsigned, unsigned, int, unsigned)) \
++    X(int, snd_pcm_drop, (void *)) \
++    X(int, snd_pcm_prepare, (void *)) \
++    X(long, snd_pcm_writei, (void *, const void *, unsigned long)) \
++    X(int, snd_pcm_start, (void *)) \
++    X(int, snd_pcm_close, (void *))
++
++static struct {
++#define X(result, name, args) result (*name) args;
++    ALSA_CALLS(X)
++#undef X
++} alsa;
++
++static pthread_mutex_t lock = PTHREAD_MUTEX_INITIALIZER;
++static pthread_cond_t wake;
++// What to play next: 1 and up, and how loud. Several at once make one sound.
++static uint32_t wanted, loudness;
++
++static bool find_alsa(void) {
++    void *lib = dlopen("libasound.so.2", RTLD_NOW | RTLD_LOCAL);
++    if (!lib) return false;
++#define X(result, name, args) if (!(*(void **)&alsa.name = dlsym(lib, #name))) return false;
++    ALSA_CALLS(X)
++#undef X
++    return true;
++}
++
++// A knock with a little noise at the start. The second kind is lower.
++static void make_sounds(float out[KINDS][FRAMES]) {
++    const float pitch[KINDS] = { 1500.0f, 850.0f };
++    uint32_t noise = 1;
++    for (int k = 0; k < KINDS; k++) {
++        for (int i = 0; i < FRAMES; i++) {
++            float t = (float)i / RATE;
++            noise = noise * 1664525u + 1013904223u;
++            float hiss = (float)(noise >> 16) / 32768.0f - 1.0f;
++            out[k][i] = 0.6f * expf(-t / 0.0035f) * sinf(6.2831853f * pitch[k] * t) + 0.25f * expf(-t / 0.0008f) * hiss;
++        }
++    }
++}
++
++static void *play(void *unused) {
++    (void)unused;
++    static float sounds[KINDS][FRAMES];
++    static int16_t samples[FRAMES];
++    if (!find_alsa()) return NULL;
++    make_sounds(sounds);
++    void *pcm = NULL;
++    for (;;) {
++        pthread_mutex_lock(&lock);
++        struct timespec until;
++        clock_gettime(CLOCK_MONOTONIC, &until);
++        until.tv_sec += 2;
++        // The device goes when nothing was typed for a while, for the sound card to sleep.
++        int late = 0;
++        while (!wanted && !late) late = pcm ? pthread_cond_timedwait(&wake, &lock, &until) : pthread_cond_wait(&wake, &lock);
++        uint32_t kind = wanted, volume = loudness;
++        wanted = 0;
++        pthread_mutex_unlock(&lock);
++        if (!kind) {
++            alsa.snd_pcm_close(pcm);
++            pcm = NULL;
++            continue;
++        }
++        // Signed 16-bit samples for one speaker, at most 40 ms behind.
++        if (!pcm && (alsa.snd_pcm_open(&pcm, "default", 0, 0) < 0 || alsa.snd_pcm_set_params(pcm, 2, 3, 1, RATE, 1, 40000) < 0)) {
++            if (pcm) alsa.snd_pcm_close(pcm);
++            pcm = NULL;
++            continue;
++        }
++        float loud = (float)(volume * volume) / 10000.0f;
++        for (int i = 0; i < FRAMES; i++) samples[i] = (int16_t)(sounds[kind - 1][i] * loud * 32767.0f);
++        // What still sounds makes way for the next.
++        alsa.snd_pcm_drop(pcm);
++        if (alsa.snd_pcm_prepare(pcm) < 0 || alsa.snd_pcm_writei(pcm, samples, FRAMES) < 0 || alsa.snd_pcm_start(pcm) < 0) {
++            alsa.snd_pcm_close(pcm);
++            pcm = NULL;
++        }
++    }
++}
++
++// Plays the sound of a key: 'kind' 0 for one that types a character, 1 for others. 'volume' is 1 to 100.
++void osk_click(uint32_t kind, uint32_t volume) {
++    static bool started;
++    if (kind >= KINDS || volume == 0 || volume > 100) return;
++    if (!started) {
++        started = true;
++        pthread_condattr_t clock;
++        pthread_condattr_init(&clock);
++        pthread_condattr_setclock(&clock, CLOCK_MONOTONIC);
++        pthread_cond_init(&wake, &clock);
++        pthread_t thread;
++        if (pthread_create(&thread, NULL, play, NULL) == 0) pthread_detach(thread);
++    }
++    pthread_mutex_lock(&lock);
++    wanted = kind + 1;
++    loudness = volume;
++    pthread_cond_signal(&wake);
++    pthread_mutex_unlock(&lock);
++}

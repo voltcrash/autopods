@@ -54,6 +54,9 @@ pub extern service C {
     fn emoji(text: [u8], side: u32, at: u32, width: u32, mut sheet: [u8]) -> u32 = "osk_emoji";
     /// Frees what drawing them took.
     fn emoji_done() = "osk_emoji_done";
+    /// From ui/sound.patch: plays the sound of a key, `kind` 0 for one that types a character and 1 for others,
+    /// with a `volume` up to 100. It doesn't wait for that.
+    fn click(kind: u32, volume: u32) = "osk_click";
     fn layout_id() -> u64 = "osk_layout_id";
     fn layout_text(offset: u64, mut buf: [u8]) -> u64 = "osk_layout_text";
     fn legend(code: u32, shift: u32, mut buf: [u8]) -> u64 = "osk_legend";

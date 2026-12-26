@@ -227,6 +227,7 @@ It also applies these patches to that library:
 | `ui/typing.patch` | Tells when another keyboard was used after osk’s own |
 | `ui/hold.patch` | Tells where a finger goes while it is down, for swiping and for sliding to an accent or along the space bar, and lets go of a key when the pointer leaves during a click, as when the screen gets locked |
 | `ui/emoji.patch` | Draws emoji in colour, with Cairo if it is installed |
+| `ui/sound.patch` | Plays the sound of a key, with ALSA if it is installed |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |
