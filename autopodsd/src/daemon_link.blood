@@ -35,6 +35,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         d.connect_error = ""
         d.open_session(dev.clone())
     } else {
+        d.crowded = false
         d.status = if d.powered { .NoDevice } else { .BluetoothOff }
         d.error = d.connect_error.clone()
         d.paired = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
@@ -63,8 +64,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     util.log("connected to ${session.dev.name} ${session.dev.address}")
     if std.mem.replace(mut d.crowded, false) {
         util.log("they had no room for this computer; dropping the other devices")
-        // A channel that broke is noticed when it is read.
-        session.drop_others() ?? ()
+        try { session.drop_others()? } catch { e => util.log("could not drop them: ${util.strerror(e)}") }
     }
     d.session = session
     d.heart.connected(d.session.dev.address)

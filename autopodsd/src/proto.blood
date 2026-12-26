@@ -234,10 +234,11 @@ pub fn Session.close(mut s: Session) needs { sys.C } { sys.close(mut s.fd) }
 /// Has the AirPods to this computer alone. They take two devices, and one that lost its place to
 /// this computer comes back half a minute later, which makes them drop this computer. Devices they
 /// drop on request don't come back before this computer lets go.
-pub fn Session.drop_others(mut s: Session) needs { sys.C, std.sys.Clock } fails { util.Refused, std.os.Errno } {
-    send_control(s, AUTO_CONNECT, 0x02)?
+pub fn Session.drop_others(mut s: Session) needs { sys.C, std.sys.Clock } fails { std.os.Errno } {
+    // Waits for room to send: the AirPods must not be left with it off.
+    l2cap.send_wait(s.fd, [4, 0, 4, 0, OP_CONTROL, 0, AUTO_CONNECT, 0x02, 0, 0, 0], OPEN_TIMEOUT_MS)?
     sys.sleep_ms(APART_MS)
-    send_control(s, AUTO_CONNECT, 0x01)?
+    l2cap.send_wait(s.fd, [4, 0, 4, 0, OP_CONTROL, 0, AUTO_CONNECT, 0x01, 0, 0, 0], OPEN_TIMEOUT_MS)?
     s.alone = true
 }
 

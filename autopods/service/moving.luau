@@ -114,11 +114,12 @@ end
 
 -- Goes back as soon as they are heard again, unless they play for someone else by
 -- now.
-local function considerReturning(state)
+local function considerReturning(state, now)
 	local near = state.nearby
 	if move ~= nil and move.waiting and state.status == "no_device" and type(near) == "table"
 		and near.worn == true and (near.use == "idle" or near.use == "none") then
 		move.waiting = false
+		move.deadline = now + MOVE_MS
 		M.run({ "reconnect" })
 	end
 end
@@ -247,7 +248,7 @@ end
 function M.changed(old, new, now)
 	finishMove(new, now)
 	watchPlace(old, new, now)
-	considerReturning(new)
+	considerReturning(new, now)
 	considerTaking(new)
 	takeTurns(new)
 	considerJoining(new, now)
