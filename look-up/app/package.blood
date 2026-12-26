@@ -15,7 +15,7 @@ Package {
         linux: Link {
             c_sources: ["src/font.c"]
             c_flags: ["-std=c23", "-I/usr/include/freetype2", "-I/usr/include/harfbuzz"]
-            libs: ["m", "freetype", "harfbuzz"]
+            libs: ["m", "freetype", "harfbuzz", "cairo", "fontconfig"]
         }
     }
     batches: [

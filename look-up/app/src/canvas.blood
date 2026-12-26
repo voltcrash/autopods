@@ -199,7 +199,21 @@ pub fn Canvas.stamp(mut c: Canvas, p: font.Placed, ink: [u8], right: i32, down: 
     let part = c.within(a) ?? return
     for y in part.y..part.bottom() {
         let i = c.index(part.x, y)
-        let from = p.mask.at + (y - a.y).to_u64() * p.mask.w + (part.x - a.x).to_u64()
+        let offset = (y - a.y).to_u64() * p.mask.w + (part.x - a.x).to_u64()
+        if p.mask.colour {
+            // Cairo stores premultiplied BGRA. Only attenuate the background.
+            for k in offset..offset + part.w.to_u64() {
+                let j = p.mask.at + 4 * k
+                let alpha = ink[j + 3].to_u32()
+                if alpha != 0 {
+                    let rgb = ink[j].to_u32() | ink[j + 1].to_u32() << 8 | ink[j + 2].to_u32() << 16
+                    c.pixels[i] = over(c.pixels[i], 0, alpha) + rgb
+                }
+                i += 1
+            }
+            continue
+        }
+        let from = p.mask.at + offset
         for k in from..from + part.w.to_u64() {
             if ink[k] != 0 { c.pixels[i] = over(c.pixels[i], p.rgb, ink[k].to_u32()) }
             i += 1

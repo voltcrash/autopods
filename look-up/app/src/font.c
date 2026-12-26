@@ -1,5 +1,6 @@
 // The little that look-up needs of FreeType and HarfBuzz, for font.blood. Both only read the parts
 // of a font file that they use, as they map it instead of loading it.
+#include <cairo/cairo-ft.h>
 #include <math.h>
 #include <stdint.h>
 #include <stdlib.h>
@@ -12,6 +13,7 @@
 typedef struct {
     FT_Face face;
     hb_font_t *shaper;
+    cairo_font_face_t *colour;
 } Font;
 
 // A letter in its place: its number in the font, where the text it stands for starts, how far the
@@ -34,6 +36,14 @@ void *look_up_font_open(const char *path, int32_t index) {
         free(f);
         return NULL;
     }
+    if (FT_HAS_COLOR(f->face)) {
+        FcPattern *pattern = FcPatternBuild(NULL, FC_FILE, FcTypeString, path,
+                                            FC_INDEX, FcTypeInteger, index, NULL);
+        if (pattern) {
+            f->colour = cairo_ft_font_face_create_for_pattern(pattern);
+            FcPatternDestroy(pattern);
+        }
+    }
     hb_blob_t *file = hb_blob_create_from_file(path);
     hb_face_t *face = hb_face_create(file, (unsigned)index & 0xffff);
     f->shaper = hb_font_create(face);
@@ -45,6 +55,7 @@ void *look_up_font_open(const char *path, int32_t index) {
 
 void look_up_font_close(void *font) {
     Font *f = font;
+    if (f->colour) cairo_font_face_destroy(f->colour);
     hb_font_destroy(f->shaper);
     FT_Done_Face(f->face);
     free(f);
@@ -81,12 +92,39 @@ uint32_t look_up_font_shape(void *font, float size, const char *string, uint64_t
     return count;
 }
 
+// Cairo can paint both COLRv1 outlines and fixed-size colour strikes. Use a
+// separate face so its cache never retains our FT_Face after a lookup ends.
+static uint64_t colour(Font *f, float size, uint32_t glyph, uint8_t *out, uint64_t space, int32_t *box) {
+    int side = (int)ceilf(size * 2);
+    if (side < 1 || side > 1024) return 0;
+    uint64_t bytes = (uint64_t)side * side * 4;
+    if (space < bytes) return bytes;
+    cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, side, side);
+    cairo_t *cr = cairo_create(surface);
+    cairo_set_font_face(cr, f->colour);
+    cairo_set_font_size(cr, size);
+    int left = side / 8, top = side * 5 / 8;
+    cairo_glyph_t g = { glyph, left, top };
+    cairo_show_glyphs(cr, &g, 1);
+    cairo_surface_flush(surface);
+    if (cairo_status(cr) == CAIRO_STATUS_SUCCESS && cairo_surface_status(surface) == CAIRO_STATUS_SUCCESS) {
+        memcpy(out, cairo_image_surface_get_data(surface), bytes);
+        box[0] = -left;
+        box[1] = top;
+        box[2] = box[3] = side;
+    } else bytes = 0;
+    cairo_destroy(cr);
+    cairo_surface_destroy(surface);
+    return bytes;
+}
+
 // Draws a letter `quarter` quarters of a pixel to the right of the pen: how much of each pixel it
 // covers. `box` gets how far left of and above the pen that starts, and its size. Returns that in
 // bytes, and writes them when there is space. Nothing for a letter without ink.
 uint64_t look_up_font_draw(void *font, float size, uint32_t glyph, uint32_t quarter, uint8_t *out, uint64_t space, int32_t *box) {
     Font *f = font;
     memset(box, 0, 4 * sizeof *box);
+    if (f->colour) return colour(f, size, glyph, out, space, box);
     if (set_size(f, size)) return 0;
     FT_Vector shift = { (FT_Pos)quarter * 16, 0 };
     FT_Set_Transform(f->face, NULL, &shift);

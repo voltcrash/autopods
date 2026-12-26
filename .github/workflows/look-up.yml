@@ -53,7 +53,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 \
-            libfreetype-dev libharfbuzz-dev
+            libfreetype-dev libharfbuzz-dev libcairo2-dev libfontconfig1-dev
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
 
       - name: Install Blood

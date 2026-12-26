@@ -37,6 +37,7 @@ pub extern service C {
 @derive(Copy)
 pub struct Mask {
     /// Where its bytes start in `Fonts.ink`.
+    pub colour: bool = false
     pub at: u64
     pub w: u64
     pub h: u64
@@ -199,7 +200,7 @@ fn Fonts.letter(mut f: Fonts, font: u64, size: f32, glyph: u32, quarter: u32) ->
     let bytes = C.draw(font, size, glyph, quarter, mut ink.view_of_mut(), mut box)
     if bytes > ink.len() {
         ink = Vec.zeroed_u8(bytes)
-        let _ = C.draw(font, size, glyph, quarter, mut ink.view_of_mut(), mut box)
+        bytes = C.draw(font, size, glyph, quarter, mut ink.view_of_mut(), mut box)
     }
     ink.truncate(bytes)
     let mask = f.keep(box[2].to_u64(), box[3].to_u64(), ink)
@@ -212,7 +213,7 @@ fn Fonts.letter(mut f: Fonts, font: u64, size: f32, glyph: u32, quarter: u32) ->
 pub fn Fonts.keep(mut f: Fonts, w: u64, h: u64, ink: Vec<u8>) -> Mask {
     let at = f.ink.len()
     f.ink.push_bytes(ink.view_of())
-    Mask { at, w, h }
+    Mask { at, w, h, colour: w > 0 && h > 0 && ink.len() == 4 * w * h }
 }
 
 /// Lets go of what was drawn, and of the fonts that only some text needed.
