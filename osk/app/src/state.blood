@@ -67,6 +67,8 @@ pub enum Msg {
     Drag(u32)
     Grow
     Dragged
+    /// The screen was turned, or has another scale or resolution.
+    Screen
 }
 
 /// A hidden keyboard keeps its window, without anything in it, so that it can show at once.
@@ -468,6 +470,11 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.faded = false
             s.save()
             if s.hovered is .None { s.fade_later(mut cmds) }
+        }
+        // A hidden one looks when it shows.
+        .Screen => if s.phase == .Shown {
+            s.unit = s.fitting()
+            sys.C.fit(s.host, metrics.width(s.unit).to_u32(), s.height().to_u32(), s.config.position.x, s.config.position.y)
         }
         .RealModifiers => s.model.real = sys.C.real_mods()
         .SpeechCheck(turn) => {
