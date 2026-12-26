@@ -386,6 +386,7 @@ fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) nee
     s.save()
     if !s.config.speak_keys { s.be_quiet() }
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
+    s.model.suggest.missing = if s.config.reads() { s.config.broken_letters.clone() } else { "" }
     if s.config.reads() != before.reads() || s.config.asks_fields() != before.asks_fields() || s.config.open_in_fields != before.open_in_fields { s.field_changed(.None) }
     if !s.config.recent_emoji { try { recent.forget()? } catch { std.sys.IoError { path, kind } => log.say("can't forget the recent emoji: $path: $kind") } }
     if !s.config.same_helper(before) { renew_helper() }
@@ -398,6 +399,15 @@ fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) nee
 
 /// Makes the sound of a key, if the settings say so: a lower one when it types no character.
 fn State.sound(s: State, types: bool) needs { sys.C } { sys.C.click(if types { 0 } else { 1 }, s.config.sound_volume.to_u32()) }
+
+/// Ask the watcher to check its latest field before sending backspaces.
+fn State.request_repair(mut s: State, i: u64) needs { sys.System } {
+    if s.phase != .Shown || s.menu != .Closed || s.secret || !s.config.reads() { return }
+    let stamp = std.sys.Clock.now()
+    if s.model.suggest.request(i, stamp) {
+        sys.send_datagram(instance.mailbox(.Corner), "verify $stamp") ?? ()
+    }
+}
 
 /// Does what was clicked.
 fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe, ui.WindowHost } {
@@ -433,7 +443,8 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             s.type_text(field_key(p, i))
         }
         .Suggestion(i) => {
-            if i < s.model.suggest.shown.len() {
+            if i < s.model.suggest.repair_count { s.request_repair(i) }
+            else if i < s.model.suggest.shown.len() {
                 let word = s.model.suggest.shown[i].clone()
                 let (back, rest) = s.model.suggest.accept(word)
                 s.replace(back, rest)
@@ -611,6 +622,7 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
     sys.C.place_popup(s.host, if s.popup { 1 } else { 0 })
     s.popup = false
     s.arriving_until = std.sys.Clock.now() + ARRIVE_MS * 1_000_000
+    s.model.suggest.missing = if s.config.reads() { s.config.broken_letters.clone() } else { "" }
     s.model.suggest.turn(s.config.suggestions)
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
     s.speaks(instance.is_running(.Speech), mut cmds)
@@ -690,7 +702,7 @@ pub fn State.hear(mut s: State) needs { sys.C } {
     while sys.next_datagram(s.inbox) is .Some(text) {
         match message.read(text) {
             .Some(.Order(o)) => {
-                if o == .Ready { continue }
+                if o is .Ready | .Repair { continue }
                 s.popup = o == .Popup
                 s.scanning = o is .Switch | .Next
                 s.by_hand = o == .Next
@@ -712,10 +724,16 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.U
             .Order(.Toggle) => if s.phase == .Shown { s.hide(mut cmds) } else { s.show(mut cmds) }
             .Order(.Ready) => {}
             .Order(.Switch) => s.switch(true, mut cmds)
+            .Order(.Repair) => s.request_repair(0)
             .Order(.Next) => s.switch(false, mut cmds)
             .Field(f) => {
                 s.field_changed(f)
                 s.follow_page(mut cmds)
+            }
+            .Verified(stamp) => if s.phase == .Shown && s.menu == .Closed && !s.secret && s.config.reads() {
+                if s.model.suggest.confirm(stamp, std.sys.Clock.now()) is .Some((back, rest)) {
+                    s.replace(back, rest)
+                }
             }
             .Speaking(on) => s.speaks(on, mut cmds)
         }

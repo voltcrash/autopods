@@ -24,6 +24,11 @@ fn State.field_changed(mut s: State, f: field.Field) needs { sys.C } {
         s.lose_pointer(.None)
         s.settle_key()
     }
+    // An index under a finger or a dwelling pointer may now name a different word.
+    if !s.config.broken_letters.is_empty() {
+        if s.pressed is .Some(.Suggestion(_)) { s.settle_key() }
+        if s.aim is .Some(.Suggestion(_)) { s.lose_pointer(.None) }
+    }
     s.model.suggest.look(f)
 }
 

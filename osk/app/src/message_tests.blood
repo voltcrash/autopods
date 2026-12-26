@@ -11,3 +11,7 @@ test "every message survives being sent" {
 test "what it doesn't know is no message" {
     for text in ["", " ", "other x", "show me"] { assert read(text) is .None }
 }
+
+test "verification replies carry only the request stamp" {
+    assert read(Message.Verified("123").text()) == .Some(.Verified("123"))
+}

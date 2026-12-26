@@ -52,6 +52,8 @@ pub struct Config {
     pub position: Position = Position {}
     pub hot_corner: Corner = .Off
     pub suggestions: bool = true
+    /// Letters that may be absent in the surrounding text. Empty disables repairs.
+    pub broken_letters: str = ""
     /// Whether the suggestions go by the text in the field, and not only by the keys clicked.
     pub read_fields: bool = true
     /// Whether sliding from letter to letter types a word. The suggestions show what else it may be.
@@ -313,6 +315,17 @@ fn header_of(screen: str) -> str {
     "[screen.$screen]"
 }
 
+fn letters(value: str) -> str {
+    let lower = value.ascii_lower_str()
+    let out = ""
+    for i in 0..lower.len() {
+        let c = lower.byte(i)
+        if c < 'a' || c > 'z' { return "" }
+        if !out.contains(lower[i..i + 1]) { out.push_byte(c) }
+    }
+    out
+}
+
 /// Reads the settings in `text`, with the size and the position for `screen`. Anything missing or
 /// unreadable keeps its default.
 pub fn parse(text: str, screen: str) -> Config {
@@ -324,6 +337,7 @@ pub fn parse(text: str, screen: str) -> Config {
         let (key, value) = setting(line) ?? continue
         if !section.is_empty() && (section != own || key != "size" && key != "position") { continue }
         match key {
+            "broken_letters" => c.broken_letters = letters(value)
             "size" => c.size = size(value) ?? c.size
             "position" => c.position = position(value) ?? c.position
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
@@ -383,6 +397,7 @@ pub fn load(screen: str) -> Config needs { std.sys.Env, std.sys.Fs } { parse(tex
 fn Config.entries(c: Config) -> Vec<(str, str)> {
     [
         ("hot_corner", "\"${c.hot_corner.name()}\""),
+        ("broken_letters", "\"${c.broken_letters}\""),
         ("suggestions", "${c.suggestions}"),
         ("read_fields", "${c.read_fields}"),
         ("swipe", "${c.swipe}"),
