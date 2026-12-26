@@ -373,6 +373,48 @@ def check_screens(root, env, settings):
     print("each screen has its own size and position")
 
 
+def check_accents(env, settings, pointer):
+    settings.write_text("fade_seconds = 0\nread_fields = false\n")
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    with running(env, OSK, "show"):
+        before = settled(env, empty, True)
+        # Only now that osk is there does the seat have a keyboard.
+        listener = Client(pointer.socket.getpeername())
+        listener.bind(b"wl_seat", 4)
+        listener.send(4, 1, struct.pack("=I", 5))  # get_keyboard
+        pointer.move_to(785, 191)
+        pointer.button(1)
+        time.sleep(0.8)
+        strip = (780, 126, 1130, 165)
+        if ImageChops.difference(before.crop(strip), capture(env).crop(strip)).getbbox() is None:
+            raise AssertionError("holding e shows no accents")
+        # The second one, which has to be let go of as well.
+        for _ in range(5):
+            pointer.move_by(9, -11)
+        pointer.button(0)
+        pointer.move_to(5, 715)
+        time.sleep(0.7)
+        if capture(env) != before:
+            raise AssertionError("the accents did not go")
+    # The compositor hands out the keymap that the accent was typed with. It takes no broken one.
+    maps = []
+    listener.socket.settimeout(0.3)
+    try:
+        while (received := socket.recv_fds(listener.socket, 65536, 16))[0]:
+            for fd in received[1]:
+                with open(fd, "rb") as file:
+                    maps.append(os.pread(fd, os.fstat(fd).st_size, 0))
+    except TimeoutError:
+        pass
+    # Some versions of xkbcommon write it as a number.
+    symbols = [keymap.rpartition(b"<AD03>")[2].partition(b"};")[0] for keymap in maps]
+    if not any(b"eacute" in key or b"0xe9" in key for key in symbols):
+        raise AssertionError(f"no keymap with the accent: {symbols}")
+    print("holding a key offers accents, and types the one the pointer goes to")
+
+
 def check_real_keyboard(env, settings, pointer, keyboard):
     pointer.move_to(5, 715)
     time.sleep(0.2)
@@ -473,6 +515,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_accents(env, settings, pointer)
         check_real_keyboard(env, settings, pointer, Keyboard(root / env["WAYLAND_DISPLAY"]))
         check_turning(root, env, settings)
         check_screens(root, env, settings)
