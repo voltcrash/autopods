@@ -11,7 +11,7 @@ test "hex and rgb colours are detected with swatch and formats" {
     assert short.result.title == "#00FF88"
     assert short.result.swatch == .Some(0x00ff88)
 
-    let rgb = find("background: rgb(255, 87, 51)", 16) ?? { assert false; return }
+    let rgb = find("it’s rgb(255, 87, 51)", 10) ?? { assert false; return }
     assert rgb.result.title == "#FF5733"
     assert rgb.result.swatch == .Some(0xff5733)
     assert find("#12345", 2) is .None
@@ -26,8 +26,9 @@ test "currencies convert offline with Indian grouping" {
     assert inr.result.rows[0].0 == "USD"
     assert inr.result.title.starts_with("$")
 
-    let code = find("pay 100 EUR now", 6) ?? { assert false; return }
-    assert code.result.title == "₹9,000.00"
+    let code = find("pay 1,249.50 EUR now", 6) ?? { assert false; return }
+    assert code.from == 4 && code.to == 16
+    assert code.result.title == "₹1,12,455.00"
 
     let rs = find("price Rs. 2500", 8) ?? { assert false; return }
     assert rs.result.rows[0].0 == "USD"
@@ -54,6 +55,8 @@ test "units convert temperature, height, distance, weight, speed, and data" {
 
     let gb = find("disk 10 GB", 6) ?? { assert false; return }
     assert gb.result.title == "9.31 GiB"
+
+    assert find("born 2019 in Paris", 6) is .None
 }
 
 test "time zones convert to IST and UTC" {
@@ -64,24 +67,29 @@ test "time zones convert to IST and UTC" {
     let utc = timezone("deploy at 14:00 UTC", 11) ?? { assert false; return }
     assert utc.result.title == "7:30 PM IST"
 
+    let sec = timezone("log 12:05:09 UTC ok", 5) ?? { assert false; return }
+    assert sec.result.title == "5:35 PM IST"
+
     let ist = timezone("call 10:30am IST", 6) ?? { assert false; return }
     assert ist.result.title == "05:00 UTC"
 }
 
 test "math and percentage expressions evaluate offline" {
-    let pct = find("tip is 15% of 2400 rupees", 9) ?? { assert false; return }
+    let pct = find("it’s 15% of 2400 rupees", 9) ?? { assert false; return }
     assert pct.result.title == "360"
 
-    let mul = find("total 128 * 45 items", 8) ?? { assert false; return }
+    let mul = find("total 128 * 45.", 8) ?? { assert false; return }
     assert mul.result.title == "5760"
 
-    let pow = find("2^10 bytes", 1) ?? { assert false; return }
-    assert pow.result.title == "1024"
+    let pow = find("2^45 bytes", 1) ?? { assert false; return }
+    assert pow.result.title == "35184372088832"
 
-    let paren = find("result (12 + 8) / 4 done", 10) ?? { assert false; return }
+    let paren = find("result (12 + 8) / 4. done", 10) ?? { assert false; return }
     assert paren.result.title == "5"
 
     assert find("plain 42 here", 7) is .None
+    assert find("pages 10-20", 7) is .None
+    assert find("open 24/7", 6) is .None
 }
 
 test "IPv4 addresses and CIDR ranges are classified offline" {

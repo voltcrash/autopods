@@ -40,18 +40,36 @@ fn hex_byte(v: u32) -> str {
 pub fn fmt(value: f64, places: u64) -> str {
     let neg = value < 0.0
     let v = if neg { -value } else { value }
-    let scale: f64 = 1.0
-    for _ in 0..places { scale *= 10.0 }
-    let scaled = std.f64.round(v * scale).to_u64()
-    let factor = scale.to_u64()
-    let whole = scaled / factor
-    let frac = scaled % factor
-    let sign = if neg && scaled > 0 { "-" } else { "" }
+    let factor: u64 = 1
+    for _ in 0..places { factor *= 10 }
+    let whole = std.f64.floor(v).to_u64()
+    let rem = v - whole.to_f64()
+    let frac = std.f64.round(rem * factor.to_f64()).to_u64()
+    if frac >= factor {
+        whole += 1
+        frac = 0
+    }
+    let sign = if neg && (whole > 0 || frac > 0) { "-" } else { "" }
     if places == 0 || frac == 0 { return "$sign$whole" }
     let f = "$frac"
     while f.len() < places { f = "0$f" }
     while f.ends_with("0") { f = f[..f.len() - 1].clone() }
     "$sign$whole.$f"
+}
+
+fn lower_ascii(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+/// Byte-exact ASCII case-insensitive substring search in `text` starting at `start`.
+fn find_ci(text: str, needle: str, start: u64) -> Option<u64> {
+    if needle.is_empty() || start + needle.len() > text.len() { return .None }
+    let limit = text.len() - needle.len()
+    for i in start..limit + 1 {
+        let ok = for k in 0..needle.len() {
+            if lower_ascii(text.byte(i + k)) != lower_ascii(needle.byte(k)) { break false }
+        } else { true }
+        if ok { return .Some(i) }
+    }
+    .None
 }
 
 /// Formats a floating-point number with exactly 2 decimal places.
@@ -180,15 +198,20 @@ fn currency(text: str, at: u64) -> Option<Found> {
             return .Some(Found { from, to: n_to, result: currency_card(pair.1, amt, text[from..n_to].clone()) })
         }
     }
-    // 2. Suffix ISO codes: "149.99 USD", "500 INR"
+    // 2. Suffix ISO codes: "149.99 USD", "1,25,000 INR"
     let words = line.tokens(text)
     for i in 0..words.len() {
-        if i + 1 >= words.len() { break }
-        let (a_from, a_to) = words[i]
-        let (c_from, c_to) = words[i + 1]
-        if c_from > a_to + 1 || at < a_from || at >= c_to { continue }
+        let (c_from, c_to) = words[i]
         let code = text[c_from..c_to].clone()
         if code.len() != 3 || inr_rate(code) is .None { continue }
+        let a_to = c_from
+        if a_to > 0 && text.byte(a_to - 1) == ' ' { a_to -= 1 }
+        let a_from = a_to
+        while a_from > 0 && is_num_char(text.byte(a_from - 1)) { a_from -= 1 }
+        while a_from < a_to && !letters.is_digit_byte(text.byte(a_from)) { a_from += 1 }
+        while a_to > a_from && !letters.is_digit_byte(text.byte(a_to - 1)) { a_to -= 1 }
+        if a_to <= a_from || at < a_from || at >= c_to { continue }
+        if a_from > 0 && letters.is_word(text.byte(a_from - 1).to_u32()) { continue }
         let amt = parse_amount(text[a_from..a_to].clone()) ?? continue
         return .Some(Found { from: a_from, to: c_to, result: currency_card(code, amt, text[a_from..c_to].clone()) })
     }
@@ -383,6 +406,11 @@ fn units(text: str, at: u64) -> Option<Found> {
         if u_end > u_start && at >= from && at < u_end {
             let num_str = text[from..num_end].clone()
             let unit_str = text[u_start..u_end].clone()
+            // Avoid reading the English preposition "in" ("born 2019 in Paris") as inches.
+            if letters.fold(unit_str) == "in" && u_end < text.len() && text.byte(u_end) == ' ' {
+                i = std.num.max(i + 1, u_end)
+                continue
+            }
             if parse_signed(num_str) is .Some(v) && unit_result(v, unit_str, text[from..u_end].clone()) is .Some(res) {
                 return .Some(Found { from, to: u_end, result: move res })
             }
@@ -452,12 +480,10 @@ fn color_hex(text: str, at: u64) -> Option<Found> {
 }
 
 fn color_rgb(text: str, at: u64) -> Option<Found> {
-    let low = letters.fold(text)
     let search: u64 = 0
-    while search < low.len() {
-        let pos = std.text.find(low[search..], "rgb(") ?? return .None
-        let from = search + pos
-        let close = std.text.find(low[from..], ")") ?? return .None
+    while search < text.len() {
+        let from = find_ci(text, "rgb(", search) ?? return .None
+        let close = scan.index(text[from..], ")") ?? return .None
         let to = from + close + 1
         search = to
         if at < from || at >= to { continue }
@@ -528,13 +554,13 @@ pub fn timezone(text: str, at: u64) -> Option<Found> {
         } else {
             (i - 1, "")
         }
-        // `line.tokens` splits "14:00" on ':', so rejoin adjacent "HH:MM" tokens.
+        // `line.tokens` splits "14:00" and "12:05:09" on ':', so rejoin adjacent colon-separated tokens.
         let t_to = words[t_idx].1
-        let t_from = if t_idx > 0 && words[t_idx - 1].1 + 1 == words[t_idx].0 && text.byte(words[t_idx - 1].1) == ':' {
-            words[t_idx - 1].0
-        } else {
-            words[t_idx].0
+        let t_first = t_idx
+        while t_first > 0 && words[t_first - 1].1 + 1 == words[t_first].0 && text.byte(words[t_first - 1].1) == ':' {
+            t_first -= 1
         }
+        let t_from = words[t_first].0
         if tz_from > t_to + 6 || at < t_from || at >= tz_to { continue }
         let raw = text[t_from..t_to].clone()
         let low = letters.fold(raw)
@@ -547,7 +573,17 @@ pub fn timezone(text: str, at: u64) -> Option<Found> {
         let (h, min): (i64, i64) = match scan.index(clock_part, ":") {
             .Some(colon) => {
                 let hh = (std.num.parse_u64(clock_part[..colon]) ?? continue).to_i64()
-                let mm = (std.num.parse_u64(clock_part[colon + 1..]) ?? continue).to_i64()
+                let rest = clock_part[colon + 1..].clone()
+                let mm_str = match scan.index(rest, ":") {
+                    .Some(c2) => {
+                        // Validate optional seconds (0..59) and ignore them for display.
+                        let sec = std.num.parse_u64(rest[c2 + 1..]) ?? continue
+                        if sec >= 60 { continue }
+                        rest[..c2].clone()
+                    }
+                    .None => rest
+                }
+                let mm = (std.num.parse_u64(mm_str) ?? continue).to_i64()
                 (hh, mm)
             }
             .None => {
@@ -590,11 +626,9 @@ pub fn timezone(text: str, at: u64) -> Option<Found> {
 // ── Math & percentages (15% of 2400, 128 * 45, 2^10, (12 + 8) / 4) ─────────
 
 fn percent_of(text: str, at: u64) -> Option<Found> {
-    let low = letters.fold(text)
     let search: u64 = 0
-    while search < low.len() {
-        let pos = std.text.find(low[search..], "% of ") ?? return .None
-        let p_at = search + pos
+    while search < text.len() {
+        let p_at = find_ci(text, "% of ", search) ?? return .None
         search = p_at + 5
         let from = p_at
         while from > 0 && is_num_char(text.byte(from - 1)) { from -= 1 }
@@ -702,7 +736,7 @@ fn math_expr(text: str, at: u64) -> Option<Found> {
     let to = at + 1
     while to < text.len() && is_math_byte(text.byte(to)) { to += 1 }
     while from < to && text.byte(from) == ' ' { from += 1 }
-    while to > from && text.byte(to - 1) == ' ' { to -= 1 }
+    while to > from && (text.byte(to - 1) == ' ' || text.byte(to - 1) == '.' || text.byte(to - 1) == ',') { to -= 1 }
     if to <= from || at < from || at >= to { return .None }
     if from > 0 && letters.is_word(text.byte(from - 1).to_u32()) { return .None }
     if to < text.len() && letters.is_word(text.byte(to).to_u32()) { return .None }
@@ -711,6 +745,8 @@ fn math_expr(text: str, at: u64) -> Option<Found> {
     let val = expr.parse_add()?
     expr.skip()
     if expr.pos != raw.len() || expr.ops == 0 { return .None }
+    // Ignore bare unspaced ranges/ratios like "10-20", "2024-2025", or "24/7".
+    if expr.ops == 1 && !raw.contains(" ") && (raw.contains("-") || raw.contains("/")) && !raw.contains("(") { return .None }
     if val != val || val > 1.0e15 || val < -1.0e15 { return .None }
     let ans = fmt(val, 6)
     .Some(Found {
@@ -728,7 +764,7 @@ fn math_expr(text: str, at: u64) -> Option<Found> {
 
 fn is_ip_byte(b: u8) -> bool { letters.is_digit_byte(b) || b == '.' || b == '/' }
 
-fn ip_addr(text: str, at: u64) -> Option<Found> {
+pub fn ip_addr(text: str, at: u64) -> Option<Found> {
     if !is_ip_byte(text.byte(at)) { return .None }
     let from = at
     while from > 0 && is_ip_byte(text.byte(from - 1)) { from -= 1 }
