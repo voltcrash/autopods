@@ -202,3 +202,8 @@ descriptor capable of creating an input device. The relay reads every frame
 and grabs only the physical SPI pad. Stopping it releases the grab. Keep a
 keyboard handy and run `sudo sh hard-press/install.sh 144 direct` to restore
 passive handling. Omitting the mode keeps the previous choice.
+
+The helper waits only for the remainder of a 24 ms gap from button down to
+the second pulse. The short deep click at 144 is still the default. For the
+driver's longer press shape set `Environment=HARD_PRESS_LONG=1` in a systemd
+service override and restart hard-press. Both shapes use the same strength.

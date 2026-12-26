@@ -60,6 +60,7 @@ static void relay(int pad, int out, int key, int motor, int strength, int x_mm, 
     struct input_event frame[512], events[64];
     size_t n = 0;
     bool hard = false;
+    long long started = 0;
     start_relay(pad, out);
     for (;;) {
         ssize_t bytes = read(pad, events, sizeof events);
@@ -77,6 +78,7 @@ static void relay(int pad, int out, int key, int motor, int strength, int x_mm, 
             }
             frame[n++] = e;
             if (e.type != EV_SYN || e.code != SYN_REPORT) continue;
+            if (c.down && route == IDLE) started = milliseconds();
             bool force = step(&press, strongest(&c), x_mm, y_mm);
             enum action action = route_button(&route, c.down, force, press.drag);
             if (action == DOWN || action == CLICK) button(out, true);
@@ -86,8 +88,7 @@ static void relay(int pad, int out, int key, int motor, int strength, int x_mm, 
             force = force && route == LOOKUP;
             if (force != hard) {
                 hard = force;
-                send(key, hard);
-                if (hard) click(motor, strength);
+                feedback(key, motor, strength, hard, started);
             }
         }
     }
