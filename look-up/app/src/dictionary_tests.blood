@@ -99,3 +99,13 @@ test "context-sensitive ranking promotes the matching sense" {
     let finance = rank([e2], "deposit money at the bank", "bank")
     assert finance[0].blocks[0].senses[0].meaning.contains("financial")
 }
+
+test "offline phrasebook translates common foreign words when absent from dictionary" {
+    let hit = look(b"", "bonjour")
+    assert hit.len() == 1
+    assert hit[0].blocks[0].part == "French"
+    assert hit[0].blocks[0].senses[0].meaning.contains("hello")
+
+    let hi = look(b"", "namaste")
+    assert hi.len() == 1 && hi[0].blocks[0].part == "Hindi"
+}

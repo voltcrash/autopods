@@ -246,7 +246,67 @@ fn look_word(data: [u8], text: str) -> Vec<Entry> {
 }
 
 /// What is known about a word or term, or what it is a form of: "ran", or "kicked the bucket".
-pub fn look(data: [u8], text: str) -> Vec<Entry> { look_term(data, text.split(" ")) }
+pub fn look(data: [u8], text: str) -> Vec<Entry> {
+    let found = look_term(data, text.split(" "))
+    if !found.is_empty() { return found }
+    if phrasebook(text) is .Some(e) { return [move e] }
+    []
+}
+
+/// Compact offline translations for common foreign greetings and everyday words when absent
+/// from the English dictionary.
+fn phrasebook(text: str) -> Option<Entry> {
+    let folded = letters.fold(text.trim())
+    let hit: Option<(str, str, str, str)> = match folded {
+        "bonjour" => .Some(("French", "bɔ̃.ʒuʁ", "hello; good day; good morning", "Bonjour, comment allez-vous?"))
+        "bonsoir" => .Some(("French", "bɔ̃.swaʁ", "good evening", "Bonsoir à tous."))
+        "merci" => .Some(("French", "mɛʁ.si", "thank you", "Merci beaucoup."))
+        "au revoir" => .Some(("French", "o ʁə.vwaʁ", "goodbye; until we see each other again", ""))
+        "s'il vous plait" | "s'il vous plaît" => .Some(("French", "sil vu plɛ", "please (formal)", ""))
+        "oui" => .Some(("French", "wi", "yes", ""))
+        "hola" => .Some(("Spanish", "ˈo.la", "hello; hi", "¡Hola! ¿Cómo estás?"))
+        "gracias" => .Some(("Spanish", "ˈɡɾa.sjas", "thank you", "Muchas gracias."))
+        "por favor" => .Some(("Spanish", "poɾ faˈβoɾ", "please", ""))
+        "adiós" | "adios" => .Some(("Spanish", "aˈðjos", "goodbye", ""))
+        "buenos días" | "buenos dias" => .Some(("Spanish", "ˈbwe.nos ˈdi.as", "good morning", ""))
+        "danke" => .Some(("German", "ˈdaŋ.kə", "thank you; thanks", "Danke schön."))
+        "bitte" => .Some(("German", "ˈbɪ.tə", "please; you're welcome", ""))
+        "tschüss" | "tschuss" => .Some(("German", "tʃʏs", "bye; see you", ""))
+        "guten tag" => .Some(("German", "ˈɡuː.tən taːk", "good day; hello", ""))
+        "guten morgen" => .Some(("German", "ˈɡuː.tən ˈmɔʁ.ɡən", "good morning", ""))
+        "ciao" => .Some(("Italian", "ˈtʃa.o", "hello; goodbye (informal)", ""))
+        "grazie" => .Some(("Italian", "ˈɡrat.tsje", "thank you", "Grazie mille."))
+        "prego" => .Some(("Italian", "ˈprɛ.ɡo", "you're welcome; please", ""))
+        "arrivederci" => .Some(("Italian", "ar.ri.veˈder.tʃi", "goodbye; until we meet again", ""))
+        "obrigado" | "obrigada" => .Some(("Portuguese", "o.bɾiˈɡa.du", "thank you", ""))
+        "namaste" | "नमस्ते" => .Some(("Hindi", "nəˈməs.teɪ", "hello; respectful greeting", ""))
+        "dhanyavaad" | "dhanyavad" | "धन्यवाद" => .Some(("Hindi", "dʱən.jəˈʋɑːd", "thank you", ""))
+        "shukriya" | "शुक्रिया" => .Some(("Hindi / Urdu", "ʃʊk.ɾɪˈjɑː", "thank you", ""))
+        "arigato" | "arigatou" | "ありがとう" => .Some(("Japanese", "a.ɾi.ɡa.toː", "thank you", ""))
+        "konnichiwa" | "こんにちは" => .Some(("Japanese", "koɴ.ni.tɕi.wa", "hello; good afternoon", ""))
+        "sayonara" | "さようなら" => .Some(("Japanese", "sa.joː.na.ɾa", "goodbye; farewell", ""))
+        "sumimasen" | "すみません" => .Some(("Japanese", "sɯ.mi.ma.seɴ", "excuse me; sorry", ""))
+        "ni hao" | "nihao" | "你好" => .Some(("Mandarin", "ni˧ xaʊ˧", "hello", ""))
+        "xie xie" | "xiexie" | "谢谢" => .Some(("Mandarin", "ɕjɛ˥˩ ɕjɛ", "thank you", ""))
+        "annyeong" | "안녕" => .Some(("Korean", "an.njʌŋ", "hello; bye (informal)", ""))
+        "kamsahamnida" | "감사합니다" => .Some(("Korean", "kam.sa.ham.ni.da", "thank you (formal)", ""))
+        "spasibo" | "спасибо" => .Some(("Russian", "spɐˈsʲi.bə", "thank you", ""))
+        "privet" | "привет" => .Some(("Russian", "prʲɪˈvʲet", "hi; hello (informal)", ""))
+        "shukran" | "شكرا" => .Some(("Arabic", "ˈʃuk.ran", "thank you", ""))
+        "marhaba" | "مرحبا" => .Some(("Arabic", "ˈmar.ħa.ba", "hello; welcome", ""))
+        _ => .None
+    }
+    let (lang, pron, meaning, ex) = hit ?? return .None
+    let examples: Vec<str> = if ex.is_empty() { [] } else { [ex] }
+    .Some(Entry {
+        word: text.trim().clone()
+        syllables: ""
+        blocks: [Block {
+            part: lang, us: pron.clone(), gb: pron, forms: [], opposites: []
+            senses: [Sense { meaning, examples: move examples, synonyms: [] }]
+        }]
+    })
+}
 
 /// A term of several words, and whether it may be there by accident: "run in" in "run in the park".
 @derive(Copy, Eq, Show)
