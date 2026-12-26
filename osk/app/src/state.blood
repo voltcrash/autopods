@@ -220,6 +220,8 @@ pub struct State {
     marked: Vec<Action> = []
     /// Start with that as soon as the keyboard shows.
     pub scanning: bool = false
+    /// A second switch goes on to the next one, not the clock.
+    by_hand: bool = false
     /// When the switch was pressed last.
     switched: u64 = 0
     lit: Option<Action> = .None

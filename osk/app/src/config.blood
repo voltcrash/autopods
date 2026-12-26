@@ -75,7 +75,7 @@ pub struct Config {
     pub dwell_extra_ms: i64 = 0
     /// How long the pointer may slip off a key before that counts. 0 is not at all.
     pub steady_ms: i64 = 0
-    /// How long each row and key is lit when a switch chooses them. 0 only goes on when told to.
+    /// How long each row and key is lit when a switch chooses them.
     pub scan_ms: i64 = 1000
     /// 0 never fades.
     pub fade_seconds: i64 = 10
@@ -226,7 +226,7 @@ fn Number.scale(n: Number) -> (i64, i64, i64) {
         .DwellTime => (200, 5000, 100)
         .DwellExtra => (0, 3000, 100)
         .Steady => (0, 500, 50)
-        .ScanTime => (0, 5000, 200)
+        .ScanTime => (400, 5000, 200)
         .FadeAfter => (0, 3600, 5)
         .FadedOpacity => (10, 100, 5)
         .KeySpacing => (100, 300, 25)
@@ -278,7 +278,7 @@ pub fn Config.shown(c: Config, n: Number) -> str {
         .DwellTime => "${c.dwell_ms / 1000}.${c.dwell_ms / 100 % 10} s"
         .DwellExtra => if c.dwell_extra_ms == 0 { "None" } else { "${c.dwell_extra_ms / 1000}.${c.dwell_extra_ms / 100 % 10} s" }
         .Steady => if c.steady_ms == 0 { "Off" } else { "${c.steady_ms} ms" }
-        .ScanTime => if c.scan_ms == 0 { "By hand" } else { "${c.scan_ms / 1000}.${c.scan_ms / 100 % 10} s" }
+        .ScanTime => "${c.scan_ms / 1000}.${c.scan_ms / 100 % 10} s"
         .FadeAfter => if c.fade_seconds == 0 { "Never" } else { "${c.fade_seconds} s" }
         .FadedOpacity => "${c.faded_percent}%"
         .KeySpacing => "${c.key_spacing}%"
