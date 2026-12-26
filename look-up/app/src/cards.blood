@@ -85,6 +85,8 @@ pub fn settings(move fonts: font.Fonts, s: config.Config, width: f32 = WIDTH) ->
     c.setting("Wikipedia", wiki_label, .Wikipedia)
     c.setting("Link Previews", if s.previews { "On" } else { "Off" }, .Previews)
     c.setting("Address Maps", if s.maps { "On" } else { "Off" }, .Maps)
+    c.setting("Lookup History", if s.history { "On" } else { "Off" }, .History)
+    if s.history { c.row("Clear Lookup History", icons.COPY, .ClearHistory) }
     c.page.rule(LEFT, right)
     c.page.space(10.0)
     c.page.paragraph([sans("Words are looked up on this computer. Wikipedia and previews send what you look up to Wikipedia, OpenStreetMap or the site a link goes to.", 11.5, .Dim)], LEFT + 4.0, LEFT + 4.0, right, 15.5)

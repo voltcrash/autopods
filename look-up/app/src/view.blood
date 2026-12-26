@@ -307,6 +307,12 @@ fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Op
         s.forward = []
     }
     s.start(Shown { target: move t, now })
+    if record && s.config.history && !s.shown.target.text.is_empty() {
+        try { history.record(s.shown.target.text, now.today)? } catch {
+            std.sys.IoError { path, kind } => log("can't save history: $path: $kind")
+            std.Malformed { .. } => log("can't save history: the file isn't text")
+        }
+    }
     // A word on the popover itself goes away with the page it is on.
     if !was_up { s.popover.mark = move mark }
     s.ask()
@@ -565,6 +571,11 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .NavForward => { s.navigate(true)?; return }
         .Pin => s.pinned = !s.pinned
         .Expand => s.expanded = !s.expanded
+        .ClearHistory => {
+            try { history.clear()? } catch {
+                std.sys.IoError { path, kind } => log("can't clear history: $path: $kind")
+            }
+        }
         .Change(setting) => {
             s.config.change(setting)
             if setting == .Offline && s.config.offline { s.online.stop() }

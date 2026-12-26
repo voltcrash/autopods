@@ -21,11 +21,13 @@ pub struct Config {
     pub light: bool = false
     /// Comma-separated app IDs or window titles where Look Up is suppressed (e.g. "keepassxc,bitwarden").
     pub exclude_apps: str = ""
+    /// Whether to save a local lookup history (disabled by default).
+    pub history: bool = false
 }
 
 /// What the popover can change.
 @derive(Copy, Eq, Show)
-pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Maps, Offline, Theme }
+pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Maps, Offline, History, Theme }
 
 pub fn Config.change(mut c: Config, s: Setting) {
     match s {
@@ -45,6 +47,7 @@ pub fn Config.change(mut c: Config, s: Setting) {
         .Previews => c.previews = !c.previews
         .Maps => c.maps = !c.maps
         .Offline => c.offline = !c.offline
+        .History => c.history = !c.history
         .Theme => c.light = !c.light
     }
 }
@@ -93,6 +96,7 @@ pub fn parse(text: str) -> Config {
             "atspi" => c.atspi = value == "true"
             "theme" => c.light = value == "light"
             "exclude_apps" => if is_app_list(value) { c.exclude_apps = value.clone() }
+            "history" => c.history = value == "true"
             "reads" => if is_plain(value) { c.reads = value.clone() }
             _ => {}
         }
@@ -141,6 +145,7 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "atspi", "${c.atspi}")
     t = put(t, "theme", if c.light { "\"light\"" } else { "\"dark\"" })
     if !c.exclude_apps.is_empty() || text.contains("exclude_apps") { t = put(t, "exclude_apps", "\"${c.exclude_apps}\"") }
+    t = put(t, "history", "${c.history}")
     put(t, "reads", "\"${c.reads}\"")
 }
 
