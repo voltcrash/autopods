@@ -144,3 +144,41 @@ pub fn Reading.stop(mut r: Reading) needs { sys.C } {
     r.hold_back()
     r.job.stop()
 }
+
+/// A row with no contrast across the capture is safe to cut through.
+fn blank(p: screen.Picture, y: u64) -> bool {
+    let start = y * p.w
+    let low: u8 = 255
+    let high: u8 = 0
+    for x in start..start + p.w {
+        low = std.num.min(low, p.light[x])
+        high = std.num.max(high, p.light[x])
+        if high - low > 8 { return false }
+    }
+    true
+}
+
+/// Keep the whole line, including links and selections. Keep its neighbours
+/// too unless separated by more than the address join distance in line.around.
+fn rows(p: screen.Picture, py: f32) -> (u64, u64) {
+    let all = (0u64, p.h)
+    if p.h == 0 || py < p.y { return all }
+    let mid = ((py - p.y) * p.scale).to_u64()
+    if mid >= p.h || blank(p, mid) { return all }
+    let top = mid
+    let bottom = mid + 1
+    while top > 0 && !blank(p, top - 1) { top -= 1 }
+    while bottom < p.h && !blank(p, bottom) { bottom += 1 }
+    let height = (bottom - top).to_f32()
+    // A tiny band may be a disconnected accent or punctuation.
+    if height < 6.0 * p.scale { return all }
+    let gap = std.f32.ceil(height * 1.2).to_u64()
+    let pad = std.f32.ceil(5.0 * p.scale).to_u64()
+    let above = top
+    let below = bottom
+    while above > 0 && top - above <= gap && blank(p, above - 1) { above -= 1 }
+    while below < p.h && below - bottom <= gap && blank(p, below) { below += 1 }
+    let first = if top - above > gap { top - pad } else { 0 }
+    let end = if below - bottom > gap { bottom + pad } else { p.h }
+    (first, end)
+}

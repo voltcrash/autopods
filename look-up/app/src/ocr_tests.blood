@@ -26,3 +26,15 @@ test "a small picture grows smoothly" {
     let big = file(p, false, 2)
     assert big.view_range(11, 15) == b"\x00\x32\x64\x64"
 }
+
+test "only widely separated lines are dropped from the reading" {
+    let light: Vec<u8> = []
+    for y in 0..100u64 {
+        light.push(255)
+        light.push(if y >= 40 && y < 50 || y == 15 || y == 57 { 0 } else { 255 })
+    }
+    let p = screen.Picture { light: move light, w: 2, h: 100, x: 0.0, y: 20.0, scale: 1.0 }
+    assert rows(p, 65.0) == (35, 100)
+    assert rows(p, 55.0) == (0, 100)
+    assert rows(p, 35.0) == (0, 100)
+}
