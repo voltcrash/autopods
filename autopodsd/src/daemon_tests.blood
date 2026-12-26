@@ -869,6 +869,25 @@ test "opening the case connects the AirPods" {
     }
 }
 
+test "the AirPods are connected again after Bluetooth was off" {
+    provide { Bench } {
+        for released in [false, true] {
+            let s = watching(true)?
+            s.d.arrival.away = false
+            if released { s.d.arrival.release() }
+            s.d.next_discover = 0
+            s.list([bluez.adapter(false), paired()])?
+            s.d.connect_error = "no Bluetooth"
+            s.d.next_discover = 0
+            s.list([own_adapter(), paired()])?
+            assert s.d.connect_error.is_empty()
+            s.hear(ble.Presence { usage: .Idle, worn: true, hosts: 1 }, 0)
+            assert (s.d.step == .Connecting) != released
+            s.end()?
+        }
+    }
+}
+
 test "a case that was closed only for a moment counts as opened" {
     provide { Bench } {
         let s = watching(true)?

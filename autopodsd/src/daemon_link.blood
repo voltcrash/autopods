@@ -54,7 +54,11 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         return
     }
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
-    d.powered = bluez.any_powered(objects)
+    let on = bluez.any_powered(objects)
+    if d.powered && !on { d.arrival.cut_off() }
+    // Whatever failed before, it was without Bluetooth.
+    if !d.powered && on { d.connect_error = "" }
+    d.powered = on
     let found: Option<proto.Device> = if d.powered { bluez.pick(objects, d.prefer) } else { .None }
     let paired: Option<proto.Device> = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
     d.host = bluez.host(objects, if found is .Some(_) { found.clone() } else { paired.clone() })

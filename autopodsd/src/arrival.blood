@@ -75,6 +75,12 @@ pub fn Arrival.next_deadline(a: Arrival, now: u64, until: u64) -> u64 {
     if a.trying() && a.next_try > now { std.num.min(a.next_try, until) } else { until }
 }
 
+/// Bluetooth went off. Unless they were sent away before, they are connected again once it is back.
+pub fn Arrival.cut_off(mut a: Arrival) {
+    if !a.released { a.away = true }
+    a.give_up()
+}
+
 /// Their case was closed: when heard again, they turn up.
 pub fn Arrival.closed(mut a: Arrival) {
     a.away = true
