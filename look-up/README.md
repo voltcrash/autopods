@@ -98,8 +98,10 @@ dictionary to Wikipedia. Press hard on a word in the popover to look that up.
 
 The dictionary is an English one, with automatic British/American spelling fallback, context-sensitive
 sense ranking from the surrounding line, and a compact offline phrasebook for common foreign words.
-You can also add your own sorted TSV dictionary at `~/.local/share/look-up/custom.txt` (or set
-`LOOK_UP_EXTRA_DICTIONARY`). Dates, addresses and phone numbers are found in English and Indian formats.
+You can also add your own custom dictionary at `~/.local/share/look-up/custom.txt` (or set
+`LOOK_UP_EXTRA_DICTIONARY`) with lowercase `word<TAB>definition` or `word<TAB>part<TAB>definition`
+lines sorted in byte order (`LC_ALL=C sort`, e.g. `printf 'foo\tnoun\ta made up thing\n' | LC_ALL=C sort > ~/.local/share/look-up/custom.txt`).
+Dates, addresses and phone numbers are found in English and Indian formats.
 
 The popover defaults to dark, maps included, so that a word at night doesn't blind you. You can
 switch between dark and light themes in *Configure Dictionaries* or with `theme = "light"`.
