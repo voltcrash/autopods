@@ -131,12 +131,36 @@ fn block(text: str) -> Option<Block> {
 }
 
 /// The entry in a line, or nothing when it only refers to other words.
-fn entry(line: str) -> Option<Entry> {
+/// Supports both the packed dictionary format (`word\tsyllables\tblocks`) and simple custom
+/// lines (`definition` or `part\tdefinition`, where the key column is the headword).
+fn entry(line: str, key_word: str = "") -> Option<Entry> {
     let f: Vec<str> = [part.clone() for part in line.split("\t")]
-    if f.len() != 3 || f[0] == ">" { return .None }
-    let blocks: Vec<Block> = []
-    for text in f[2].split("\x1d") { if block(text) is .Some(b) { blocks.push(move b) } }
-    .Some(Entry { word: f[0].clone(), syllables: f[1].clone(), blocks: move blocks })
+    if f.is_empty() || f[0] == ">" { return .None }
+    if f.len() == 3 && f[2].contains("\x1e") {
+        let blocks: Vec<Block> = []
+        for text in f[2].split("\x1d") { if block(text) is .Some(b) { blocks.push(move b) } }
+        return .Some(Entry { word: f[0].clone(), syllables: f[1].clone(), blocks: move blocks })
+    }
+    if f.len() == 2 && !f[0].is_empty() && !f[1].is_empty() && !f[1].contains("\x1e") {
+        let word = if key_word.is_empty() { f[0].clone() } else { key_word.clone() }
+        return .Some(Entry {
+            word, syllables: ""
+            blocks: [Block {
+                part: f[0].clone(), us: "", gb: "", forms: [], opposites: []
+                senses: [Sense { meaning: f[1].clone(), examples: [], synonyms: [] }]
+            }]
+        })
+    }
+    if f.len() == 1 && !key_word.is_empty() && !f[0].is_empty() && !f[0].contains("\x1e") {
+        return .Some(Entry {
+            word: key_word.clone(), syllables: ""
+            blocks: [Block {
+                part: "custom", us: "", gb: "", forms: [], opposites: []
+                senses: [Sense { meaning: f[0].clone(), examples: [], synonyms: [] }]
+            }]
+        })
+    }
+    .None
 }
 
 /// The entries for exactly this text, the one written the same first, and then those of the words
@@ -147,12 +171,12 @@ fn exact(data: [u8], text: str) -> Vec<Entry> {
     let origins: Vec<str> = []
     for line in lines(data, letters.fold(text)) {
         if line.starts_with(">\t") { let words = items(line[2..].clone(), "\x1c"); origins.append_move(move words) }
-        if entry(line) is .Some(e) { if e.word == text { same.push(move e) } else { others.push(move e) } }
+        if entry(line, text) is .Some(e) { if e.word == text { same.push(move e) } else { others.push(move e) } }
     }
     same.append_move(move others)
     for w in origins {
         for line in lines(data, letters.fold(w)) {
-            if entry(line) is .Some(e) && e.word == w { same.push(move e) }
+            if entry(line, w) is .Some(e) && e.word == w { same.push(move e) }
         }
     }
     same
@@ -234,64 +258,58 @@ fn look_word(data: [u8], text: str) -> Vec<Entry> {
         let found = exact(data, word)
         for e in found { if e.has(part) { return found } }
     }
-    for alt in spelling_variants(folded) {
-        let found = exact(data, alt)
-        if !found.is_empty() { return found }
-        for (word, part) in origins(alt) {
-            let found = exact(data, word)
-            for e in found { if e.has(part) { return found } }
+    if !folded.contains(" ") {
+        for alt in spelling_variants(folded) {
+            let found = exact(data, alt)
+            if !found.is_empty() { return found }
+            for (word, part) in origins(alt) {
+                let found = exact(data, word)
+                for e in found { if e.has(part) { return found } }
+            }
         }
     }
     []
 }
 
 /// What is known about a word or term, or what it is a form of: "ran", or "kicked the bucket".
-pub fn look(data: [u8], text: str) -> Vec<Entry> {
-    let found = look_term(data, text.split(" "))
-    if !found.is_empty() { return found }
-    if phrasebook(text) is .Some(e) { return [move e] }
-    []
-}
+pub fn look(data: [u8], text: str) -> Vec<Entry> { look_term(data, text.split(" ")) }
 
 /// Compact offline translations for common foreign greetings and everyday words when absent
-/// from the English dictionary.
-fn phrasebook(text: str) -> Option<Entry> {
+/// from both the main and custom dictionaries.
+pub fn phrasebook(text: str) -> Option<Entry> {
     let folded = letters.fold(text.trim())
     let hit: Option<(str, str, str, str)> = match folded {
         "bonjour" => .Some(("French", "bɔ̃.ʒuʁ", "hello; good day; good morning", "Bonjour, comment allez-vous?"))
         "bonsoir" => .Some(("French", "bɔ̃.swaʁ", "good evening", "Bonsoir à tous."))
         "merci" => .Some(("French", "mɛʁ.si", "thank you", "Merci beaucoup."))
-        "au revoir" => .Some(("French", "o ʁə.vwaʁ", "goodbye; until we see each other again", ""))
         "s'il vous plait" | "s'il vous plaît" => .Some(("French", "sil vu plɛ", "please (formal)", ""))
         "oui" => .Some(("French", "wi", "yes", ""))
         "hola" => .Some(("Spanish", "ˈo.la", "hello; hi", "¡Hola! ¿Cómo estás?"))
         "gracias" => .Some(("Spanish", "ˈɡɾa.sjas", "thank you", "Muchas gracias."))
         "por favor" => .Some(("Spanish", "poɾ faˈβoɾ", "please", ""))
-        "adiós" | "adios" => .Some(("Spanish", "aˈðjos", "goodbye", ""))
+        "adiós" => .Some(("Spanish", "aˈðjos", "goodbye", ""))
         "buenos días" | "buenos dias" => .Some(("Spanish", "ˈbwe.nos ˈdi.as", "good morning", ""))
         "danke" => .Some(("German", "ˈdaŋ.kə", "thank you; thanks", "Danke schön."))
         "bitte" => .Some(("German", "ˈbɪ.tə", "please; you're welcome", ""))
         "tschüss" | "tschuss" => .Some(("German", "tʃʏs", "bye; see you", ""))
         "guten tag" => .Some(("German", "ˈɡuː.tən taːk", "good day; hello", ""))
         "guten morgen" => .Some(("German", "ˈɡuː.tən ˈmɔʁ.ɡən", "good morning", ""))
-        "ciao" => .Some(("Italian", "ˈtʃa.o", "hello; goodbye (informal)", ""))
         "grazie" => .Some(("Italian", "ˈɡrat.tsje", "thank you", "Grazie mille."))
         "prego" => .Some(("Italian", "ˈprɛ.ɡo", "you're welcome; please", ""))
-        "arrivederci" => .Some(("Italian", "ar.ri.veˈder.tʃi", "goodbye; until we meet again", ""))
         "obrigado" | "obrigada" => .Some(("Portuguese", "o.bɾiˈɡa.du", "thank you", ""))
         "namaste" | "नमस्ते" => .Some(("Hindi", "nəˈməs.teɪ", "hello; respectful greeting", ""))
         "dhanyavaad" | "dhanyavad" | "धन्यवाद" => .Some(("Hindi", "dʱən.jəˈʋɑːd", "thank you", ""))
         "shukriya" | "शुक्रिया" => .Some(("Hindi / Urdu", "ʃʊk.ɾɪˈjɑː", "thank you", ""))
         "arigato" | "arigatou" | "ありがとう" => .Some(("Japanese", "a.ɾi.ɡa.toː", "thank you", ""))
         "konnichiwa" | "こんにちは" => .Some(("Japanese", "koɴ.ni.tɕi.wa", "hello; good afternoon", ""))
-        "sayonara" | "さようなら" => .Some(("Japanese", "sa.joː.na.ɾa", "goodbye; farewell", ""))
+        "さようなら" => .Some(("Japanese", "sa.joː.na.ɾa", "goodbye; farewell", ""))
         "sumimasen" | "すみません" => .Some(("Japanese", "sɯ.mi.ma.seɴ", "excuse me; sorry", ""))
         "ni hao" | "nihao" | "你好" => .Some(("Mandarin", "ni˧ xaʊ˧", "hello", ""))
         "xie xie" | "xiexie" | "谢谢" => .Some(("Mandarin", "ɕjɛ˥˩ ɕjɛ", "thank you", ""))
         "annyeong" | "안녕" => .Some(("Korean", "an.njʌŋ", "hello; bye (informal)", ""))
         "kamsahamnida" | "감사합니다" => .Some(("Korean", "kam.sa.ham.ni.da", "thank you (formal)", ""))
-        "spasibo" | "спасибо" => .Some(("Russian", "spɐˈsʲi.bə", "thank you", ""))
-        "privet" | "привет" => .Some(("Russian", "prʲɪˈvʲet", "hi; hello (informal)", ""))
+        "spasibo" | "спасибо" | "Спасибо" => .Some(("Russian", "spɐˈsʲi.bə", "thank you", ""))
+        "привет" | "Привет" => .Some(("Russian", "prʲɪˈvʲet", "hi; hello (informal)", ""))
         "shukran" | "شكرا" => .Some(("Arabic", "ˈʃuk.ran", "thank you", ""))
         "marhaba" | "مرحبا" => .Some(("Arabic", "ˈmar.ħa.ba", "hello; welcome", ""))
         _ => .None
@@ -342,6 +360,9 @@ pub fn term(data: [u8], words: Vec<str>, at: u64) -> Option<Term> {
                 // "The Hague" is written like that on purpose.
                 let name = letters.is_upper(letters.points(parts[size - 1])[0].0) && letters.is_upper(letters.points(parts[0])[0].0)
                 return .Some(Term { from, to: from + size, weak: weak && !name })
+            }
+            if phrasebook(text) is .Some(_) {
+                return .Some(Term { from, to: from + size, weak: false })
             }
         }
         size -= 1
