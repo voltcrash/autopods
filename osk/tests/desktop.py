@@ -128,6 +128,14 @@ def run(root):
             compare(empty, settled(env, empty, True))
             if keyboard.poll() is not None:
                 raise AssertionError("keyboard exited during hide/show")
+            if os.environ.get("OSK_TEST_RETIRE") == "1":
+                subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+                settled(env, empty, False)
+                start = time.monotonic()
+                if keyboard.wait(timeout=75) != 0 or time.monotonic() - start < 55:
+                    raise AssertionError("expected a clean exit after a minute hidden")
+                with running(env, OSK, "toggle"):
+                    compare(empty, settled(env, empty, True))
 
 
 if __name__ == "__main__":

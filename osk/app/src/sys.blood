@@ -12,6 +12,7 @@ pub struct PollFd {
 
 pub extern service C {
     fn socket(domain: i32, kind: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket";
+    fn shutdown(fd: i32, how: i32) -> i32 fails { std.os.Errno } = "shutdown";
     fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect";
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send";
     fn sendmsg(fd: i32, @ptr header: [u64], flags: i32) -> i64 fails { std.os.Errno } = "sendmsg";

@@ -8,7 +8,7 @@ const SET_LOCK: i32 = 6
 const WRITE_LOCK: u64 = 1
 const NO_LOCK: u64 = 2
 
-/// What can run. The keyboard keeps running while it is hidden, and is `Shown` in between.
+/// What can run. The keyboard can stay hidden briefly. Only a visible one holds `Shown`.
 @derive(Copy, Eq, Show)
 pub enum Kind { Keyboard, Shown, Corner, Speech }
 
@@ -113,7 +113,7 @@ pub fn tell(m: message.Message) needs { sys.C, std.sys.Env } fails { std.os.Errn
     if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(_) { sys.send_datagram(keyboard(), m.text())? }
 }
 
-/// Gives the keyboard an order. Returns whether there is one. One that has only just started may not
+/// Gives the keyboard an order. Returns whether there is one. One starting up or shutting down may not
 /// listen yet.
 pub fn order(o: message.Order) -> bool needs { sys.C, std.sys.Clock, std.sys.Env } fails { std.os.Errno } {
     for _ in 0..200u64 {

@@ -1,6 +1,5 @@
-/// The keyboard as a process. There is one per session, and it keeps running while it is hidden: with
-/// its window ready at first, to show at once. When it isn't needed for a while it rests, without a
-/// window, as that takes most of the memory. Showing takes a few frames longer then.
+/// One keyboard per session. Keep its window ready for a minute after hiding,
+/// then exit. The helper can start another keyboard on demand.
 namespace keyboard
 
 /// Posted when a message has arrived. The library hands it to `view` as a key.
@@ -46,10 +45,19 @@ fn show(mut window: ui.Window, mut s: view.State) needs { sys.System, std.Unsafe
     window.close()
 }
 
-/// Waits without a window, and with little memory, until the keyboard is to show. Returns whether it
-/// is, and otherwise the session has ended.
+/// Stop accepting new orders before the last read. Later senders retry while
+/// we hold the keyboard lock, then start a fresh keyboard if we have exited.
+fn retire(mut s: view.State) -> bool needs { sys.C, std.sys.Env } fails { std.os.Errno } {
+    let _ = sys.C.shutdown(s.inbox, 0) ?? return false
+    s.hear()
+    if !s.wanted { return true }
+    sys.close_fd(s.inbox)
+    s.inbox = instance.listen()?
+    false
+}
+
+/// Wait for a show request after losing the screen or cancelling retirement.
 fn rest(mut s: view.State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
-    s.lose()
     let _ = sys.C.malloc_trim(0)
     while s.typist.connected() {
         s.hear()
@@ -105,7 +113,16 @@ pub fn run(order: message.Order) -> u8 needs { sys.System, std.Unsafe, ui.Window
             // Once there has been a window, or when nobody waits for one, it can still come later.
             if why != NO_SCREEN || state.wanted && !opened { return 2 }
         }
-        if state.next != .Some(.Reopen) && !rest(mut state) { return 0 }
+        if state.next != .Some(.Reopen) {
+            state.lose()
+            if state.next == .Some(.Rest) {
+                try { if retire(mut state)? { return 0 } } catch { std.os.Errno { code } => {
+                    log.failed("can't reopen the keyboard inbox", code)
+                    return 1
+                } }
+            }
+            if !rest(mut state) { return 0 }
+        }
         state.renew()
     }
 }
