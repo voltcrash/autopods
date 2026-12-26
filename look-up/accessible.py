@@ -28,3 +28,75 @@ def window_at(x, y):
     if window["focused"] and window["pid"] > 0 and window["output"] == output["name"]:
         return window
     return None
+
+
+def text_at(api, window, x, y):
+    coords = api.CoordType.WINDOW
+    app, = [a for a in api.get_desktop(0) if a.get_process_id() == window["pid"]]
+    root, = [w for w in app if w.get_name() == window["title"]
+             and w.get_state_set().contains(api.StateType.SHOWING)]
+    bounds = root.get_extents(coords)
+    if (bounds.width, bounds.height) != (window["w"], window["h"]):
+        return
+    x, y = x - window["x"], y - window["y"]
+    node = root
+    for _ in range(16):
+        if node.get_role() == api.Role.PASSWORD_TEXT:
+            return
+        child = node.get_accessible_at_point(x, y, coords)
+        if not child or child == node:
+            break
+        node = child
+    else:
+        return
+    if "Text" not in node.get_interfaces() or not node.get_state_set().contains(api.StateType.SHOWING):
+        return
+    offset = node.get_offset_at_point(x, y, coords)
+    if offset < 0:
+        return
+    word = node.get_string_at_offset(offset, api.TextGranularity.WORD)
+    line = node.get_string_at_offset(offset, api.TextGranularity.LINE)
+    if not (line.start_offset <= word.start_offset <= offset < word.end_offset <= line.end_offset):
+        return
+    if not word.content.strip() or len(line.content) > 1024:
+        return
+    # Preserve punctuation inside URLs and identifiers. Return screen boxes in
+    # the same TSV columns as the OCR reader so both paths share hit testing.
+    rows = []
+    hit = False
+    for token in re.finditer(r"\S+", line.content):
+        start = line.start_offset + token.start()
+        end = line.start_offset + token.end()
+        box = node.get_range_extents(start, end, coords)
+        if box.width <= 0 or box.height <= 0:
+            return
+        if start <= offset < end:
+            hit = box.x <= x < box.x + box.width and box.y <= y < box.y + box.height
+        rows.append((5, 1, 1, 1, 1, len(rows) + 1, window["x"] + box.x,
+                     window["y"] + box.y, box.width, box.height, 100, token.group()))
+    if hit:
+        for row in rows:
+            print(*row, sep="\t")
+
+
+def main():
+    x, y = map(int, sys.argv[1:])
+    window = window_at(x, y)
+    if not window:
+        return
+    import gi
+    gi.require_version("Atspi", "2.0")
+    from gi.repository import Atspi, Gio, GLib
+    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+    enabled = bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
+                            "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
+                            None, Gio.DBusCallFlags.NO_AUTO_START, 50, None)
+    if enabled.unpack()[0]:
+        text_at(Atspi, window, x, y)
+
+
+if __name__ == "__main__":
+    try:
+        main()
+    except (ImportError, ValueError, KeyError, OSError, subprocess.CalledProcessError):
+        sys.exit(1)
