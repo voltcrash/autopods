@@ -3,6 +3,9 @@ namespace view
 
 /// What typing starts at: see `Typist.characters`.
 const FIRST_KEY: u32 = 16
+/// How far to scroll to turn a page, in points, and how long until the next one can turn. One step of a wheel is 36.
+const SCROLL: i64 = 30
+const REST_MS: u64 = 120
 
 /// How much of the screen's pixels a point is.
 fn State.scale(s: State) -> f32 needs { ui.WindowHost } {
@@ -69,6 +72,25 @@ fn State.turn_to(mut s: State, group: picker.Group, page: u64) needs { sys.C, ui
     let start = std.num.min(page * picker.PAGE, all.len())
     s.picks = [all[i].clone() for i in start..std.num.min(start + picker.PAGE, all.len())]
     s.paint_page()
+}
+
+fn State.turn_page(mut s: State, up: bool) needs { sys.C, ui.WindowHost } {
+    let (group, page) = picker.turn((s.group, s.page), up, s.config.skin_tone, s.recent)
+    s.turn_to(group, page)
+}
+
+/// Turns the page for a step of the wheel, or for as much on a touchpad.
+fn State.scroll(mut s: State, by: i64) needs { sys.C, std.sys.Clock, ui.WindowHost } {
+    let now = std.sys.Clock.now()
+    if s.menu != .Picker || s.phase != .Shown || now < s.turned + REST_MS * 1_000_000 { return }
+    s.scrolled = if (by > 0) == (s.scrolled > 0) { s.scrolled + by } else { by }
+    if s.scrolled.abs() < SCROLL { return }
+    s.turned = now
+    s.scrolled = 0
+    s.turn_page(by > 0)
+    // Resting on what came under the pointer isn't choosing it.
+    s.dwelt = true
+    if s.hovered is .Some(.Pick(i)) && i >= s.picks.len() { s.hovered = .Some(.Panel) }
 }
 
 /// Types what is at this place on the page.

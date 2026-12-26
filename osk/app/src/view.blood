@@ -80,10 +80,13 @@ fn button(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f3
 /// Tells the keyboard when the pointer comes to rest on the node just drawn, and leaves it.
 fn watch(mut v: ui.View<Msg>, s: State, action: Action) {
     let here = s.hovered == .Some(action)
+    let turns = s.menu == .Picker
     v.on_input { move e =>
         match e.kind {
             .Move => if here { .Pass } else { .Send(.Enter(action)) }
             .Leave => if here { .Send(.Leave) } else { .Pass }
+            // Unlike movement, this doesn't get to the panel as well.
+            .Wheel { dy, .. } => if turns { .Send(.Scroll(dy.to_i64())) } else { .Pass }
             _ => .Pass
         }
     }
@@ -96,12 +99,14 @@ fn watch_panel(mut v: ui.View<Msg>, s: State) {
     let taken = s.hovered is .Some(_)
     let was = s.edges
     let unit = s.unit
+    let turns = s.menu == .Picker
     v.on_input { move e =>
         let edges = metrics.grip(unit, e.rect.w, e.rect.h, e.x, e.y)
         match e.kind {
             .Down { button: .Left, .. } => if edges != 0 { .Send(.Drag(edges)) } else { .Pass }
             .Move => if edges != was { .Send(.Edges(edges)) } else if taken { .Pass } else { .Send(.Enter(.Panel)) }
             .Leave => if here { .Send(.Leave) } else { .Pass }
+            .Wheel { dy, .. } => if turns { .Send(.Scroll(dy.to_i64())) } else { .Pass }
             _ => .Pass
         }
     }

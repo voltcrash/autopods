@@ -80,6 +80,8 @@ pub enum Msg {
     Grab { action: Action, x: i64, y: i64 }
     Pull(i64)
     Trace { x: i64, y: i64 }
+    /// The wheel turned over the picker, or fingers moved on a touchpad, by this many points.
+    Scroll(i64)
     /// The key is still down.
     Held(u64)
     /// Timers. Each carries the turn it was set in, and does nothing once that has passed.
@@ -193,6 +195,9 @@ pub struct State {
     /// The pictures on its tabs.
     signs: Vec<ui.ImageId> = []
     recent: Vec<str> = []
+    /// How far the wheel or a touchpad has scrolled since the page turned, and when that was.
+    scrolled: i64 = 0
+    turned: u64 = 0
     lit: Option<Action> = .None
     lit_turn: u64 = 0
     faded: bool = false
@@ -394,10 +399,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         }
         .Alternate(i) => s.choose(i)
         .Group(group) => s.turn_to(group, 0)
-        .Turn { up } => {
-            let (group, page) = picker.turn((s.group, s.page), up, s.config.skin_tone, s.recent)
-            s.turn_to(group, page)
-        }
+        .Turn { up } => s.turn_page(up)
         .Pick(i) => s.pick(i)
         .Close => s.hide(mut cmds)
         .Speak => {
@@ -673,6 +675,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
         .Pull(at) => s.pull(at)
+        .Scroll(by) => s.scroll(by)
         .Held(turn) => {
             let .Some(action) = s.pressed else { return }
             if turn != s.press_turn || s.phase != .Shown { return }
