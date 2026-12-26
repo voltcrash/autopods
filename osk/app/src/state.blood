@@ -186,6 +186,8 @@ pub struct State {
     /// cursor, once something slides along it.
     repeating: Option<Repeat> = .None
     repeats: u32 = 0
+    /// The process that says what was typed, or 0. It may have ended.
+    saying: i32 = 0
     /// Where the pointer or finger on the space bar last moved the cursor.
     grip: i64 = 0
     /// Where the pointer or finger has been since it pressed a letter, on the whole keyboard, and whether
@@ -263,6 +265,7 @@ fn State.end_swipe(mut s: State) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     let text = s.model.suggest.swiped(swipe.guesses(line, swipe.letters(s.rows)), case, MAX_SUGGESTIONS)
     s.model.release_latched()
     if !text.is_empty() { s.sound(true) }
+    s.say(text)
     s.type_text(text)
 }
 
@@ -288,6 +291,7 @@ fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sy
             _ => return
         }
         s.sound(false)
+        s.say(naming.code(first.code))
         s.repeats = 0
         first
     }
@@ -383,6 +387,7 @@ fn State.sound(s: State, types: bool) needs { sys.C } { sys.C.click(if types { 0
 /// Does what was clicked.
 fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe, ui.WindowHost } {
     let before = s.config.clone()
+    let words = if s.config.speak_keys { s.words_for(action) } else { "" }
     match action {
         .Key { row, key } => s.sound(s.rows[row].keys[key].kind == .Char)
         .Edit(_) => s.sound(false)
@@ -439,7 +444,10 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             s.menu = .Closed
             system.run(which.command())
         }
-        .Flip(which) => s.config.turn(which, !s.config.is_on(which))
+        .Flip(which) => {
+            s.config.turn(which, !s.config.is_on(which))
+            if which == .SpeakKeys && s.config.speak_keys && !player.installed("espeak-ng") { player.tell("Install espeak-ng to have keys spoken.") }
+        }
         .Size(size) => s.config.size = size
         .HotCorner(where) => s.config.hot_corner = where
         .Tone(tone) => s.config.skin_tone = tone
@@ -450,6 +458,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         .Voice { up } => s.config.speech_voice = s.next_voice(up)
     }
     s.settle_key()
+    s.say(if words.is_empty() && s.config.speak_keys { s.words_after(action) } else { words })
     if s.config != before { s.settle(before, mut cmds) }
     // These take their own button away, and it can't say that the pointer left it.
     if s.hovered is .Some(_) && action is .Suggestion(_) | .Alternate(_) | .Open(_) | .Session(_) { s.lose_pointer(.Some(.Panel)) }
@@ -605,6 +614,7 @@ fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     s.turn += 1
     s.settle_key()
     s.mark.set(false)
+    s.be_quiet()
     cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
 }
 

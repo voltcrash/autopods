@@ -1,0 +1,64 @@
+/// Says aloud what a click typed, for those who don't see it well.
+namespace view
+
+/// What is printed on a key that types a character, without shift and with it.
+fn labels(key: layout.Key) -> (str, str) {
+    let plain = if key.plain_label.is_empty() { character(key.base) } else { key.plain_label.clone() }
+    let upper = if key.shift_label.is_empty() { character(key.shifted) } else { key.shift_label.clone() }
+    (plain, upper)
+}
+
+/// What a click on `action` types, before it does. Nothing for what may be a part of a password.
+fn State.words_for(s: State, action: Action) -> str {
+    match action {
+        .Key { row, key: at } => {
+            let key = s.rows[row].keys[at]
+            let other = s.model.active(.Fn)
+            match key.kind {
+                .Char => {
+                    let (plain, upper) = labels(key)
+                    if s.secret { "" } else if s.model.shifted(key) { upper } else { plain }
+                }
+                .Named => naming.code(if other && key.fn_code != 0 { key.fn_code } else { key.code })
+                .Function => if other { key.fn_text.clone() } else { naming.control(key.control) }
+                .Power => "power"
+                .Modifier | .Caps => ""
+            }
+        }
+        .Edit(code) => naming.code(code)
+        _ if s.secret => ""
+        .Suggestion(i) => if i < s.model.suggest.shown.len() { s.model.suggest.shown[i].clone() } else { "" }
+        .Alternate(i) => if i < s.alternates.len() { s.alternates[i].clone() } else { "" }
+        .Insert(p, i) => field_key(p, i)
+        .Pick(i) => if i < s.picks.len() { s.picks[i].clone() } else { "" }
+        _ => ""
+    }
+}
+
+/// What a click on `action` has turned on or off.
+fn State.words_after(s: State, action: Action) -> str {
+    match action {
+        .Key { row, key: at } => {
+            let key = s.rows[row].keys[at]
+            match key.kind {
+                .Modifier => naming.held(key.modifier, s.model.held(key.modifier).hold)
+                .Caps => if s.model.capital() { "caps lock on" } else { "caps lock off" }
+                _ => ""
+            }
+        }
+        .Flip(.SpeakKeys) => "speaking keys"
+        _ => ""
+    }
+}
+
+/// Says `words` if the settings want that, instead of what is still being said.
+fn State.say(mut s: State, words: str) needs { sys.C } {
+    if !s.config.speak_keys || words.trim().is_empty() { return }
+    s.be_quiet()
+    s.saying = sys.start_fed(speech.naming(s.config.speech_voice, speech.speed(s.config.speech_rate, 1.0), words), words) ?? 0
+}
+
+fn State.be_quiet(mut s: State) needs { sys.C } {
+    if s.saying != 0 { sys.stop_group(s.saying) }
+    s.saying = 0
+}
