@@ -92,7 +92,7 @@ pub fn run(order: message.Order) -> u8 needs { sys.System, std.Unsafe, ui.Window
     let settings = config.load()
     let state = view.State {
         rows: layout.rows(), model: model.Model.new(), typist: move t, inbox, mark
-        unit: settings.size.unit(), config: move settings, wanted: order != .Ready
+        unit: settings.size.unit(), config: move settings, wanted: order != .Ready, popup: order == .Popup
     }
     let opened = false
     loop {

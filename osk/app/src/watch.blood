@@ -94,7 +94,7 @@ fn Watch.pop_up(mut w: Watch) needs { sys.System } {
         w.left_at = .None
         if !instance.is_running(.Shown) {
             w.popup = .Asked
-            order(.Show)
+            order(.Popup)
         }
     }
     if w.now() != .None || w.popup == .No || w.fields.is_empty() {
