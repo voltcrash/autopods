@@ -1,0 +1,29 @@
+/// Stable names for dwell times. A shifted key or a new system layout keeps
+/// the same setting as the original key at that position.
+namespace view
+
+fn edit_name(code: u32) -> str {
+    if code == layout.BACKSPACE { "backspace" } else { naming.code(code) }
+}
+
+fn dwell_key(k: layout.Key) -> str {
+    match k.kind {
+        .Char => match k.base {
+            96 => "grave", 45 => "minus", 61 => "equal", 91 => "left_bracket"
+            93 => "right_bracket", 92 => "backslash", 59 => "semicolon", 39 => "apostrophe"
+            44 => "comma", 46 => "period", 47 => "slash"
+            _ => character(k.base)
+        }
+        .Named => edit_name(k.code)
+        .Modifier => {
+            let side = if k.right { "right" } else { "left" }
+            match k.modifier {
+                .Fn => "fn", .Shift => "${side}_shift", .Control => "${side}_control"
+                .Option => "${side}_option", .Command => "${side}_command"
+            }
+        }
+        .Caps => "caps_lock"
+        .Power => "power"
+        .Function => k.fn_text.clone()
+    }
+}
