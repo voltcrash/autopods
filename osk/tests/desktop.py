@@ -281,6 +281,8 @@ def check_turning(root, env, settings):
 
     def turn(transform, scale):
         swaymsg(root, env, "output", "HEADLESS-1", "transform", transform, "scale", scale)
+        # Some versions draw the pointer into the picture, and a turn moves it.
+        swaymsg(root, env, "seat", "seat0", "cursor", "set", "0", "0")
         time.sleep(0.5)
 
     empty = []
