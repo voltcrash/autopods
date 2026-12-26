@@ -13,18 +13,21 @@ fn more(s: flow.Section) -> flow.Span { flow.Span { text: "more", face: .SansBol
 
 /// The name of a section, with a line up to the edge.
 fn Card.heading(mut c: Card, text: str) needs { sys.C, font.C } {
+    let right = c.right()
     c.page.space(6.0)
-    let end = c.page.line(sans(text, 19.0, .Title), LEFT, RIGHT, 26.0)
+    let end = c.page.line(sans(text, 19.0, .Title), LEFT, right, 26.0)
     c.page.y -= 12.0
-    c.page.rule(end + 6.0, RIGHT)
+    c.page.rule(end + 6.0, right)
     c.page.space(16.0)
 }
 
 /// How much of an entry shows before "more", in letters.
 const SHORT: u64 = 150
 
-/// The headword with how it is said.
+/// The headword with how it is said, and a button to speak it aloud.
 fn Card.headword(mut c: Card, e: dictionary.Entry, british: bool) needs { sys.C, font.C } {
+    let top = c.page.y
+    let right = c.right()
     let spans: Vec<flow.Span> = [flow.Span { text: if e.syllables.is_empty() { e.word.clone() } else { e.syllables.clone() }, face: .SerifBold, size: 17.0 }]
     let said = ""
     for b in e.blocks {
@@ -33,7 +36,10 @@ fn Card.headword(mut c: Card, e: dictionary.Entry, british: bool) needs { sys.C,
         if !s.is_empty() && !scan.one_of(s, said.replace(",", "")) { said = if said.is_empty() { s } else { "$said, $s" } }
     }
     if !said.is_empty() { spans.push(flow.Span { text: "  | $said |", size: 15.0, ink: .Dim }) }
-    c.page.paragraph(spans, ENTRY, BODY, RIGHT, 24.0)
+    let action = c.task(.Speak { text: e.word.clone(), british })
+    c.page.icons.push(flow.Icon { at: line.Box { x: right - 17.0, y: top + 3.0, w: 16.0, h: 16.0 }, path: icons.SPEAK, ink: .Accent })
+    c.page.hits.push(flow.Hit { at: line.Box { x: right - 21.0, y: top, w: 24.0, h: 22.0 }, action, row: true })
+    c.page.paragraph(spans, ENTRY, BODY, right - 24.0, 24.0)
 }
 
 /// Whether there is anything to say about a part of speech besides its senses.
@@ -64,7 +70,7 @@ fn Card.numbered(mut c: Card, n: u64, numbered: bool, spans: Vec<flow.Span>) nee
         c.page.y = y
     }
     let x = if numbered { SENSE + (if n > 9 { 5.0 } else { 0.0 }) } else { BODY }
-    c.page.paragraph(spans, x, x, RIGHT, PITCH)
+    c.page.paragraph(spans, x, x, c.right(), PITCH)
 }
 
 fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) needs { sys.C, font.C } {
@@ -76,7 +82,7 @@ fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) nee
     for e in entries {
         c.headword(e, how.british)
         for b in e.blocks {
-            c.page.paragraph(part_line(b), ENTRY + 3.0, BODY, RIGHT, PITCH)
+            c.page.paragraph(part_line(b), ENTRY + 3.0, BODY, c.right(), PITCH)
             for i in 0..b.senses.len() {
                 let spans = meaning(b.senses[i])
                 shown += 1
@@ -124,7 +130,7 @@ fn Card.thesaurus(mut c: Card, entries: Vec<dictionary.Entry>, all: bool) needs 
             let n: u64 = 0
             for s in b.senses { if !s.synonyms.is_empty() { n += 1 } }
             if n == 0 { continue }
-            c.page.paragraph([flow.Span { text: "${e.word}  ", face: .SerifBold, size: 17.0 }, sans(b.part, 14.5, .Dim)], ENTRY, BODY, RIGHT, 24.0)
+            c.page.paragraph([flow.Span { text: "${e.word}  ", face: .SerifBold, size: 17.0 }, sans(b.part, 14.5, .Dim)], ENTRY, BODY, c.right(), 24.0)
             let at: u64 = 0
             for s in b.senses {
                 if s.synonyms.is_empty() { continue }
@@ -139,7 +145,7 @@ fn Card.thesaurus(mut c: Card, entries: Vec<dictionary.Entry>, all: bool) needs 
                 c.numbered(at, n > 1, spans)
             }
             if !b.opposites.is_empty() {
-                c.page.paragraph([bold("ANTONYMS ", 11.0, .Dim), serif(std.text.join(b.opposites, ", "))], BODY, BODY, RIGHT, PITCH)
+                c.page.paragraph([bold("ANTONYMS ", 11.0, .Dim), serif(std.text.join(b.opposites, ", "))], BODY, BODY, c.right(), PITCH)
             }
             c.page.space(4.0)
         }
@@ -151,9 +157,9 @@ fn Card.thesaurus(mut c: Card, entries: Vec<dictionary.Entry>, all: bool) needs 
 pub struct Shown { pub all_meanings: bool = false, pub all_synonyms: bool = false, pub british: bool = false, pub thesaurus: bool = true }
 
 /// A word's entries, and where to go from there.
-pub fn word(move fonts: font.Fonts, text: str, entries: Vec<dictionary.Entry>, how: Shown) -> Card needs { sys.C, font.C } {
-    let c = Card.new(move fonts)
-    c.page.space(10.0)
+pub fn word(move fonts: font.Fonts, text: str, entries: Vec<dictionary.Entry>, how: Shown, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts, width)
+    c.page.space(28.0)
     c.definitions(entries, how)
     if how.thesaurus && has_synonyms(entries) { c.thesaurus(entries, how.all_synonyms) }
     c.page.space(6.0)
@@ -163,13 +169,14 @@ pub fn word(move fonts: font.Fonts, text: str, entries: Vec<dictionary.Entry>, h
     c
 }
 
-pub fn wikipedia(move fonts: font.Fonts, a: wiki.Article, picture: Option<Size>) -> Card needs { sys.C, font.C } {
-    let c = Card.new(move fonts)
-    c.page.space(16.0)
-    c.page.paragraph([sans(a.title, 19.0, .Title)], LEFT, LEFT, RIGHT, 25.0)
-    if !a.about.is_empty() { c.page.paragraph([sans(a.about, 12.5, .Dim)], LEFT, LEFT, RIGHT, 17.0) }
+pub fn wikipedia(move fonts: font.Fonts, a: wiki.Article, picture: Option<Size>, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts, width)
+    let right = c.right()
+    c.page.space(34.0)
+    c.page.paragraph([sans(a.title, 19.0, .Title)], LEFT, LEFT, right, 25.0)
+    if !a.about.is_empty() { c.page.paragraph([sans(a.about, 12.5, .Dim)], LEFT, LEFT, right, 17.0) }
     c.page.space(9.0)
-    c.page.rule(LEFT, RIGHT)
+    c.page.rule(LEFT, right)
     c.page.space(10.0)
     let top = c.page.y
     let x = LEFT
@@ -181,7 +188,7 @@ pub fn wikipedia(move fonts: font.Fonts, a: wiki.Article, picture: Option<Size>)
         x = LEFT + p.w * k + 13.0
         bottom = top + p.h * k + 8.0
     }
-    c.page.paragraph([sans(a.text, 13.0, .Text)], x, x, RIGHT, 17.5)
+    c.page.paragraph([sans(a.text, 13.0, .Text)], x, x, right, 17.5)
     c.page.y = std.num.max(c.page.y, bottom) + 12.0
     c.does("Open in Wikipedia", icons.OPEN, .Open { url: a.url.clone() })
     c

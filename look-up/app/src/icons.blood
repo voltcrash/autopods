@@ -17,6 +17,10 @@ pub const PLANE: str = "M 16 10 L 20 10 Q 22 10 22 12 Q 22 14 20 14 L 16 14 L 12
 pub const PARCEL: str = "M 12 3 L 20 7.5 L 20 16.5 L 12 21 L 4 16.5 L 4 7.5 L 12 3 M 12 12 L 20 7.5 M 12 12 L 12 21 M 12 12 L 4 7.5 M 16 5.25 L 8 9.75"
 pub const SEARCH: str = "R 10 10 7 0 360 M 21 21 L 15 15"
 pub const BACK: str = "M 15 6 L 9 12 L 15 18"
+pub const FORWARD: str = "M 9 6 L 15 12 L 9 18"
+pub const TACK: str = "M 15 4.5 L 11 8.5 L 7 10 L 5.5 11.5 L 12.5 18.5 L 14 17 L 15.5 13 L 19.5 9 M 9 15 L 4.5 19.5 M 14.5 4 L 20 9.5"
+pub const EXPAND: str = "M 16 4 L 20 4 L 20 8 M 14 10 L 20 4 M 8 20 L 4 20 L 4 16 M 4 20 L 10 14"
+pub const SPEAK: str = "M 11 5 L 6 9 L 2 9 L 2 15 L 6 15 L 11 19 L 11 5 R 15.5 12 3.5 315 405 R 17.5 12 6.5 315 405"
 
 /// The path as numbers: each command's letter, then its numbers. Empty when it can't be read.
 fn parse(path: str) -> Vec<f32> {

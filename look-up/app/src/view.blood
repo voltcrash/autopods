@@ -16,13 +16,19 @@ enum Phase {
 /// How long a phase lasts, or 0 when it isn't over by itself.
 fn Phase.ms(p: Phase) -> i64 { match p { .Hidden | .Shown => 0, .Clearing => 40, .Leaving => 110 } }
 
-/// How long it takes to fade in.
-const APPEARING_MS: f32 = 120.0
+/// How long it takes to appear, and how far it glides in points.
+const APPEARING_MS: f32 = 150.0
+const GLIDE_PT: f32 = 6.0
 /// Longer text isn't the name of an article.
 const LONGEST_NAME: u64 = 80
 
 @derive(Copy, Eq)
 enum Paging { Card, Settings }
+
+/// A previous lookup to return to with back/forward navigation.
+struct Entry { text: str, tab: flow.Tab }
+
+const MAX_HISTORY: u64 = 24
 
 /// What is to be shown next.
 enum Next {
@@ -70,6 +76,10 @@ pub struct State {
     /// Something has changed since it was drawn.
     is_stale: bool = false
     shown: Shown = Shown {}
+    back: Vec<Entry> = []
+    forward: Vec<Entry> = []
+    pinned: bool = false
+    expanded: bool = false
     online: online.Online
 }
 
@@ -199,6 +209,7 @@ fn State.go_to(mut s: State, spot: screen.Spot) needs { System } fails { wire.Pr
     if is_elsewhere && s.phase != .Hidden { s.vanish()? }
     s.spot = .Some(spot)
     s.online.scale = spot.scale
+    s.online.light = s.config.light
     s.window.prepare(spot)?
 }
 
@@ -219,7 +230,7 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
     let now = today()
     match std.mem.replace(mut s.next, .Nothing) {
         .Nothing => {}
-        .Text(text) => s.show(s.given(text, now), now, .None)?
+        .Text(text) => s.show(s.given(text, now), now, .None, true)?
         .Trouble(t) => s.tell(move t, now)?
         .Glance(g) => {
             // Tesseract isn't done yet, so this takes no extra time.
@@ -231,7 +242,7 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
                 .Err(t) => s.tell(move t, now)?
                 // What is up stays, and otherwise there won't be anything.
                 .Ok(.None) => if s.phase == .Hidden { s.window.hide()? }
-                .Ok(.Some(found)) => s.show(move found.target, now, move found.mark)?
+                .Ok(.Some(found)) => s.show(move found.target, now, move found.mark, true)?
             }
         }
     }
@@ -259,8 +270,16 @@ fn State.start(mut s: State, move next: Shown) needs { System } {
     s.shown = move next
 }
 
-fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Option<highlight.Highlight>) needs { System } fails { wire.Problem } {
+fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Option<highlight.Highlight>, record: bool) needs { System } fails { wire.Problem } {
     let was_up = s.phase == .Shown
+    if was_up && record && !s.shown.target.text.is_empty() && s.shown.target.text != t.text {
+        if s.back.len() >= MAX_HISTORY {
+            let trimmed: Vec<Entry> = [s.back[i].clone() for i in 1..s.back.len()]
+            s.back = move trimmed
+        }
+        s.back.push(Entry { text: s.shown.target.text.clone(), tab: s.shown.tab })
+        s.forward = []
+    }
     s.start(Shown { target: move t, now })
     // A word on the popover itself goes away with the page it is on.
     if !was_up { s.popover.mark = move mark }
@@ -268,8 +287,22 @@ fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Op
     s.appear()?
 }
 
+fn State.navigate(mut s: State, forward: bool) needs { System } fails { wire.Problem } {
+    let entry = if forward { s.forward.pop() ?? return } else { s.back.pop() ?? return }
+    if !s.shown.target.text.is_empty() {
+        let cur = Entry { text: s.shown.target.text.clone(), tab: s.shown.tab }
+        if forward { s.back.push(move cur) } else { s.forward.push(move cur) }
+    }
+    let now = today()
+    let target = s.given(entry.text, now)
+    s.show(move target, now, .None, false)?
+    s.shown.tab = entry.tab
+    s.compose()
+}
+
 /// Asks the internet for more about what is shown, as far as the settings allow it.
 fn State.ask(mut s: State) needs { sys.C } {
+    s.online.light = s.config.light
     let shown = s.shown
     if shown.target.thing is .Some(t) {
         if !s.config.previews { return }
@@ -299,33 +332,40 @@ fn State.compose(mut s: State) needs { System } {
     fonts.scale = s.window.scale_on(spot)
     let shown = s.shown
     let t = shown.target
+    let width = if s.expanded { cards.WIDE } else { cards.WIDTH }
+    let tallest = if s.expanded { place.TALLEST_WIDE } else { place.TALLEST }
+    s.popover.palette = paper.palette(s.config.light)
+    s.popover.can_back = shown.paging == .Card && !s.back.is_empty()
+    s.popover.can_forward = shown.paging == .Card && !s.forward.is_empty()
+    s.popover.pinned = s.pinned
+    s.popover.expanded = s.expanded
     let article = s.online.article is .Some(_)
     s.popover.tab = if shown.paging == .Card && article && !t.entries.is_empty() { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Settings {
-        cards.settings(move fonts, s.config)
+        cards.settings(move fonts, s.config, width)
     } else if shown.trouble is .Some(trouble) {
-        cards.message(move fonts, trouble.title, trouble.text, "")
+        cards.message(move fonts, trouble.title, trouble.text, "", width)
     } else if t.thing is .Some(thing) {
         let preview = cards.Preview { picture: size_of(s.popover.cover) }
         if s.online.site is .Some(site) {
             preview.title = site.title.clone()
             preview.text = site.text.clone()
         }
-        cards.thing(move fonts, thing, t.text, t.around, shown.now, locale.halves(), preview)
+        cards.thing(move fonts, thing, t.text, t.around, shown.now, locale.halves(), preview, width)
     } else if s.online.article is .Some(article) && (shown.tab != .Main || t.entries.is_empty()) {
-        cards.wikipedia(move fonts, article, size_of(s.popover.portrait))
+        cards.wikipedia(move fonts, article, size_of(s.popover.portrait), width)
     } else if !t.entries.is_empty() {
         cards.word(move fonts, t.text, t.entries, cards.Shown {
             all_meanings: shown.all_meanings, all_synonyms: shown.all_synonyms, british: s.config.british, thesaurus: s.config.thesaurus
-        })
+        }, width)
     } else if !s.dictionary.is_there() {
-        cards.message(move fonts, "The dictionary is missing", "It belongs next to the program. The README says how to build it.", t.text)
+        cards.message(move fonts, "The dictionary is missing", "It belongs next to the program. The README says how to build it.", t.text, width)
     } else {
         let text = if s.online.asks_wikipedia() { "Asking Wikipedia…" } else { "No entries found." }
-        cards.message(move fonts, "“${t.text}”", text, t.text)
+        cards.message(move fonts, "“${t.text}”", text, t.text, width)
     }
     let h = s.popover.height()
-    s.popover.place = if t.place is .Some(word) { place.beside(word, cards.WIDTH, h, spot.wide, spot.tall) } else { place.middle(cards.WIDTH, h, spot.wide, spot.tall) }
+    s.popover.place = if t.place is .Some(word) { place.beside(word, width, h, spot.wide, spot.tall, tallest) } else { place.middle(width, h, spot.wide, spot.tall, tallest) }
     s.popover.set()
     s.is_stale = true
 }
@@ -364,6 +404,10 @@ fn State.dismiss(mut s: State) needs { sys.C, std.sys.Clock } {
 fn State.vanish(mut s: State) needs { System } fails { wire.Problem } {
     s.window.hide()?
     s.enter(.Hidden)
+    s.back = []
+    s.forward = []
+    s.pinned = false
+    s.expanded = false
     s.forget()
     // It may stay for a long time, only for what was copied.
     if s.window.has_copied() { sys.give_back() }
@@ -383,7 +427,7 @@ fn between(then: u64, now: u64) -> f32 { (now - std.num.min(then, now)).to_f32()
 /// whether it did.
 fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
     if s.phase == .Hidden || s.phase == .Clearing || !s.window.is_free() { return false }
-    let is_fading = s.phase == .Leaving || s.popover.strength < 1.0
+    let is_fading = s.phase == .Leaving || s.popover.strength < 1.0 || s.popover.lift != 0.0
     if !s.is_stale && !is_fading && !s.popover.is_scrolling() { return false }
     let now = std.sys.Clock.now()
     // The picture is seen a little later than it is drawn.
@@ -391,12 +435,23 @@ fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
     let left = std.f32.clamp(1.0 - part / (if s.phase == .Leaving { Phase.Leaving.ms().to_f32() } else { APPEARING_MS }), 0.0, 1.0)
     // A captured word already had its cue. Make the first definition frame readable.
     s.popover.strength = if s.phase == .Leaving { left } else if s.popover.mark is .Some(_) { 1.0 - 0.25 * left * left * left } else { 1.0 - left * left * left }
+    // Subtle spring-damped glide toward the arrow when appearing, and slight retreat when leaving.
+    let dir: f32 = if s.popover.place.side == .Bottom { 1.0 } else { -1.0 }
+    let t = 1.0 - left
+    s.popover.lift = if left == 0.0 {
+        0.0
+    } else if s.phase == .Leaving {
+        dir * GLIDE_PT * (1.0 - left) * 0.5
+    } else {
+        dir * GLIDE_PT * std.f32.exp(-5.5 * t) * std.f32.cos(4.2 * t)
+    }
     s.popover.advance(std.num.min(between(s.drawn, now), 0.05))
     s.drawn = now
     s.is_stale = false
     let area = s.window.area(s.popover.reach())
     let popover = s.popover
-    s.window.show(area, true) { mut c => popover.draw(mut c) }?
+    let pinned: Option<line.Box> = if s.pinned { .Some(s.popover.place.at) } else { .None }
+    s.window.show(area, true, pinned) { mut c => popover.draw(mut c) }?
     true
 }
 
@@ -409,7 +464,10 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
     match input {
         .Point { x, y } => s.popover.point(x, y)
         .Press => {
-            if !s.popover.is_under() { s.dismiss(); return }
+            if !s.popover.is_under() {
+                if !s.pinned { s.dismiss() }
+                return
+            }
             s.popover.press()
             s.is_stale = true
         }
@@ -418,7 +476,10 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
             if s.popover.release() is .Some(action) { s.act(action)? }
         }
         .Scroll { by, smooth } => {
-            if !s.popover.is_under() { s.dismiss(); return }
+            if !s.popover.is_under() {
+                if !s.pinned { s.dismiss() }
+                return
+            }
             let now = std.sys.Clock.now()
             s.popover.scroll(by, smooth, between(s.scrolled, now))
             s.scrolled = now
@@ -426,6 +487,10 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
         }
         .Let => s.popover.let_go(between(s.scrolled, std.sys.Clock.now()))
         .Key(.Escape) => s.dismiss()
+        .Key(.BackSpace) => {
+            if s.shown.paging == .Settings { s.shown.paging = .Card; s.popover.rewind(); s.compose() }
+            else { s.navigate(false)? }
+        }
         .Key(.Left) => s.turn_to(.Main)
         .Key(.Right) => s.turn_to(.Wikipedia)
         .Shown | .Gone | .Replaced => {}
@@ -443,7 +508,11 @@ fn State.turn_to(mut s: State, tab: flow.Tab) needs { System } {
 fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Problem } {
     match action {
         .Task(i) => {
-            if i < s.popover.card.tasks.len() { s.perform(i)? }
+            if i < s.popover.card.tasks.len() {
+                let keep = s.popover.card.tasks[i] is .Speak { .. }
+                s.perform(i)?
+                if keep { return }
+            }
             s.dismiss()
             return
         }
@@ -452,8 +521,17 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .More(.Thesaurus) => s.shown.all_synonyms = true
         .Settings => { s.shown.paging = .Settings; s.popover.rewind() }
         .Back => { s.shown.paging = .Card; s.popover.rewind() }
+        .NavBack => { s.navigate(false)?; return }
+        .NavForward => { s.navigate(true)?; return }
+        .Pin => s.pinned = !s.pinned
+        .Expand => s.expanded = !s.expanded
         .Change(setting) => {
             s.config.change(setting)
+            if setting == .Theme && s.shown.target.thing is .Some(t) && t.kind is .Address && s.config.previews {
+                s.online.light = s.config.light
+                s.popover.cover = .None
+                s.online.ask_address(s.shown.target.text)
+            }
             try { config.save(s.config)? } catch {
                 std.sys.IoError { path, kind } => log("can't save the settings: $path: $kind")
                 std.Malformed { .. } => log("can't save the settings: the file isn't text")
@@ -473,7 +551,14 @@ fn State.perform(mut s: State, i: u64) needs { System } fails { wire.Problem } {
             let text = calendar.event(moment, title, std.sys.Clock.wall())
             try { std.sys.Fs.write_atomic(path, text)?; open(path) } catch { std.sys.IoError { path: at, kind } => log("can't write the event: $at: $kind") }
         }
+        .Speak { text, british } => speak(text, british)
     }
+}
+
+fn speak(text: str, british: bool) needs { sys.C, std.sys.Stdio } {
+    let voice = if british { "en-gb" } else { "en-us" }
+    let cmd = "if command -v espeak-ng >/dev/null 2>&1; then exec espeak-ng -v \"$1\" -- \"$2\"; elif command -v espeak >/dev/null 2>&1; then exec espeak -v \"$1\" -- \"$2\"; elif command -v spd-say >/dev/null 2>&1; then exec spd-say -- \"$2\"; fi"
+    try { sys.launch(["sh", "-c", cmd, "_", voice, text.clone()])? } catch { std.os.Errno { code } => log("can't speak $text (error $code)") }
 }
 
 fn open(what: str) needs { sys.C, std.sys.Stdio } {

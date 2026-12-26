@@ -3,13 +3,13 @@
 namespace keys
 
 @derive(Copy, Eq, Show)
-pub enum Key { Escape, Left, Right }
+pub enum Key { Escape, Left, Right, BackSpace }
 
 /// The numbers of the keys, as the compositor sends them.
 pub struct Keys { list: Vec<(u32, Key)> }
 
 /// Those of an ordinary keyboard.
-pub fn usual() -> Keys { Keys { list: [(1, .Escape), (105, .Left), (106, .Right)] } }
+pub fn usual() -> Keys { Keys { list: [(1, .Escape), (14, .BackSpace), (105, .Left), (106, .Right)] } }
 
 pub fn Keys.of(k: Keys, number: u32) -> Option<Key> {
     for one in k.list { if one.0 == number { return .Some(one.1) } }
@@ -18,7 +18,7 @@ pub fn Keys.of(k: Keys, number: u32) -> Option<Key> {
 
 /// What the symbol that a key has without any other key held means.
 fn meaning(symbol: str) -> Option<Key> {
-    match symbol { "Escape" => .Some(.Escape), "Left" => .Some(.Left), "Right" => .Some(.Right), _ => .None }
+    match symbol { "Escape" => .Some(.Escape), "Left" => .Some(.Left), "Right" => .Some(.Right), "BackSpace" => .Some(.BackSpace), _ => .None }
 }
 
 fn place_of(what: str, text: view str) -> Option<u64> { .Some(std.text.find(text, what) ?? return .None) }

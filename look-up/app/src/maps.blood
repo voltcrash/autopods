@@ -108,7 +108,7 @@ fn dark(red: u8, green: u8, blue: u8) -> [u8; 3] {
 }
 
 /// The map's pixels, four bytes each, or nothing when tiles are missing.
-pub fn Map.draw(m: Map, answer: [u8]) -> Option<Vec<u8>> {
+pub fn Map.draw(m: Map, answer: [u8], light: bool = false) -> Option<Vec<u8>> {
     let tiles = m.tiles()
     let found = files(answer)
     if found.len() != tiles.len() { return .None }
@@ -125,8 +125,12 @@ pub fn Map.draw(m: Map, answer: [u8]) -> Option<Vec<u8>> {
                 if to_x < 0 || to_x >= m.w.to_i64() { continue }
                 let to = (to_y.to_u64() * m.w + to_x.to_u64()) * 4
                 let from = (y * TILE + x) * 4
-                let c = dark(tile.pixels[from], tile.pixels[from + 1], tile.pixels[from + 2])
-                for k in 0..3u64 { out[to + k] = c[k] }
+                if light {
+                    for k in 0..3u64 { out[to + k] = tile.pixels[from + k] }
+                } else {
+                    let c = dark(tile.pixels[from], tile.pixels[from + 1], tile.pixels[from + 2])
+                    for k in 0..3u64 { out[to + k] = c[k] }
+                }
             }
         }
     }

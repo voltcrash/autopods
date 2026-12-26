@@ -13,11 +13,13 @@ pub struct Config {
     /// The languages Tesseract reads, as it calls them: "eng", or "eng+deu".
     pub reads: str = "eng"
     pub atspi: bool = false
+    /// Whether to use the light theme instead of the default dark theme.
+    pub light: bool = false
 }
 
 /// What the popover can change.
 @derive(Copy, Eq, Show)
-pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews }
+pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Theme }
 
 pub fn Config.change(mut c: Config, s: Setting) {
     match s {
@@ -25,6 +27,7 @@ pub fn Config.change(mut c: Config, s: Setting) {
         .Pronunciation => c.british = !c.british
         .Wikipedia => c.wikipedia = !c.wikipedia
         .Previews => c.previews = !c.previews
+        .Theme => c.light = !c.light
     }
 }
 
@@ -59,6 +62,7 @@ pub fn parse(text: str) -> Config {
             "thesaurus" => c.thesaurus = value != "false"
             "pronunciation" => c.british = value == "uk"
             "atspi" => c.atspi = value == "true"
+            "theme" => c.light = value == "light"
             "reads" => if is_plain(value) { c.reads = value.clone() }
             _ => {}
         }
@@ -102,6 +106,7 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "wikipedia_language", "\"${c.wikipedia_language}\"")
     t = put(t, "previews", "${c.previews}")
     t = put(t, "atspi", "${c.atspi}")
+    t = put(t, "theme", if c.light { "\"light\"" } else { "\"dark\"" })
     put(t, "reads", "\"${c.reads}\"")
 }
 

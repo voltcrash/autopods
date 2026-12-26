@@ -16,7 +16,7 @@ test "arcs go around and curves end where they should" {
 }
 
 test "every icon can be read to its end" {
-    for path in [BOOK, GEAR, OPEN, COPY, CALENDAR, PHONE, MESSAGE, MAIL, PIN, PLANE, PARCEL, SEARCH, BACK] {
+    for path in [BOOK, GEAR, OPEN, COPY, CALENDAR, PHONE, MESSAGE, MAIL, PIN, PLANE, PARCEL, SEARCH, BACK, FORWARD, TACK, EXPAND, SPEAK] {
         let n = parse(path)
         let i: u64 = 0
         while i < n.len() { i += arguments(n[i].to_u8()) + 1 }
