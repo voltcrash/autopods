@@ -31,7 +31,7 @@ const KEY_ECHO_MS: u32 = 50
 const NUDGE_ECHO_MS: u32 = 15
 
 @derive(Copy, Eq, Show)
-pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, WordOptions, SpeechOptions }
+pub enum Menu { Closed, Power, Confirm(system.Session), Options, TypingOptions, WordOptions, SpeechOptions, Picker }
 
 /// Everything that can be clicked. `Panel` is the background, which only wakes the keyboard.
 @derive(Copy, Eq, Show)
@@ -42,6 +42,10 @@ pub enum Action {
     /// One of what the held key offers.
     Alternate(u64)
     Insert(field.Purpose, u64)
+    /// In the picker: a tab, the page after this one or before it, and what is on it at this place.
+    Group(picker.Group)
+    Turn { up: bool }
+    Pick(u64)
     Standard
     Edit(u32)
     Close
@@ -179,6 +183,15 @@ pub struct State {
     alternates: Vec<str> = []
     /// The one that is typed when the finger lifts.
     chosen: Option<u64> = .None
+    /// The page of the picker, of how many, what is on it, and a picture of each, if there is one.
+    group: picker.Group = .Smileys
+    page: u64 = 0
+    pages: u64 = 1
+    picks: Vec<str> = []
+    pictures: Vec<ui.ImageId> = []
+    /// The pictures on its tabs.
+    signs: Vec<ui.ImageId> = []
+    recent: Vec<str> = []
     lit: Option<Action> = .None
     lit_turn: u64 = 0
     faded: bool = false
@@ -253,7 +266,7 @@ fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sy
                 .Stroke { code, mask } => Repeat { physical: true, code, mask }
                 _ => return
             }
-            .Edit(code) => { s.model.release_latched(); Repeat { physical: false, code, mask: 0 } }
+            .Edit(code) => { s.model.release_latched(); s.model.suggest.backspace(); Repeat { physical: false, code, mask: 0 } }
             _ => return
         }
         s.repeats = 0
@@ -345,7 +358,7 @@ fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) nee
 }
 
 /// Does what was clicked.
-fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe } {
+fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe, ui.WindowHost } {
     let before = s.config.clone()
     match action {
         .Panel => return
@@ -361,8 +374,9 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             }
         }
         .Standard => s.standard = !s.standard
-        .Edit(code) => if s.context() == .Some(.Number) {
+        .Edit(code) => if s.menu == .Picker || s.context() == .Some(.Number) {
             s.model.release_latched()
+            if code == layout.BACKSPACE { s.model.suggest.backspace() }
             s.stroke(false, code, 0)
         }
         .Insert(p, i) => if s.context() == .Some(p) {
@@ -377,6 +391,12 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             }
         }
         .Alternate(i) => s.choose(i)
+        .Group(group) => s.turn_to(group, 0)
+        .Turn { up } => {
+            let (group, page) = picker.turn((s.group, s.page), up, s.config.skin_tone, s.recent)
+            s.turn_to(group, page)
+        }
+        .Pick(i) => s.pick(i)
         .Close => s.hide(mut cmds)
         .Speak => {
             // The same command stops it.
@@ -386,6 +406,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         }
         .Open(menu) => {
             if menu == .SpeechOptions && s.voices.is_empty() { s.voices = player.voices() }
+            if menu == .Picker { s.open_picker() } else { s.drop_pictures() }
             s.menu = menu
         }
         .Session(which) => {
@@ -527,6 +548,7 @@ fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C, ui.Window
 /// Takes the window off the screen, and forgets what was going on.
 fn State.gone(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C, ui.WindowHost } {
     let _ = ui.WindowHost.set_visible(s.host, 0)
+    s.drop_pictures()
     s.forget()
     cmds.after(std.time.millis(KEEP_MS), .Rest(s.turn))
 }
@@ -546,6 +568,8 @@ fn State.forget(mut s: State) needs { sys.C } {
     s.purpose = .None
     s.standard = false
     s.menu = .Closed
+    s.pictures = []
+    s.signs = []
     s.hovered = .None
     s.lit = .None
     s.dwell_turn += 1
@@ -733,12 +757,14 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.config.position = config.Position { x: at >> 16, y: at & 0xffff }
             s.faded = false
             s.save()
+            if s.menu == .Picker { s.paint() }
             if s.hovered is .None { s.fade_later(mut cmds) }
         }
         // A hidden one looks when it shows.
         .Screen => if s.phase == .Shown {
             s.unit = s.fitting()
             sys.C.fit(s.host, metrics.width(s.unit).to_u32(), s.height().to_u32(), s.config.position.x, s.config.position.y)
+            if s.menu == .Picker { s.paint() }
         }
         .RealModifiers => {
             let held = s.holds()
@@ -764,7 +790,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.speaking = instance.is_running(.Speech)
             if s.speaking { s.speaks(true, mut cmds) }
         }
-        .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu == .Closed {
+        .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu is .Closed | .Picker {
             s.faded = true
             s.settle_key()
         }

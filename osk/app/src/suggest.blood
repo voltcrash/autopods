@@ -261,6 +261,9 @@ fn offer(mut out: Vec<str>, limit: u64, word: str, typed: str, prefix: str, capi
 fn Suggest.is_swiped(s: Suggest) -> bool { !s.meant.is_empty() && s.before.ends_with(s.meant[0]) }
 
 /// Whether a swiped word can go here.
+/// Whether the field said that it wants no words.
+pub fn Suggest.is_wordless(s: Suggest) -> bool { s.wordless }
+
 pub fn Suggest.takes_words(s: Suggest) -> bool { s.on && !s.wordless }
 
 /// Takes in what a swipe may have meant, best first. Returns what to type: the likeliest word, after a

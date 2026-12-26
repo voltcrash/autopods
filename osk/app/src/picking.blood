@@ -1,0 +1,130 @@
+/// The picker, shown in the place of the keys.
+namespace view
+
+/// What typing starts at: see `Typist.characters`.
+const FIRST_KEY: u32 = 16
+
+/// How much of the screen's pixels a point is.
+fn State.scale(s: State) -> f32 needs { ui.WindowHost } {
+    let screen: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+    if ui.WindowHost.window_display(s.host, mut screen) != 1 { return 1.0 }
+    screen[0].scale
+}
+
+/// How large the emoji are, on the tabs and on the page.
+fn State.sign_size(s: State) -> f32 { std.f32.floor(s.unit * 0.46) }
+fn State.pick_size(s: State) -> f32 { std.f32.floor(std.num.min(layout.ROW_UNITS / picker.COLUMNS.to_f32() * s.unit, s.pick_height()) * 0.72) }
+
+/// How high the row is that starts at this part of the page.
+fn State.pick_height(s: State) -> f32 {
+    let u = s.unit
+    let keys = s.height() - 2.0 * metrics.padding_v(u) - metrics.title_height(u) - 2.0 * metrics.gap(u) - metrics.row_height(metrics.EXTRA_ROW, u)
+    std.f32.floor((keys - (picker.ROWS - 1).to_f32() * metrics.gap(u)) / picker.ROWS.to_f32())
+}
+
+/// Hands a picture of the emoji to the graphics card. There is none for other characters, or without a font for emoji.
+fn State.picture(s: State, text: str, size: f32) -> ui.ImageId needs { sys.C, ui.WindowHost } {
+    if text.is_empty() || picker.is_plain(text) { return ui.ImageId.none() }
+    let side = std.f32.ceil(size * s.scale()).to_u32()
+    let pixels: Vec<u8> = Vec.filled(side.to_u64() * side.to_u64() * 4, 0)
+    if sys.C.emoji(text, side, mut pixels) == 0 { return ui.ImageId.none() }
+    ui.ImageId { raw: ui.WindowHost.image(s.host, 0, pixels, side.to_u64(), side.to_u64()).to_u32() }
+}
+
+fn State.release(s: State, pictures: Vec<ui.ImageId>) needs { ui.WindowHost } {
+    for p in pictures { if !p.is_none() { let _ = ui.WindowHost.release_image(s.host, p.raw.to_u64()) } }
+}
+
+fn State.drop_pictures(mut s: State) needs { ui.WindowHost } {
+    s.release(s.pictures)
+    s.release(s.signs)
+    s.pictures = []
+    s.signs = []
+}
+
+/// Makes the pictures on the page.
+fn State.paint_page(mut s: State) needs { sys.C, ui.WindowHost } {
+    s.release(s.pictures)
+    s.pictures = [s.picture(text, s.pick_size()) for text in s.picks]
+}
+
+/// Makes all pictures, in the size they have now.
+fn State.paint(mut s: State) needs { sys.C, ui.WindowHost } {
+    s.release(s.signs)
+    s.signs = [s.picture(g.sign(), s.sign_size()) for g in picker.GROUPS]
+    s.paint_page()
+}
+
+fn State.open_picker(mut s: State) needs { sys.C, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    s.recent = if s.config.recent_emoji { recent.load() } else { [] }
+    s.turn_to(if s.recent.is_empty() { .Smileys } else { .Recent }, 0)
+    s.paint()
+}
+
+fn State.turn_to(mut s: State, group: picker.Group, page: u64) needs { sys.C, ui.WindowHost } {
+    s.group = group
+    s.page = page
+    let all = group.all(s.config.skin_tone, s.recent)
+    s.pages = picker.pages(all.len())
+    let start = std.num.min(page * picker.PAGE, all.len())
+    s.picks = [all[i].clone() for i in start..std.num.min(start + picker.PAGE, all.len())]
+    s.paint_page()
+}
+
+/// Types what is at this place on the page.
+fn State.pick(mut s: State, at: u64) needs { sys.System, std.Unsafe } {
+    if s.menu != .Picker || at >= s.picks.len() { return }
+    let text = s.picks[at].clone()
+    try { s.typist.characters(FIRST_KEY, text)? } catch { e => log.say("can't type: $e") }
+    sys.C.sent(KEY_ECHO_MS)
+    s.model.release_latched()
+    // A field that wants no words, as for a password, wants nothing remembered.
+    if s.config.recent_emoji && !s.model.suggest.is_wordless() {
+        // The page stays as it is while someone picks from it.
+        recent.add(mut s.recent, text)
+        try { recent.save(s.recent)? } catch { std.sys.IoError { path, kind } => log.say("can't save the recent emoji: $path: $kind") }
+    }
+    s.model.suggest.reset()
+}
+
+fn State.picker_title(s: State) -> str {
+    if s.pages == 1 { s.group.name() } else { "${s.group.name()}  ${s.page + 1} / ${s.pages}" }
+}
+
+fn picker_page(mut v: ui.View<Msg>, s: State) {
+    let u = s.unit
+    let h = metrics.row_height(metrics.EXTRA_ROW, u)
+    v.row("tabs", ui.Box { h: .Fixed(h), gap: metrics.gap(u) }) { mut v =>
+        control(mut v, s, "keys", .Open(.Closed), metrics.span(0.0, 1.5, u), h, theme.LATCHED, true, .Text { text: "ABC", size: u * 0.31 })
+        let width = (layout.ROW_UNITS - 5.0) / picker.GROUPS.len().to_f32()
+        for i in 0..picker.GROUPS.len() {
+            let group = picker.GROUPS[i]
+            let sign: Face = if group == .Recent { .Icon { path: icons.CLOCK, size: u * 0.42 } } else { s.sign(s.signs, i, group.sign(), s.sign_size()) }
+            let look = if s.group == group { theme.LOCKED } else { theme.PLAIN }
+            control(mut v, s, "tab$i", .Group(group), metrics.span(1.5 + i.to_f32() * width, width, u), h, look, false, sign)
+        }
+        let start = layout.ROW_UNITS - 3.5
+        control(mut v, s, "back", .Turn { up: false }, metrics.span(start, 1.0, u), h, theme.Look {}, true, .Icon { path: icons.BACK, size: u * 0.42 })
+        control(mut v, s, "forward", .Turn { up: true }, metrics.span(start + 1.0, 1.0, u), h, theme.Look {}, true, .Icon { path: icons.FORWARD, size: u * 0.42 })
+        let delete: Action = .Edit(layout.BACKSPACE)
+        held_button(mut v, s, "delete", delete, metrics.span(start + 2.0, 1.5, u), h, theme.Look {}, .Icon { path: icons.BACKSPACE, size: u * 0.4 })
+        watch_repeater(mut v, s, delete)
+    }
+    let tall = s.pick_height()
+    let width = layout.ROW_UNITS / picker.COLUMNS.to_f32()
+    for row in 0..picker.ROWS {
+        v.row("picks$row", ui.Box { h: .Fixed(tall), gap: metrics.gap(u) }) { mut v =>
+            for col in 0..picker.COLUMNS {
+                let i = row * picker.COLUMNS + col
+                if i >= s.picks.len() { break }
+                control(mut v, s, "pick$col", .Pick(i), metrics.span(col.to_f32() * width, width, u), tall, theme.PLAIN, false, s.sign(s.pictures, i, s.picks[i], s.pick_size()))
+            }
+        }
+    }
+}
+
+/// The picture at `i`, or else `text` as plain text.
+fn State.sign(s: State, pictures: Vec<ui.ImageId>, i: u64, text: str, size: f32) -> Face {
+    if i < pictures.len() && !pictures[i].is_none() { return .Picture { image: pictures[i], size } }
+    .Text { text: text.clone(), size: size * 0.8 }
+}
