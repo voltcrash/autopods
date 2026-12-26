@@ -26,8 +26,8 @@ pub struct Entry {
     pub blocks: Vec<Block>
 }
 
-/// Where the dictionary is.
-pub struct Dictionary { path: str }
+/// Where the dictionary is, plus an optional user dictionary.
+pub struct Dictionary { path: str, extra: str }
 
 pub fn beside_program(name: str) -> str needs { std.sys.Fs } {
     let program = std.sys.Fs.resolve("/proc/self/exe") ?? return ""
@@ -35,9 +35,18 @@ pub fn beside_program(name: str) -> str needs { std.sys.Fs } {
     "${program[..slash]}/$name"
 }
 
-/// The dictionary, which lies next to the program.
+fn user_extra() -> str needs { std.sys.Env } {
+    if std.sys.Env.var_non_empty("LOOK_UP_EXTRA_DICTIONARY") is .Some(p) { return p }
+    let base = std.sys.Env.var_non_empty("XDG_DATA_HOME") ?? "${std.sys.Env.var_non_empty("HOME") ?? ""}/.local/share"
+    "$base/look-up/custom.txt"
+}
+
+/// The dictionary, which lies next to the program, plus an optional user dictionary.
 pub fn Dictionary.find() -> Dictionary needs { std.sys.Env, std.sys.Fs } {
-    Dictionary { path: std.sys.Env.var_non_empty("LOOK_UP_DICTIONARY") ?? beside_program("dictionary.txt") }
+    Dictionary {
+        path: std.sys.Env.var_non_empty("LOOK_UP_DICTIONARY") ?? beside_program("dictionary.txt")
+        extra: user_extra()
+    }
 }
 
 pub fn Dictionary.is_there(d: Dictionary) -> bool needs { std.sys.Fs } { std.sys.Fs.exists(d.path) ?? false }
@@ -46,6 +55,13 @@ pub fn Dictionary.is_there(d: Dictionary) -> bool needs { std.sys.Fs } { std.sys
 /// looked at are read from the disk.
 pub fn Dictionary.open(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
     std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.path)) ?? std.ReadMap.empty()
+}
+
+/// Optional user dictionary (`~/.local/share/look-up/custom.txt` or `LOOK_UP_EXTRA_DICTIONARY`),
+/// in the same sorted TSV format as `dictionary.txt`.
+pub fn Dictionary.open_extra(d: Dictionary) -> std.ReadMap needs { std.sys.Fs } {
+    if d.extra.is_empty() { return std.ReadMap.empty() }
+    std.sys.Fs.mmap_ro_os(std.path.OsPath.from_str(d.extra)) ?? std.ReadMap.empty()
 }
 
 /// Where the line that `at` is in starts.
@@ -115,12 +131,36 @@ fn block(text: str) -> Option<Block> {
 }
 
 /// The entry in a line, or nothing when it only refers to other words.
-fn entry(line: str) -> Option<Entry> {
+/// Supports both the packed dictionary format (`word\tsyllables\tblocks`) and simple custom
+/// lines (`definition` or `part\tdefinition`, where the key column is the headword).
+fn entry(line: str, key_word: str = "") -> Option<Entry> {
     let f: Vec<str> = [part.clone() for part in line.split("\t")]
-    if f.len() != 3 || f[0] == ">" { return .None }
-    let blocks: Vec<Block> = []
-    for text in f[2].split("\x1d") { if block(text) is .Some(b) { blocks.push(move b) } }
-    .Some(Entry { word: f[0].clone(), syllables: f[1].clone(), blocks: move blocks })
+    if f.is_empty() || f[0] == ">" { return .None }
+    if f.len() == 3 && f[2].contains("\x1e") {
+        let blocks: Vec<Block> = []
+        for text in f[2].split("\x1d") { if block(text) is .Some(b) { blocks.push(move b) } }
+        return .Some(Entry { word: f[0].clone(), syllables: f[1].clone(), blocks: move blocks })
+    }
+    if f.len() == 2 && !f[0].is_empty() && !f[1].is_empty() && !f[1].contains("\x1e") {
+        let word = if key_word.is_empty() { f[0].clone() } else { key_word.clone() }
+        return .Some(Entry {
+            word, syllables: ""
+            blocks: [Block {
+                part: f[0].clone(), us: "", gb: "", forms: [], opposites: []
+                senses: [Sense { meaning: f[1].clone(), examples: [], synonyms: [] }]
+            }]
+        })
+    }
+    if f.len() == 1 && !key_word.is_empty() && !f[0].is_empty() && !f[0].contains("\x1e") {
+        return .Some(Entry {
+            word: key_word.clone(), syllables: ""
+            blocks: [Block {
+                part: "custom", us: "", gb: "", forms: [], opposites: []
+                senses: [Sense { meaning: f[0].clone(), examples: [], synonyms: [] }]
+            }]
+        })
+    }
+    .None
 }
 
 /// The entries for exactly this text, the one written the same first, and then those of the words
@@ -131,12 +171,12 @@ fn exact(data: [u8], text: str) -> Vec<Entry> {
     let origins: Vec<str> = []
     for line in lines(data, letters.fold(text)) {
         if line.starts_with(">\t") { let words = items(line[2..].clone(), "\x1c"); origins.append_move(move words) }
-        if entry(line) is .Some(e) { if e.word == text { same.push(move e) } else { others.push(move e) } }
+        if entry(line, text) is .Some(e) { if e.word == text { same.push(move e) } else { others.push(move e) } }
     }
     same.append_move(move others)
     for w in origins {
         for line in lines(data, letters.fold(w)) {
-            if entry(line) is .Some(e) && e.word == w { same.push(move e) }
+            if entry(line, w) is .Some(e) && e.word == w { same.push(move e) }
         }
     }
     same
@@ -173,19 +213,118 @@ fn Entry.has(e: Entry, part: str) -> bool {
     false
 }
 
-/// The entries for a word, or for what it is a form of, such as "ran".
+/// British <-> American spelling pairs (exact overrides and suffix substitutions).
+const SPELLING_EXACT: [(str, str); 12] = [
+    ("grey", "gray"), ("cheque", "check"), ("tyre", "tire"), ("kerb", "curb"), ("gaol", "jail")
+    ("aluminium", "aluminum"), ("jewellery", "jewelry"), ("plough", "plow"), ("draught", "draft")
+    ("programme", "program"), ("catalogue", "catalog"), ("dialogue", "dialog")
+]
+
+const SPELLING_SUFFIXES: [(str, str); 12] = [
+    ("our", "or"), ("ours", "ors"), ("oured", "ored"), ("ouring", "oring")
+    ("ise", "ize"), ("ised", "ized"), ("ising", "izing"), ("isation", "ization")
+    ("yse", "yze"), ("re", "er"), ("ence", "ense"), ("ogue", "og")
+]
+
+/// Alternate UK/US spellings for a folded word.
+fn spelling_variants(word: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for pair in SPELLING_EXACT {
+        if word == pair.0 { out.push(pair.1.clone()) }
+        else if word == pair.1 { out.push(pair.0.clone()) }
+    }
+    for pair in SPELLING_SUFFIXES {
+        if word.ends_with(pair.0) && word.len() > pair.0.len() + 2 {
+            out.push("${word[..word.len() - pair.0.len()]}${pair.1}")
+        } else if word.ends_with(pair.1) && word.len() > pair.1.len() + 2 {
+            out.push("${word[..word.len() - pair.1.len()]}${pair.0}")
+        }
+    }
+    // Doubled L before -ed/-ing/-er (travelling <-> traveling, cancelled <-> canceled).
+    for suf in ["lled", "lling", "ller"] {
+        if word.ends_with(suf) && word.len() > suf.len() + 2 {
+            out.push("${word[..word.len() - suf.len()]}${suf[1..]}")
+        }
+    }
+    out
+}
+
+/// The entries for a word, or for what it is a form or UK/US spelling variant of.
 fn look_word(data: [u8], text: str) -> Vec<Entry> {
     let found = exact(data, text)
     if !found.is_empty() { return found }
-    for (word, part) in origins(letters.fold(text)) {
+    let folded = letters.fold(text)
+    for (word, part) in origins(folded) {
         let found = exact(data, word)
         for e in found { if e.has(part) { return found } }
+    }
+    if !folded.contains(" ") {
+        for alt in spelling_variants(folded) {
+            let found = exact(data, alt)
+            if !found.is_empty() { return found }
+            for (word, part) in origins(alt) {
+                let found = exact(data, word)
+                for e in found { if e.has(part) { return found } }
+            }
+        }
     }
     []
 }
 
 /// What is known about a word or term, or what it is a form of: "ran", or "kicked the bucket".
 pub fn look(data: [u8], text: str) -> Vec<Entry> { look_term(data, text.split(" ")) }
+
+/// Compact offline translations for common foreign greetings and everyday words when absent
+/// from both the main and custom dictionaries.
+pub fn phrasebook(text: str) -> Option<Entry> {
+    let folded = letters.fold(text.trim())
+    let hit: Option<(str, str, str, str)> = match folded {
+        "bonjour" => .Some(("French", "bɔ̃.ʒuʁ", "hello; good day; good morning", "Bonjour, comment allez-vous?"))
+        "bonsoir" => .Some(("French", "bɔ̃.swaʁ", "good evening", "Bonsoir à tous."))
+        "merci" => .Some(("French", "mɛʁ.si", "thank you", "Merci beaucoup."))
+        "s'il vous plait" | "s'il vous plaît" => .Some(("French", "sil vu plɛ", "please (formal)", ""))
+        "oui" => .Some(("French", "wi", "yes", ""))
+        "hola" => .Some(("Spanish", "ˈo.la", "hello; hi", "¡Hola! ¿Cómo estás?"))
+        "gracias" => .Some(("Spanish", "ˈɡɾa.sjas", "thank you", "Muchas gracias."))
+        "por favor" => .Some(("Spanish", "poɾ faˈβoɾ", "please", ""))
+        "adiós" => .Some(("Spanish", "aˈðjos", "goodbye", ""))
+        "buenos días" | "buenos dias" => .Some(("Spanish", "ˈbwe.nos ˈdi.as", "good morning", ""))
+        "danke" => .Some(("German", "ˈdaŋ.kə", "thank you; thanks", "Danke schön."))
+        "bitte" => .Some(("German", "ˈbɪ.tə", "please; you're welcome", ""))
+        "tschüss" | "tschuss" => .Some(("German", "tʃʏs", "bye; see you", ""))
+        "guten tag" => .Some(("German", "ˈɡuː.tən taːk", "good day; hello", ""))
+        "guten morgen" => .Some(("German", "ˈɡuː.tən ˈmɔʁ.ɡən", "good morning", ""))
+        "grazie" => .Some(("Italian", "ˈɡrat.tsje", "thank you", "Grazie mille."))
+        "prego" => .Some(("Italian", "ˈprɛ.ɡo", "you're welcome; please", ""))
+        "obrigado" | "obrigada" => .Some(("Portuguese", "o.bɾiˈɡa.du", "thank you", ""))
+        "namaste" | "नमस्ते" => .Some(("Hindi", "nəˈməs.teɪ", "hello; respectful greeting", ""))
+        "dhanyavaad" | "dhanyavad" | "धन्यवाद" => .Some(("Hindi", "dʱən.jəˈʋɑːd", "thank you", ""))
+        "shukriya" | "शुक्रिया" => .Some(("Hindi / Urdu", "ʃʊk.ɾɪˈjɑː", "thank you", ""))
+        "arigato" | "arigatou" | "ありがとう" => .Some(("Japanese", "a.ɾi.ɡa.toː", "thank you", ""))
+        "konnichiwa" | "こんにちは" => .Some(("Japanese", "koɴ.ni.tɕi.wa", "hello; good afternoon", ""))
+        "さようなら" => .Some(("Japanese", "sa.joː.na.ɾa", "goodbye; farewell", ""))
+        "sumimasen" | "すみません" => .Some(("Japanese", "sɯ.mi.ma.seɴ", "excuse me; sorry", ""))
+        "ni hao" | "nihao" | "你好" => .Some(("Mandarin", "ni˧ xaʊ˧", "hello", ""))
+        "xie xie" | "xiexie" | "谢谢" => .Some(("Mandarin", "ɕjɛ˥˩ ɕjɛ", "thank you", ""))
+        "annyeong" | "안녕" => .Some(("Korean", "an.njʌŋ", "hello; bye (informal)", ""))
+        "kamsahamnida" | "감사합니다" => .Some(("Korean", "kam.sa.ham.ni.da", "thank you (formal)", ""))
+        "spasibo" | "спасибо" | "Спасибо" => .Some(("Russian", "spɐˈsʲi.bə", "thank you", ""))
+        "привет" | "Привет" => .Some(("Russian", "prʲɪˈvʲet", "hi; hello (informal)", ""))
+        "shukran" | "شكرا" => .Some(("Arabic", "ˈʃuk.ran", "thank you", ""))
+        "marhaba" | "مرحبا" => .Some(("Arabic", "ˈmar.ħa.ba", "hello; welcome", ""))
+        _ => .None
+    }
+    let (lang, pron, meaning, ex) = hit ?? return .None
+    let examples: Vec<str> = if ex.is_empty() { [] } else { [ex] }
+    .Some(Entry {
+        word: text.trim().clone()
+        syllables: ""
+        blocks: [Block {
+            part: lang, us: pron.clone(), gb: pron, forms: [], opposites: []
+            senses: [Sense { meaning, examples: move examples, synonyms: [] }]
+        }]
+    })
+}
 
 /// A term of several words, and whether it may be there by accident: "run in" in "run in the park".
 @derive(Copy, Eq, Show)
@@ -222,6 +361,9 @@ pub fn term(data: [u8], words: Vec<str>, at: u64) -> Option<Term> {
                 let name = letters.is_upper(letters.points(parts[size - 1])[0].0) && letters.is_upper(letters.points(parts[0])[0].0)
                 return .Some(Term { from, to: from + size, weak: weak && !name })
             }
+            if phrasebook(text) is .Some(_) {
+                return .Some(Term { from, to: from + size, weak: false })
+            }
         }
         size -= 1
     }
@@ -239,4 +381,88 @@ fn look_term(data: [u8], parts: Vec<str>) -> Vec<Entry> {
         if !found.is_empty() { return found }
     }
     []
+}
+
+// ── Context-sensitive definition ordering ───────────────────────────────────
+
+const STOP_WORDS: str = " the and for with that this from are was were have has had been will would could should can may into onto over under near about after before between through during without within along across behind beyond because while where when what which who whom whose their there these those your his her its our they them him she you not but all any each few more most other some such only own same than too very just also then now here how why "
+
+fn context_tokens(context: str, headword: str) -> Vec<str> {
+    let head = letters.fold(headword)
+    let out: Vec<str> = []
+    for p in scan.parts(context) {
+        if p.kind != .Word { continue }
+        let w = p.text
+        if w.len() < 3 || w == head || STOP_WORDS.contains(" $w ") { continue }
+        let seen = for prev in out { if prev == w { break true } } else { false }
+        if !seen { out.push(w.clone()) }
+    }
+    out
+}
+
+fn token_score(haystack: Vec<str>, cue: str) -> u64 {
+    let best: u64 = 0
+    for h in haystack {
+        if h == cue { return 2 }
+        if cue.len() >= 4 && h.len() >= 4 && (h.starts_with(cue) || cue.starts_with(h)) {
+            best = 1
+        }
+    }
+    best
+}
+
+fn sense_score(s: Sense, cues: Vec<str>) -> u64 {
+    let words: Vec<str> = []
+    for p in scan.parts(s.meaning) { if p.kind == .Word && p.text.len() >= 3 { words.push(p.text.clone()) } }
+    for ex in s.examples { for p in scan.parts(ex) { if p.kind == .Word && p.text.len() >= 3 { words.push(p.text.clone()) } } }
+    for syn in s.synonyms { for p in scan.parts(syn) { if p.kind == .Word && p.text.len() >= 3 { words.push(p.text.clone()) } } }
+    let total: u64 = 0
+    for cue in cues { total += token_score(words, cue) }
+    total
+}
+
+/// Reorders senses and part-of-speech blocks by token overlap with the surrounding line,
+/// keeping the original dictionary order on ties.
+pub fn rank(move entries: Vec<Entry>, context: str, headword: str) -> Vec<Entry> {
+    let cues = context_tokens(context, headword)
+    if cues.is_empty() { return move entries }
+    let out: Vec<Entry> = []
+    for e in move entries {
+        let scored_blocks: Vec<(u64, Block)> = []
+        for b in move e.blocks {
+            let scored_senses: Vec<(u64, Sense)> = []
+            let best_block: u64 = 0
+            for s in move b.senses {
+                let sc = sense_score(s, cues)
+                if sc > best_block { best_block = sc }
+                scored_senses.push((sc, move s))
+            }
+            // Stable insertion sort by score descending.
+            let i: u64 = 1
+            while i < scored_senses.len() {
+                let j = i
+                while j > 0 && scored_senses[j].0 > scored_senses[j - 1].0 {
+                    scored_senses.swap(j, j - 1)
+                    j -= 1
+                }
+                i += 1
+            }
+            let ordered_senses: Vec<Sense> = []
+            for (_, s) in move scored_senses { ordered_senses.push(move s) }
+            scored_blocks.push((best_block, Block { senses: move ordered_senses, ..b }))
+        }
+        let i: u64 = 1
+        while i < scored_blocks.len() {
+            let j = i
+            while j > 0 && scored_blocks[j].0 > scored_blocks[j - 1].0 {
+                scored_blocks.swap(j, j - 1)
+                j -= 1
+            }
+            i += 1
+        }
+        let ordered_blocks: Vec<Block> = []
+        for (_, b) in move scored_blocks { ordered_blocks.push(move b) }
+        out.push(Entry { blocks: move ordered_blocks, ..e })
+    }
+    out
 }

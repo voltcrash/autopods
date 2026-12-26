@@ -73,3 +73,52 @@ test "a damaged line is left out" {
     assert entry("word") is .None
     assert block("noun\x1e") is .None
 }
+
+fn found_in(data: [u8], w: str) -> str { std.text.join([e.word.clone() for e in look(data, w)], ",") }
+
+test "British and American spelling variants fall back to each other" {
+    let data = made([
+        ("analyze", "verb"), ("center", "noun"), ("color", "noun"), ("gray", "adjective"), ("take for", "verb"), ("travel", "verb")
+    ])
+    let view = data.view_of()
+    assert found_in(view, "colour") == "color"
+    assert found_in(view, "colours") == "color"
+    assert found_in(view, "analyse") == "analyze"
+    assert found_in(view, "centre") == "center"
+    assert found_in(view, "grey") == "gray"
+    assert found_in(view, "travelling") == "travel"
+    assert term(view, ["take", "four", "pills"], 1) is .None
+}
+
+test "context-sensitive ranking promotes the matching sense" {
+    let line = "bank\tbank\tnoun\x1e\x1e\x1e\x1e\x1ea financial institution that accepts deposits\x1fdeposit money at the bank\x1fdepository\x1esloping land beside a river or lake\x1fhe sat on the river bank\x1fshore"
+    let e = entry(line) ?? { assert false; return }
+    let river = rank([e], "he sat on the river bank", "bank")
+    assert river[0].blocks[0].senses[0].meaning.contains("river")
+
+    let e2 = entry(line) ?? { assert false; return }
+    let finance = rank([e2], "deposit money at the bank", "bank")
+    assert finance[0].blocks[0].senses[0].meaning.contains("financial")
+}
+
+test "offline phrasebook translates common foreign words and multi-word phrases" {
+    let hit = phrasebook("bonjour") ?? { assert false; return }
+    assert hit.blocks[0].part == "French"
+    assert hit.blocks[0].senses[0].meaning.contains("hello")
+
+    let hi = phrasebook("namaste") ?? { assert false; return }
+    assert hi.blocks[0].part == "Hindi"
+
+    let ru = phrasebook("Привет") ?? { assert false; return }
+    assert ru.blocks[0].part == "Russian"
+
+    assert term(b"", ["say", "por", "favor", "now"], 1) == .Some(Term { from: 1, to: 3, weak: false })
+}
+
+test "simple custom dictionary TSV lines parse cleanly" {
+    let custom = std.bytes.of_str("foo\ta made up thing\ngizmo\tnoun\ta small mechanical device\n")
+    let a = look(custom.view_of(), "foo")
+    assert a.len() == 1 && a[0].blocks[0].senses[0].meaning == "a made up thing"
+    let b = look(custom.view_of(), "gizmo")
+    assert b.len() == 1 && b[0].blocks[0].part == "noun" && b[0].blocks[0].senses[0].meaning == "a small mechanical device"
+}

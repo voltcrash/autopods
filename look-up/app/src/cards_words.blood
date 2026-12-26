@@ -95,6 +95,9 @@ fn Card.definitions(mut c: Card, entries: Vec<dictionary.Entry>, how: Shown) nee
                 c.numbered(i + 1, b.senses.len() > 1, spans)
                 if last { return }
             }
+            if !how.thesaurus && !b.opposites.is_empty() {
+                c.page.paragraph([bold("ANTONYMS ", 11.0, .Dim), serif(std.text.join(b.opposites, ", "))], BODY, BODY, c.right(), PITCH)
+            }
             c.page.space(3.0)
         }
         c.page.space(4.0)
