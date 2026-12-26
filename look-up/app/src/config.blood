@@ -3,8 +3,9 @@ namespace config
 
 @derive(Eq, Show)
 pub struct Config {
-    /// Whether words are also looked up on Wikipedia, and in which language.
+    /// Whether words are also looked up on Wikipedia, whether only when its tab is opened, and in which language.
     pub wikipedia: bool = true
+    pub wikipedia_on_demand: bool = false
     pub wikipedia_language: str = "en"
     /// Whether links are looked at online for previews, and addresses for OpenStreetMap maps.
     pub previews: bool = true
@@ -28,7 +29,17 @@ pub fn Config.change(mut c: Config, s: Setting) {
     match s {
         .Thesaurus => c.thesaurus = !c.thesaurus
         .Pronunciation => c.british = !c.british
-        .Wikipedia => c.wikipedia = !c.wikipedia
+        .Wikipedia => {
+            if c.wikipedia && !c.wikipedia_on_demand {
+                c.wikipedia_on_demand = true
+            } else if c.wikipedia {
+                c.wikipedia = false
+                c.wikipedia_on_demand = false
+            } else {
+                c.wikipedia = true
+                c.wikipedia_on_demand = false
+            }
+        }
         .Previews => c.previews = !c.previews
         .Maps => c.maps = !c.maps
         .Offline => c.offline = !c.offline
@@ -62,6 +73,7 @@ pub fn parse(text: str) -> Config {
         let (key, value) = setting(line) ?? continue
         match key {
             "wikipedia" => c.wikipedia = value != "false"
+            "wikipedia_on_demand" => c.wikipedia_on_demand = value == "true"
             "wikipedia_language" => if is_plain(value) && !value.contains("/") { c.wikipedia_language = value.clone() }
             "previews" => c.previews = value != "false"
             "maps" => c.maps = value != "false"
@@ -110,6 +122,7 @@ fn written(c: Config, text: str) -> str {
     let t = put(text, "thesaurus", "${c.thesaurus}")
     t = put(t, "pronunciation", if c.british { "\"uk\"" } else { "\"us\"" })
     t = put(t, "wikipedia", "${c.wikipedia}")
+    t = put(t, "wikipedia_on_demand", "${c.wikipedia_on_demand}")
     t = put(t, "wikipedia_language", "\"${c.wikipedia_language}\"")
     t = put(t, "previews", "${c.previews}")
     t = put(t, "maps", "${c.maps}")

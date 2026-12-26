@@ -338,9 +338,16 @@ fn State.ask(mut s: State) needs { sys.C } {
         }
         return
     }
-    if !s.config.wikipedia { return }
+    if !s.config.wikipedia || s.config.wikipedia_on_demand { return }
+    s.ask_wikipedia()
+}
+
+fn State.ask_wikipedia(mut s: State) needs { sys.C } {
+    if s.config.offline || !s.config.wikipedia { return }
+    let shown = s.shown
+    if shown.target.thing is .Some(_) { return }
     let name = if shown.target.entries.is_empty() { shown.target.text.clone() } else { shown.target.entries[0].word.clone() }
-    if name.len() <= LONGEST_NAME { s.online.ask_article(name, s.config.wikipedia_language) }
+    if !name.is_empty() && name.len() <= LONGEST_NAME { s.online.ask_article(name, s.config.wikipedia_language) }
 }
 
 // ── The page ────────────────────────────────────────────────────────────────
@@ -365,7 +372,8 @@ fn State.compose(mut s: State) needs { System } {
     s.popover.pinned = s.pinned
     s.popover.expanded = s.expanded
     let article = s.online.article is .Some(_)
-    s.popover.tab = if shown.paging == .Card && article && !t.entries.is_empty() { .Some(shown.tab) } else { .None }
+    let demand_tab = !s.config.offline && s.config.wikipedia && s.config.wikipedia_on_demand && t.thing is .None && !t.text.is_empty() && t.text.len() <= LONGEST_NAME
+    s.popover.tab = if shown.paging == .Card && (article || demand_tab) && (!t.entries.is_empty() || demand_tab) { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Settings {
         cards.settings(move fonts, s.config, width)
     } else if shown.trouble is .Some(trouble) {
@@ -379,6 +387,9 @@ fn State.compose(mut s: State) needs { System } {
         cards.thing(move fonts, thing, t.text, t.around, shown.now, locale.halves(), preview, width)
     } else if s.online.article is .Some(article) && (shown.tab != .Main || t.entries.is_empty()) {
         cards.wikipedia(move fonts, article, size_of(s.popover.portrait), width)
+    } else if shown.tab == .Wikipedia {
+        let text = if s.online.asks_wikipedia() { "Asking Wikipedia…" } else { "No Wikipedia article found." }
+        cards.message(move fonts, "“${t.text}”", text, t.text, width)
     } else if !t.entries.is_empty() {
         cards.word(move fonts, t.text, t.entries, cards.Shown {
             all_meanings: shown.all_meanings, all_synonyms: shown.all_synonyms, british: s.config.british, thesaurus: s.config.thesaurus
@@ -526,6 +537,9 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
 fn State.turn_to(mut s: State, tab: flow.Tab) needs { System } {
     if s.popover.tab is .None || s.shown.tab == tab { return }
     s.shown.tab = tab
+    if tab == .Wikipedia && s.online.article is .None && !s.online.asks_wikipedia() {
+        s.ask_wikipedia()
+    }
     s.popover.rewind()
     s.compose()
 }

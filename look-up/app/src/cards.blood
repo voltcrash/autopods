@@ -81,7 +81,8 @@ pub fn settings(move fonts: font.Fonts, s: config.Config, width: f32 = WIDTH) ->
     c.setting("Thesaurus", if s.thesaurus { "On" } else { "Off" }, .Thesaurus)
     c.setting("Pronunciation", if s.british { "British" } else { "American" }, .Pronunciation)
     c.setting("Offline Mode", if s.offline { "On" } else { "Off" }, .Offline)
-    c.setting("Wikipedia", if s.wikipedia { "On" } else { "Off" }, .Wikipedia)
+    let wiki_label = if !s.wikipedia { "Off" } else if s.wikipedia_on_demand { "On demand" } else { "On" }
+    c.setting("Wikipedia", wiki_label, .Wikipedia)
     c.setting("Link Previews", if s.previews { "On" } else { "Off" }, .Previews)
     c.setting("Address Maps", if s.maps { "On" } else { "Off" }, .Maps)
     c.page.rule(LEFT, right)
