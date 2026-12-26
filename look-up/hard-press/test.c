@@ -13,7 +13,7 @@ int main(void) {
     assert(PRESS(true, 500, 20));
     assert(PRESS(true, 350, 20));
     assert(!PRESS(true, 349, 20));
-    assert(PRESS(true, 600, 20));
+    assert(!PRESS(true, 600, 20));
     assert(!PRESS(false, 600, 20));
     // Not in a drag, even once it is back, but in the next press
     assert(!PRESS(true, 200, 100));
@@ -58,5 +58,19 @@ int main(void) {
     assert(pressure_for("light", &sensitivity));
     assert(PRESS(true, 420, 0));
     assert(!pressure_for("unknown", &sensitivity));
+    struct motion motion = {0};
+    c.down = true;
+    ABS(ABS_MT_TOOL_TYPE, MT_TOOL_FINGER);
+    ABS(ABS_MT_PRESSURE, 100);
+    c.at[0].touch.pressure = 150;
+    p = (struct press){0};
+    assert(!decide(&p, &motion, &c, 10, 10));
+    ABS(ABS_MT_POSITION_X, 25);
+    c.at[0].touch.pressure = 900;
+    assert(!decide(&p, &motion, &c, 10, 10));
+    c.down = false;
+    assert(!decide(&p, &motion, &c, 10, 10));
+    c.down = true;
+    assert(decide(&p, &motion, &c, 10, 10));
     puts("hard-press: ok");
 }

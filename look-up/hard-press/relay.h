@@ -55,6 +55,7 @@ static void relay_error(int key, bool hard, int error, const char *message) {
 // frame so libinput can still see the fingers that chose the mouse button.
 static void relay(int pad, int out, int key, int motor, int strength, int x_mm, int y_mm) {
     struct contacts c = {0};
+    struct motion motion = {0};
     struct press press = {0};
     enum route route = IDLE;
     struct input_event frame[512], events[64];
@@ -79,7 +80,7 @@ static void relay(int pad, int out, int key, int motor, int strength, int x_mm, 
             frame[n++] = e;
             if (e.type != EV_SYN || e.code != SYN_REPORT) continue;
             if (c.down && route == IDLE) started = milliseconds();
-            bool force = step(&press, strongest(&c), x_mm, y_mm);
+            bool force = decide(&press, &motion, &c, x_mm, y_mm);
             enum action action = route_button(&route, c.down, force, press.drag);
             if (action == DOWN || action == CLICK) button(out, true);
             if (action == UP || action == CLICK) button(out, false);
