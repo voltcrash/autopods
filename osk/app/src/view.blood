@@ -252,6 +252,7 @@ pub fn draw(s: State, mut v: ui.View<Msg>) {
         if s.menu is .Options | .TypingOptions | .SpeechOptions { return settings(mut v, s) }
         if s.phase != .Hidden {
             if s.config.suggestions || s.menu == .Closed { title_bar(mut v, s) }
+            if s.menu == .Closed && s.context() == .Some(.Number) { return keypad(mut v, s) }
             if s.menu == .Closed && s.context() is .Some(p) && p != .Number {
                 let h = if s.config.suggestions { s.extra_height() } else { metrics.row_height(layout.HEIGHTS[0], u) }
                 address_row(mut v, s, p, h)
