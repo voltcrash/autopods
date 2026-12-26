@@ -467,10 +467,20 @@ fn State.dwelling(s: State) -> bool {
     s.config.dwell && !s.dwelt && s.hovered is .Some(a) && a != .Panel
 }
 
+/// Whether it types a character, or a word.
+fn State.writes(s: State, action: Action) -> bool {
+    match action {
+        .Key { row, key } => s.rows[row].keys[key].kind == .Char || s.rows[row].keys[key].code == layout.SPACE
+        .Suggestion(_) | .Alternate(_) | .Insert(_, _) | .Pick(_) => true
+        _ => false
+    }
+}
+
 /// How far the pointer's rest on `action` is towards a click, from 0 to 1.
 fn State.dwell_progress(s: State, action: Action, now: u64) -> f32 {
     if !s.dwelling() || s.hovered != .Some(action) || now <= s.since { return 0.0 }
-    std.num.min(1.0, ((now - s.since) / 1_000_000).to_f32() / s.config.dwell_ms.to_f32())
+    let wait = s.config.dwell_ms + if s.writes(action) { 0 } else { s.config.dwell_extra_ms }
+    std.num.min(1.0, ((now - s.since) / 1_000_000).to_f32() / wait.to_f32())
 }
 
 /// Makes the keyboard ready to open again with the settings it has now. The timers and the pointer
