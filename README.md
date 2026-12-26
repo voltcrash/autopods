@@ -200,6 +200,15 @@ From then on autopods joins them by itself, as soon as you open the case or wear
 
 This makes your computer look like an Apple device to every Bluetooth device, not just to AirPods. To undo it, put the copy of `main.conf` back, restart Bluetooth and pair the AirPods again.
 
+#### With an Apple Watch or another third device
+
+AirPods stay connected to two devices, not three. When your iPhone and Apple Watch both have them, whichever device plays gets them:
+
+- **Play on the computer:** they move here in about 5 seconds and drop the other two. Otherwise the watch would come back half a minute later and push your computer out.
+- **Pause on the computer:** autopods lets them go 5 seconds later, and the iPhone and the watch pick them up again by themselves. While your computer plays, the iPhone can't take them, unless you pick them there.
+
+If the watch pushes your computer out while it plays, autopods pauses, takes the AirPods back and goes on playing.
+
 ## Configuration
 
 All plugin and bar widget options can be changed in Noctalia's settings UI:
@@ -212,7 +221,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | **Show mode changes on screen** | `On` | Display an on-screen popup (OSD) when cycling listening modes |
 | **Connect when you open the case** | `On` | Connect the AirPods as soon as they turn up near your computer, unless another device already has them; next to an iPhone they are [shared](#share-them-with-an-iphone) with, also then. Never during a call |
 | **Move the AirPods here when you play something** | `On` | Connect AirPods you wear on another device when playback starts here, and pause what plays there; never during a call |
-| **Let the AirPods go after silence (seconds)** | `30` | Disconnect the AirPods after this long without sound from your computer, so an iPhone can take them (`0` = never). Not used while they are [shared](#share-them-with-an-iphone) |
+| **Let the AirPods go after silence (seconds)** | `30` | Disconnect the AirPods after this long without sound from your computer, so an iPhone can take them (`0` = never). Not used while they are [shared](#share-them-with-an-iphone), unless [a third device](#with-an-apple-watch-or-another-third-device) is around: then it is 5 seconds after playback |
 | **Bar: Show battery** | `On` | Show the lowest AirPod battery percentage next to the bar icon |
 | **Bar: Show listening mode** | `Off` | Show the active listening-mode icon next to the bar icon |
 | **Bar: Hide when disconnected** | `Off` | Hide the widget from the bar when no AirPods are connected |
