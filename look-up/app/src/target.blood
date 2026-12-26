@@ -63,7 +63,7 @@ pub fn on(l: line.Line, around: line.Around, selection: Option<str>, book: [u8],
         let (from, to) = span
         if detect.find(l.text, l.at, now) is .Some(t) && t.from >= from && t.to <= to { return .Some(found(l, move t)) }
         let entries = dictionary.rank(dictionary.look(book, text), l.text, text)
-        return .Some(Target { entries: move entries, place: .Some(l.place(span.0, span.1)), text })
+        return .Some(Target { entries: move entries, place: .Some(l.place(span.0, span.1)), text, around: l.text.clone() })
     }
     let thing = detect.find(l.text, l.at, now)
     if (thing is .None || thing is .Some(t) && t.kind is .Address) && address(l, around) is .Some(whole) { return .Some(move whole) }
@@ -119,16 +119,16 @@ fn word(l: line.Line, words: Vec<(u64, u64)>, i: u64, book: [u8]) -> Target {
             own.append_move(move entries)
         } else {
             let (a, b) = (words[first + t.from].0, words[first + t.to - 1].1)
-            return Target { text: l.text[a..b].clone(), place: .Some(l.place(a, b)), entries: move entries }
+            return Target { text: l.text[a..b].clone(), place: .Some(l.place(a, b)), entries: move entries, around: l.text.clone() }
         }
     }
     if own.is_empty() {
         let (a, b) = piece(text, l.at - from)
         let part_text = text[a..b].clone()
         let entries = dictionary.rank(dictionary.look(book, part_text), l.text, part_text)
-        if !entries.is_empty() { return Target { text: part_text, place: .Some(l.place(from + a, from + b)), entries: move entries } }
+        if !entries.is_empty() { return Target { text: part_text, place: .Some(l.place(from + a, from + b)), entries: move entries, around: l.text.clone() } }
     }
-    Target { text, place: .Some(l.place(from, to)), entries: move own }
+    Target { text, place: .Some(l.place(from, to)), entries: move own, around: l.text.clone() }
 }
 
 /// What a text means that didn't come from the screen.

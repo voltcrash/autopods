@@ -244,9 +244,14 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
                 // What is up stays, and otherwise there won't be anything.
                 .Ok(.None) => { extra.close() ?? (); if s.phase == .Hidden { s.window.hide()? } }
                 .Ok(.Some(found)) => {
-                    if found.target.thing is .None && !extra.view_of().is_empty() {
-                        let more = dictionary.rank(dictionary.look(extra.view_of(), found.target.text), found.target.around, found.target.text)
-                        found.target.entries.append_move(move more)
+                    if found.target.thing is .None {
+                        if !extra.view_of().is_empty() {
+                            let more = dictionary.rank(dictionary.look(extra.view_of(), found.target.text), found.target.around, found.target.text)
+                            found.target.entries.append_move(move more)
+                        }
+                        if found.target.entries.is_empty() && dictionary.phrasebook(found.target.text) is .Some(e) {
+                            found.target.entries.push(move e)
+                        }
                     }
                     extra.close() ?? ()
                     s.show(move found.target, now, move found.mark, true)?
@@ -274,6 +279,9 @@ fn State.given(s: State, text: str, now: dates.Now) -> target.Target needs { std
         if !extra.view_of().is_empty() {
             let more = dictionary.look(extra.view_of(), t.text)
             t.entries.append_move(move more)
+        }
+        if t.entries.is_empty() && dictionary.phrasebook(t.text) is .Some(e) {
+            t.entries.push(move e)
         }
     }
     t
