@@ -85,6 +85,13 @@ look-up quit         # close the popover, and forget what was copied from it
 | a phone number | Call it, send it a message, or copy it. |
 | a flight | Track it. |
 | a parcel's number | Track it, for UPS, USPS, FedEx and DHL. |
+| a currency amount | Offline conversion to INR, USD, EUR and GBP (`$149.99`, `₹1,25,000`, `100 EUR`). |
+| a unit or height | Offline conversion for temperature (`72°F`), height (`6'2"`), length, weight, volume, speed and data. |
+| a time with zone | Offline conversion to IST, UTC, EST and PST (`8 PM PST`, `14:00 UTC`). |
+| a calculation | Offline evaluation of percentages and arithmetic (`15% of 2400`, `128 * 45`, `2^10`). |
+| a colour | Live swatch with Hex, RGB and HSL (`#FF5733`, `rgb(255, 87, 51)`). |
+| an IPv4 address | Network scope, class, hex and CIDR host count (`192.168.1.1`, `10.0.0.0/24`). |
+| a common emoji | Name, meaning and Unicode codepoint (`🎉`, `🔥`). |
 
 Click elsewhere, scroll elsewhere or press Escape to close the popover. Left and Right go from the
 dictionary to Wikipedia. Press hard on a word in the popover to look that up.

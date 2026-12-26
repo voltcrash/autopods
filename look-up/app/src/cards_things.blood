@@ -139,6 +139,28 @@ pub fn thing(move fonts: font.Fonts, t: detect.Thing, text: str, around: str, no
             c.does("Track Package", icons.PARCEL, .Open { url: tracking(carrier, number) })
             c.does("Copy Tracking Number", icons.COPY, .Copy { text: number.clone() })
         }
+        .Converted(r) => {
+            if r.swatch is .Some(rgb) {
+                c.page.space(34.0)
+                let top = c.page.y
+                c.page.patches.push(flow.Patch { at: line.Box { x: LEFT, y: top, w: 40.0, h: 40.0 }, radius: 10.0, rgb })
+                if r.subtitle.is_empty() { c.page.space(9.0) }
+                let _ = c.page.line(bold(r.title, 16.0, .Title), LEFT + 52.0, right, 22.0)
+                if !r.subtitle.is_empty() { c.page.line(sans(r.subtitle, 13.0, .Dim), LEFT + 52.0, right, 18.0) }
+                c.page.y = std.num.max(c.page.y + 6.0, top + 40.0 + 14.0)
+            } else {
+                c.title(icons.SEARCH, r.title, r.subtitle)
+            }
+            for row in r.rows {
+                c.page.rule(LEFT, right)
+                c.page.space(7.0)
+                c.page.line(sans(row.0, 12.5, .Dim), LEFT + 4.0, LEFT + 96.0, 18.0)
+                c.page.y -= 18.0
+                c.page.line(bold(row.1, 13.5, .Text), LEFT + 100.0, right, 18.0)
+                c.page.space(7.0)
+            }
+            c.does("Copy", icons.COPY, .Copy { text: r.copy.clone() })
+        }
     }
     c
 }

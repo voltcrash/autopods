@@ -1,0 +1,131 @@
+namespace convert
+
+test "hex and rgb colours are detected with swatch and formats" {
+    let c = find("accent #FF5733 here", 9) ?? { assert false; return }
+    assert c.from == 7 && c.to == 14
+    assert c.result.title == "#FF5733"
+    assert c.result.swatch == .Some(0xff5733)
+    assert c.result.rows[0].1 == "rgb(255, 87, 51)"
+
+    let short = find("color: #0f8;", 8) ?? { assert false; return }
+    assert short.result.title == "#00FF88"
+    assert short.result.swatch == .Some(0x00ff88)
+
+    let rgb = find("it’s rgb(255, 87, 51)", 10) ?? { assert false; return }
+    assert rgb.result.title == "#FF5733"
+    assert rgb.result.swatch == .Some(0xff5733)
+    assert find("#12345", 2) is .None
+}
+
+test "currencies convert offline with Indian grouping" {
+    let usd = find("costs $149.99 today", 8) ?? { assert false; return }
+    assert usd.from == 6 && usd.to == 13
+    assert usd.result.title == "₹12,749.15"
+
+    let inr = find("total ₹1,25,000 paid", 8) ?? { assert false; return }
+    assert inr.result.rows[0].0 == "USD"
+    assert inr.result.title.starts_with("$")
+
+    let code = find("pay 1,249.50 EUR now", 6) ?? { assert false; return }
+    assert code.from == 4 && code.to == 16
+    assert code.result.title == "₹1,12,455.00"
+
+    let rs = find("price Rs. 2500", 8) ?? { assert false; return }
+    assert rs.result.rows[0].0 == "USD"
+
+    assert find("In 2019, USD rose", 9) is .None
+}
+
+test "units convert temperature, height, distance, weight, speed, and data" {
+    let f = find("it is 72°F outside", 7) ?? { assert false; return }
+    assert f.result.title == "22.2°C"
+
+    let c = find("water boils at 100°C", 16) ?? { assert false; return }
+    assert c.result.title == "212°F"
+
+    let h = find("he is 6'2\" tall", 7) ?? { assert false; return }
+    assert h.result.title == "188 cm"
+
+    let km = find("run 5 km daily", 5) ?? { assert false; return }
+    assert km.result.title == "3.11 mi"
+
+    let lb = find("weighs 150 lb", 8) ?? { assert false; return }
+    assert lb.result.title == "68.04 kg"
+
+    let sp = find("speed 60 mph", 7) ?? { assert false; return }
+    assert sp.result.title == "96.6 km/h"
+
+    let gb = find("disk 10 GB", 6) ?? { assert false; return }
+    assert gb.result.title == "9.31 GiB"
+
+    assert find("born 2019 in Paris", 6) is .None
+}
+
+test "time zones convert to IST and UTC" {
+    let pst = timezone("meeting at 8 PM PST tomorrow", 12) ?? { assert false; return }
+    assert pst.from == 11 && pst.to == 19
+    assert pst.result.title == "9:30 AM (next day) IST"
+
+    let utc = timezone("deploy at 14:00 UTC", 11) ?? { assert false; return }
+    assert utc.result.title == "7:30 PM IST"
+
+    let sec = timezone("log 12:05:09 UTC ok", 5) ?? { assert false; return }
+    assert sec.result.title == "5:35 PM IST"
+
+    let labeled = timezone("Time:14:00 UTC", 6) ?? { assert false; return }
+    assert labeled.result.title == "7:30 PM IST"
+
+    let ist = timezone("call 10:30am IST", 6) ?? { assert false; return }
+    assert ist.result.title == "05:00 UTC"
+}
+
+test "math and percentage expressions evaluate offline" {
+    let pct = find("it’s 15% of 2400 rupees", 9) ?? { assert false; return }
+    assert pct.result.title == "360"
+
+    let mul = find("total 128 * 45.", 8) ?? { assert false; return }
+    assert mul.result.title == "5760"
+
+    let pow = find("2^45 bytes", 1) ?? { assert false; return }
+    assert pow.result.title == "35184372088832"
+
+    let neg_pow = find("2^-3 scale", 1) ?? { assert false; return }
+    assert neg_pow.result.title == "0.125"
+
+    let paren = find("result (12 + 8) / 4. done", 10) ?? { assert false; return }
+    assert paren.result.title == "5"
+
+    assert find("plain 42 here", 7) is .None
+    assert find("pages 10-20", 7) is .None
+    assert find("open 24/7", 6) is .None
+    assert find("9999999999999% of 99999999999999", 5) is .None
+    assert find("9999999999999999% of 1", 5) is .None
+    assert find("99999999999999999 GB", 5) is .None
+    assert find("99999999999999999 USD", 5) is .None
+    assert find("10^15", 1) is .None
+}
+
+test "IPv4 addresses and CIDR ranges are classified offline" {
+    let lan = find("router 192.168.1.1 online", 10) ?? { assert false; return }
+    assert lan.result.title == "192.168.1.1"
+    assert lan.result.rows[0].1 == "Private network (RFC 1918)"
+
+    let dns = find("dns 8.8.8.8", 5) ?? { assert false; return }
+    assert dns.result.rows[0].1 == "Public internet"
+
+    let cidr = find("subnet 10.0.0.0/24", 10) ?? { assert false; return }
+    assert cidr.result.rows[2].1 == "/24 (254 usable hosts)"
+
+    assert find("version 1.2.3.999", 10) is .None
+}
+
+test "common emoji report name, meaning, and codepoint" {
+    let party = find("shipped 🎉 today", 8) ?? { assert false; return }
+    assert party.result.title == "Party Popper"
+    assert party.result.subtitle == "Emoji · U+1F389"
+    assert party.result.copy == "🎉"
+
+    let heart = find("love ❤️ it", 5) ?? { assert false; return }
+    assert heart.result.title == "Red Heart"
+    assert heart.result.copy == "❤️"
+}

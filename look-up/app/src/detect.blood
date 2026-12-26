@@ -18,6 +18,7 @@ pub enum Kind {
     Address
     Flight { airline: str, code: str }
     Parcel { carrier: Carrier, number: str }
+    Converted(convert.Result)
 }
 
 /// Something in a text, from byte `from` to byte `to`.
@@ -230,6 +231,7 @@ fn flight(text: str, at: u64) -> Option<Thing> {
     let words = line.tokens(text)
     for i in 0..words.len() {
         let (from, to) = words[i]
+        if from > 0 && text.byte(from - 1) == '#' { continue }
         if to - from < 2 || !text.is_char_boundary(from + 2) { continue }
         let code = text[from..from + 2].clone()
         for a in AIRLINES {
@@ -251,9 +253,12 @@ pub fn find(text: str, at: u64, now: dates.Now) -> Option<Thing> {
     if at >= text.len() || text.byte(at) == ' ' { return .None }
     if link(text, at) is .Some(t) { return .Some(move t) }
     if parcel(text, at) is .Some(t) { return .Some(move t) }
+    if convert.timezone(text, at) is .Some(c) { return .Some(Thing { from: c.from, to: c.to, kind: .Converted(move c.result) }) }
+    if convert.ip_addr(text, at) is .Some(c) { return .Some(Thing { from: c.from, to: c.to, kind: .Converted(move c.result) }) }
     if dates.find(text, at, now) is .Some(d) { return .Some(Thing { from: d.from, to: d.to, kind: .When(d.moment) }) }
     if phone(text, at) is .Some(t) { return .Some(move t) }
     if flight(text, at) is .Some(t) { return .Some(move t) }
     if addresses.find(text, at) is .Some(a) { return .Some(Thing { from: a.0, to: a.1, kind: .Address }) }
+    if convert.find(text, at) is .Some(c) { return .Some(Thing { from: c.from, to: c.to, kind: .Converted(move c.result) }) }
     .None
 }

@@ -10,6 +10,7 @@ fn at(marked: str) -> str {
     let what = match t.kind {
         .Link { url } => "link $url", .Mail => "mail", .Phone { number } => "phone $number", .When(_) => "when", .Address => "address"
         .Flight { airline, code } => "$airline $code", .Parcel { carrier, number } => "${carrier.name()} $number"
+        .Converted(r) => "converted ${r.title}"
     }
     "$what: ${text[t.from..t.to]}"
 }
@@ -35,10 +36,17 @@ test "phone numbers" {
     assert at("555-^0134") == "phone 5550134: 555-0134"
     assert at("020 ^7946 0958") == "phone 02079460958: 020 7946 0958"
     assert at("^98765 43210") == "phone 9876543210: 98765 43210"
+    assert at("^+91 98765 43210") == "phone +919876543210: +91 98765 43210"
 }
 
 test "other numbers are not phone numbers" {
-    for text in ["3.^14159265", "1^735084800", "10 ^20 30 40", "192.168.^10.12", "$1^000000000", "2^3", "1^0", "^1234-5678"] { assert at(text) == "none" }
+    for text in ["3.^14159265", "1^735084800", "10 ^20 30 40", "2^3", "1^0", "^1234-5678"] {
+        assert at(text) == "none"
+    }
+    assert at("192.168.^10.12") == "converted 192.168.10.12: 192.168.10.12"
+    assert at("10.1.^12.5") == "converted 10.1.12.5: 10.1.12.5"
+    assert at("$1^000000000") == "converted ₹85,00,00,00,000.00: $1000000000"
+    assert at("color #^F97316") == "converted #F97316: #F97316"
 }
 
 test "parcels" {

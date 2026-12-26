@@ -1,0 +1,949 @@
+/// Offline data detectors and conversions: colours, currencies, units, time zones, math,
+/// IP addresses, and common emoji.
+namespace convert
+
+/// A computed result shown in the popover.
+@derive(Eq, Show)
+pub struct Result {
+    pub title: str
+    pub subtitle: str
+    pub rows: Vec<(str, str)>
+    pub copy: str
+    /// Optional 24-bit RGB colour swatch drawn in the card header.
+    pub swatch: Option<u32> = .None
+}
+
+@derive(Eq, Show)
+pub struct Found {
+    pub from: u64
+    pub to: u64
+    pub result: Result
+}
+
+// ── Formatting helpers ──────────────────────────────────────────────────────
+
+fn hex_val(b: u8) -> Option<u32> {
+    if b >= '0' && b <= '9' { .Some((b - '0').to_u32()) }
+    else if b >= 'a' && b <= 'f' { .Some((b - 'a' + 10).to_u32()) }
+    else if b >= 'A' && b <= 'F' { .Some((b - 'A' + 10).to_u32()) }
+    else { .None }
+}
+
+fn hex_byte(v: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let hi = ((v >> 4) & 0xf).to_u64()
+    let lo = (v & 0xf).to_u64()
+    "${digits[hi..hi + 1]}${digits[lo..lo + 1]}"
+}
+
+/// Formats a floating-point number with up to `places` decimal digits, trimming trailing zeros.
+pub fn fmt(value: f64, places: u64) -> str {
+    let neg = value < 0.0
+    let v = if neg { -value } else { value }
+    if !(v == v) || v >= 1.0e15 { return "" }
+    let factor: u64 = 1
+    for _ in 0..places { factor *= 10 }
+    let whole = std.f64.floor(v).to_u64()
+    let rem = v - whole.to_f64()
+    let frac = std.f64.round(rem * factor.to_f64()).to_u64()
+    if frac >= factor {
+        whole += 1
+        frac = 0
+    }
+    let sign = if neg && (whole > 0 || frac > 0) { "-" } else { "" }
+    if places == 0 || frac == 0 { return "$sign$whole" }
+    let f = "$frac"
+    while f.len() < places { f = "0$f" }
+    while f.ends_with("0") { f = f[..f.len() - 1].clone() }
+    "$sign$whole.$f"
+}
+
+fn lower_ascii(b: u8) -> u8 { if b >= 'A' && b <= 'Z' { b + 32 } else { b } }
+
+/// Byte-exact ASCII case-insensitive substring search in `text` starting at `start`.
+fn find_ci(text: str, needle: str, start: u64) -> Option<u64> {
+    if needle.is_empty() || start + needle.len() > text.len() { return .None }
+    let limit = text.len() - needle.len()
+    for i in start..limit + 1 {
+        let ok = for k in 0..needle.len() {
+            if lower_ascii(text.byte(i + k)) != lower_ascii(needle.byte(k)) { break false }
+        } else { true }
+        if ok { return .Some(i) }
+    }
+    .None
+}
+
+/// Formats a floating-point number with exactly 2 decimal places.
+pub fn fmt2(value: f64) -> str {
+    let neg = value < 0.0
+    let v = if neg { -value } else { value }
+    let scaled = std.f64.round(v * 100.0).to_u64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    let sign = if neg && scaled > 0 { "-" } else { "" }
+    let f = if frac < 10 { "0$frac" } else { "$frac" }
+    "$sign$whole.$f"
+}
+
+/// Formats an integer with Indian digit grouping (e.g. 125000 -> "1,25,000").
+fn indian_group(n: u64) -> str {
+    let s = "$n"
+    if s.len() <= 3 { return s }
+    let tail = s[s.len() - 3..].clone()
+    let head = s[..s.len() - 3].clone()
+    let out = ""
+    let i = head.len()
+    while i > 2 {
+        out = ",${head[i - 2..i]}$out"
+        i -= 2
+    }
+    "${head[..i]}$out,$tail"
+}
+
+fn fmt_inr(value: f64) -> str {
+    let neg = value < 0.0
+    let v = if neg { -value } else { value }
+    let scaled = std.f64.round(v * 100.0).to_u64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    let sign = if neg && scaled > 0 { "-" } else { "" }
+    let f = if frac < 10 { "0$frac" } else { "$frac" }
+    "${sign}₹${indian_group(whole)}.$f"
+}
+
+/// Parses a non-negative number that may contain grouping commas (e.g. "1,25,000.50").
+fn parse_amount(raw: str) -> Option<f64> {
+    if raw.is_empty() { return .None }
+    let clean = raw.replace(",", "")
+    if clean.is_empty() { return .None }
+    let dot = scan.index(clean, ".")
+    match dot {
+        .None => .Some((std.num.parse_u64(clean) ?? return .None).to_f64())
+        .Some(pos) => {
+            if pos == 0 || pos + 1 >= clean.len() { return .None }
+            let a = std.num.parse_u64(clean[..pos]) ?? return .None
+            let frac_str = clean[pos + 1..].clone()
+            let b = std.num.parse_u64(frac_str) ?? return .None
+            let div: f64 = 1.0
+            for _ in 0..frac_str.len() { div *= 10.0 }
+            .Some(a.to_f64() + b.to_f64() / div)
+        }
+    }
+}
+
+// ── Currencies ($149.99, €50, £20, ₹1,25,000, 100 USD, Rs. 500) ─────────────
+
+/// Approximate INR value of 1 unit of each currency (offline reference rates).
+fn inr_rate(code: str) -> Option<(str, f64)> {
+    match code {
+        "INR" => .Some(("₹", 1.0))
+        "USD" => .Some(("$", 85.0))
+        "EUR" => .Some(("€", 90.0))
+        "GBP" => .Some(("£", 107.0))
+        "JPY" => .Some(("¥", 0.55))
+        "CAD" => .Some(("CA$", 60.0))
+        "AUD" => .Some(("A$", 53.0))
+        "SGD" => .Some(("S$", 63.0))
+        "AED" => .Some(("AED ", 23.15))
+        "CHF" => .Some(("CHF ", 95.0))
+        _ => .None
+    }
+}
+
+fn currency_card(code: str, amount: f64, source: str) -> Result {
+    let (_, rate) = inr_rate(code) ?? ("", 1.0)
+    let inr = amount * rate
+    let usd = inr / 85.0
+    let eur = inr / 90.0
+    let gbp = inr / 107.0
+    let rows: Vec<(str, str)> = []
+    let usd_str = "$$${fmt2(usd)}"
+    let primary = if code == "INR" { usd_str.clone() } else { fmt_inr(inr) }
+    if code != "INR" { rows.push(("INR", fmt_inr(inr))) }
+    if code != "USD" { rows.push(("USD", usd_str)) }
+    if code != "EUR" { rows.push(("EUR", "€${fmt2(eur)}")) }
+    if code != "GBP" { rows.push(("GBP", "£${fmt2(gbp)}")) }
+    Result {
+        title: primary.clone()
+        subtitle: "$source · offline reference rates"
+        rows: move rows
+        copy: primary
+    }
+}
+
+fn is_num_char(b: u8) -> bool { letters.is_digit_byte(b) || b == ',' || b == '.' }
+
+fn scan_number(text: str, start: u64) -> (u64, u64) {
+    let i = start
+    while i < text.len() && text.byte(i) == ' ' { i += 1 }
+    let from = i
+    while i < text.len() && is_num_char(text.byte(i)) { i += 1 }
+    while i > from && (text.byte(i - 1) == '.' || text.byte(i - 1) == ',') { i -= 1 }
+    (from, i)
+}
+
+fn currency(text: str, at: u64) -> Option<Found> {
+    // 1. Prefix symbols: $, €, £, ₹, ¥, Rs., Rs
+    let sym_prefixes: [(str, str); 7] = [("$", "USD"), ("€", "EUR"), ("£", "GBP"), ("₹", "INR"), ("¥", "JPY"), ("Rs.", "INR"), ("Rs ", "INR")]
+    for pair in sym_prefixes {
+        let search: u64 = 0
+        while search < text.len() {
+            let pos = std.text.find(text[search..], pair.0) ?? break
+            let from = search + pos
+            search = from + pair.0.len()
+            if from > 0 && letters.is_word(text.byte(from - 1).to_u32()) { continue }
+            let (n_from, n_to) = scan_number(text, from + pair.0.len())
+            if n_to <= n_from || at < from || at >= n_to { continue }
+            if n_to < text.len() && letters.is_word(text.byte(n_to).to_u32()) { continue }
+            let amt = parse_amount(text[n_from..n_to].clone()) ?? continue
+            if amt >= 1.0e13 { continue }
+            return .Some(Found { from, to: n_to, result: currency_card(pair.1, amt, text[from..n_to].clone()) })
+        }
+    }
+    // 2. Suffix ISO codes: "149.99 USD", "1,25,000 INR"
+    let words = line.tokens(text)
+    for i in 0..words.len() {
+        let (c_from, c_to) = words[i]
+        let code = text[c_from..c_to].clone()
+        if code.len() != 3 || inr_rate(code) is .None { continue }
+        let a_to = c_from
+        if a_to > 0 && text.byte(a_to - 1) == ' ' { a_to -= 1 }
+        if a_to == 0 || !letters.is_digit_byte(text.byte(a_to - 1)) { continue }
+        let a_from = a_to
+        while a_from > 0 && is_num_char(text.byte(a_from - 1)) { a_from -= 1 }
+        while a_from < a_to && !letters.is_digit_byte(text.byte(a_from)) { a_from += 1 }
+        if a_to <= a_from || at < a_from || at >= c_to { continue }
+        if a_from > 0 && letters.is_word(text.byte(a_from - 1).to_u32()) { continue }
+        let amt = parse_amount(text[a_from..a_to].clone()) ?? continue
+        if amt >= 1.0e13 { continue }
+        return .Some(Found { from: a_from, to: c_to, result: currency_card(code, amt, text[a_from..c_to].clone()) })
+    }
+    .None
+}
+
+// ── Units (72°F, 22°C, 6'2", 5 km, 150 lb, 2 gal, 60 mph, 10 GB) ───────────
+
+fn parse_signed(raw: str) -> Option<f64> {
+    if raw.is_empty() { return .None }
+    if raw.starts_with("-") {
+        let v = parse_amount(raw[1..].clone())?
+        return .Some(-v)
+    }
+    parse_amount(raw)
+}
+
+fn height_imperial(text: str, at: u64) -> Option<Found> {
+    // 6'2" or 5'11" or 6'2
+    let i: u64 = 0
+    while i < text.len() {
+        let b = text.byte(i)
+        if b == '\'' || b == 0xe2 && i + 2 < text.len() && text.byte(i + 1) == 0x80 && text.byte(i + 2) == 0x99 {
+            let quote_len: u64 = if b == '\'' { 1 } else { 3 }
+            let from = i
+            while from > 0 && letters.is_digit_byte(text.byte(from - 1)) { from -= 1 }
+            let after = i + quote_len
+            let inch_end = after
+            while inch_end < text.len() && letters.is_digit_byte(text.byte(inch_end)) { inch_end += 1 }
+            let to = inch_end
+            if to < text.len() && text.byte(to) == '"' { to += 1 }
+            else if to + 2 < text.len() && text.byte(to) == 0xe2 && text.byte(to + 1) == 0x80 && text.byte(to + 2) == 0x9d { to += 3 }
+            if from < i && inch_end > after && at >= from && at < to {
+                let ft = std.num.parse_u64(text[from..i]) ?? 999
+                let inch = std.num.parse_u64(text[after..inch_end]) ?? 999
+                if ft <= 12 && inch < 12 {
+                    let total_in = (ft * 12 + inch).to_f64()
+                    let cm = total_in * 2.54
+                    let m = cm / 100.0
+                    let cm_str = "${fmt(cm, 1)} cm"
+                    return .Some(Found {
+                        from, to
+                        result: Result {
+                            title: cm_str.clone()
+                            subtitle: "${ft} ft ${inch} in"
+                            rows: [("Centimetres", cm_str.clone()), ("Metres", "${fmt(m, 2)} m"), ("Inches", "${fmt(total_in, 0)} in")]
+                            copy: cm_str
+                        }
+                    })
+                }
+            }
+            i += quote_len
+        } else { i += 1 }
+    }
+    .None
+}
+
+fn unit_result(value: f64, unit: str, source: str) -> Option<Result> {
+    if !(value == value) || std.f64.abs(value) > 1.0e11 { return .None }
+    let u = letters.fold(unit)
+    if u == "°f" || u == "f" && source.contains("°") {
+        let c = (value - 32.0) * 5.0 / 9.0
+        let k = c + 273.15
+        let c_str = "${fmt(c, 1)}°C"
+        return .Some(Result { title: c_str.clone(), subtitle: "$source · Temperature", rows: [("Celsius", c_str.clone()), ("Kelvin", "${fmt(k, 1)} K")], copy: c_str })
+    }
+    if u == "°c" || u == "c" && source.contains("°") {
+        let f = value * 9.0 / 5.0 + 32.0
+        let k = value + 273.15
+        let f_str = "${fmt(f, 1)}°F"
+        return .Some(Result { title: f_str.clone(), subtitle: "$source · Temperature", rows: [("Fahrenheit", f_str.clone()), ("Kelvin", "${fmt(k, 1)} K")], copy: f_str })
+    }
+    if u == "k" && value >= 0.0 && value <= 10000.0 && unit == "K" {
+        let c = value - 273.15
+        let f = c * 9.0 / 5.0 + 32.0
+        let c_str = "${fmt(c, 1)}°C"
+        return .Some(Result { title: c_str.clone(), subtitle: "$source · Temperature", rows: [("Celsius", c_str.clone()), ("Fahrenheit", "${fmt(f, 1)}°F")], copy: c_str })
+    }
+    match u {
+        "km" => {
+            let mi = value * 0.621371
+            let out = "${fmt(mi, 2)} mi"
+            .Some(Result { title: out.clone(), subtitle: "$source · Distance", rows: [("Miles", out.clone()), ("Metres", "${fmt(value * 1000.0, 0)} m")], copy: out })
+        }
+        "mi" | "mile" | "miles" => {
+            let km = value * 1.609344
+            let out = "${fmt(km, 2)} km"
+            .Some(Result { title: out.clone(), subtitle: "$source · Distance", rows: [("Kilometres", out.clone()), ("Metres", "${fmt(km * 1000.0, 0)} m")], copy: out })
+        }
+        "cm" => {
+            let inch = value / 2.54
+            let out = "${fmt(inch, 2)} in"
+            .Some(Result { title: out.clone(), subtitle: "$source · Length", rows: [("Inches", out.clone()), ("Feet", "${fmt(inch / 12.0, 2)} ft")], copy: out })
+        }
+        "in" | "inch" | "inches" => {
+            let cm = value * 2.54
+            let out = "${fmt(cm, 2)} cm"
+            .Some(Result { title: out.clone(), subtitle: "$source · Length", rows: [("Centimetres", out.clone()), ("Millimetres", "${fmt(cm * 10.0, 1)} mm")], copy: out })
+        }
+        "mm" => {
+            let inch = value / 25.4
+            let out = "${fmt(inch, 3)} in"
+            .Some(Result { title: out.clone(), subtitle: "$source · Length", rows: [("Inches", out.clone()), ("Centimetres", "${fmt(value / 10.0, 2)} cm")], copy: out })
+        }
+        "ft" | "feet" | "foot" => {
+            let m = value * 0.3048
+            let out = "${fmt(m, 2)} m"
+            .Some(Result { title: out.clone(), subtitle: "$source · Length", rows: [("Metres", out.clone()), ("Centimetres", "${fmt(m * 100.0, 1)} cm")], copy: out })
+        }
+        "kg" => {
+            let lb = value * 2.2046226
+            let out = "${fmt(lb, 2)} lb"
+            .Some(Result { title: out.clone(), subtitle: "$source · Weight", rows: [("Pounds", out.clone()), ("Grams", "${fmt(value * 1000.0, 0)} g")], copy: out })
+        }
+        "lb" | "lbs" | "pound" | "pounds" => {
+            let kg = value * 0.45359237
+            let out = "${fmt(kg, 2)} kg"
+            .Some(Result { title: out.clone(), subtitle: "$source · Weight", rows: [("Kilograms", out.clone()), ("Grams", "${fmt(kg * 1000.0, 0)} g")], copy: out })
+        }
+        "oz" | "ounce" | "ounces" => {
+            let g = value * 28.349523
+            let out = "${fmt(g, 1)} g"
+            .Some(Result { title: out.clone(), subtitle: "$source · Weight", rows: [("Grams", out.clone()), ("Kilograms", "${fmt(g / 1000.0, 3)} kg")], copy: out })
+        }
+        "gal" | "gallon" | "gallons" => {
+            let l = value * 3.7854118
+            let out = "${fmt(l, 2)} L"
+            .Some(Result { title: out.clone(), subtitle: "$source · Volume", rows: [("Litres", out.clone()), ("Millilitres", "${fmt(l * 1000.0, 0)} ml")], copy: out })
+        }
+        "ml" => {
+            let oz = value / 29.57353
+            let out = "${fmt(oz, 2)} fl oz"
+            .Some(Result { title: out.clone(), subtitle: "$source · Volume", rows: [("US fl oz", out.clone()), ("Litres", "${fmt(value / 1000.0, 3)} L")], copy: out })
+        }
+        "mph" => {
+            let kph = value * 1.609344
+            let out = "${fmt(kph, 1)} km/h"
+            .Some(Result { title: out.clone(), subtitle: "$source · Speed", rows: [("km/h", out.clone()), ("m/s", "${fmt(kph / 3.6, 2)} m/s")], copy: out })
+        }
+        "km/h" | "kph" => {
+            let mph = value * 0.621371
+            let out = "${fmt(mph, 1)} mph"
+            .Some(Result { title: out.clone(), subtitle: "$source · Speed", rows: [("mph", out.clone()), ("m/s", "${fmt(value / 3.6, 2)} m/s")], copy: out })
+        }
+        "gb" => {
+            let gib = value * 1000.0 * 1000.0 * 1000.0 / (1024.0 * 1024.0 * 1024.0)
+            let out = "${fmt(gib, 2)} GiB"
+            .Some(Result { title: out.clone(), subtitle: "$source · Data", rows: [("Binary", out.clone()), ("Megabytes", "${fmt(value * 1000.0, 0)} MB")], copy: out })
+        }
+        "gib" => {
+            let gb = value * 1024.0 * 1024.0 * 1024.0 / (1000.0 * 1000.0 * 1000.0)
+            let out = "${fmt(gb, 2)} GB"
+            .Some(Result { title: out.clone(), subtitle: "$source · Data", rows: [("Decimal", out.clone()), ("MiB", "${fmt(value * 1024.0, 0)} MiB")], copy: out })
+        }
+        "mb" => {
+            let mib = value * 1000.0 * 1000.0 / (1024.0 * 1024.0)
+            let out = "${fmt(mib, 2)} MiB"
+            .Some(Result { title: out.clone(), subtitle: "$source · Data", rows: [("Binary", out.clone()), ("Kilobytes", "${fmt(value * 1000.0, 0)} KB")], copy: out })
+        }
+        "tb" => {
+            let tib = value * 1000.0 * 1000.0 * 1000.0 * 1000.0 / (1024.0 * 1024.0 * 1024.0 * 1024.0)
+            let out = "${fmt(tib, 2)} TiB"
+            .Some(Result { title: out.clone(), subtitle: "$source · Data", rows: [("Binary", out.clone()), ("Gigabytes", "${fmt(value * 1000.0, 0)} GB")], copy: out })
+        }
+        _ => .None
+    }
+}
+
+fn units(text: str, at: u64) -> Option<Found> {
+    if height_imperial(text, at) is .Some(h) { return .Some(move h) }
+    // Find a number + optional space + unit token covering `at`.
+    let i: u64 = 0
+    while i < text.len() {
+        let neg = text.byte(i) == '-' && i + 1 < text.len() && letters.is_digit_byte(text.byte(i + 1)) && (i == 0 || !letters.is_word(text.byte(i - 1).to_u32()))
+        if !(neg || letters.is_digit_byte(text.byte(i)) && (i == 0 || !letters.is_word(text.byte(i - 1).to_u32()))) {
+            i += 1
+            continue
+        }
+        let from = i
+        if neg { i += 1 }
+        while i < text.len() && is_num_char(text.byte(i)) { i += 1 }
+        while i > from && (text.byte(i - 1) == '.' || text.byte(i - 1) == ',') { i -= 1 }
+        let num_end = i
+        let u_start = num_end
+        if u_start < text.len() && text.byte(u_start) == ' ' { u_start += 1 }
+        let u_end = u_start
+        while u_end < text.len() {
+            let b = text.byte(u_end)
+            if letters.is_plain(b) || b == '/' || b == 0xc2 && u_end + 1 < text.len() && text.byte(u_end + 1) == 0xb0 {
+                u_end += if b == 0xc2 { 2 } else { 1 }
+            } else { break }
+        }
+        if u_end > u_start && at >= from && at < u_end {
+            let num_str = text[from..num_end].clone()
+            let unit_str = text[u_start..u_end].clone()
+            // Avoid reading the English preposition "in" ("born 2019 in Paris") as inches.
+            if letters.fold(unit_str) == "in" && u_end < text.len() && text.byte(u_end) == ' ' {
+                i = std.num.max(i + 1, u_end)
+                continue
+            }
+            if parse_signed(num_str) is .Some(v) && unit_result(v, unit_str, text[from..u_end].clone()) is .Some(res) {
+                return .Some(Found { from, to: u_end, result: move res })
+            }
+        }
+        i = std.num.max(i + 1, u_end)
+    }
+    .None
+}
+
+fn color_result(r: u32, g: u32, b: u32) -> Result {
+    let rgb = (r << 16) | (g << 8) | b
+    let hex = "#${hex_byte(r)}${hex_byte(g)}${hex_byte(b)}"
+    let rf = r.to_f64() / 255.0
+    let gf = g.to_f64() / 255.0
+    let bf = b.to_f64() / 255.0
+    let hi = std.num.max(rf, std.num.max(gf, bf))
+    let lo = std.num.min(rf, std.num.min(gf, bf))
+    let d = hi - lo
+    let l = (hi + lo) / 2.0
+    let s: f64 = if d == 0.0 { 0.0 } else { d / (1.0 - std.f64.abs(2.0 * l - 1.0)) }
+    let h: f64 = if d == 0.0 {
+        0.0
+    } else if hi == rf {
+        let raw = (gf - bf) / d
+        60.0 * (if raw < 0.0 { raw + 6.0 } else { raw })
+    } else if hi == gf {
+        60.0 * ((bf - rf) / d + 2.0)
+    } else {
+        60.0 * ((rf - gf) / d + 4.0)
+    }
+    let hi_deg = std.f64.round(h).to_u64() % 360
+    let sp = std.f64.round(s * 100.0).to_u64()
+    let lp = std.f64.round(l * 100.0).to_u64()
+    let hsl = "hsl($hi_deg°, $sp%, $lp%)"
+    let rgb_str = "rgb($r, $g, $b)"
+    Result {
+        title: hex.clone()
+        subtitle: "Colour"
+        rows: [("RGB", rgb_str), ("HSL", hsl), ("Hex", hex.clone())]
+        copy: hex
+        swatch: .Some(rgb)
+    }
+}
+
+fn color_hex(text: str, at: u64) -> Option<Found> {
+    let from = at
+    while from > 0 && text.byte(from - 1) != ' ' && text.byte(from - 1) != '(' && text.byte(from - 1) != '"' && text.byte(from - 1) != '\'' {
+        if text.byte(from) == '#' { break }
+        from -= 1
+    }
+    if from >= text.len() || text.byte(from) != '#' { return .None }
+    let to = from + 1
+    while to < text.len() && hex_val(text.byte(to)) is .Some(_) { to += 1 }
+    let n = to - from - 1
+    if !(n == 3 || n == 6) || at < from || at >= to { return .None }
+    if to < text.len() && letters.is_word(text.byte(to).to_u32()) { return .None }
+    if n == 3 {
+        let r = hex_val(text.byte(from + 1))? * 17
+        let g = hex_val(text.byte(from + 2))? * 17
+        let b = hex_val(text.byte(from + 3))? * 17
+        return .Some(Found { from, to, result: color_result(r, g, b) })
+    }
+    let r = hex_val(text.byte(from + 1))? * 16 + hex_val(text.byte(from + 2))?
+    let g = hex_val(text.byte(from + 3))? * 16 + hex_val(text.byte(from + 4))?
+    let b = hex_val(text.byte(from + 5))? * 16 + hex_val(text.byte(from + 6))?
+    .Some(Found { from, to, result: color_result(r, g, b) })
+}
+
+fn color_rgb(text: str, at: u64) -> Option<Found> {
+    let search: u64 = 0
+    while search < text.len() {
+        let from = find_ci(text, "rgb(", search) ?? return .None
+        let close = scan.index(text[from..], ")") ?? return .None
+        let to = from + close + 1
+        search = to
+        if at < from || at >= to { continue }
+        let inner = text[from + 4..to - 1].clone()
+        let parts: Vec<str> = [p.trim().clone() for p in inner.split(",")]
+        if parts.len() != 3 { continue }
+        let r = std.num.parse_u64(parts[0]) ?? continue
+        let g = std.num.parse_u64(parts[1]) ?? continue
+        let b = std.num.parse_u64(parts[2]) ?? continue
+        if r > 255 || g > 255 || b > 255 { continue }
+        return .Some(Found { from, to, result: color_result(r.to_u32(), g.to_u32(), b.to_u32()) })
+    }
+    .None
+}
+
+// ── Time zones (8 PM PST, 10:30 UTC, 14:00 EST) ────────────────────────────
+
+/// Offset from UTC in minutes, and full name.
+fn tz_offset(code: str) -> Option<(i64, str)> {
+    match code {
+        "UTC" | "GMT" => .Some((0, "UTC"))
+        "PST" => .Some((-480, "Pacific Standard"))
+        "PDT" => .Some((-420, "Pacific Daylight"))
+        "MST" => .Some((-420, "Mountain Standard"))
+        "MDT" => .Some((-360, "Mountain Daylight"))
+        "CST" => .Some((-360, "Central Standard"))
+        "CDT" => .Some((-300, "Central Daylight"))
+        "EST" => .Some((-300, "Eastern Standard"))
+        "EDT" => .Some((-240, "Eastern Daylight"))
+        "BST" => .Some((60, "British Summer"))
+        "CET" => .Some((60, "Central European"))
+        "CEST" => .Some((120, "Central European Summer"))
+        "EET" => .Some((120, "Eastern European"))
+        "GST" => .Some((240, "Gulf Standard"))
+        "IST" => .Some((330, "India Standard"))
+        "SGT" | "HKT" => .Some((480, "Singapore / HK"))
+        "JST" | "KST" => .Some((540, "Japan / Korea"))
+        "AEST" => .Some((600, "Australian Eastern"))
+        "AEDT" => .Some((660, "Australian Eastern Daylight"))
+        "NZST" => .Some((720, "New Zealand"))
+        _ => .None
+    }
+}
+
+fn fmt_clock(total_min: i64) -> (str, str) {
+    let day_shift = if total_min < 0 { " (prev day)" } else if total_min >= 1440 { " (next day)" } else { "" }
+    let m = ((total_min % 1440) + 1440) % 1440
+    let h = m / 60
+    let min = m % 60
+    let mm = if min < 10 { "0$min" } else { "$min" }
+    let hh24 = if h < 10 { "0$h" } else { "$h" }
+    let ampm = if h < 12 { "AM" } else { "PM" }
+    let h12 = if h % 12 == 0 { 12 } else { h % 12 }
+    ("$h12:$mm $ampm$day_shift", "$hh24:$mm$day_shift")
+}
+
+fn is_all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() { if !letters.is_digit_byte(s.byte(i)) { return false } }
+    true
+}
+
+/// Finds a time with a timezone abbreviation such as "8 PM PST" or "14:00 UTC".
+pub fn timezone(text: str, at: u64) -> Option<Found> {
+    let words = line.tokens(text)
+    for i in 0..words.len() {
+        let (tz_from, tz_to) = words[i]
+        let tz_code = text[tz_from..tz_to].clone()
+        let (offset, tz_name) = tz_offset(tz_code) ?? continue
+        if i == 0 { continue }
+        // Case A: "<time> <AM/PM> <TZ>" or Case B: "<time><am/pm> <TZ>" or "<24h> <TZ>"
+        let (t_idx, ampm_word): (u64, str) = if i >= 2 && letters.fold(text[words[i - 1].0..words[i - 1].1]) is "am" | "pm" {
+            (i - 2, letters.fold(text[words[i - 1].0..words[i - 1].1]))
+        } else {
+            (i - 1, "")
+        }
+        // `line.tokens` splits "14:00" and "12:05:09" on ':', so rejoin adjacent digit tokens.
+        let t_to = words[t_idx].1
+        let t_first = t_idx
+        while t_first > 0 && words[t_first - 1].1 + 1 == words[t_first].0 && text.byte(words[t_first - 1].1) == ':'
+            && is_all_digits(text[words[t_first - 1].0..words[t_first - 1].1].clone()) {
+            t_first -= 1
+        }
+        let t_from = words[t_first].0
+        if tz_from > t_to + 6 || at < t_from || at >= tz_to { continue }
+        let raw = text[t_from..t_to].clone()
+        let low = letters.fold(raw)
+        let suffix = ampm_word
+        let clock_part = raw.clone()
+        if suffix.is_empty() && (low.ends_with("am") || low.ends_with("pm")) && raw.len() > 2 {
+            suffix = low[low.len() - 2..].clone()
+            clock_part = raw[..raw.len() - 2].clone()
+        }
+        let (h, min): (i64, i64) = match scan.index(clock_part, ":") {
+            .Some(colon) => {
+                let hh = (std.num.parse_u64(clock_part[..colon]) ?? continue).to_i64()
+                let rest = clock_part[colon + 1..].clone()
+                let mm_str = match scan.index(rest, ":") {
+                    .Some(c2) => {
+                        // Validate optional seconds (0..59) and ignore them for display.
+                        let sec = std.num.parse_u64(rest[c2 + 1..]) ?? continue
+                        if sec >= 60 { continue }
+                        rest[..c2].clone()
+                    }
+                    .None => rest
+                }
+                let mm = (std.num.parse_u64(mm_str) ?? continue).to_i64()
+                (hh, mm)
+            }
+            .None => {
+                if suffix.is_empty() { continue }
+                ((std.num.parse_u64(clock_part) ?? continue).to_i64(), 0)
+            }
+        }
+        if min >= 60 { continue }
+        let hour24 = if !suffix.is_empty() {
+            if h < 1 || h > 12 { continue }
+            if suffix == "pm" { if h == 12 { 12 } else { h + 12 } } else { if h == 12 { 0 } else { h } }
+        } else {
+            if h > 23 { continue }
+            h
+        }
+        let utc_min = hour24 * 60 + min - offset
+        let (ist12, _) = fmt_clock(utc_min + 330)
+        let (_, utc24) = fmt_clock(utc_min)
+        let (est12, _) = fmt_clock(utc_min - 300)
+        let (pst12, _) = fmt_clock(utc_min - 480)
+        let primary = if tz_code == "IST" { "$utc24 UTC" } else { "$ist12 IST" }
+        let rows: Vec<(str, str)> = []
+        if tz_code != "IST" { rows.push(("IST", ist12)) }
+        if tz_code != "UTC" && tz_code != "GMT" { rows.push(("UTC", "$utc24 UTC")) }
+        if tz_code != "EST" && tz_code != "EDT" { rows.push(("EST", est12)) }
+        if tz_code != "PST" && tz_code != "PDT" { rows.push(("PST", pst12)) }
+        return .Some(Found {
+            from: t_from, to: tz_to
+            result: Result {
+                title: primary.clone()
+                subtitle: "${text[t_from..tz_to]} ($tz_name)"
+                rows: move rows
+                copy: primary
+            }
+        })
+    }
+    .None
+}
+
+// ── Math & percentages (15% of 2400, 128 * 45, 2^10, (12 + 8) / 4) ─────────
+
+fn percent_of(text: str, at: u64) -> Option<Found> {
+    let search: u64 = 0
+    while search < text.len() {
+        let p_at = find_ci(text, "% of ", search) ?? return .None
+        search = p_at + 5
+        let from = p_at
+        while from > 0 && is_num_char(text.byte(from - 1)) { from -= 1 }
+        if from == p_at { continue }
+        let (n_from, n_to) = scan_number(text, p_at + 5)
+        if n_to <= n_from || at < from || at >= n_to { continue }
+        let pct = parse_amount(text[from..p_at].clone()) ?? continue
+        let base = parse_amount(text[n_from..n_to].clone()) ?? continue
+        let ans = pct * base / 100.0
+        if !(ans == ans) || pct >= 1.0e15 || std.f64.abs(ans) >= 1.0e15 || std.f64.abs(base + ans) >= 1.0e15 { continue }
+        let ans_str = fmt(ans, 4)
+        return .Some(Found {
+            from, to: n_to
+            result: Result {
+                title: ans_str.clone()
+                subtitle: "${text[from..n_to]} · Percentage"
+                rows: [("Result", ans_str.clone()), ("Base + ${fmt(pct, 2)}%", fmt(base + ans, 4)), ("Base − ${fmt(pct, 2)}%", fmt(base - ans, 4))]
+                copy: ans_str
+            }
+        })
+    }
+    .None
+}
+
+fn is_math_byte(b: u8) -> bool {
+    is_num_char(b) || b == ' ' || b == '+' || b == '-' || b == '*' || b == '/' || b == '^' || b == '(' || b == ')'
+}
+
+struct Expr { src: str, pos: u64, ops: u64 }
+
+fn Expr.skip(mut e: Expr) { while e.pos < e.src.len() && e.src.byte(e.pos) == ' ' { e.pos += 1 } }
+
+fn Expr.parse_add(mut e: Expr) -> Option<f64> {
+    let v = e.parse_mul()?
+    loop {
+        e.skip()
+        if e.pos >= e.src.len() { break }
+        let b = e.src.byte(e.pos)
+        if b != '+' && b != '-' { break }
+        e.pos += 1
+        e.ops += 1
+        let rhs = e.parse_mul()?
+        v = if b == '+' { v + rhs } else { v - rhs }
+    }
+    .Some(v)
+}
+
+fn Expr.parse_mul(mut e: Expr) -> Option<f64> {
+    let v = e.parse_pow()?
+    loop {
+        e.skip()
+        if e.pos >= e.src.len() { break }
+        let b = e.src.byte(e.pos)
+        if b != '*' && b != '/' { break }
+        e.pos += 1
+        e.ops += 1
+        let rhs = e.parse_pow()?
+        if b == '/' {
+            if rhs == 0.0 { return .None }
+            v = v / rhs
+        } else {
+            v = v * rhs
+        }
+    }
+    .Some(v)
+}
+
+fn Expr.parse_pow(mut e: Expr) -> Option<f64> {
+    let base = e.parse_atom()?
+    e.skip()
+    if e.pos < e.src.len() && e.src.byte(e.pos) == '^' {
+        e.pos += 1
+        e.ops += 1
+        let exp = e.parse_atom()?
+        if exp < -100.0 || exp > 100.0 { return .None }
+        return .Some(std.f64.pow(base, exp))
+    }
+    .Some(base)
+}
+
+fn Expr.parse_atom(mut e: Expr) -> Option<f64> {
+    e.skip()
+    if e.pos >= e.src.len() { return .None }
+    if e.src.byte(e.pos) == '(' {
+        e.pos += 1
+        let v = e.parse_add()?
+        e.skip()
+        if e.pos >= e.src.len() || e.src.byte(e.pos) != ')' { return .None }
+        e.pos += 1
+        return .Some(v)
+    }
+    let neg = e.src.byte(e.pos) == '-'
+    if neg { e.pos += 1 }
+    let start = e.pos
+    while e.pos < e.src.len() && is_num_char(e.src.byte(e.pos)) { e.pos += 1 }
+    if e.pos == start { return .None }
+    let v = parse_amount(e.src[start..e.pos].clone())?
+    .Some(if neg { -v } else { v })
+}
+
+fn math_expr(text: str, at: u64) -> Option<Found> {
+    if percent_of(text, at) is .Some(p) { return .Some(move p) }
+    if !is_math_byte(text.byte(at)) { return .None }
+    let from = at
+    while from > 0 && is_math_byte(text.byte(from - 1)) { from -= 1 }
+    let to = at + 1
+    while to < text.len() && is_math_byte(text.byte(to)) { to += 1 }
+    while from < to && text.byte(from) == ' ' { from += 1 }
+    while to > from && (text.byte(to - 1) == ' ' || text.byte(to - 1) == '.' || text.byte(to - 1) == ',') { to -= 1 }
+    if to <= from || at < from || at >= to { return .None }
+    if from > 0 && letters.is_word(text.byte(from - 1).to_u32()) { return .None }
+    if to < text.len() && letters.is_word(text.byte(to).to_u32()) { return .None }
+    let raw = text[from..to].clone()
+    let expr = Expr { src: raw.clone(), pos: 0, ops: 0 }
+    let val = expr.parse_add()?
+    expr.skip()
+    if expr.pos != raw.len() || expr.ops == 0 { return .None }
+    // Ignore bare unspaced ranges/ratios like "10-20", "2024-2025", or "24/7".
+    if expr.ops == 1 && !raw.contains(" ") && (raw.contains("-") || raw.contains("/"))
+        && !raw.contains("(") && !raw.contains("*") && !raw.contains("^") && !raw.contains("+") { return .None }
+    if val != val || val >= 1.0e15 || val <= -1.0e15 { return .None }
+    let ans = fmt(val, 6)
+    .Some(Found {
+        from, to
+        result: Result {
+            title: ans.clone()
+            subtitle: "$raw · Calculation"
+            rows: [("Result", ans.clone()), ("Expression", raw)]
+            copy: ans
+        }
+    })
+}
+
+// ── IPv4 addresses (192.168.1.1, 8.8.8.8, 10.0.0.0/8) ──────────────────────
+
+fn is_ip_byte(b: u8) -> bool { letters.is_digit_byte(b) || b == '.' || b == '/' }
+
+pub fn ip_addr(text: str, at: u64) -> Option<Found> {
+    if !is_ip_byte(text.byte(at)) { return .None }
+    let from = at
+    while from > 0 && is_ip_byte(text.byte(from - 1)) { from -= 1 }
+    let to = at + 1
+    while to < text.len() && is_ip_byte(text.byte(to)) { to += 1 }
+    while from < to && !letters.is_digit_byte(text.byte(from)) { from += 1 }
+    while to > from && !letters.is_digit_byte(text.byte(to - 1)) { to -= 1 }
+    if at < from || at >= to { return .None }
+    if from > 0 && letters.is_word(text.byte(from - 1).to_u32()) { return .None }
+    if to < text.len() && letters.is_word(text.byte(to).to_u32()) { return .None }
+    let raw = text[from..to].clone()
+    let (ip_part, prefix): (str, Option<u64>) = match scan.index(raw, "/") {
+        .Some(slash) => {
+            let p = std.num.parse_u64(raw[slash + 1..]) ?? return .None
+            if p > 32 { return .None }
+            (raw[..slash].clone(), .Some(p))
+        }
+        .None => (raw.clone(), .None)
+    }
+    let parts: Vec<str> = [p.clone() for p in ip_part.split(".")]
+    if parts.len() != 4 { return .None }
+    let oct: [u64; 4] = [0; 4]
+    for i in 0..4u64 {
+        if parts[i].is_empty() || parts[i].len() > 3 { return .None }
+        let v = std.num.parse_u64(parts[i]) ?? return .None
+        if v > 255 { return .None }
+        oct[i] = v
+    }
+    let (a, b, c, d) = (oct[0], oct[1], oct[2], oct[3])
+    let scope = if a == 127 { "Loopback (RFC 1122)" }
+        else if a == 10 || a == 172 && b >= 16 && b <= 31 || a == 192 && b == 168 { "Private network (RFC 1918)" }
+        else if a == 169 && b == 254 { "Link-local (RFC 3927)" }
+        else if a == 100 && b >= 64 && b <= 127 { "Shared / CGNAT (RFC 6598)" }
+        else if a == 0 { "This network (RFC 1122)" }
+        else if a >= 224 && a <= 239 { "Multicast" }
+        else if a == 255 && b == 255 && c == 255 && d == 255 { "Broadcast" }
+        else if a >= 240 { "Reserved" }
+        else { "Public internet" }
+    let class = if a < 128 { "Class A" } else if a < 192 { "Class B" } else if a < 224 { "Class C" } else if a < 240 { "Class D" } else { "Class E" }
+    let rows: Vec<(str, str)> = [("Scope", scope.clone()), ("Class", class)]
+    if prefix is .Some(p) {
+        let hosts: u64 = if p >= 31 { 1u64 << (32 - p) } else { (1u64 << (32 - p)) - 2 }
+        rows.push(("CIDR", "/$p ($hosts usable hosts)"))
+    }
+    let hex = "0x${hex_byte(a.to_u32())}${hex_byte(b.to_u32())}${hex_byte(c.to_u32())}${hex_byte(d.to_u32())}"
+    rows.push(("Hex", hex))
+    .Some(Found {
+        from, to
+        result: Result {
+            title: raw.clone()
+            subtitle: "IPv4 · $scope"
+            rows: move rows
+            copy: raw
+        }
+    })
+}
+
+// ── Common emoji inspector (🎉, 🔥, ❤️, 🚀, etc.) ──────────────────────────
+
+fn hex_codepoint(cp: u32) -> str {
+    let digits = "0123456789ABCDEF"
+    let out = ""
+    let v = cp
+    while v > 0 || out.len() < 4 {
+        let d = (v & 0xf).to_u64()
+        out = "${digits[d..d + 1]}$out"
+        v = v >> 4
+    }
+    "U+$out"
+}
+
+fn emoji_info(cp: u32) -> Option<(str, str)> {
+    match cp {
+        0x1f389 => .Some(("Party Popper", "Celebration, congratulations, party"))
+        0x1f525 => .Some(("Fire", "Hot, exciting, trending, lit"))
+        0x2764 => .Some(("Red Heart", "Love, affection, appreciation"))
+        0x1f44d => .Some(("Thumbs Up", "Approval, agreement, well done"))
+        0x1f44e => .Some(("Thumbs Down", "Disapproval, disagreement"))
+        0x1f680 => .Some(("Rocket", "Launch, fast progress, space"))
+        0x1f602 => .Some(("Face with Tears of Joy", "Laughing hard, hilarious"))
+        0x1f60a => .Some(("Smiling Face with Smiling Eyes", "Warm happiness, friendliness"))
+        0x1f60d => .Some(("Smiling Face with Heart-Eyes", "Adoration, love, enthusiasm"))
+        0x1f914 => .Some(("Thinking Face", "Pondering, questioning, considering"))
+        0x1f62d => .Some(("Loudly Crying Face", "Deep sadness, or overwhelmed laughter"))
+        0x1f64f => .Some(("Folded Hands", "Thanks, please, gratitude, namaste"))
+        0x1f44f => .Some(("Clapping Hands", "Applause, praise, congratulations"))
+        0x2728 => .Some(("Sparkles", "Magic, clean, shiny, special"))
+        0x26a1 => .Some(("High Voltage", "Fast, energy, electricity"))
+        0x2705 => .Some(("Check Mark Button", "Done, approved, verified"))
+        0x274c => .Some(("Cross Mark", "Error, rejected, no"))
+        0x26a0 => .Some(("Warning", "Caution, alert, attention needed"))
+        0x1f4a1 => .Some(("Light Bulb", "Idea, insight, inspiration"))
+        0x1f4af => .Some(("Hundred Points", "100%, total agreement, perfection"))
+        0x1f3af => .Some(("Bullseye", "Direct hit, goal achieved, spot on"))
+        0x1f60e => .Some(("Smiling Face with Sunglasses", "Cool, confident, relaxed"))
+        0x1f605 => .Some(("Grinning Face with Sweat", "Relief, nervous laughter"))
+        0x1f643 => .Some(("Upside-Down Face", "Sarcasm, silliness, irony"))
+        0x1f62e => .Some(("Face with Open Mouth", "Surprise, astonishment"))
+        0x1f621 => .Some(("Enraged Face", "Anger, frustration"))
+        0x1f480 => .Some(("Skull", "Dead laughing, extreme shock"))
+        0x1f92f => .Some(("Exploding Head", "Mind blown, shocked"))
+        0x1f973 => .Some(("Partying Face", "Celebrating, birthday, festive"))
+        0x1f440 => .Some(("Eyes", "Looking closely, curiosity, drama"))
+        0x1f512 => .Some(("Locked", "Security, privacy, encrypted"))
+        0x1f513 => .Some(("Unlocked", "Open, accessible, unlocked"))
+        0x1f4cc => .Some(("Pushpin", "Pinned, important, bookmark"))
+        0x1f4ce => .Some(("Paperclip", "Attachment, linked file"))
+        0x1f4c5 => .Some(("Calendar", "Date, schedule, event"))
+        0x1f4e7 => .Some(("E-Mail", "Email message, inbox"))
+        0x1f30d => .Some(("Globe Showing Europe-Africa", "World, global, earth"))
+        0x1f30e => .Some(("Globe Showing Americas", "World, global, earth"))
+        0x1f30f => .Some(("Globe Showing Asia-Australia", "World, global, earth"))
+        0x2600 => .Some(("Sun", "Sunny, bright, warm weather"))
+        0x1f319 => .Some(("Crescent Moon", "Night, sleep, dark mode"))
+        0x2615 => .Some(("Hot Beverage", "Coffee, tea, break"))
+        0x1f355 => .Some(("Pizza", "Pizza slice, food"))
+        0x1f3b5 => .Some(("Musical Note", "Music, song, audio"))
+        0x1f4bb => .Some(("Laptop", "Computer, coding, work"))
+        0x1f41b => .Some(("Bug", "Software bug, insect"))
+        0x1f527 => .Some(("Wrench", "Fix, tool, settings"))
+        0x1f6e0 => .Some(("Hammer and Wrench", "Build, maintenance, engineering"))
+        0x1f4e6 => .Some(("Package", "Parcel, release, software package"))
+        0x1f3c6 => .Some(("Trophy", "Winner, achievement, award"))
+        0x1f499 => .Some(("Blue Heart", "Trust, loyalty, support"))
+        0x1f49a => .Some(("Green Heart", "Nature, health, growth"))
+        0x1f49c => .Some(("Purple Heart", "Compassion, admiration"))
+        0x1f5a4 => .Some(("Black Heart", "Dark aesthetic, sorrow, irony"))
+        0x1f90d => .Some(("White Heart", "Pure love, peace, support"))
+        _ => .None
+    }
+}
+
+fn emoji(text: str, at: u64) -> Option<Found> {
+    let pts = letters.points(text)
+    for i in 0..pts.len() {
+        let from = pts[i].1
+        let to = if i + 1 < pts.len() { pts[i + 1].1 } else { text.len() }
+        // Include trailing variation selector U+FE0F when present.
+        let end = if i + 1 < pts.len() && pts[i + 1].0 == 0xfe0f {
+            if i + 2 < pts.len() { pts[i + 2].1 } else { text.len() }
+        } else { to }
+        if at < from || at >= end { continue }
+        let (name, meaning) = emoji_info(pts[i].0) ?? return .None
+        let glyph = text[from..end].clone()
+        return .Some(Found {
+            from, to: end
+            result: Result {
+                title: name
+                subtitle: "Emoji · ${hex_codepoint(pts[i].0)}"
+                rows: [("Meaning", meaning), ("Unicode", hex_codepoint(pts[i].0))]
+                copy: glyph
+            }
+        })
+    }
+    .None
+}
+
+/// Finds a convertible or inspectable item at byte `at` in `text`.
+pub fn find(text: str, at: u64) -> Option<Found> {
+    if at >= text.len() { return .None }
+    if color_hex(text, at) is .Some(c) { return .Some(move c) }
+    if color_rgb(text, at) is .Some(c) { return .Some(move c) }
+    if emoji(text, at) is .Some(c) { return .Some(move c) }
+    if currency(text, at) is .Some(c) { return .Some(move c) }
+    if units(text, at) is .Some(c) { return .Some(move c) }
+    if ip_addr(text, at) is .Some(c) { return .Some(move c) }
+    if math_expr(text, at) is .Some(c) { return .Some(move c) }
+    .None
+}
