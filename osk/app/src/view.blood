@@ -68,7 +68,10 @@ fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f
 
 /// The same, but without `watch`. `progress` is how close it is to looking pressed.
 fn button(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: theme.Look, bordered: bool, progress: f32, f: Face) {
-    let style = v.style(s.marked_style(action, theme.button(look, bordered, std.num.min(s.unit * 0.15, h * 0.3), progress)))
+    let surface = theme.button(look, bordered, std.num.min(s.unit * 0.15, h * 0.3), progress)
+    // A released key should not keep fading from its pressed colour after the pointer leaves.
+    if action is .Key { .. } && s.hovered != .Some(action) && progress == 0.0 { surface.transition = .Snap }
+    let style = v.style(s.marked_style(action, surface))
     let side = std.f32.floor(s.unit * 0.3)
     let box = ui.Box {
         style, h: .Fixed(h), align: .Center, justify: .Center
