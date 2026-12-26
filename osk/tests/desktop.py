@@ -268,6 +268,44 @@ def check_resize(env, settings, pointer):
     print("resizing works, and the edge across from the pointer stays still")
 
 
+def check_screens(root, env, settings):
+    env = dict(env, SWAYSOCK=str(next(root.glob("sway-ipc.*"))))
+
+    def sway(*command):
+        subprocess.run(["swaymsg", "-q", *command], env=env, check=True, timeout=5)
+
+    settings.write_text('fade_seconds = 0\nread_fields = false\nposition = "0.0% 0.0%"\n'
+                        '[screen.HEADLESS-2]\nposition = "100.0% 100.0%"\nsize = "extra_large"\n')
+    sway("output", "HEADLESS-1", "position", "0", "0")
+    sway("create_output")
+    sway("output", "HEADLESS-2", "mode", "800x600", "position", "1280", "0")
+    time.sleep(0.5)
+    empty = capture(env)
+    # On the second one it has to shrink.
+    small = (1305, 211, 2080, 600)
+
+    def expect(screen, expected):
+        bounds = ImageChops.difference(empty, settled(env, empty, True)).getbbox()
+        if bounds != expected:
+            raise AssertionError(f"keyboard bounds {bounds} on {screen}, expected {expected}")
+
+    try:
+        sway("focus", "output", "HEADLESS-2")
+        with running(env, OSK, "show"):
+            expect("HEADLESS-2", small)
+            # A keyboard that is already there has to move over and back.
+            for screen, expected in ("HEADLESS-1", (0, 0, 681, 344)), ("HEADLESS-2", small):
+                subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+                settled(env, empty, False)
+                sway("focus", "output", screen)
+                subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+                expect(screen, expected)
+        settled(env, empty, False)
+    finally:
+        sway("output", "HEADLESS-2", "unplug")
+    print("each screen has its own size and position")
+
+
 def check_speech(root, env, settings, empty):
     # Hold the first sentence until a command skips it. The next two must
     # advance on child exit alone, including when the engine exits immediately.
@@ -341,6 +379,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_screens(root, env, settings)
         check_speech(root, env, settings, empty)
 
 
