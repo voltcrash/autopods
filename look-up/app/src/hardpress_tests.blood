@@ -1,0 +1,30 @@
+namespace hardpress
+
+test "hard-press settings parse, format, and reject invalid lines" {
+    let s = parse("firm 200 36 long\n") ?? { assert false; return }
+    assert s.sensitivity == "firm" && s.strength == 200 && s.gap == 36 && s.shape == "long"
+    assert format(s) == "firm 200 36 long\n"
+    assert parse("invalid 144 24 short\n") is .None
+    assert parse("medium 0 24 short\n") is .None
+    assert parse("medium 256 24 short\n") is .None
+    assert parse("medium 144 61 short\n") is .None
+    assert parse("medium 144 24 extra\n") is .None
+}
+
+test "hard-press setting actions step and reset cleanly" {
+    let s = Settings { available: true, writable: true }
+    s.apply(.Sensitivity)
+    assert s.sensitivity == "firm"
+    s.apply(.Sensitivity)
+    assert s.sensitivity == "light"
+    s.apply(.StrengthUp)
+    assert s.strength == 160
+    s.apply(.StrengthDown)
+    assert s.strength == 144
+    s.apply(.Gap)
+    assert s.gap == 36
+    s.apply(.Shape)
+    assert s.shape == "long"
+    s.apply(.Reset)
+    assert s.sensitivity == "medium" && s.strength == 144 && s.gap == 24 && s.shape == "short"
+}
