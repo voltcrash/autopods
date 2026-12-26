@@ -33,6 +33,8 @@ pub enum Action {
     Panel
     Key { row: u64, key: u64 }
     Suggestion(u64)
+    /// One of what the held key offers.
+    Alternate(u64)
     Insert(field.Purpose, u64)
     Standard
     Edit(u32)
@@ -55,6 +57,13 @@ pub enum Msg {
     Act(Action)
     Enter(Action)
     Leave
+    /// A key that may offer alternatives went down, the pointer or finger moved over one of them or off
+    /// them all, and it came up: on the key, or elsewhere.
+    Press { row: u64, key: u64 }
+    Slide(Option<u64>)
+    Lift { on_key: bool }
+    /// The key is still down.
+    Held(u64)
     /// Timers. Each carries the turn it was set in, and does nothing once that has passed.
     Unlight(u64)
     DwellTick(u64)
@@ -135,6 +144,13 @@ pub struct State {
     since: u64 = 0
     dwelt: bool = false
     dwell_turn: u64 = 0
+    /// The key that is down, by row and place, and the one whose alternatives show.
+    pressed: Option<(u64, u64)> = .None
+    press_turn: u64 = 0
+    held: Option<(u64, u64)> = .None
+    alternates: Vec<str> = []
+    /// The one that is typed when the finger lifts.
+    chosen: Option<u64> = .None
     lit: Option<Action> = .None
     lit_turn: u64 = 0
     faded: bool = false
@@ -163,6 +179,37 @@ fn State.holds(s: State) -> bool { s.model.real & (typist.SHIFT | typist.CONTROL
 fn State.listen(mut s: State) needs { sys.C, std.sys.Stdio } {
     try { s.typist.nudge()? } catch { e => log.say("can't listen for a real keyboard: $e") }
     sys.C.sent(NUDGE_ECHO_MS)
+}
+
+/// What the key offers when it is held, as things are now.
+fn State.offers(s: State, row: u64, key: u64) -> Vec<str> {
+    let k = s.rows[row].keys[key]
+    if k.kind != .Char || s.config.hold_ms == 0 || s.model.shortcut() { return [] }
+    let plain = if k.plain_label.is_empty() { character(k.base) } else { k.plain_label.clone() }
+    let shifted = if k.shift_label.is_empty() { character(k.shifted) } else { k.shift_label.clone() }
+    let (typed, other) = if s.model.shifted(k) { (shifted, plain) } else { (plain, shifted) }
+    alternates.of(typed, if model.is_letter(k) { "" } else { other })
+}
+
+/// Takes the alternatives away.
+fn State.settle_key(mut s: State) needs { sys.C } {
+    if s.held is .None { return }
+    s.held = .None
+    s.alternates = []
+    s.chosen = .None
+    sys.C.follow_touch(0)
+}
+
+/// Types what the held key offers at `at`.
+fn State.choose(mut s: State, at: u64) needs { sys.C, std.sys.Clock, std.sys.Stdio, std.Unsafe } {
+    let .Some(from) = s.held else { return }
+    if at >= s.alternates.len() { return }
+    let code = s.rows[from.0].keys[from.1].code
+    try { s.typist.character(code, s.alternates[at])? } catch { e => log.say("can't type: $e") }
+    sys.C.sent(KEY_ECHO_MS)
+    // It isn't part of an English word.
+    s.model.suggest.reset()
+    s.model.release_latched()
 }
 
 fn State.type_text(mut s: State, text: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
@@ -195,7 +242,7 @@ fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) nee
 }
 
 /// Does what was clicked.
-fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System } {
+fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe } {
     let before = s.config.clone()
     match action {
         .Panel => return
@@ -223,6 +270,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
                 s.type_text(rest)
             }
         }
+        .Alternate(i) => s.choose(i)
         .Close => s.hide(mut cmds)
         .Speak => {
             // The same command stops it.
@@ -244,9 +292,10 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         .Step { number, up } => s.config.step(number, up)
         .Voice { up } => s.config.speech_voice = s.next_voice(up)
     }
+    s.settle_key()
     if s.config != before { s.settle(before, mut cmds) }
     // These take their own button away, and it can't say that the pointer left it.
-    if s.hovered is .Some(_) && action is .Suggestion(_) | .Open(_) | .Session(_) { s.hovered = .Some(.Panel) }
+    if s.hovered is .Some(_) && action is .Suggestion(_) | .Alternate(_) | .Open(_) | .Session(_) { s.hovered = .Some(.Panel) }
     s.lit = .Some(action)
     s.lit_turn += 1
     cmds.after(std.time.millis(FLASH_MS), .Unlight(s.lit_turn))
@@ -369,7 +418,7 @@ fn State.rehearse(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C, ui.Window
 }
 
 /// Takes the window off the screen, and forgets what was going on.
-fn State.gone(mut s: State, mut cmds: ui.Cmds<Msg>) needs { ui.WindowHost } {
+fn State.gone(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C, ui.WindowHost } {
     let _ = ui.WindowHost.set_visible(s.host, 0)
     s.forget()
     cmds.after(std.time.millis(KEEP_MS), .Rest(s.turn))
@@ -383,8 +432,10 @@ pub fn State.lose(mut s: State) needs { sys.C } {
     s.forget()
 }
 
-fn State.forget(mut s: State) {
+fn State.forget(mut s: State) needs { sys.C } {
     s.phase = .Hidden
+    s.pressed = .None
+    s.settle_key()
     s.model = model.Model.new()
     s.purpose = .None
     s.standard = false
@@ -452,6 +503,35 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.act(action, mut cmds)
             // A finger comes and goes without hovering.
             if s.hovered is .None { s.fade_later(mut cmds) }
+        }
+        .Press { row, key } => {
+            if s.phase != .Shown { return }
+            s.settle_key()
+            s.pressed = .Some((row, key))
+            s.press_turn += 1
+            // Holding it isn't resting on it.
+            s.dwelt = true
+            s.faded = false
+            if !s.offers(row, key).is_empty() { cmds.after(std.time.millis(s.config.hold_ms), .Held(s.press_turn)) }
+        }
+        .Held(turn) => {
+            let .Some(at) = s.pressed else { return }
+            if turn != s.press_turn || s.phase != .Shown { return }
+            s.alternates = s.offers(at.0, at.1)
+            if s.alternates.is_empty() { return }
+            s.held = .Some(at)
+            sys.C.follow_touch(1)
+        }
+        .Slide(at) => s.chosen = at
+        .Lift { on_key } => {
+            let .Some(at) = s.pressed else { return }
+            s.pressed = .None
+            if s.held is .None {
+                if on_key { s.update(.Act(.Key { row: at.0, key: at.1 }), mut cmds) }
+            } else if s.chosen is .Some(i) {
+                s.update(.Act(.Alternate(i)), mut cmds)
+            }
+            // Otherwise they stay, to click one.
         }
         .Edges(edges) => {
             if s.hovered is .None { s.update(.Enter(.Panel), mut cmds) }

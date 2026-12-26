@@ -3,6 +3,8 @@
 namespace theme
 
 pub const PANEL: u32 = 0x111113
+/// What lies on top of the keys.
+pub const RAISED: u32 = 0x3a3a3e
 pub const PANEL_BORDER: u32 = 0x48484b
 pub const INK: u32 = 0xffffff
 /// For what matters less.
