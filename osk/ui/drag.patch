@@ -1,0 +1,334 @@
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -15,6 +15,15 @@
+ #include "protocols/wlr-layer-shell-unstable-v1-protocol.c"
+ #undef WL_PRIVATE
+ 
++// relative-pointer-unstable-v1, as wayland-scanner would write it.
++static const struct wl_interface relative_pointer_interface;
++static const struct wl_interface *relative_types[] = { &relative_pointer_interface, &wl_pointer_interface, NULL, NULL, NULL, NULL, NULL, NULL };
++static const struct wl_message relative_manager_requests[] = { { "destroy", "", relative_types }, { "get_relative_pointer", "no", relative_types } };
++static const struct wl_interface relative_manager_interface = { "zwp_relative_pointer_manager_v1", 1, 2, relative_manager_requests, 0, NULL };
++static const struct wl_message relative_pointer_requests[] = { { "destroy", "", relative_types } };
++static const struct wl_message relative_pointer_events[] = { { "relative_motion", "uuffff", relative_types + 2 } };
++static const struct wl_interface relative_pointer_interface = { "zwp_relative_pointer_v1", 1, 1, relative_pointer_requests, 1, relative_pointer_events };
++
+ // Matches ui.LayerRequest. Window.open_layer scopes this copy to one synchronous
+ // Window.open, clearing it even if the host never tries Wayland.
+ typedef struct {
+@@ -40,6 +49,23 @@
+     bool closed;
+     bool unmapping;
+     bool avoid_pointer, displaced, skip_frame;
++    // While `displaced`, whether avoid_field() put it at the bottom, and how far from that edge.
++    bool went_down;
++    int32_t away;
++    // `request` holds a place that was dragged to, from the top left.
++    bool dragged;
++    // How far from the top left the panel can go.
++    int32_t room[2];
++    // All in the compositor's units, x then y: where on the panel the press was, where the panel was
++    // then, how far the pointer has gone since, and where that puts the panel.
++    struct {
++        bool on, moved, touch, relative;
++        double grab[2], from[2], gone[2];
++        int32_t to[2];
++        struct wl_callback *sync;
++        struct wl_proxy *motion;
++    } drag;
++    struct wl_proxy *motions; // zwp_relative_pointer_manager_v1
+     char app_id[256]; // from the opening title: later titles do not rename the app
+ } WaylandRegistry;
+ 
+@@ -675,10 +701,196 @@
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
+ }
++// Layer-shell never tells where a panel is, or how much of the screen the bars leave. But a surface that
++// asks for all of it is told how large that is. This one never shows: it gets no buffer.
++static void probe_configure(void *d, struct zwlr_layer_surface_v1 *l, uint32_t serial, uint32_t w, uint32_t h) {
++    (void)l; (void)serial;
++    int32_t *size = d;
++    size[0] = (int32_t)w;
++    size[1] = (int32_t)h;
++}
++static void probe_closed(void *d, struct zwlr_layer_surface_v1 *l) { (void)d; (void)l; }
++static const struct zwlr_layer_surface_v1_listener probe_l = { .configure = probe_configure, .closed = probe_closed };
++
++static bool measure_room(LinuxShell *s, WaylandRegistry *reg) {
++    int32_t size[2] = { 0, 0 };
++    // A queue of its own, so that nothing else is handled while this waits.
++    struct wl_event_queue *queue = wl_display_create_queue(s->wl_dpy);
++    if (!queue) return false;
++    struct wl_compositor *comp = wl_proxy_create_wrapper(s->wl_comp);
++    struct zwlr_layer_shell_v1 *manager = wl_proxy_create_wrapper(reg->manager);
++    if (comp && manager) {
++        wl_proxy_set_queue((struct wl_proxy *)comp, queue);
++        wl_proxy_set_queue((struct wl_proxy *)manager, queue);
++        struct wl_output *out = s->has_active_out ? s->wl_out[s->active_out] : NULL;
++        struct wl_surface *surface = wl_compositor_create_surface(comp);
++        struct zwlr_layer_surface_v1 *layer = zwlr_layer_shell_v1_get_layer_surface(manager, surface, out, reg->request.layer, "osk-room");
++        zwlr_layer_surface_v1_add_listener(layer, &probe_l, size);
++        zwlr_layer_surface_v1_set_anchor(layer, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM |
++            ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT | ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT);
++        wl_surface_commit(surface);
++        wl_display_roundtrip_queue(s->wl_dpy, queue);
++        zwlr_layer_surface_v1_destroy(layer);
++        wl_surface_destroy(surface);
++    }
++    if (comp) wl_proxy_wrapper_destroy(comp);
++    if (manager) wl_proxy_wrapper_destroy(manager);
++    wl_event_queue_destroy(queue);
++    if (size[0] <= 0 || size[1] <= 0) return false;
++    float scale = ui_scale_of(s);
++    int32_t w = size[0] - (int32_t)lroundf(s->w_pt * scale), h = size[1] - (int32_t)lroundf(s->h_pt * scale);
++    reg->room[0] = w > 0 ? w : 0;
++    reg->room[1] = h > 0 ? h : 0;
++    return true;
++}
++
++// Takes effect with the next commit, and again whenever the panel is mapped.
++static void put_panel(WaylandRegistry *reg, int32_t x, int32_t y) {
++    LayerRequest *r = &reg->request;
++    r->anchors = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP | ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT;
++    r->left = x;
++    r->top = y;
++    r->right = r->bottom = 0;
++    reg->dragged = true;
++    zwlr_layer_surface_v1_set_anchor(reg->surface, r->anchors);
++    zwlr_layer_surface_v1_set_margin(reg->surface, r->top, r->right, r->bottom, r->left);
++}
++
++// Puts a hidden panel where it was dragged to: `x` and `y` are thousandths of the way across the room.
++void osk_place(uint64_t handle, uint32_t x, uint32_t y) {
++    BORROW_SHELL(s, handle);
++    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND) return;
++    WaylandRegistry *reg = wayland_registry(s);
++    if (!reg || !reg->surface || !measure_room(s, reg)) return;
++    put_panel(reg, (int32_t)lround(reg->room[0] * (x / 1000.0)), (int32_t)lround(reg->room[1] * (y / 1000.0)));
++}
++
++// Where the panel was dragged to, in the same thousandths: `x` in the high half, `y` in the low one.
++uint32_t osk_placed(uint64_t handle) {
++    BORROW_SHELL(s, handle);
++    WaylandRegistry *reg = s && !s->dead && s->kind == UI_SURFACE_WAYLAND ? wayland_registry(s) : NULL;
++    if (!reg) return 0;
++    uint32_t x = reg->room[0] ? (uint32_t)lround(1000.0 * reg->request.left / reg->room[0]) : 0;
++    uint32_t y = reg->room[1] ? (uint32_t)lround(1000.0 * reg->request.top / reg->room[1]) : 0;
++    return x << 16 | y;
++}
++
++static double panel_start(uint32_t anchors, uint32_t low, uint32_t high, int32_t low_margin, int32_t high_margin, int32_t room) {
++    if (anchors & low) return low_margin;
++    return (anchors & high) ? room - high_margin : room / 2.0;
++}
++
++static void drag_step(LinuxShell *s, WaylandRegistry *reg);
++static void drag_synced(void *d, struct wl_callback *cb, uint32_t t) {
++    (void)t;
++    LinuxShell *s = d;
++    WaylandRegistry *reg = wayland_registry(s);
++    wl_callback_destroy(cb);
++    reg->drag.sync = NULL;
++    drag_step(s, reg);
++}
++static const struct wl_callback_listener drag_sync_l = { .done = drag_synced };
++
++// Moves the panel to where it should be, once the compositor has done the last move.
++static void drag_step(LinuxShell *s, WaylandRegistry *reg) {
++    const LayerRequest *r = &reg->request;
++    if (reg->drag.sync || (reg->dragged && !reg->displaced && r->left == reg->drag.to[0] && r->top == reg->drag.to[1])) return;
++    put_panel(reg, reg->drag.to[0], reg->drag.to[1]);
++    reg->displaced = false;
++    wl_surface_commit(s->wl_surf);
++    reg->drag.sync = wl_display_sync(s->wl_dpy);
++    if (reg->drag.sync) wl_callback_add_listener(reg->drag.sync, &drag_sync_l, s);
++}
++
++static void drag_by(LinuxShell *s, WaylandRegistry *reg, double x, double y) {
++    reg->drag.gone[0] = x;
++    reg->drag.gone[1] = y;
++    // A click that isn't quite still is no drag.
++    if (!reg->drag.moved && hypot(x, y) < 6.0) return;
++    reg->drag.moved = true;
++    for (int i = 0; i < 2; i++) {
++        double to = reg->drag.from[i] + reg->drag.gone[i];
++        reg->drag.to[i] = to < 0.0 ? 0 : to > reg->room[i] ? reg->room[i] : (int32_t)lround(to);
++    }
++    drag_step(s, reg);
++}
++
++// What a pointer says about its place on a panel that moves under it depends on the compositor: some
++// count from where the panel was at the press, others from where it is now. How far it went doesn't.
++static void drag_motion(void *d, struct wl_proxy *p, uint32_t hi, uint32_t lo, wl_fixed_t dx, wl_fixed_t dy, wl_fixed_t rx, wl_fixed_t ry) {
++    (void)p; (void)hi; (void)lo; (void)rx; (void)ry;
++    LinuxShell *s = d;
++    WaylandRegistry *reg = wayland_registry(s);
++    reg->drag.relative = true;
++    double size[2] = { s->w_pt * ui_scale_of(s), s->h_pt * ui_scale_of(s) };
++    double gone[2] = { reg->drag.gone[0] + wl_fixed_to_double(dx), reg->drag.gone[1] + wl_fixed_to_double(dy) };
++    for (int i = 0; i < 2; i++) {
++        // The pointer itself stops at the edges of the screen.
++        double start = reg->drag.from[i] + reg->drag.grab[i];
++        gone[i] = fmax(-start, fmin(gone[i], reg->room[i] + size[i] - start));
++    }
++    drag_by(s, reg, gone[0], gone[1]);
++}
++static void (*const drag_motion_l[])(void) = { (void (*)(void))drag_motion };
++
++// Handles a move to `x`, `y` on the panel, in the compositor's units. Returns whether it was a drag's.
++// This is for fingers, which count from where the panel was, and pointers that don't say how far they went.
++static bool drag_to(LinuxShell *s, bool touch, double x, double y) {
++    WaylandRegistry *reg = wayland_registry(s);
++    if (!reg || !reg->drag.on || reg->drag.touch != touch) return false;
++    if (!reg->drag.relative) drag_by(s, reg, x - reg->drag.grab[0], y - reg->drag.grab[1]);
++    return true;
++}
++
++// Lets the press that is on now move the panel.
++void osk_drag(uint64_t handle) {
++    BORROW_SHELL(s, handle);
++    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !(s->ptr_down || s->touching)) return;
++    WaylandRegistry *reg = wayland_registry(s);
++    if (!reg || !reg->surface || reg->drag.on || !measure_room(s, reg)) return;
++    const LayerRequest *r = &reg->request;
++    double scale = ui_scale_of(s);
++    memset(&reg->drag, 0, sizeof(reg->drag));
++    reg->drag.from[0] = panel_start(r->anchors, ZWLR_LAYER_SURFACE_V1_ANCHOR_LEFT, ZWLR_LAYER_SURFACE_V1_ANCHOR_RIGHT, r->left, r->right, reg->room[0]);
++    reg->drag.from[1] = panel_start(r->anchors, ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP, ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM, r->top, r->bottom, reg->room[1]);
++    if (reg->displaced) reg->drag.from[1] = reg->went_down ? reg->room[1] - reg->away : reg->away;
++    reg->drag.grab[0] = s->press_x * scale;
++    reg->drag.grab[1] = s->press_y * scale;
++    reg->drag.touch = s->touching;
++    reg->drag.on = true;
++    reg->avoid_pointer = false;
++    if (!s->touching && reg->motions && s->wl_ptr) {
++        reg->drag.motion = wl_proxy_marshal_flags(reg->motions, 1, &relative_pointer_interface, 1, 0, NULL, s->wl_ptr);
++        if (reg->drag.motion) wl_proxy_add_listener(reg->drag.motion, (void (**)(void))drag_motion_l, s);
++    }
++    // It may have moved on before the press got here.
++    if (s->touching) drag_by(s, reg, (s->touch_x - s->press_x) * scale, (s->touch_y - s->press_y) * scale);
++    else drag_by(s, reg, (s->ptr_x - s->press_x) * scale, (s->ptr_y - s->press_y) * scale);
++}
++
++// Ends a drag, if there is one. The press ends where it began, which is still under the pointer.
++static bool drag_end(LinuxShell *s, bool touch) {
++    WaylandRegistry *reg = wayland_registry(s);
++    if (!reg || !reg->drag.on || reg->drag.touch != touch) return false;
++    // The last step may still be waiting for the one before.
++    if (reg->drag.sync) wl_callback_destroy(reg->drag.sync);
++    reg->drag.sync = NULL;
++    if (reg->drag.moved) {
++        drag_step(s, reg);
++        if (reg->drag.sync) wl_callback_destroy(reg->drag.sync);
++        ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 0x6f736b, .t_ns = mono_ns() });
++    }
++    if (reg->drag.motion) wl_proxy_marshal_flags(reg->drag.motion, 0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
++    memset(&reg->drag, 0, sizeof(reg->drag));
++    push_point(s, EV_UP, xkb_mods(s->xkb_st), s->press_x, s->press_y);
++    return true;
++}
++
+ // Nothing is under a pointer that has left: the scene sees it move outside the window. As on macOS,
+ // not while the button is down, when the move would drag what it holds there.
+ static void pointer_left(LinuxShell *s) {
+     bool dragging = s->ptr_down;
++    if (drag_end(s, false)) dragging = false;
+     s->ptr_inside = false;
+     s->ptr_down = false;
+     if (s->no_key) set_real_mods(s, 0);
+@@ -693,6 +905,7 @@
+ static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
+     (void)p; (void)t;
+     LinuxShell *s = d;
++    if (drag_to(s, false, wl_fixed_to_double(x), wl_fixed_to_double(y))) return;
+     double us = (double)ui_scale_of(s);
+     s->ptr_x = wl_fixed_to_double(x) / us;
+     s->ptr_y = wl_fixed_to_double(y) / us;
+@@ -728,6 +941,7 @@
+         // Together with its release.
+         if (s->press_ignored) return;
+         s->ptr_down = pressed;
++        if (!pressed && drag_end(s, false)) return;
+         push_point(s, s->ptr_down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+     }
+ }
+@@ -762,6 +976,7 @@
+     if (!s->touching) return;
+     s->touching = false;
+     uint32_t mods = xkb_mods(s->xkb_st);
++    if (drag_end(s, true)) { push_point(s, EV_MOVE, mods, -1.0, -1.0); return; }
+     // Without a click, let go of it where nothing is.
+     if (click) push_point(s, EV_UP, mods, s->touch_x, s->touch_y);
+     else push_point(s, EV_UP, mods, -1.0, -1.0);
+@@ -790,7 +1005,8 @@
+ static void touch_motion(void *d, struct wl_touch *t, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+     (void)t; (void)time;
+     LinuxShell *s = d;
+-    if (s->touching && id == s->touch_id) touch_to(s, x, y);
++    if (!s->touching || id != s->touch_id) return;
++    if (!drag_to(s, true, wl_fixed_to_double(x), wl_fixed_to_double(y))) touch_to(s, x, y);
+ }
+ static void touch_frame(void *d, struct wl_touch *t) { (void)d; (void)t; }
+ static void touch_cancel(void *d, struct wl_touch *t) { (void)t; touch_end(d, false); }
+@@ -1114,6 +1330,8 @@
+     LinuxShell *s = state->shell;
+     if (s->is_panel && !state->manager && strcmp(iface, zwlr_layer_shell_v1_interface.name) == 0) {
+         state->manager = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, ver < 4u ? ver : 4u);
++    } else if (s->is_panel && !state->motions && strcmp(iface, relative_manager_interface.name) == 0) {
++        state->motions = wl_registry_bind(reg, name, &relative_manager_interface, 1);
+     } else if (strcmp(iface, wl_compositor_interface.name) == 0 && !s->wl_comp) {
+         uint32_t bind_ver = ver < 4u ? ver : 4u;
+         s->wl_comp = wl_registry_bind(reg, name, &wl_compositor_interface, bind_ver);
+@@ -1240,6 +1458,10 @@
+     if (s->ti_mgr) { zwp_text_input_manager_v3_destroy(s->ti_mgr); s->ti_mgr = NULL; }
+ #endif
+     WaylandRegistry *reg = wayland_registry(s);
++    if (reg && reg->drag.sync) wl_callback_destroy(reg->drag.sync);
++    if (reg && reg->drag.motion) wl_proxy_marshal_flags(reg->drag.motion, 0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
++    if (reg) memset(&reg->drag, 0, sizeof(reg->drag));
++    if (reg && reg->motions) wl_proxy_marshal_flags(reg->motions, 0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
+     if (reg && reg->surface) zwlr_layer_surface_v1_destroy(reg->surface);
+     if (reg && reg->manager) {
+         if (zwlr_layer_shell_v1_get_version(reg->manager) >= ZWLR_LAYER_SHELL_V1_DESTROY_SINCE_VERSION)
+@@ -1420,7 +1642,6 @@
+     const LayerRequest *r = &reg->request;
+     const uint32_t top = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
+     const uint32_t bottom = ZWLR_LAYER_SURFACE_V1_ANCHOR_BOTTOM;
+-    bool down = (r->anchors & top) || (!(r->anchors & bottom) && s->ptr_y < s->h_pt / 2);
+     // On a short screen both placements can cover the same point.
+     UiDisplayMetrics display;
+     if (!fill_wayland_display(s, &display)) return;
+@@ -1428,13 +1649,22 @@
+     double space = display.frame[3] - height;
+     double start = (r->anchors & top) ? r->top : (r->anchors & bottom) ? space - r->bottom : space / 2;
+     double y = start + s->ptr_y * ui_scale_of(s);
+-    if (down ? y >= space - r->top : y < r->bottom + height) return;
++    bool down = (r->anchors & top) || (!(r->anchors & bottom) && s->ptr_y < s->h_pt / 2);
++    int32_t margin = down ? r->top : r->bottom;
++    if (reg->dragged) {
++        // The mirrored place can be the same one. An edge is as far away as it gets.
++        down = y < display.frame[3] / 2;
++        margin = 12;
++    }
++    if (down ? y >= space - margin : y < margin + height) return;
+ 
+     uint32_t anchors = (r->anchors & ~(top | bottom)) | (down ? bottom : top);
+     // Keep the original request intact. Remapping restores the saved position.
+     reg->displaced = true;
++    reg->went_down = down;
++    reg->away = margin;
+     zwlr_layer_surface_v1_set_anchor(reg->surface, anchors);
+-    zwlr_layer_surface_v1_set_margin(reg->surface, r->bottom, r->right, r->top, r->left);
++    zwlr_layer_surface_v1_set_margin(reg->surface, margin, r->right, margin, r->left);
+     wl_surface_commit(s->wl_surf);
+ }
+ 
+@@ -1494,6 +1724,7 @@
+     WaylandRegistry *reg = wayland_registry(s);
+     if (!ui_shell_core_is_visible(&s->core)) {
+         if (reg) reg->avoid_pointer = reg->displaced = false;
++        drag_end(s, reg && reg->drag.touch);
+         // Let the last presentation finish before unmapping. Otherwise the
+         // Vulkan FIFO can wait forever for its frame callback on remap.
+         // A window no output shows gets no callback: its swapchain cannot be used again.
