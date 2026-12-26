@@ -574,6 +574,9 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
                 s.popover.focus = .None
                 s.is_stale = true
                 s.act(action)?
+                if action is .Change(_) || action is .HardPress(_) || action == .Expand {
+                    s.popover.focus = .Some(action)
+                }
             }
         }
         .Key(.PageDown) | .Key(.PageUp) => {
