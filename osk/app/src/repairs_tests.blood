@@ -33,3 +33,18 @@ test "repair requests expire, cancel on a new field report and apply only once" 
     assert s.confirm("5", 7) == .Some((2, "just "))
     assert s.confirm("5", 8) is .None
 }
+
+test "local keystrokes cannot authorize a repair or reuse the previous report" {
+    let s = after("st")
+    s.missing = "mju"
+    s.refresh(6)
+    assert !s.request(0, 1)
+    s.look(.Text { before: "st", after: false })
+    s.refresh(6)
+    assert s.request(0, 2)
+    s.typed('a')
+    assert s.confirm("2", 3) is .None
+    let off = inside("st")
+    off.refresh(6)
+    assert off.shown == off.completions(6) && !off.request(0, 4)
+}

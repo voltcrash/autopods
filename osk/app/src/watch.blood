@@ -77,7 +77,9 @@ fn Watch.follow(mut w: Watch) needs { sys.System } {
 fn Watch.tell(mut w: Watch) -> bool needs { sys.System } {
     if !w.keyboard { return false }
     let now = w.now()
-    if now is .Text { .. } && !w.config.reads() { now = .Silent }
+    if now is .Text { .. } && (!w.config.reads() || !w.config.broken_letters.is_empty() && w.fields[0].selected()) {
+        now = .Silent
+    }
     if w.told is .Some(known) && known == now { return false }
     try { instance.tell(.Field(now.clone()))? } catch { std.os.Errno { code } => return code == std.os.EAGAIN }
     w.told = .Some(move now)

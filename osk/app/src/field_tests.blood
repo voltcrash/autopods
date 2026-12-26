@@ -61,3 +61,16 @@ test "special fields expose only their purpose, even for a hidden PIN" {
         assert d.take(plain(DONE, [])) == .Some(pair.1.clone())
     }
 }
+
+test "a selection and a pending update block repairs even with the same prefix" {
+    let d = Draft {}
+    d.take(plain(ACTIVATE, []))
+    d.take(text("st", 2, 2))
+    assert d.changing
+    d.take(plain(DONE, []))
+    assert !d.changing && !d.selected
+    d.take(text("st rest", 7, 2))
+    assert d.changing
+    d.take(plain(DONE, []))
+    assert !d.changing && d.selected
+}

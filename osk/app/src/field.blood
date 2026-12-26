@@ -144,6 +144,8 @@ pub fn Watcher.update(mut w: Watcher) needs { sys.C } fails { wire.Problem } {
     }
 }
 
+pub fn Watcher.selected(w: Watcher) -> bool { w.draft.selected }
+
 /// No replacement while an update is in progress or a selection could be overwritten.
 pub fn Watcher.can_repair(w: Watcher) -> bool {
     !w.entered && !w.draft.changing && !w.draft.selected && w.now is .Text { after: false, .. }
