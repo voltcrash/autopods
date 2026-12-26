@@ -44,3 +44,47 @@ static void button(int out, bool down) {
     emit(out, &(struct input_event){.type = EV_KEY, .code = BTN_LEFT, .value = down});
     emit(out, &(struct input_event){.type = EV_SYN});
 }
+
+// Forward movement even while deciding. Insert a normal click before the release
+// frame so libinput can still see the fingers that chose the mouse button.
+static void relay(int pad, int out, int key, int motor, int strength, int x_mm, int y_mm) {
+    struct contacts c = {0};
+    struct press press = {0};
+    enum route route = IDLE;
+    struct input_event frame[512], events[64];
+    size_t n = 0;
+    bool hard = false;
+    start_relay(pad, out);
+    for (;;) {
+        ssize_t bytes = read(pad, events, sizeof events);
+        if (bytes < 0 && errno == EINTR) continue;
+        if (bytes <= 0) fail("trackpad read");
+        for (size_t i = 0; i < (size_t)bytes / sizeof *events; i++) {
+            struct input_event e = events[i];
+            if (e.type == EV_SYN && e.code == SYN_DROPPED) {
+                errno = EOVERFLOW;
+                fail("lost trackpad frames");
+            }
+            observe(&c, e);
+            if (e.type == EV_KEY && e.code == BTN_LEFT) continue;
+            if (n == sizeof frame / sizeof *frame) {
+                errno = EOVERFLOW;
+                fail("trackpad frame too large");
+            }
+            frame[n++] = e;
+            if (e.type != EV_SYN || e.code != SYN_REPORT) continue;
+            bool force = step(&press, strongest(&c), x_mm, y_mm);
+            enum action action = route_button(&route, c.down, force, press.drag);
+            if (action == DOWN || action == CLICK) button(out, true);
+            if (action == UP || action == CLICK) button(out, false);
+            for (size_t j = 0; j < n; j++) emit(out, &frame[j]);
+            n = 0;
+            force = force && route == LOOKUP;
+            if (force != hard) {
+                hard = force;
+                send(key, hard);
+                if (hard) click(motor, strength);
+            }
+        }
+    }
+}
