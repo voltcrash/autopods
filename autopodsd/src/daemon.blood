@@ -17,6 +17,8 @@ const AUDIO_SETTLE: u64 = 50 * sys.MS
 /// After this long without a packet, ask the AirPods for their state. A channel that never answers
 /// is dead or silenced, and would otherwise keep showing stale ear and battery state.
 const PROBE_IDLE: u64 = 10 * sys.SEC
+/// The same on a new channel, where they normally answer within half a second.
+const PROBE_NEW: u64 = 2 * sys.SEC
 /// How long to wait for an answer before trying harder.
 const PROBE_WAIT: u64 = 3 * sys.SEC
 /// A case reading older than this is shown as the last known level.
@@ -419,7 +421,10 @@ fn Daemon.sync_battery(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env 
 }
 
 /// When `check_alive` next has work to do.
-fn Daemon.probe_due(d: Daemon) -> u64 { if d.probes == 0 { d.last_rx + PROBE_IDLE } else { d.probe_at + PROBE_WAIT } }
+fn Daemon.probe_due(d: Daemon) -> u64 {
+    if d.probes > 0 { return d.probe_at + PROBE_WAIT }
+    d.last_rx + (if d.answered { PROBE_IDLE } else { PROBE_NEW })
+}
 
 /// Makes sure the AirPods still answer: asks for their state after a quiet spell, repeats the
 /// handshake if they don't answer, and reconnects if that doesn't help either.

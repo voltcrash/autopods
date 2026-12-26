@@ -343,12 +343,16 @@ test "quiet AirPods are asked, and silent ones reconnected" {
         let s = stage(audio.Graph.new())?
         s.d.work()
         assert proto.sent(s.pods).is_empty() // no probe while packets are recent
-        s.d.last_rx = sys.now() - PROBE_IDLE
+        s.d.answered = false // on a new channel
+        s.d.last_rx = sys.now() - PROBE_NEW
         s.d.work()
         assert proto.sent(s.pods).view_of() == [NOTIFICATIONS]
         s.send("0400040006000001")?
         s.d.step()
         assert s.d.probes == 0
+        s.d.last_rx = sys.now() - PROBE_NEW
+        s.d.work()
+        assert proto.sent(s.pods).is_empty()
 
         // A silenced channel: ask, then repeat the handshake, then reconnect.
         s.d.last_rx = sys.now() - PROBE_IDLE
