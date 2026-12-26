@@ -134,7 +134,11 @@ osk switch   # type with one button: bind this to a key, see below
   rounds without a press it stops, until the next one. Delete, arrows and the like can be chosen
   again at once. Set how long each one is lit in the settings, under *General*. A switch that
   bounces is ignored for as long as repeated clicks are. With **two switches**, bind `osk switch next` to the
-  other one to advance manually. Accents that require holding a key are unavailable while scanning.
+  other one to advance manually. If you have a spare button, bind it to `osk switch back`.
+  It backs out of a group to its row, or from a single key to its group. On a short row
+  it goes straight back to the row. Press it while rows are lit to stop scanning. It works
+  with timed and manual scanning and leaves a hidden keyboard alone.
+  Accents that require holding a key are unavailable while scanning.
 - **The function row** controls brightness, media, volume and more. It asks
   Noctalia when that is running, and otherwise uses `brightnessctl`,
   `playerctl`, `wpctl` and the like, whichever are installed.
