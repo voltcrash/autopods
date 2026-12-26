@@ -10,10 +10,10 @@ const NO_LOCK: u64 = 2
 
 /// What can run. The keyboard can stay hidden briefly. Only a visible one holds `Shown`.
 @derive(Copy, Eq, Show)
-pub enum Kind { Keyboard, Shown, Corner, Speech }
+pub enum Kind { Keyboard, Shown, Corner, Speech, Guide }
 
 fn Kind.name(k: Kind) -> str {
-    match k { .Keyboard => "keyboard", .Shown => "shown", .Corner => "corner", .Speech => "speech" }
+    match k { .Keyboard => "keyboard", .Shown => "shown", .Corner => "corner", .Speech => "speech", .Guide => "guide" }
 }
 
 pub fn path(kind: Kind) -> str needs { std.sys.Env } {

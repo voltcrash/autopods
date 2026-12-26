@@ -47,3 +47,28 @@ fn draw(g: config.Guide, mut v: ui.View<Msg>) {
         }
     }
 }
+
+/// Claim before opening the GPU so a release can interrupt even a cold start.
+pub fn run(show: bool) -> u8 needs { sys.System, std.Unsafe, ui.WindowHost, ui.WaylandHost } {
+    try {
+        if !show { instance.end(.Guide)?; return 0 }
+        if instance.claim(.Guide)? is .Some(_) { return 0 }
+    } catch { std.os.Errno { code } => {
+        log.failed("can't control the learning guide", code)
+        return 1
+    } }
+    let g = config.load_guide()
+    let place = ui.WaylandOptions { keyboard: .None }
+    if g.top { place.top = .Some(g.margin) } else { place.bottom = .Some(g.margin) }
+    let window = ui.Window.open_layer(WIDTH, HEIGHT, "osk-learn", .Dark,
+        .OverlayHud { start_hidden: true, ignores_mouse: true }, place)
+    defer window.close()
+    if !window.is_open() || !window.uses_layer_shell() {
+        log.say("the learning guide needs a Wayland screen with layer-shell")
+        return 2
+    }
+    let scene = ui.Scene.new<Msg>(WIDTH, HEIGHT)
+    window.set_visible(true)
+    window.run_with(mut scene, mut g, 16, draw) { mut _state, move _msg, move cmds => move cmds }
+    0
+}
