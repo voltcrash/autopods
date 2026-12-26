@@ -53,7 +53,7 @@ fn Watch.unfollow(mut w: Watch) needs { sys.C } {
 fn Watch.now(w: Watch) -> field.Field { if w.fields.is_empty() { .None } else { w.fields[0].now.clone() } }
 
 /// Whether there is a use for the fields. Other input methods can work the rest of the time.
-fn Watch.wants_fields(w: Watch) -> bool { w.config.open_in_fields || w.config.reads() && w.keyboard }
+fn Watch.wants_fields(w: Watch) -> bool { w.config.open_in_fields || w.config.asks_fields() && w.keyboard }
 
 fn Watch.follow(mut w: Watch) needs { sys.System } {
     if !w.wants_fields() || w.failures > RETRIES {
