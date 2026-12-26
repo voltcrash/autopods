@@ -73,3 +73,18 @@ test "a damaged line is left out" {
     assert entry("word") is .None
     assert block("noun\x1e") is .None
 }
+
+fn found_in(data: [u8], w: str) -> str { std.text.join([e.word.clone() for e in look(data, w)], ",") }
+
+test "British and American spelling variants fall back to each other" {
+    let data = made([
+        ("analyze", "verb"), ("center", "noun"), ("color", "noun"), ("gray", "adjective"), ("travel", "verb")
+    ])
+    let view = data.view_of()
+    assert found_in(view, "colour") == "color"
+    assert found_in(view, "colours") == "color"
+    assert found_in(view, "analyse") == "analyze"
+    assert found_in(view, "centre") == "center"
+    assert found_in(view, "grey") == "gray"
+    assert found_in(view, "travelling") == "travel"
+}
