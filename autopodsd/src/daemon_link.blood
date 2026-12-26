@@ -18,6 +18,15 @@ fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock,
     d.audio = .None
     if !reason.is_empty() { util.log("disconnected: $reason") }
     d.next_discover = sys.now() + sys.SEC
+    // A channel that never said anything isn't worth opening again and again.
+    if !d.answered { d.back_off() }
+    d.answered = true
+}
+
+/// Waits longer and longer before opening the channel again.
+fn Daemon.back_off(mut d: Daemon) needs { std.sys.Clock } {
+    d.next_discover = sys.now() + d.backoff
+    d.backoff = std.num.min(d.backoff * 2, MAX_BACKOFF)
 }
 
 /// The AirPods are no longer connected over Bluetooth, so the devices they dropped for this computer
@@ -48,6 +57,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         d.open_session(dev.clone())
     } else {
         d.crowded = false
+        d.backoff = DISCOVER
         d.parted()
         d.status = if d.powered { .NoDevice } else { .BluetoothOff }
         d.error = d.connect_error.clone()
@@ -71,8 +81,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
             d.status = .Error
             d.error = "Could not open the AirPods control channel: ${util.strerror(e)}"
             util.log(d.error)
-            d.next_discover = sys.now() + d.backoff
-            d.backoff = std.num.min(d.backoff * 2, MAX_BACKOFF)
+            d.back_off()
             return
         }
     }
@@ -85,7 +94,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
     d.heart.connected(d.session.dev.address)
     d.status = .Connected
     d.error = ""
-    d.backoff = DISCOVER
+    d.answered = false
     d.next_audio = 0
     d.last_rx = sys.now()
     d.probes = 0

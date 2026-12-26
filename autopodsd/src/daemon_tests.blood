@@ -612,6 +612,24 @@ test "reconnect connects the paired AirPods" {
     }
 }
 
+test "a channel that never says anything is opened less and less often" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        s.d.answered = false
+        s.d.drop_session("channel closed")
+        assert s.d.next_discover > sys.now() + 3 * sys.SEC && s.d.backoff == 2 * DISCOVER
+        // It is another matter once they are gone.
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), paired()])?
+        assert s.d.backoff == DISCOVER
+        s.end()?
+        let t = stage(audio.Graph.new())?
+        t.d.drop_session("channel closed")
+        assert t.d.next_discover <= sys.now() + sys.SEC && t.d.backoff == DISCOVER
+        t.end()?
+    }
+}
+
 test "only the last search counts" {
     provide { Bench } {
         let s = empty_stage()?

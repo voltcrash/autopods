@@ -75,6 +75,8 @@ pub struct Daemon {
     /// When to look for connected AirPods next.
     next_discover: u64,
     backoff: u64,
+    /// Whether the AirPods have said anything on this channel.
+    answered: bool,
     last_line: str,
     last_emit: u64,
     running: bool,
@@ -145,6 +147,7 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         step: .Idle,
         next_discover: now,
         backoff: DISCOVER,
+        answered: true,
         last_line: "",
         last_emit: now,
         running: true,
@@ -480,6 +483,8 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
         if proto.has_header(packet) {
             d.last_rx = sys.now()
             d.probes = 0
+            d.answered = true
+            d.backoff = DISCOVER
         }
         if mic.is_sound(packet) {
             d.mic.hear(packet, sys.now())
