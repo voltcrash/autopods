@@ -110,12 +110,23 @@ static void send(int key, bool down) {
     if (write(key, e, sizeof e) != sizeof e) fail("can't press the key");
 }
 
-static void click(int motor, int strength) {
-    // The driver's deep click: report 0x53, a version, strength, softness, and the shape.
-    unsigned char report[] = {0x53, 1,    strength, 0xd0, 0x01, 0x07, 0x18,
-                              0x18, 0x4f, 0x02,     0x02, 0x60, 0x0c, 0x25};
-    // Looking up works without it.
-    if (ioctl(motor, HIDIOCSOUTPUT(sizeof report), report) < 0) perror("hard-press: can't click");
+static long long milliseconds(void) {
+    struct timespec t;
+    if (clock_gettime(CLOCK_MONOTONIC, &t)) fail("clock");
+    return t.tv_sec * 1000LL + t.tv_nsec / 1000000;
+}
+
+static void feedback(int key, int motor, int strength, bool hard, long long started) {
+    if (hard) {
+        int wait = remaining_ms(started, milliseconds(), GAP_MS);
+        if (wait) {
+            struct timespec delay = {.tv_nsec = wait * 1000000L};
+            while (nanosleep(&delay, &delay) && errno == EINTR) {}
+        }
+        struct pulse p = pulse(strength, getenv("HARD_PRESS_LONG") != NULL);
+        if (ioctl(motor, HIDIOCSOUTPUT(p.size), p.data) < 0) perror("hard-press: can't click");
+    }
+    send(key, hard);
 }
 
 #include "relay.h"
@@ -141,19 +152,20 @@ int main(int argc, char **argv) {
 
 
     struct press press = {0};
+    long long started = 0;
     bool listening = false, hard = false;
     for (;;) {
         // The events only say when to look, so that none can be missed.
         struct touch t = now(pad);
         if (t.down != listening) {
             listen_for(pad, EV_ABS, t.down ? ABS_MT_PRESSURE : -1);
+            if (t.down) started = milliseconds();
             listening = t.down;
             continue;
         }
         if (step(&press, t, x_mm, y_mm) != hard) {
             hard = !hard;
-            send(key, hard);
-            if (hard) click(motor, strength);
+            feedback(key, motor, strength, hard, started);
         }
         struct input_event events[64];
         if (read(pad, events, sizeof events) < 0 && errno != EINTR) {
