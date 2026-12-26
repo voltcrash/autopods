@@ -50,6 +50,16 @@ test "everything that is saved reads back" {
     assert c.written("# mine\nsize = \"small\"\n").starts_with("# mine\nsize = \"large\"\n")
 }
 
+test "a size the keyboard was dragged to reads back" {
+    for unit in [23.0f32, 41.7, 100.0, 230.0] {
+        let size = Size.of(unit)
+        assert parse("size = \"${size.name()}\"").size == size && (size.unit() - unit).abs() < 0.05
+    }
+    assert Size.of(5.0) == .Free(500) && Size.of(900.0) == .Free(5000)
+    assert parse("size = \"120%\"").size == .Free(1200)
+    for bad in ["120", "49%", "501%", "x%"] { assert parse("size = \"$bad\"").size == .Medium }
+}
+
 test "a place the keyboard was dragged to reads back" {
     for p in [Position.Free { x: 0, y: 1000 }, Position.Free { x: 405, y: 7 }] {
         assert parse("position = \"${p.name()}\"").position == p
