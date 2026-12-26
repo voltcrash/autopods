@@ -44,10 +44,10 @@ local function mayTake()
 	return noctalia.getConfig("take_on_play") ~= false
 end
 
--- A player we paused takes a moment to stop. Until it has, it still plays: seen as
--- stopped too early, it would look like someone started it.
+-- A player takes a moment to do what we told it. Seen as stopped before it has
+-- stopped, or while it is about to go on, it would look like someone started it.
 local function lookAgain()
-	wasPlaying = media.playing() ~= nil
+	wasPlaying = media.playing() ~= nil or resumedAt ~= nil
 end
 
 -- ── Here ───────────────────────────────────────────────────────────────────
@@ -180,7 +180,7 @@ function M.letGo(state)
 	end
 	sentAway = true
 	-- Nor may a move under way bring them back, or go on playing.
-	move, takeSince, resumedAt = nil, nil, nil
+	move, takeSince = nil, nil
 	lookAgain()
 	M.run({ "release" })
 end
