@@ -1,12 +1,14 @@
 // Presses the key of a trackpad's "Force Click" device when the trackpad is pressed hard, on Macs
 // whose driver has that device but can't tell when to use it. See ../README.md, "Pressing hard".
 //
-// hard-press TRACKPAD KEY, both input devices.
+// hard-press TRACKPAD KEY MOTOR [STRENGTH]: two input devices, and the hidraw one of the motor that
+// makes the trackpad click, for a second click that says the press was hard. STRENGTH is 1 to 255.
 //
 // It only listens for the pressure while the button is down, so moving and scrolling don't wake it.
 
 #include <errno.h>
 #include <fcntl.h>
+#include <linux/hidraw.h>
 #include <linux/input.h>
 #include <stdbool.h>
 #include <stdio.h>
@@ -19,6 +21,8 @@
 enum { HARD = 500, EASED = 350 };
 // How far a finger can go before the press is a drag, in mm. Pressing hard moves it a little.
 enum { DRAG = 5 };
+// Of the second click. The driver would use 0x37, which is hard to feel after the first one.
+enum { STRENGTH = 0x90 };
 
 // The finger that presses the hardest. Others may rest on the trackpad.
 struct touch {
@@ -102,15 +106,26 @@ static void send(int key, bool down) {
     if (write(key, e, sizeof e) != sizeof e) fail("can't press the key");
 }
 
+static void click(int motor, int strength) {
+    // The driver's deep click: report 0x53, a version, strength, softness, and the shape.
+    unsigned char report[] = {0x53, 1,    strength, 0xd0, 0x01, 0x07, 0x18,
+                              0x18, 0x4f, 0x02,     0x02, 0x60, 0x0c, 0x25};
+    // Looking up works without it.
+    if (ioctl(motor, HIDIOCSOUTPUT(sizeof report), report) < 0) perror("hard-press: can't click");
+}
+
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        fprintf(stderr, "hard-press TRACKPAD KEY\n");
+    int strength = argc == 5 ? atoi(argv[4]) : STRENGTH;
+    if (argc < 4 || argc > 5 || strength < 1 || strength > 255) {
+        fprintf(stderr, "hard-press TRACKPAD KEY MOTOR [STRENGTH]\n");
         return 2;
     }
     int pad = open(argv[1], O_RDONLY | O_CLOEXEC);
     if (pad < 0) fail(argv[1]);
     int key = open(argv[2], O_WRONLY | O_CLOEXEC);
     if (key < 0) fail(argv[2]);
+    int motor = open(argv[3], O_RDWR | O_CLOEXEC);
+    if (motor < 0) fail(argv[3]);
 
     int x_mm = resolution(pad, ABS_X), y_mm = resolution(pad, ABS_Y);
     for (int type = EV_KEY; type <= EV_SW; type++)
@@ -131,6 +146,7 @@ int main(int argc, char **argv) {
         if (step(&press, t, x_mm, y_mm) != hard) {
             hard = !hard;
             send(key, hard);
+            if (hard) click(motor, strength);
         }
         struct input_event events[64];
         if (read(pad, events, sizeof events) < 0 && errno != EINTR) {
