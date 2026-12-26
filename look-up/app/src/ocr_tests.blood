@@ -16,14 +16,14 @@ fn grey(light: u8) -> screen.Picture {
 test "light text on a dark ground is turned around" {
     assert is_dark(grey(30), 1.0, 1.0)
     assert !is_dark(grey(220), 1.0, 1.0)
-    assert file(grey(30), true, 1).view_of() == b"P5 2 2 255\n\xe1\xe1\xe1\xe1"
+    assert file(grey(30), true, 1, 0, 2).view_of() == b"P5 2 2 255\n\xe1\xe1\xe1\xe1"
 }
 
 test "a small picture grows smoothly" {
     let p = grey(0)
     p.light[1] = 100
     p.light[3] = 100
-    let big = file(p, false, 2)
+    let big = file(p, false, 2, 0, 2)
     assert big.view_range(11, 15) == b"\x00\x32\x64\x64"
 }
 
