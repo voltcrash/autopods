@@ -302,7 +302,7 @@ fn State.choose(mut s: State, at: u64) needs { sys.C, std.sys.Clock, std.sys.Std
     let .Some(from) = s.held else { return }
     if at >= s.alternates.len() { return }
     let code = s.rows[from.0].keys[from.1].code
-    try { s.typist.character(code, s.alternates[at])? } catch { e => log.say("can't type: $e") }
+    try { s.typist.characters(code, s.alternates[at])? } catch { e => log.say("can't type: $e") }
     sys.C.sent(KEY_ECHO_MS)
     // It isn't part of an English word.
     s.model.suggest.reset()

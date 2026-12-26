@@ -101,12 +101,6 @@ fn Typist.key(t: Typist, keyboard: u32, code: u32, pressed: u32) needs { sys.C, 
     t.wire.send(keyboard, 1, [now, code, pressed])?
 }
 
-/// The Unicode number of the first character in `text`, or 0 when it is empty.
-pub fn codepoint(text: str) -> u32 {
-    for c in text.chars() { return c }
-    0
-}
-
 /// What XKB calls the character key with the evdev code `code`.
 fn key_name(code: u32) -> str {
     // Where each row of keys starts.
@@ -124,21 +118,26 @@ fn hex(n: u32) -> str {
     out
 }
 
-/// Types `text`, one character, with the key `code`, whatever the layout has on it. For that a keyboard
-/// of its own has nothing but this character there.
-pub fn Typist.character(mut t: Typist, code: u32, text: str) needs { sys.C, std.sys.Clock, std.Unsafe } fails { wire.Problem } {
+/// Types `text`, whatever the layout has. For that a keyboard of its own has nothing but these characters on
+/// the key `code` and the ones after it. An emoji can take ten.
+pub fn Typist.characters(mut t: Typist, code: u32, text: str) needs { sys.C, std.sys.Clock, std.Unsafe } fails { wire.Problem } {
     t.wire.fill()?
     while t.wire.next()? is .Some(_) {}
     if t.extra == 0 {
         t.extra = t.wire.id()
         t.wire.send(t.manager, 0, [t.seat, t.extra])?
     }
-    let only = "include \"pc+us+inet(evdev)\" replace key <${key_name(code)}> { type[Group1]=\"ONE_LEVEL\", [ U${hex(codepoint(text))} ] };"
+    let only = "include \"pc+us+inet(evdev)\""
+    let last = code
+    for c in text.chars() {
+        only.push(" replace key <${key_name(last)}> { type[Group1]=\"ONE_LEVEL\", [ U${hex(c)} ] };")
+        last += 1
+    }
     let map = std.bytes.Bytes.new()
     map.push_str(KEYMAP.replace("include \"pc+us+inet(evdev)\"", only))
     map.push_byte(0)
     t.wire.send_file(t.extra, 0, [1, map.len().to_u32()], map.view_of())?
-    t.press(t.extra, code)?
+    for key in code..last { t.press(t.extra, key)? }
 }
 
 fn Typist.press(t: Typist, keyboard: u32, code: u32) needs { sys.C, std.sys.Clock } fails { wire.Problem } {
