@@ -101,7 +101,7 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "wikipedia", "${c.wikipedia}")
     t = put(t, "wikipedia_language", "\"${c.wikipedia_language}\"")
     t = put(t, "previews", "${c.previews}")
-    let t = put(t, "atspi", "${c.atspi}")
+    t = put(t, "atspi", "${c.atspi}")
     put(t, "reads", "\"${c.reads}\"")
 }
 
