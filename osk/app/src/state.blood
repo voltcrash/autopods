@@ -313,9 +313,9 @@ fn State.hide(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     cmds.after(std.time.millis(LEAVE_MS), .Gone(s.turn))
 }
 
-/// Puts the window on the screen, where the keyboard was dragged to if it was.
+/// Puts the window on the screen, where the keyboard was last.
 fn State.map(s: State) needs { sys.C, ui.WindowHost } {
-    if s.config.position is .Free { x, y } { sys.C.place(s.host, x, y) }
+    sys.C.place(s.host, s.config.position.x, s.config.position.y)
     let _ = ui.WindowHost.set_visible(s.host, 1)
 }
 
@@ -464,7 +464,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         .Dragged => {
             // The window is there already, so unlike other settings this needs no new one.
             let at = sys.C.placed(s.host)
-            if at != 0xffffffff { s.config.position = .Free { x: at >> 16, y: at & 0xffff } }
+            s.config.position = config.Position { x: at >> 16, y: at & 0xffff }
             s.faded = false
             s.save()
             if s.hovered is .None { s.fade_later(mut cmds) }

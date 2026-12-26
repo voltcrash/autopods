@@ -5,17 +5,12 @@ namespace config
 @derive(Copy, Eq, Show)
 pub enum Size { Small, Medium, Large, ExtraLarge, Free(u32) }
 
-/// `Free` is where the keyboard was dragged to, in thousandths of the way from the left and from the top.
-/// So it stays on the screen whatever its size and the screen's.
+/// Where the keyboard is, in thousandths of the way from the left and from the top. So it stays on the
+/// screen whatever its size and the screen's. At first that is near the top right corner.
 @derive(Copy, Eq, Show)
-pub enum Position { TopLeft, TopCenter, TopRight, MiddleLeft, Center, MiddleRight, BottomLeft, BottomCenter, BottomRight, Free { x: u32, y: u32 } }
+pub struct Position { pub x: u32 = 980, pub y: u32 = 32 }
 
 pub const SIZES: [Size; 4] = [.Small, .Medium, .Large, .ExtraLarge]
-/// Row by row, as on a screen.
-pub const POSITIONS: [Position; 9] = [
-    .TopLeft, .TopCenter, .TopRight, .MiddleLeft, .Center, .MiddleRight, .BottomLeft, .BottomCenter, .BottomRight,
-]
-
 /// The corner of the screen that shows and hides the keyboard.
 @derive(Copy, Eq, Show)
 pub enum Corner { Off, TopLeft, TopRight, BottomLeft, BottomRight }
@@ -32,7 +27,7 @@ pub fn Corner.name(c: Corner) -> str {
 @derive(Eq, Show)
 pub struct Config {
     pub size: Size = .Medium
-    pub position: Position = .TopRight
+    pub position: Position = Position {}
     pub hot_corner: Corner = .Off
     pub suggestions: bool = true
     /// Whether the suggestions go by the text in the field, and not only by the keys clicked.
@@ -82,19 +77,15 @@ pub fn Size.unit(s: Size) -> f32 {
     match s { .Small => 36.0, .Medium => MEDIUM, .Large => 56.0, .ExtraLarge => 66.0, .Free(n) => MEDIUM * n.to_f32() / 1000.0 }
 }
 
-pub fn Position.name(p: Position) -> str {
-    match p {
-        .TopLeft => "top_left", .TopCenter => "top_center", .TopRight => "top_right"
-        .MiddleLeft => "middle_left", .Center => "center", .MiddleRight => "middle_right"
-        .BottomLeft => "bottom_left", .BottomCenter => "bottom_center", .BottomRight => "bottom_right"
-        .Free { x, y } => "${percent(x)} ${percent(y)}"
-    }
-}
-/// The word in the file, or a place like "40% 12.5%".
+pub fn Position.name(p: Position) -> str { "${percent(p.x)} ${percent(p.y)}" }
+/// A place like "40% 12.5%", or one of the names that older settings have for it, like "top_right".
 fn position(value: str) -> Option<Position> {
-    for p in POSITIONS { if p.name() == value { return .Some(p) } }
+    let across: [(str, u32); 3] = [("left", 20), ("center", 500), ("right", 980)]
+    let along: [(str, u32); 3] = [("top", 32), ("middle", 500), ("bottom", 968)]
+    for a in along { for b in across { if value == "${a.0}_${b.0}" { return .Some(Position { x: b.1, y: a.1 }) } } }
+    if value == "center" { return .Some(Position { x: 500, y: 500 }) }
     let at = value.find(" ") ?? return .None
-    .Some(.Free { x: thousandths(value[..at], 0, 1000)?, y: thousandths(value[at + 1..], 0, 1000)? })
+    .Some(Position { x: thousandths(value[..at], 0, 1000)?, y: thousandths(value[at + 1..], 0, 1000)? })
 }
 fn percent(thousandths: u32) -> str { "${thousandths / 10}.${thousandths % 10}%" }
 /// Reads a percentage. Beyond `low` and `high` it is no good.
@@ -104,19 +95,11 @@ fn thousandths(value: str, low: u32, high: u32) -> Option<u32> {
     let n = std.num.parse_f64(text[..text.len() - 1]) ?? return .None
     if n * 10.0 >= low.to_f64() && n * 10.0 <= high.to_f64() { .Some((n * 10.0 + 0.5).to_u32()) } else { .None }
 }
-pub fn Position.label(p: Position) -> str {
-    match p {
-        .TopLeft => "Top left", .TopCenter => "Top", .TopRight => "Top right"
-        .MiddleLeft => "Left", .Center => "Center", .MiddleRight => "Right"
-        .BottomLeft => "Bottom left", .BottomCenter => "Bottom", .BottomRight => "Bottom right"
-        .Free { .. } => "Custom"
-    }
-}
 /// Whether it is in this third of the screen.
-pub fn Position.top(p: Position) -> bool { if p is .Free { y, .. } { y < 333 } else { p == .TopLeft || p == .TopCenter || p == .TopRight } }
-pub fn Position.bottom(p: Position) -> bool { if p is .Free { y, .. } { y > 667 } else { p == .BottomLeft || p == .BottomCenter || p == .BottomRight } }
-pub fn Position.left(p: Position) -> bool { if p is .Free { x, .. } { x < 333 } else { p == .TopLeft || p == .MiddleLeft || p == .BottomLeft } }
-pub fn Position.right(p: Position) -> bool { if p is .Free { x, .. } { x > 667 } else { p == .TopRight || p == .MiddleRight || p == .BottomRight } }
+pub fn Position.top(p: Position) -> bool { p.y < 333 }
+pub fn Position.bottom(p: Position) -> bool { p.y > 667 }
+pub fn Position.left(p: Position) -> bool { p.x < 333 }
+pub fn Position.right(p: Position) -> bool { p.x > 667 }
 
 /// Whether the keyboard has a use for the text in the field.
 pub fn Config.reads(c: Config) -> bool { c.suggestions && c.read_fields }

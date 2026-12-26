@@ -2,7 +2,7 @@ namespace config
 
 test "settings are read, and bad ones keep their defaults" {
     let c = parse("# mine\nsize = \"large\"  # big\nposition = \"center\"\nsuggestions = false\ndwell_ms = 50\nfade_seconds = soon\nspeech_voice = \"gmw/en-US\"\nspeech_rate = -20\nnonsense\n")
-    assert c.size == .Large && c.position == .Center && !c.suggestions
+    assert c.size == .Large && c.position == Position { x: 500, y: 500 } && !c.suggestions
     assert c.speech_voice == "gmw/en-US" && c.speech_rate == -20
     assert c.dwell_ms == 200 && c.fade_seconds == 10
     assert parse("size = \"huge\"") == Config {}
@@ -22,7 +22,6 @@ test "saving replaces one line and keeps the rest" {
 test "every choice reads back" {
     for c in CORNERS { assert parse("hot_corner = \"${c.name()}\"").hot_corner == c }
     for s in SIZES { assert parse("size = \"${s.name()}\"").size == s }
-    for p in POSITIONS { assert parse("position = \"${p.name()}\"").position == p }
 }
 
 test "numbers go in even steps and stop at their limits" {
@@ -42,7 +41,7 @@ test "numbers go in even steps and stop at their limits" {
 
 test "everything that is saved reads back" {
     let c = Config {
-        size: .Large, position: .BottomLeft, hot_corner: .TopRight, suggestions: false, read_fields: false, open_in_fields: true
+        size: .Large, position: Position { x: 0, y: 1000 }, hot_corner: .TopRight, suggestions: false, read_fields: false, open_in_fields: true
         repeat_ms: 50, dwell: true, dwell_ms: 700, fade_seconds: 0, faded_percent: 60, speech_voice: "gmw/en-US"
         speech_rate: -30, speech_controls: false
     }
@@ -61,9 +60,11 @@ test "a size the keyboard was dragged to reads back" {
 }
 
 test "a place the keyboard was dragged to reads back" {
-    for p in [Position.Free { x: 0, y: 1000 }, Position.Free { x: 405, y: 7 }] {
+    for p in [Position { x: 0, y: 1000 }, Position { x: 405, y: 7 }] {
         assert parse("position = \"${p.name()}\"").position == p
     }
-    assert parse("position = \"40% 12.5%\"").position == .Free { x: 400, y: 125 }
-    for bad in ["40%", "40 12", "101% 5%", "-1% 5%", "x% 5%"] { assert parse("position = \"$bad\"").position == .TopRight }
+    assert parse("position = \"40% 12.5%\"").position == Position { x: 400, y: 125 }
+    // As older settings have it.
+    assert parse("position = \"top_right\"").position == Position {} && parse("position = \"bottom_center\"").position == Position { x: 500, y: 968 }
+    for bad in ["40%", "40 12", "top", "101% 5%", "-1% 5%", "x% 5%"] { assert parse("position = \"$bad\"").position == Position {} }
 }
