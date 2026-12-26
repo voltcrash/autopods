@@ -268,11 +268,39 @@ def check_resize(env, settings, pointer):
     print("resizing works, and the edge across from the pointer stays still")
 
 
-def check_screens(root, env, settings):
+def swaymsg(root, env, *command):
     env = dict(env, SWAYSOCK=str(next(root.glob("sway-ipc.*"))))
+    subprocess.run(["swaymsg", "-q", *command], env=env, check=True, timeout=5)
 
+
+def check_turning(root, env, settings):
+    settings.write_text('fade_seconds = 0\nread_fields = false\nsize = "extra_large"\nposition = "50.0% 100.0%"\n')
+    # Sideways it has to shrink, and get larger again. Then the scale is no whole number.
+    turns = (("90", "1", (12, 929, 708, 1280)), ("normal", "1", (151, 226, 1130, 720)),
+             ("normal", "1.25", (28, 103, 1252, 720)))
+
+    def turn(transform, scale):
+        swaymsg(root, env, "output", "HEADLESS-1", "transform", transform, "scale", scale)
+        time.sleep(0.5)
+
+    empty = []
+    for transform, scale, _ in turns:
+        turn(transform, scale)
+        empty.append(capture(env))
+    with running(env, OSK, "show"):
+        settled(env, empty[-1], True)
+        for (transform, scale, expected), before in zip(turns, empty):
+            turn(transform, scale)
+            bounds = ImageChops.difference(before, capture(env)).getbbox()
+            if bounds is None or any(abs(a - b) > 2 for a, b in zip(bounds, expected)):
+                raise AssertionError(f"turned {transform} at scale {scale}: keyboard bounds {bounds}, expected {expected}")
+    turn("normal", "1")
+    print("the keyboard follows a screen that is turned or scaled")
+
+
+def check_screens(root, env, settings):
     def sway(*command):
-        subprocess.run(["swaymsg", "-q", *command], env=env, check=True, timeout=5)
+        swaymsg(root, env, *command)
 
     settings.write_text('fade_seconds = 0\nread_fields = false\nposition = "0.0% 0.0%"\n'
                         '[screen.HEADLESS-2]\nposition = "100.0% 100.0%"\nsize = "extra_large"\n')
@@ -381,6 +409,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_turning(root, env, settings)
         check_screens(root, env, settings)
         check_speech(root, env, settings, empty)
 
