@@ -87,6 +87,10 @@ pub struct State {
     online: online.Online
 }
 
+fn State.light(s: State) -> bool {
+    match s.config.theme { .Light => true, .Dark => false, .System => s.desktop.light }
+}
+
 /// Fails when there can't be a window.
 pub fn State.new(orders: i32) -> State needs { System } fails { wire.Problem } {
     // The system looks for its fonts while the rest goes on.
@@ -225,7 +229,7 @@ fn State.go_to(mut s: State, spot: screen.Spot) needs { System } fails { wire.Pr
     if is_elsewhere && s.phase != .Hidden { s.vanish()? }
     s.spot = .Some(spot)
     s.online.scale = spot.scale
-    s.online.light = s.config.light
+    s.online.light = s.light()
     s.window.prepare(spot)?
 }
 
@@ -337,7 +341,7 @@ fn State.navigate(mut s: State, forward: bool) needs { System } fails { wire.Pro
 /// Asks the internet for more about what is shown, as far as the settings allow it.
 fn State.ask(mut s: State) needs { sys.C } {
     if s.config.offline { return }
-    s.online.light = s.config.light
+    s.online.light = s.light()
     let shown = s.shown
     if shown.target.thing is .Some(t) {
         match t.kind {
@@ -375,7 +379,7 @@ fn State.compose(mut s: State) needs { System } {
     let t = shown.target
     let width = if s.expanded { cards.WIDE } else { cards.WIDTH }
     let tallest = if s.expanded { place.TALLEST_WIDE } else { place.TALLEST }
-    s.popover.palette = s.desktop.colours(s.config.light)
+    s.popover.palette = s.desktop.colours(s.light())
     s.popover.can_back = shown.paging == .Card && !s.back.is_empty()
     s.popover.can_forward = shown.paging == .Card && !s.forward.is_empty()
     s.popover.pinned = s.pinned
@@ -606,7 +610,7 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
             s.config.change(setting)
             if setting == .Offline && s.config.offline { s.online.stop() }
             if setting == .Theme && !s.config.offline && s.shown.target.thing is .Some(t) && t.kind is .Address && s.config.maps {
-                s.online.light = s.config.light
+                s.online.light = s.light()
                 s.popover.cover = .None
                 s.online.ask_address(s.shown.target.text)
             }
