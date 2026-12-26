@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Lightweight reliability, size, startup-latency, and memory regression checks for look-up."""
 import argparse
-import py_compile
 import subprocess
 import sys
 import time
@@ -48,7 +47,7 @@ def measure_help():
 
 def check_python_helpers():
     for rel in ("accessible.py", "hard-press/calibrate.py", "hard-press/hard-press-settings"):
-        py_compile.compile(str(ROOT / rel), doraise=True)
+        compile((ROOT / rel).read_bytes(), rel, "exec")
 
 
 def main():
