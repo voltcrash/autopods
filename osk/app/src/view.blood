@@ -362,12 +362,17 @@ fn State.entrance(s: State, now: u64, x: f32, y: f32) -> ui.Style {
     }
 }
 
+/// Keep the number pad, address shortcuts and main keys against the same edge.
+fn State.row_box(s: State, h: f32) -> ui.Box {
+    ui.Box { w: .Fill, h: .Fixed(h), gap: metrics.gap(s.unit), justify: if s.config.hand == .Right { .End } else { .Start } }
+}
+
 fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
     let h = metrics.row_height(layout.HEIGHTS[row], s.unit)
     let half = std.f32.floor((h - 2.0) / 2.0)
     let y = (row + 1).to_f32() / s.rows.len().to_f32()
     let hand = s.config.hand
-    v.row("row$row", ui.Box { w: .Fill, h: .Fixed(h), gap: metrics.gap(s.unit), justify: if hand == .Right { .End } else { .Start } }) { mut v =>
+    v.row("row$row", s.row_box(h)) { mut v =>
         // The rows stay, for the keys to come into.
         if s.phase == .Hidden { return }
         let start: f32 = 0.0
