@@ -1,0 +1,133 @@
+/// Finds the words that may have been meant when a word is misspelt.
+///
+/// It counts what went wrong: a key next to the right one or another vowel costs less than any other
+/// letter, and rare words cost more. The costs did best on simulated typing.
+namespace spelling
+
+/// The keys around each letter from a to z, on a QWERTY layout.
+const AROUND: [str; 26] = [
+    "qswz", "ghnv", "dfvx", "cefrsx", "drsw", "cdgrtv", "bfhtvy", "bgjnuy", "jkou", "hikmnu", "ijlmo", "kop", "jkn",
+    "bhjm", "iklp", "lo", "aw", "deft", "adewxz", "fgry", "hijy", "bcfg", "aeqs", "cdsz", "ghtu", "asx"
+]
+/// More than this is another word.
+const FARTHEST: f32 = 1.7
+const KEPT: u64 = 6
+/// The longest word that is looked up. `distance` has room for a few letters more.
+const LONGEST: u64 = 24
+const FAR: f32 = 99.0
+
+/// A word, how far it is from what was typed, and the same with more for rare words.
+pub struct Fix { pub word: str, pub far: f32, pub cost: f32 }
+
+fn is_letter(c: u8) -> bool { c >= 'a' && c <= 'z' }
+
+fn is_beside(a: u8, b: u8) -> bool {
+    if !is_letter(a) || !is_letter(b) { return false }
+    let around = AROUND[(a - 'a').to_u64()]
+    for i in 0..around.len() { if around.byte(i) == b { return true } }
+    false
+}
+
+fn is_vowel(c: u8) -> bool { c == 'a' || c == 'e' || c == 'i' || c == 'o' || c == 'u' }
+
+/// One bit for each letter in `word`.
+fn letters(word: str) -> u32 {
+    let bits: u32 = 0
+    for i in 0..word.len() { bits |= 1 << (word.byte(i) & 31).to_u32() }
+    bits
+}
+
+/// What it costs to leave out the letter of `word` at `i`.
+fn missing(word: str, i: u64) -> f32 {
+    if word.byte(i) == '\'' { 0.25 } else if i > 0 && word.byte(i - 1) == word.byte(i) { 0.5 } else { 0.8 }
+}
+
+/// How far `typed` is from `word`, both in lower case, or from the start of it when it is only `half`
+/// typed. Gives up once it is more than `limit`.
+fn distance(typed: str, word: str, half: bool, limit: f32) -> f32 {
+    // Two letters more or less than typed are too far off, so only cells near the diagonal count.
+    let n = std.num.min(word.len(), typed.len() + 2)
+    let rows: [[f32; 32]; 3] = [[FAR; 32]; 3]
+    rows[0][0] = 0.0
+    for j in 0..std.num.min(n, 3) { rows[0][j + 1] = rows[0][j] + missing(word, j) }
+    for i in 0..typed.len() {
+        // The last three rows are enough.
+        let (now, last, older) = ((i + 1) % 3, i % 3, (i + 2) % 3)
+        let x = typed.byte(i)
+        let from = if i < 2 { 0 } else { i - 2 }
+        let to = std.num.min(n, i + 4)
+        rows[now][from] = if from == 0 { rows[last][0] + 0.9 } else { FAR }
+        let least = rows[now][from]
+        for j in from..to {
+            let y = word.byte(j)
+            let cost = rows[last][j] + (if x == y { 0.0 } else if is_beside(x, y) { 0.6 } else if is_vowel(x) && is_vowel(y) { 0.7 } else { 1.1 })
+            // One too many, one too few, or two the wrong way round.
+            cost = std.num.min(cost, rows[last][j + 1] + (if i > 0 && typed.byte(i - 1) == x { 0.5 } else { 0.9 }))
+            cost = std.num.min(cost, rows[now][j] + missing(word, j))
+            if i > 0 && j > 0 && x != y && x == word.byte(j - 1) && y == typed.byte(i - 1) { cost = std.num.min(cost, rows[older][j - 1] + 0.6) }
+            rows[now][j + 1] = cost
+            least = std.num.min(least, cost)
+        }
+        // The next row looks one further.
+        rows[now][to + 1] = FAR
+        if least > limit { return FAR }
+    }
+    let end = typed.len() % 3
+    let best = if n == word.len() { rows[end][n] } else { FAR }
+    if half {
+        let from = if typed.len() < 3 { 0 } else { typed.len() - 3 }
+        for j in from..n + 1 { if j < word.len() { best = std.num.min(best, rows[end][j] + 0.15 + 0.05 * (word.len() - j).to_f32()) } }
+    }
+    best
+}
+
+fn rarity(rank: f32) -> f32 { 0.2 * std.f32.log10(rank) }
+
+/// The words closest to `typed`, which is in lower case, best first. When it is only `half` typed, also
+/// words that go on.
+pub fn nearest(typed: str, half: bool) -> Vec<Fix> {
+    let out: Vec<Fix> = []
+    if typed.len() > LONGEST { return out }
+    let have = letters(typed)
+    let rank: f32 = 0.0
+    for line in words.LIST.split("\n") {
+        // It has to be closer than the worst so far, the more so the rarer it is.
+        let limit = if out.len() < KEPT { FARTHEST } else { std.num.min(FARTHEST, out[KEPT - 1].cost - rarity(rank + 1.0)) }
+        for word in line.split(" ") {
+            if word.is_empty() { continue }
+            rank += 1.0
+            if word.len() + 2 < typed.len() || (!half && word.len() > typed.len() + 2) { continue }
+            // Each letter that the word doesn't have is a mistake, which rules out most words.
+            if (have & ~letters(word)).popcount().to_f32() * 0.6 > limit { continue }
+            let far = if word.byte(0) < 'a' { distance(typed, word.ascii_lower_str(), half, limit) } else { distance(typed, word, half, limit) }
+            if far > limit { continue }
+            let cost = far + rarity(rank)
+            let at = out.len()
+            while at > 0 && out[at - 1].cost > cost { at -= 1 }
+            if at == KEPT { continue }
+            out.insert(at, Fix { word: word.clone(), far, cost }) ?? ()
+            out.truncate(KEPT)
+        }
+    }
+    out
+}
+
+/// The word that osk knows with these letters, as it is written: "I'm" for "i'm".
+pub fn known(word: str) -> Option<str> {
+    let lower = word.ascii_lower_str()
+    for line in words.LIST.split("\n") {
+        for other in line.split(" ") { if other.len() == lower.len() && other.ascii_lower_str() == lower { return .Some(other.clone()) } }
+    }
+    .None
+}
+
+/// What `word` should have been, when that is clear enough to change it unasked.
+pub fn correction(word: str) -> Option<str> {
+    if known(word) is .Some(right) { return if right == word { .None } else { .Some(right) } }
+    if word.len() < 3 { return .None }
+    let near = nearest(word, false)
+    // A short word is close to many others.
+    let (far, cost): (f32, f32) = if word.len() < 6 { (0.9, 1.3) } else { (1.0, 1.6) }
+    if near.is_empty() || near[0].far > far || near[0].cost > cost { return .None }
+    .Some(near[0].word.clone())
+}
