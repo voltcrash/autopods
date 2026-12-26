@@ -21,11 +21,14 @@ local ALONE_S = 5
 local JOIN_MS = 10000
 -- How often to ask the helper to watch. It stops after 150 seconds.
 local WATCH_MS = 60000
+-- How long a player may take to go on after we told it to.
+local RESUME_MS = 3000
 
 -- Runs a helper command, given as its arguments. Set by the service.
 M.run = nil
 
 local wasPlaying = nil -- nil until the first look
+local resumedAt = nil -- when we told a player to go on, until it does
 local takeSince = nil -- when playback started, while looking for the AirPods
 local move = nil -- the move in progress: player, from, deadline, connecting, waiting
 local silentSince = nil
@@ -88,6 +91,7 @@ local function finishMove(state, now)
 	elseif done.player ~= nil then
 		if media.playing() ~= done.player then
 			media.play(done.player)
+			resumedAt = now
 		end
 		wasPlaying = true -- our own start is no reason to look for them again
 	end
@@ -130,6 +134,12 @@ local function watchPlayback(state, now)
 	end
 	local connected = common.isConnected(state)
 	local playing = media.playing() ~= nil
+	if resumedAt ~= nil then
+		if not playing and now - resumedAt < RESUME_MS then
+			return
+		end
+		resumedAt = nil
+	end
 	local started = playing and wasPlaying == false
 	wasPlaying = playing
 	if not playing or connected or (takeSince ~= nil and now - takeSince > TAKE_MS) then
