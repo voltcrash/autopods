@@ -45,8 +45,9 @@ pub struct Popover {
     pub mark: Option<highlight.Highlight> = .None
     pub portrait: Option<image.Image> = .None
     pub cover: Option<image.Image> = .None
-    /// How much of it there is, from 0 to 1.
+    /// How much of it there is, from 0 to 1, and its vertical animation offset in points.
     pub strength: f32 = 1.0
+    pub lift: f32 = 0.0
     pub palette: paper.Palette = paper.DARK
     pub can_back: bool = false
     pub can_forward: bool = false
@@ -258,8 +259,9 @@ pub fn Popover.release(mut p: Popover) -> Option<flow.Action> {
 /// The part of the screen that there is something to see on.
 pub fn Popover.reach(p: Popover) -> line.Box {
     let edge = SHADOW.0 * canvas.REACH
+    let pad = std.f32.ceil(std.f32.abs(p.lift))
     let b = p.place.at
-    let all = line.Box { x: b.x - edge, y: b.y - edge + SHADOW.1, w: b.w + 2.0 * edge, h: b.h + 2.0 * edge }
+    let all = line.Box { x: b.x - edge, y: b.y - edge + SHADOW.1 - pad, w: b.w + 2.0 * edge, h: b.h + 2.0 * edge + 2.0 * pad }
     let mark = p.mark ?? return all
     let edge = MARK_SHADOW.0 * canvas.REACH + MARK_SHADOW.1
     let m = mark.place
@@ -283,14 +285,15 @@ pub fn Popover.draw(p: Popover, mut c: canvas.Canvas) {
         c.shadow(p.shadows[1])
         c.picture(m.picture, a, a, MARK_RADIUS * p.scale)
     }
-    let body = p.pixels(p.place.at)
+    let dy = p.scale_up(p.lift)
+    let body = moved(p.pixels(p.place.at), 0, dy)
     let radius = RADIUS * p.scale
-    c.shadow(p.shadows[0])
+    c.shadow(p.shadows[0], dy)
     c.fill(body, radius, p.palette.ground)
     c.only(body)
     p.draw_page(mut c, body, radius)
     p.draw_tools(mut c, body)
-    if p.tab is .Some(on) { p.draw_tabs(mut c, body, on) }
+    if p.tab is .Some(on) { p.draw_tabs(mut c, body, on, dy) }
     c.show_all()
     c.outline(body, radius, std.num.max(1, p.scale_up(1.0)), p.palette.edge)
     p.draw_arrow(mut c, body)
@@ -329,9 +332,9 @@ fn Popover.draw_tools(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
     for l in p.tool_icons { c.stamp(l, p.card.page.fonts.ink.view_of(), body.x, body.y) }
 }
 
-fn Popover.draw_tabs(p: Popover, mut c: canvas.Canvas, body: canvas.Area, on: flow.Tab) {
+fn Popover.draw_tabs(p: Popover, mut c: canvas.Canvas, body: canvas.Area, on: flow.Tab, dy: i32) {
     let bar = moved(p.pixels(p.bar()), body.x, body.y)
-    c.shadow(p.shadows[p.shadows.len() - 1])
+    c.shadow(p.shadows[p.shadows.len() - 1], dy)
     c.fill(bar, bar.h.to_f32() / 2.0, p.palette.bar)
     for t in TABS {
         let is_lit = t.0 == on || p.over == .Tab(t.0)

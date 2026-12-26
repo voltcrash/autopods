@@ -16,8 +16,9 @@ enum Phase {
 /// How long a phase lasts, or 0 when it isn't over by itself.
 fn Phase.ms(p: Phase) -> i64 { match p { .Hidden | .Shown => 0, .Clearing => 40, .Leaving => 110 } }
 
-/// How long it takes to fade in.
-const APPEARING_MS: f32 = 120.0
+/// How long it takes to appear, and how far it glides in points.
+const APPEARING_MS: f32 = 150.0
+const GLIDE_PT: f32 = 6.0
 /// Longer text isn't the name of an article.
 const LONGEST_NAME: u64 = 80
 
@@ -424,7 +425,7 @@ fn between(then: u64, now: u64) -> f32 { (now - std.num.min(then, now)).to_f32()
 /// whether it did.
 fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
     if s.phase == .Hidden || s.phase == .Clearing || !s.window.is_free() { return false }
-    let is_fading = s.phase == .Leaving || s.popover.strength < 1.0
+    let is_fading = s.phase == .Leaving || s.popover.strength < 1.0 || s.popover.lift != 0.0
     if !s.is_stale && !is_fading && !s.popover.is_scrolling() { return false }
     let now = std.sys.Clock.now()
     // The picture is seen a little later than it is drawn.
@@ -432,6 +433,16 @@ fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
     let left = std.f32.clamp(1.0 - part / (if s.phase == .Leaving { Phase.Leaving.ms().to_f32() } else { APPEARING_MS }), 0.0, 1.0)
     // A captured word already had its cue. Make the first definition frame readable.
     s.popover.strength = if s.phase == .Leaving { left } else if s.popover.mark is .Some(_) { 1.0 - 0.25 * left * left * left } else { 1.0 - left * left * left }
+    // Subtle spring-damped glide toward the arrow when appearing, and slight retreat when leaving.
+    let dir: f32 = if s.popover.place.side == .Bottom { 1.0 } else { -1.0 }
+    let t = 1.0 - left
+    s.popover.lift = if left == 0.0 {
+        0.0
+    } else if s.phase == .Leaving {
+        dir * GLIDE_PT * (1.0 - left) * 0.5
+    } else {
+        dir * GLIDE_PT * std.f32.exp(-5.5 * t) * std.f32.cos(4.2 * t)
+    }
     s.popover.advance(std.num.min(between(s.drawn, now), 0.05))
     s.drawn = now
     s.is_stale = false

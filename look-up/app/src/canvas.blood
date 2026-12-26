@@ -171,14 +171,16 @@ pub fn Shadow.new(a: Area, below: i32, blur: f32, strength: f32, radius: f32) ->
     }
 }
 
-pub fn Canvas.shadow(mut c: Canvas, s: Shadow) {
-    let part = c.within(s.area) ?? return
+pub fn Canvas.shadow(mut c: Canvas, s: Shadow, dy: i32 = 0) {
+    let area = Area { y: s.area.y + dy, ..s.area }
+    let hidden = Area { y: s.hidden.y + dy, ..s.hidden }
+    let part = c.within(area) ?? return
     for y in part.y..part.bottom() {
-        let down = s.down[(y - s.area.y).to_u64()]
-        let is_hidden = s.hidden.w > 0 && y >= s.hidden.y && y < s.hidden.bottom()
-        let (left, right) = if is_hidden { parted(s.hidden, 0, part.x, part.right()) } else { (part.right(), part.right()) }
+        let down = s.down[(y - area.y).to_u64()]
+        let is_hidden = hidden.w > 0 && y >= hidden.y && y < hidden.bottom()
+        let (left, right) = if is_hidden { parted(hidden, 0, part.x, part.right()) } else { (part.right(), part.right()) }
         for ends in [(part.x, left), (right, part.right())] {
-            let (i, k) = (c.index(ends.0, y), (ends.0 - s.area.x).to_u64())
+            let (i, k) = (c.index(ends.0, y), (ends.0 - area.x).to_u64())
             let n = (ends.1 - ends.0).to_u64()
             shade(mut c.pixels[i..i + n], s.across[k..k + n], down)
         }
