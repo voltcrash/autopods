@@ -33,6 +33,7 @@ osk hide     # hide it
 osk toggle   # either; bind this one to a key
 osk quit     # end it, instead of only hiding it
 osk speak    # read the selected text aloud, or stop
+osk switch   # type with one button: bind this to a key, see below
 ```
 
 - **Quick reopening.** For a minute after hiding, the keyboard keeps its window ready
@@ -118,6 +119,13 @@ osk speak    # read the selected text aloud, or stop
 - **A shaky pointer** can be steadied: set in the settings for how long it may slip off a key. If it
   is back by then, a dwell click goes on, and a key it only brushes isn't clicked. A key on the keyboard you
   press also counts if you let go just off it. To type a letter twice by dwelling, stay away longer than that.
+- **One switch** is enough to use all of osk, if you can't point. Bind `osk switch` to what your switch
+  sends, for example `bindsym --no-repeat F13 exec osk switch` in Sway. Press it to show the keyboard. Then
+  rows light up in turn: press to choose one, then a part of a long row, and then a key. After two
+  rounds without a press it stops, until the next one. Delete, arrows and the like can be chosen
+  again at once. Set how long each one is lit in the settings, under *General*. A switch that
+  bounces is ignored for as long as repeated clicks are. With **two switches**, bind `osk switch next` to the
+  other one: it goes on to the next row or key, and nothing moves by itself.
 - **The function row** controls brightness, media, volume and more. It asks
   Noctalia when that is running, and otherwise uses `brightnessctl`,
   `playerctl`, `wpctl` and the like, whichever are installed.
@@ -189,6 +197,7 @@ you can also edit; osk reads it each time it shows.
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `dwell_extra_ms` | `0` | How much longer that is for keys and buttons that type nothing, up to 3000 |
 | `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
+| `scan_ms` | `1000` | How long each row or key is lit for `osk switch`, 400 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
 | `key_spacing` | `100` | How wide the gaps between keys are, in percent of the usual, 100 to 300 |
@@ -292,6 +301,7 @@ sentence by command, then checks that two short sentences finish on their own.
 | `app/src/keyboard.blood` | The keyboard as a process: its window, idle timeout and screen recovery |
 | `app/src/state.blood` | What the keyboard shows, and what clicks, hovering, time and messages do |
 | `app/src/view.blood`, `settings.blood` | Drawing the keyboard, and the settings page |
+| `app/src/scanning.blood`, `switching.blood` | The steps of switch scanning, and what there is to choose on each page |
 | `app/src/theme.blood` | Colours, and how controls look |
 | `app/src/watch.blood` | The helper that waits for the hot corner and text fields, a process of its own |
 | `app/src/corner.blood` | The hot corner |
