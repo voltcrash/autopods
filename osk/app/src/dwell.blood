@@ -28,7 +28,7 @@ fn dwell_key(k: layout.Key) -> str {
     }
 }
 
-/// Resolve the delay once when the pointer settles, before progress starts.
+/// Switch scanning can change the delay while the pointer rests on a key.
 fn State.dwell_wait(s: State, action: Action) -> i64 {
     let fallback = s.config.dwell_ms + if s.writes(action) { 0 } else { s.config.dwell_extra_ms }
     if s.config.dwell_keys.is_empty() { return fallback }
