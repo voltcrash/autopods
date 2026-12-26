@@ -47,3 +47,11 @@ test "an address may go on in the next line" {
     assert whole(address(at("Mountain ^View, CA 94043"), line.Around { above: "is at 1600 Amphitheatre Parkway," })) == "1600 Amphitheatre Parkway, Mountain View, CA 94043"
     assert whole(address(at("a ^word"), line.Around { above: "at 1600 Amphitheatre Parkway, Mountain View, CA 94043", below: "more" })) == ""
 }
+
+test "selection punctuation has to match even when the words agree" {
+    assert picked("in C+^+ today", "C++") == "C++"
+    assert picked("call fetch_^words()", "fetch_words()") == "fetch_words()"
+    assert picked("^C today", "C++") == ""
+    assert picked("fetch ^words", "fetch_words") == ""
+    assert picked("help ^red panda", "red/panda") == ""
+}

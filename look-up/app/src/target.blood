@@ -23,13 +23,22 @@ fn selected(l: line.Line, selection: str) -> Option<(u64, u64)> {
     let wanted = line.tokens(selection)
     let there = line.tokens(l.text)
     if wanted.is_empty() || wanted.len() > MOST_WORDS || wanted.len() > there.len() { return .None }
+    let before = selection[..wanted[0].0].trim()
+    let after = selection[wanted[wanted.len() - 1].1..].trim()
     for first in 0..there.len() - wanted.len() + 1 {
         let last = first + wanted.len() - 1
-        if l.at < there[first].0 || l.at >= there[last].1 { continue }
+        if !l.text[..there[first].0].ends_with(before) || !l.text[there[last].1..].starts_with(after) { continue }
+        let from = there[first].0 - before.len()
+        let to = there[last].1 + after.len()
+        if l.at < from || l.at >= to { continue }
         let fits = for i in 0..wanted.len() {
+            if i > 0 {
+                let gap = selection[wanted[i - 1].1..wanted[i].0].trim()
+                if gap != l.text[there[first + i - 1].1..there[first + i].0].trim() { break false }
+            }
             if !same(selection[wanted[i].0..wanted[i].1], l.text[there[first + i].0..there[first + i].1]) { break false }
         } else { true }
-        if fits { return .Some((there[first].0, there[last].1)) }
+        if fits { return .Some((from, to)) }
     }
     .None
 }
@@ -50,11 +59,7 @@ fn piece(word: str, at: u64) -> (u64, u64) {
 pub fn on(l: line.Line, around: line.Around, selection: Option<str>, book: [u8], now: dates.Now) -> Option<Target> {
     if selection is .Some(s) && selected(l, s) is .Some(span) {
         let text = l.text[span.0..span.1].clone()
-        // A selected link or date is still one, with the signs around its words.
-        let words = line.tokens(s)
-        let (before, after) = (s[..words[0].0].trim(), s[words[words.len() - 1].1..].trim())
-        let from = if l.text[..span.0].ends_with(before) { span.0 - before.len() } else { span.0 }
-        let to = if l.text[span.1..].starts_with(after) { span.1 + after.len() } else { span.1 }
+        let (from, to) = span
         if detect.find(l.text, l.at, now) is .Some(t) && t.from >= from && t.to <= to { return .Some(found(l, move t)) }
         return .Some(Target { entries: dictionary.look(book, text), place: .Some(l.place(span.0, span.1)), text })
     }
