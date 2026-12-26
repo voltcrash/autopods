@@ -42,13 +42,13 @@ pub fn height(unit: f32, extra: bool) -> f32 {
     h
 }
 
-/// Shorten reach by a fifth while keeping the height and gaps. Round the two ends
-/// independently so the last key lines up with the edge even after resizing.
-pub fn pitch(unit: f32, hand: config.Hand) -> f32 {
+/// Shorten reach by a fifth while keeping the key height.
+fn pitch(unit: f32, hand: config.Hand) -> f32 {
     if hand == .Full { unit } else { unit * 0.8 }
 }
 
-pub fn spare(unit: f32, hand: config.Hand) -> f32 {
+/// Round both widths separately so the last key meets the edge after resizing.
+fn spare(unit: f32, hand: config.Hand) -> f32 {
     round(layout.ROW_UNITS * unit) - round(layout.ROW_UNITS * pitch(unit, hand))
 }
 
