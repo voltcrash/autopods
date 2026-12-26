@@ -39,3 +39,13 @@ test "expanded popover stays within portrait and compact screens" {
     let m = middle(480.0, 600.0, 900.0, 500.0, TALLEST_WIDE)
     assert m.at.h <= 480.0 && m.at.y >= 0.0 && m.at.bottom() <= 500.0
 }
+
+test "dragging a low right-hand popover keeps the arrow on its word" {
+    let p = beside(word(820.0, 650.0), 385.0, 400.0, 900.0, 720.0)
+    let drag = p.drag(900.0, p.at.x, p.at.y)
+    let grown = drag.resize(p.at.x - 80.0, p.at.y - 50.0, 900.0, 720.0)
+    assert grown.at.w == 465.0 && grown.at.h == 450.0
+    assert grown.at.bottom() == p.at.bottom() && grown.at.x + grown.tip == p.at.x + p.tip
+    let full = drag.resize(-1000.0, -1000.0, 900.0, 720.0)
+    assert full.at.x == 10.0 && full.at.y == 10.0
+}
