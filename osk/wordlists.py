@@ -19,7 +19,7 @@ PAIRS, WORDS = 3500, 1500  # how many contexts of two words and of one
 RUDE = re.compile(r"(fuck|shit|bitch|cunt|whore|slut|nigg|fag|rape|dick|cock|puss|ass$|asses|asshole|bastard|porn|sex|naked|nude|suicid|kill|murder|damn)")
 
 # For the words that osk knows.
-SEEN = 12  # how often a word has to be there
+SEEN = 5  # how often a word has to be there
 SWEARING = re.compile(r"(fuck|shit|bitch|cunt|whore|slut|nigg|fag|rape|raping|rapist|dicks?$|cocks?$|puss(y|ies)|ass$|asses$|asshole|bastard|porn|sex|motherf)")
 # Of the short ones, most are bits of something else.
 SHORT = """a i ad ah am an as at ax be by cm do eh go ha he hi if in is it kg km me mm my no of oh on or ox pm so to uh um

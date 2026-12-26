@@ -155,3 +155,53 @@ test "the other words a swipe may have meant take its place" {
     s.typed('d')
     assert !s.completions(6).contains("in")
 }
+
+/// What is left before the cursor when the last key of `text` has corrected its word.
+fn correcting(s: Suggest) -> str {
+    let next = s.clone()
+    let _ = next.correct()
+    next.before.clone()
+}
+
+test "a word is corrected when it ends" {
+    assert correcting(after("so teh ")) == "so the " && correcting(after("so teh,")) == "so the,"
+    // At the start only when nothing can be before it.
+    assert correcting(after("teh ")) == "teh "
+    let s = inside("")
+    for i in 0..4u64 { s.typed("Teh ".byte(i)) }
+    assert s.correct() == .Some((3, "The")) && s.before == "The "
+    assert s.correct() is .None
+}
+
+test "names, addresses and code are not corrected" {
+    for text in ["so Teh ", "so TEH ", "so ./teh ", "so teh_", "so x-teh ", "so teh2 ", "my friends' "] { assert correcting(after(text)) == text }
+}
+
+test "a corrected word can be put back, and stays" {
+    let s = after("so teh ")
+    let _ = s.correct()
+    assert s.completions(6)[0] == "teh"
+    assert s.accept("teh") == (4, "teh ") && s.before == "so teh "
+    for i in 0..4u64 { s.typed("teh ".byte(i)) }
+    assert s.correct() is .None
+    // A new sentence doesn't give it a capital.
+    let end = after("so teh.")
+    let _ = end.correct()
+    assert end.completions(6)[0] == "teh" && end.accept("teh") == (4, "teh.")
+}
+
+test "only the key that ends a word corrects it" {
+    let s = after("go")
+    let _ = s.swiped(meant("on in"), .Plain, 6)
+    s.reset()
+    assert s.correct() is .None
+    // So long a word that all of it is forgotten.
+    let long = after("${"x".repeat(200)} ")
+    assert long.correct() is .None
+}
+
+test "words with a mistake are among the suggestions, and take its place" {
+    let s = after("becuas")
+    assert s.completions(6)[0] == "because" && after("Becuas").completions(1)[0] == "Because"
+    assert s.accept("because") == (6, "because ") && s.before == "because "
+}

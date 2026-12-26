@@ -36,10 +36,12 @@ fn show(mut window: ui.Window, mut s: view.State) needs { sys.System, std.Unsafe
     provide { sys.Live, std.Unsafe, ui.WindowHost } {
         ui.dispatch_with(mut scene, mut s, .Open, view.draw) { mut s, move msg, move cmds =>
             s.update(msg, mut cmds)
+            s.model.suggest.refresh(view.MAX_SUGGESTIONS)
             move cmds
         }
         window.run_with(mut scene, mut s, 16, view.draw) { mut s, move msg, move cmds =>
             s.update(msg, mut cmds)
+            s.model.suggest.refresh(view.MAX_SUGGESTIONS)
             move cmds
         }
     }

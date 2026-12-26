@@ -1,0 +1,15 @@
+namespace spelling
+
+test "a misspelt word is corrected" {
+    for (typed, word) in [("teh", "the"), ("becuase", "because"), ("wierd", "weird"), ("keybord", "keyboard"), ("seperate", "separate"), ("dont", "don't"), ("i", "I"), ("monday", "Monday")] {
+        assert correction(typed) == .Some(word.clone())
+    }
+}
+
+test "a word that osk knows stays, and so does one that is like no other" {
+    for word in ["the", "well", "its", "xz", "grep", "kwargs", "qwertyuiop"] { assert correction(word) is .None }
+}
+
+test "the start of a word is found with a mistake in it" {
+    for (typed, word) in [("becuas", "because"), ("tomorow", "tomorrow"), ("keybao", "keyboard")] { assert nearest(typed, true)[0].word == word }
+}

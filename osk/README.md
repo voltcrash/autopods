@@ -57,7 +57,7 @@ osk speak    # read the selected text aloud, or stop
   the key to stop. With Control on, most apps delete a word at a time.
 - **Swipe over the letters** of a word to type it: press the first one, slide to the others and
   let go on the last. osk adds the space between two words. If it took the wrong one, click
-  another above the keys and it takes its place. It knows about 18,700 English words. This works
+  another above the keys and it takes its place. It knows about 28,000 English words. This works
   while suggestions are on, but not in password fields; you can turn it off in the settings.
 - **Slide along the space bar** to move the cursor. With Shift on, that selects text, and with
   Control on, most apps go a word at a time.
@@ -71,7 +71,12 @@ osk speak    # read the selected text aloud, or stop
   and Page Down, and delete into forward delete.
 - **Suggestions** above the keys finish the word you are typing and offer the
   next one, going by the sentence. They come from fixed lists of English words;
-  nothing you type is learned or stored. There are none in password fields.
+  nothing you type is learned or stored. There are none in password fields. If you mistype a
+  word, they offer what it may have been, and a click puts that in its place.
+- **Correct words** in the settings goes further: a misspelt word is corrected when you type a space
+  or a punctuation mark after it. The first suggestion is then what you typed. Click it to have
+  that back, and osk leaves the word alone until you hide the keyboard. Names, paths and
+  words with digits stay as they are. It is off at first, as it can get in the way in a terminal.
 - **Text fields** can open the keyboard: turn on *Open in text fields* in the
   settings, and it comes when you enter one and goes when you leave. If the keyboard opens
   under the pointer, it tries the opposite vertical edge for that opening only. Wayland does
@@ -149,6 +154,7 @@ you can also edit; osk reads it each time it shows.
 | `suggestions` | `true` | |
 | `read_fields` | `true` | Whether suggestions go by the text in the field. Otherwise they only go by the keys you click. |
 | `swipe` | `true` | Whether sliding from letter to letter types a word. This needs `suggestions`. |
+| `autocorrect` | `false` | Whether a misspelt word is corrected when it ends. This needs `suggestions`. |
 | `open_in_fields` | `false` | Whether the keyboard comes and goes with text fields. To have it after you log in, start `osk watch` with your compositor. |
 | `hide_on_typing` | `false` | Whether typing on a real keyboard hides osk |
 | `repeat_ms` | `100` | Trackpads and touchscreens can report one press as two, which would type a letter twice. A second press in the same place within this time is ignored; `0` ignores none. Raise it if letters still double. |
@@ -268,6 +274,7 @@ sentence by command, then checks that two short sentences finish on their own.
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words osk knows, and which follow which |
 | `app/src/swipe.blood` | Finds the words that a swipe may mean |
+| `app/src/spelling.blood` | Finds the words that a misspelt one may mean |
 | `wordlists.py` | Makes `words.blood` and `next.blood` from the sentences of [Tatoeba](https://tatoeba.org) (CC BY 2.0 France) |
 | `app/src/metrics.blood` | Sizes, from one key unit |
 | `app/src/config.blood` | The settings file |
