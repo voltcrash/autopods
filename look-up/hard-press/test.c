@@ -27,5 +27,23 @@ int main(void) {
     assert(!PRESS(false, 0, 0));
     assert(!PRESS(true, 200, 0));
     assert(step(&p, (struct touch){true, 2, 900, 800, 0}, 10, 10));
+    enum route r = IDLE;
+    assert(route_button(&r, true, false, false) == NONE);
+    assert(route_button(&r, false, false, false) == CLICK);
+    assert(route_button(&r, true, true, false) == NONE);
+    assert(route_button(&r, true, false, true) == NONE);
+    assert(route_button(&r, false, false, false) == NONE);
+    assert(route_button(&r, true, false, true) == DOWN);
+    assert(route_button(&r, false, false, false) == UP);
+    struct contacts c = {0};
+#define ABS(code_, v) observe(&c, (struct input_event){.type = EV_ABS, .code = code_, .value = v})
+    ABS(ABS_MT_TRACKING_ID, 3);
+    ABS(ABS_MT_PRESSURE, 600);
+    ABS(ABS_MT_SLOT, 1);
+    ABS(ABS_MT_TRACKING_ID, 4);
+    ABS(ABS_MT_PRESSURE, 800);
+    assert(strongest(&c).finger == 4);
+    ABS(ABS_MT_TOOL_TYPE, MT_TOOL_PALM);
+    assert(strongest(&c).finger == 3);
     puts("hard-press: ok");
 }

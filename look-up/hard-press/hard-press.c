@@ -30,6 +30,8 @@ struct touch {
     int finger, pressure, x, y;
 };
 
+#include "filter.h"
+
 struct press {
     bool down, hard, drag;
     int finger, x, y;
@@ -114,6 +116,8 @@ static void click(int motor, int strength) {
     if (ioctl(motor, HIDIOCSOUTPUT(sizeof report), report) < 0) perror("hard-press: can't click");
 }
 
+#include "relay.h"
+
 int main(int argc, char **argv) {
     int strength = argc == 5 ? atoi(argv[4]) : STRENGTH;
     if (argc < 4 || argc > 5 || strength < 1 || strength > 255) {
@@ -128,10 +132,11 @@ int main(int argc, char **argv) {
     if (motor < 0) fail(argv[3]);
 
     int x_mm = resolution(pad, ABS_X), y_mm = resolution(pad, ABS_Y);
+    send(key, false);
+    if (getenv("HARD_PRESS_FILTER")) relay(pad, 3, key, motor, strength, x_mm, y_mm);
     for (int type = EV_KEY; type <= EV_SW; type++)
         listen_for(pad, type, type == EV_KEY ? BTN_LEFT : -1);
-    // In case the last one ended in the middle of a press
-    send(key, false);
+
 
     struct press press = {0};
     bool listening = false, hard = false;
