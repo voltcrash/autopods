@@ -27,5 +27,13 @@ int main(void) {
     assert(!PRESS(false, 0, 0));
     assert(!PRESS(true, 200, 0));
     assert(step(&p, (struct touch){true, 2, 900, 800, 0}, 10, 10));
+    enum route r = IDLE;
+    assert(route_button(&r, true, false, false) == NONE);
+    assert(route_button(&r, false, false, false) == CLICK);
+    assert(route_button(&r, true, true, false) == NONE);
+    assert(route_button(&r, true, false, true) == NONE);
+    assert(route_button(&r, false, false, false) == NONE);
+    assert(route_button(&r, true, false, true) == DOWN);
+    assert(route_button(&r, false, false, false) == UP);
     puts("hard-press: ok");
 }

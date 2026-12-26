@@ -16,6 +16,7 @@
 #include <string.h>
 #include <sys/ioctl.h>
 #include <unistd.h>
+#include "filter.h"
 
 // The driver's own numbers. An ordinary click is 130 to 350.
 enum { HARD = 500, EASED = 350 };
