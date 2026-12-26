@@ -24,6 +24,11 @@ const LONGEST_NAME: u64 = 80
 @derive(Copy, Eq)
 enum Paging { Card, Settings }
 
+/// A previous lookup to return to with back/forward navigation.
+struct Entry { text: str, tab: flow.Tab }
+
+const MAX_HISTORY: u64 = 24
+
 /// What is to be shown next.
 enum Next {
     Nothing
@@ -70,6 +75,8 @@ pub struct State {
     /// Something has changed since it was drawn.
     is_stale: bool = false
     shown: Shown = Shown {}
+    back: Vec<Entry> = []
+    forward: Vec<Entry> = []
     online: online.Online
 }
 
@@ -219,7 +226,7 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
     let now = today()
     match std.mem.replace(mut s.next, .Nothing) {
         .Nothing => {}
-        .Text(text) => s.show(s.given(text, now), now, .None)?
+        .Text(text) => s.show(s.given(text, now), now, .None, true)?
         .Trouble(t) => s.tell(move t, now)?
         .Glance(g) => {
             // Tesseract isn't done yet, so this takes no extra time.
@@ -231,7 +238,7 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
                 .Err(t) => s.tell(move t, now)?
                 // What is up stays, and otherwise there won't be anything.
                 .Ok(.None) => if s.phase == .Hidden { s.window.hide()? }
-                .Ok(.Some(found)) => s.show(move found.target, now, move found.mark)?
+                .Ok(.Some(found)) => s.show(move found.target, now, move found.mark, true)?
             }
         }
     }
@@ -259,13 +266,34 @@ fn State.start(mut s: State, move next: Shown) needs { System } {
     s.shown = move next
 }
 
-fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Option<highlight.Highlight>) needs { System } fails { wire.Problem } {
+fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Option<highlight.Highlight>, record: bool) needs { System } fails { wire.Problem } {
     let was_up = s.phase == .Shown
+    if was_up && record && !s.shown.target.text.is_empty() && s.shown.target.text != t.text {
+        if s.back.len() >= MAX_HISTORY {
+            let trimmed: Vec<Entry> = [s.back[i].clone() for i in 1..s.back.len()]
+            s.back = move trimmed
+        }
+        s.back.push(Entry { text: s.shown.target.text.clone(), tab: s.shown.tab })
+        s.forward = []
+    }
     s.start(Shown { target: move t, now })
     // A word on the popover itself goes away with the page it is on.
     if !was_up { s.popover.mark = move mark }
     s.ask()
     s.appear()?
+}
+
+fn State.navigate(mut s: State, forward: bool) needs { System } fails { wire.Problem } {
+    let entry = if forward { s.forward.pop() ?? return } else { s.back.pop() ?? return }
+    if !s.shown.target.text.is_empty() {
+        let cur = Entry { text: s.shown.target.text.clone(), tab: s.shown.tab }
+        if forward { s.back.push(move cur) } else { s.forward.push(move cur) }
+    }
+    let now = today()
+    let target = s.given(entry.text, now)
+    s.show(move target, now, .None, false)?
+    s.shown.tab = entry.tab
+    s.compose()
 }
 
 /// Asks the internet for more about what is shown, as far as the settings allow it.
@@ -300,6 +328,8 @@ fn State.compose(mut s: State) needs { System } {
     let shown = s.shown
     let t = shown.target
     s.popover.palette = paper.palette(s.config.light)
+    s.popover.can_back = shown.paging == .Card && !s.back.is_empty()
+    s.popover.can_forward = shown.paging == .Card && !s.forward.is_empty()
     let article = s.online.article is .Some(_)
     s.popover.tab = if shown.paging == .Card && article && !t.entries.is_empty() { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Settings {
@@ -365,6 +395,8 @@ fn State.dismiss(mut s: State) needs { sys.C, std.sys.Clock } {
 fn State.vanish(mut s: State) needs { System } fails { wire.Problem } {
     s.window.hide()?
     s.enter(.Hidden)
+    s.back = []
+    s.forward = []
     s.forget()
     // It may stay for a long time, only for what was copied.
     if s.window.has_copied() { sys.give_back() }
@@ -427,6 +459,10 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
         }
         .Let => s.popover.let_go(between(s.scrolled, std.sys.Clock.now()))
         .Key(.Escape) => s.dismiss()
+        .Key(.BackSpace) => {
+            if s.shown.paging == .Settings { s.shown.paging = .Card; s.popover.rewind(); s.compose() }
+            else { s.navigate(false)? }
+        }
         .Key(.Left) => s.turn_to(.Main)
         .Key(.Right) => s.turn_to(.Wikipedia)
         .Shown | .Gone | .Replaced => {}
@@ -453,6 +489,8 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .More(.Thesaurus) => s.shown.all_synonyms = true
         .Settings => { s.shown.paging = .Settings; s.popover.rewind() }
         .Back => { s.shown.paging = .Card; s.popover.rewind() }
+        .NavBack => { s.navigate(false)?; return }
+        .NavForward => { s.navigate(true)?; return }
         .Change(setting) => {
             s.config.change(setting)
             try { config.save(s.config)? } catch {

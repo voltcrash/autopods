@@ -17,9 +17,15 @@ const TAB_HEIGHT: f32 = 19.0
 const TAB_TEXT: f32 = 11.0
 const TABS: [(flow.Tab, str); 2] = [(.Main, "Dictionary"), (.Wikipedia, "Wikipedia")]
 
-/// What the pointer can be on: something on the page, by its number, or a tab.
+/// What the pointer can be on: something on the page, by its number, a tab, or a toolbar button.
 @derive(Copy, Eq, Show)
-pub enum Spot { Nothing, Hit(u64), Tab(flow.Tab) }
+pub enum Spot { Nothing, Hit(u64), Tab(flow.Tab), Tool(flow.Action) }
+
+const TOOL_SIZE: f32 = 22.0
+const TOOL_GAP: f32 = 4.0
+const TOOL_ICON: f32 = 14.0
+
+struct Tool { box: line.Box, icon: str, action: flow.Action, active: bool }
 
 /// How long it takes most of the way to where scrolling goes, in seconds: by a wheel, and after
 /// fingers have let go.
@@ -42,12 +48,15 @@ pub struct Popover {
     /// How much of it there is, from 0 to 1.
     pub strength: f32 = 1.0
     pub palette: paper.Palette = paper.DARK
+    pub can_back: bool = false
+    pub can_forward: bool = false
 
     /// Pixels per point.
     scale: f32 = 1.0
-    /// The page's letters and icons, from its corner, and those of the tabs, from the popover's.
+    /// The page's letters and icons, from its corner, and those of the tabs and toolbar, from the popover's.
     letters: Vec<font.Placed> = []
     tab_letters: Vec<font.Placed> = []
+    tool_icons: Vec<font.Placed> = []
     /// Those of the popover, of the word if it is marked, and of the bar with the tabs if there is one.
     shadows: Vec<canvas.Shadow> = []
 
@@ -105,6 +114,15 @@ pub fn Popover.set(mut p: Popover) needs { sys.C, font.C } {
         }
     }
     p.tab_letters = move out
+    let out: Vec<font.Placed> = []
+    for t in p.tools() {
+        let icon_box = line.Box { x: t.box.x + (TOOL_SIZE - TOOL_ICON) / 2.0, y: t.box.y + (TOOL_SIZE - TOOL_ICON) / 2.0, w: TOOL_ICON, h: TOOL_ICON }
+        let a = p.pixels(icon_box)
+        let size = std.num.max(1, a.w).to_u64()
+        let mask = p.card.page.fonts.keep(size, size, icons.draw(t.icon, size))
+        out.push(font.Placed { mask, x: a.x, y: a.y, rgb: if t.active { p.palette.accent } else { p.palette.dim } })
+    }
+    p.tool_icons = move out
     let body = p.pixels(p.place.at)
     p.shadows = [p.shadow(body, SHADOW, RADIUS)]
     if p.mark is .Some(m) { p.shadows.push(p.shadow(p.mark_area(m), MARK_SHADOW, MARK_RADIUS)) }
@@ -124,6 +142,21 @@ fn Popover.tab_box(p: Popover, t: flow.Tab) -> line.Box {
     let gap = (bar.w - 2.0 * TAB_WIDTH) / 3.0
     let x = if t == .Main { gap } else { 2.0 * gap + TAB_WIDTH }
     line.Box { x: bar.x + x, y: bar.y + (BAR - TAB_HEIGHT) / 2.0, w: TAB_WIDTH, h: TAB_HEIGHT }
+}
+
+fn Popover.tools(p: Popover) -> Vec<Tool> {
+    let items: Vec<(str, flow.Action, bool)> = []
+    if p.can_back { items.push((icons.BACK, .NavBack, false)) }
+    if p.can_forward { items.push((icons.FORWARD, .NavForward, false)) }
+    let out: Vec<Tool> = []
+    let n = items.len()
+    let right = p.place.at.w - 14.0
+    for i in 0..n {
+        let from_right = (n - i).to_f32()
+        let x = right - from_right * TOOL_SIZE - (from_right - 1.0) * TOOL_GAP
+        out.push(Tool { box: line.Box { x, y: 12.0, w: TOOL_SIZE, h: TOOL_SIZE }, icon: items[i].0.clone(), action: items[i].1, active: items[i].2 })
+    }
+    out
 }
 
 /// Lets go of what was shown. The fonts stay.
@@ -192,6 +225,9 @@ fn Popover.find(mut p: Popover) {
         for t in TABS { if holds(p.tab_box(t.0), x, y) { p.over = .Tab(t.0) } }
         return
     }
+    for t in p.tools() {
+        if holds(t.box, x, y) { p.over = .Tool(t.action); return }
+    }
     for i in 0..p.card.page.hits.len() { if holds(p.card.page.hits[i].at, x, y + p.scrolled) { p.over = .Hit(i) } }
 }
 
@@ -210,7 +246,7 @@ pub fn Popover.release(mut p: Popover) -> Option<flow.Action> {
     let pressed = p.pressed
     p.pressed = .Nothing
     if pressed != p.over { return .None }
-    match p.over { .Nothing => .None, .Hit(i) => .Some(p.card.page.hits[i].action), .Tab(t) => .Some(.Tab(t)) }
+    match p.over { .Nothing => .None, .Hit(i) => .Some(p.card.page.hits[i].action), .Tab(t) => .Some(.Tab(t)), .Tool(a) => .Some(a) }
 }
 
 // ── Drawing ─────────────────────────────────────────────────────────────────
@@ -249,6 +285,7 @@ pub fn Popover.draw(p: Popover, mut c: canvas.Canvas) {
     c.fill(body, radius, p.palette.ground)
     c.only(body)
     p.draw_page(mut c, body, radius)
+    p.draw_tools(mut c, body)
     if p.tab is .Some(on) { p.draw_tabs(mut c, body, on) }
     c.show_all()
     c.outline(body, radius, std.num.max(1, p.scale_up(1.0)), p.palette.edge)
@@ -276,6 +313,17 @@ fn Popover.draw_page(p: Popover, mut c: canvas.Canvas, body: canvas.Area, radius
 }
 
 fn moved(a: canvas.Area, x: i32, y: i32) -> canvas.Area { canvas.Area { x: a.x + x, y: a.y + y, ..a } }
+
+fn Popover.draw_tools(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
+    let tools = p.tools()
+    if tools.is_empty() { return }
+    for t in tools {
+        let lit = p.over == .Tool(t.action)
+        let bg = if lit && p.pressed == p.over { p.palette.row_pressed } else if lit || t.active { p.palette.row } else { p.palette.ground }
+        c.fill(moved(p.pixels(t.box), body.x, body.y), 6.0 * p.scale, bg)
+    }
+    for l in p.tool_icons { c.stamp(l, p.card.page.fonts.ink.view_of(), body.x, body.y) }
+}
 
 fn Popover.draw_tabs(p: Popover, mut c: canvas.Canvas, body: canvas.Area, on: flow.Tab) {
     let bar = moved(p.pixels(p.bar()), body.x, body.y)
