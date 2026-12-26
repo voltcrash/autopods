@@ -182,8 +182,8 @@ too. It only takes the place of one while the keyboard shows, or all the time wi
 
 ## Settings
 
-Everything is in the ⋯ menu, except Piper voices, which are set in the file. It is kept in `~/.config/osk/config.toml`, which
-you can also edit; osk reads it each time it shows.
+Use the ⋯ menu or edit `~/.config/osk/config.toml`. Set Piper voices and individual dwell times
+in the file. osk reads it each time it shows.
 
 | Setting | Default | |
 | --- | --- | --- |
@@ -225,6 +225,32 @@ section after these:
 size = "120.0%"
 position = "50.0% 100.0%"
 ```
+
+### Individual dwell times
+
+For a faster M and a slower Backspace, append this section after the other settings.
+Hide and show osk, then turn on dwell clicking with the clock button.
+
+```toml
+[dwell_keys]
+m = 350
+backspace = 1500
+return = 1200
+```
+
+Each value is the **total** wait in milliseconds, including for editing keys on the number pad.
+Use 200 to 5000. Other keys keep the usual delay and any extra time for non-typing keys.
+Remove a line to restore that default. Unknown names and invalid times have no effect.
+
+Names follow US key positions even with Shift, Fn or another system layout active.
+
+- Use lowercase letters, digits, `F1` through `F12`, `power`, `escape`, `tab`, `caps_lock`,
+  `backspace`, `return`, `space`, `fn`, `left`, `right`, `up` and `down`.
+- Use `left_shift`, `left_control`, `left_option`, `left_command` and the corresponding
+  `right_` names where those keys exist.
+- For punctuation use `grave`, `minus`, `equal`, `left_bracket`, `right_bracket`, `backslash`,
+  `semicolon`, `apostrophe`, `comma`, `period` and `slash`. Number pad digits, minus and period
+  share the main keyboard's times.
 
 ## Building
 
