@@ -75,7 +75,7 @@ out = source / "next.blood"
 out.write_text(
     "/// Which words often follow others, most frequent first. `^` is the start of a sentence.\n"
     "///\n"
-    "/// Counted by nextwords.py in the English sentences of Tatoeba (https://tatoeba.org), CC BY 2.0 France.\n"
+    "/// Counted by wordlists.py in the English sentences of Tatoeba (https://tatoeba.org), CC BY 2.0 France.\n"
     "namespace next\n\n"
     # The empty line lets every line be found by the end of the one before.
     'pub const LIST: str = """\n\n' + "".join(f"    {line}\n" for line in lines) + '    """\n',

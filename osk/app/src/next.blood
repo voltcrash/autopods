@@ -1,6 +1,6 @@
 /// Which words often follow others, most frequent first. `^` is the start of a sentence.
 ///
-/// Counted by nextwords.py in the English sentences of Tatoeba (https://tatoeba.org), CC BY 2.0 France.
+/// Counted by wordlists.py in the English sentences of Tatoeba (https://tatoeba.org), CC BY 2.0 France.
 namespace next
 
 pub const LIST: str = """
