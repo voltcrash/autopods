@@ -157,7 +157,18 @@ fn key_look(s: State, key: layout.Key) -> theme.Look {
     s.colors().key
 }
 
+/// Draws a key in a cell of this size, smaller if there should be wider gaps. `body` gets the size.
+fn spaced(mut v: ui.View<Msg>, s: State, key: str, w: f32, h: f32, body: |mut ui.View<Msg>, f32, f32| -> ()) {
+    let (x, y) = metrics.inset(s.unit, s.config.key_spacing, h)
+    if x == 0.0 { return body(mut v, w, h) }
+    v.col(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v => body(mut v, w - 2.0 * x, h - 2.0 * y) }
+}
+
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
+    spaced(mut v, s, "space$at", w, h) { mut v, w, h => key_button(mut v, s, row, at, w, h) }
+}
+
+fn key_button(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
     let k = s.rows[row].keys[at]
     let action: Action = .Key { row, key: at }
     let repeats = s.is_repeater(action)
@@ -242,6 +253,10 @@ fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
     let unit = s.unit
     let (x, y) = metrics.key_at(unit, s.config.suggestions, row, s.start(row, at))
     let left = metrics.strip_at(unit, n, x, y).0
+    // The key may be smaller than its cell.
+    let (in_x, in_y) = metrics.inset(unit, s.config.key_spacing, metrics.row_height(layout.HEIGHTS[row], unit))
+    x += in_x
+    y += in_y
     // What is held shows what it offers, and a swipe is over then.
     let swipes = down && s.held is .None && s.swipes(row, at)
     let last = if s.trail.is_empty() { ui.canvas.Pt.new(0.0, 0.0) } else { s.trail[s.trail.len() - 1] }
