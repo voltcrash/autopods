@@ -276,6 +276,8 @@ def check_screens(root, env, settings):
 
     settings.write_text('fade_seconds = 0\nread_fields = false\nposition = "0.0% 0.0%"\n'
                         '[screen.HEADLESS-2]\nposition = "100.0% 100.0%"\nsize = "extra_large"\n')
+    # Some versions draw the pointer into the picture, so it has to stay where it is.
+    sway("mouse_warping", "none")
     sway("output", "HEADLESS-1", "position", "0", "0")
     sway("create_output")
     sway("output", "HEADLESS-2", "mode", "800x600", "position", "1280", "0")
