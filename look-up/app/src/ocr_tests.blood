@@ -51,3 +51,10 @@ test "a dense paragraph keeps the line on either side and its margins" {
     assert rows(p, 4.0) == (0, 33)
     assert rows(p, 85.0) == (57, 100)
 }
+
+test "contrast ignores blank backgrounds and clips both ends of faint text" {
+    let p = grey(210)
+    assert contrast(p, 1.0, 1.0) is .None
+    p.light[1] = 180
+    assert contrast(p, 1.0, 1.0) == .Some((183, 207))
+}

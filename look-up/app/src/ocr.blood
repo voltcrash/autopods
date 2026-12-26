@@ -208,3 +208,47 @@ fn beyond(p: screen.Picture, start: u64, up: bool, pad: u64) -> u64 {
     }
     at
 }
+
+/// Contrast near the pointer, independent of bright panels elsewhere.
+fn contrast(p: screen.Picture, px: f32, py: f32) -> Option<(u8, u8)> {
+    let x = px - p.x
+    let y = py - p.y
+    let left = std.num.max(0.0, (x - 20.0) * p.scale).to_u64()
+    let right = std.num.min(p.w, std.num.max(0.0, (x + 20.0) * p.scale).to_u64())
+    let top = std.num.max(0.0, (y - 9.0) * p.scale).to_u64()
+    let bottom = std.num.min(p.h, std.num.max(0.0, (y + 9.0) * p.scale).to_u64())
+    let low: u8 = 255
+    let high: u8 = 0
+    for row in top..bottom {
+        for col in left..right {
+            let l = p.light[row * p.w + col]
+            low = std.num.min(l, low)
+            high = std.num.max(l, high)
+        }
+    }
+    if high <= low || high - low < 12 { return .None }
+    let cut = (high - low) / 10
+    .Some((low + cut, high - cut))
+}
+
+/// Try once more at a different size with the local range stretched to
+/// black and white. The original pixels remain available for highlighting.
+pub fn Reading.retry(r: Reading, p: screen.Picture, px: f32, py: f32) -> Option<Vec<Word>> needs { sys.C } {
+    let (low, high) = contrast(p, px, py) ?? return .None
+    let grow = growth(p) + 1
+    let (first, end) = rows(p, py)
+    if (end - first) * p.w * grow * grow > 3_000_000 { return .None }
+    let again = start(r.language) ?? return .None
+    let input = again.input ?? { again.stop(); return .None }
+    let light: Vec<u8> = Vec.with_capacity(p.light.len())
+    for l in p.light {
+        let value = std.num.min(high, std.num.max(low, l))
+        light.push(((value - low).to_u32() * 255 / (high - low).to_u32()).to_u8())
+    }
+    let adjusted = screen.Picture { light: move light, w: p.w, h: p.h, x: p.x, y: p.y, scale: p.scale }
+    let data = file(adjusted, is_dark(adjusted, px, py), grow, first, end)
+    sys.send_all(input, data.view_of(), LIMIT_MS) ?? ()
+    again.hold_back()
+    let table = again.job.finish(LIMIT_MS) ?? return .None
+    .Some(words(std.text.from_utf8_lossy(table.view_of()), p.x, p.y + first.to_f32() / p.scale, p.scale * grow.to_f32()))
+}
