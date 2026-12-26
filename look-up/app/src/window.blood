@@ -27,6 +27,7 @@ pub enum Input {
 const COMPOSITOR_CREATE_SURFACE: u32 = 0
 const COMPOSITOR_CREATE_REGION: u32 = 1
 const REGION_DESTROY: u32 = 0
+const REGION_ADD: u32 = 1
 const SURFACE_DESTROY: u32 = 0
 const SURFACE_ATTACH: u32 = 1
 const SURFACE_DAMAGE: u32 = 2
@@ -131,6 +132,7 @@ pub struct Window {
     is_ready: bool = false
     is_covering: bool = false
     interactive: bool = false
+    pinned_area: Option<canvas.Area> = .None
     /// Answers once the last picture is on the screen.
     frame: u32 = 0
     /// Memory that the compositor may still read.
@@ -266,6 +268,7 @@ pub fn Window.hide(mut w: Window) needs { sys.C } fails { wire.Problem } {
     for b in w.buffers { w.wire.send(b, BUFFER_DESTROY, [])? }
     w.buffers = []
     w.interactive = false
+    w.pinned_area = .None
     w.cover = 0
     w.frame = 0
     w.is_ready = false
@@ -295,7 +298,8 @@ fn step(scale: f32) -> (f32, i32) {
 }
 
 /// Shows a picture of an area of the screen. `draw` is called for some rows of it at a time.
-pub fn Window.show(mut w: Window, a: canvas.Area, interactive: bool, draw: (mut canvas.Canvas) -> ()) needs { sys.C, std.Unsafe } fails { wire.Problem } {
+/// When `pinned` is set, only that box receives pointer input and exclusive keyboard focus is released.
+pub fn Window.show(mut w: Window, a: canvas.Area, interactive: bool, pinned: Option<line.Box> = .None, draw: (mut canvas.Canvas) -> ()) needs { sys.C, std.Unsafe } fails { wire.Problem } {
     while !w.is_ready {
         while w.wire.next()? is .Some(e) {
             if w.take(e)? is .Some(input) {
@@ -322,10 +326,30 @@ pub fn Window.show(mut w: Window, a: canvas.Area, interactive: bool, draw: (mut 
     w.wire.send(w.place, SUBSURFACE_SET_POSITION, [x.to_u32(), y.to_u32()])?
     if w.view != 0 { w.wire.send(w.view, VIEWPORT_SET_DESTINATION, [w.points(a.w).to_u32(), w.points(a.h).to_u32()])? }
     if interactive {
-        if !w.interactive {
-            w.wire.send(w.layer, LAYER_SET_KEYBOARD, [1])?
-            w.wire.send(w.cover, SURFACE_SET_INPUT_REGION, [0])?
+        let clip: Option<canvas.Area> = match pinned {
+            .Some(b) => .Some(canvas.Area {
+                x: std.f32.floor(b.x).to_i32(), y: std.f32.floor(b.y).to_i32()
+                w: std.f32.ceil(b.w).to_i32(), h: std.f32.ceil(b.h).to_i32()
+            })
+            .None => .None
+        }
+        if !w.interactive || w.pinned_area != clip {
+            match clip {
+                .Some(r) => {
+                    w.wire.send(w.layer, LAYER_SET_KEYBOARD, [0])?
+                    let reg = w.wire.id()
+                    w.wire.send(w.compositor, COMPOSITOR_CREATE_REGION, [reg])?
+                    w.wire.send(reg, REGION_ADD, [r.x.to_u32(), r.y.to_u32(), r.w.to_u32(), r.h.to_u32()])?
+                    w.wire.send(w.cover, SURFACE_SET_INPUT_REGION, [reg])?
+                    w.wire.send(reg, REGION_DESTROY, [])?
+                }
+                .None => {
+                    w.wire.send(w.layer, LAYER_SET_KEYBOARD, [1])?
+                    w.wire.send(w.cover, SURFACE_SET_INPUT_REGION, [0])?
+                }
+            }
             w.interactive = true
+            w.pinned_area = clip
         }
         w.frame = w.wire.id()
         w.wire.send(w.picture, SURFACE_FRAME, [w.frame])?

@@ -159,7 +159,7 @@ pub struct Shown { pub all_meanings: bool = false, pub all_synonyms: bool = fals
 /// A word's entries, and where to go from there.
 pub fn word(move fonts: font.Fonts, text: str, entries: Vec<dictionary.Entry>, how: Shown, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
-    c.page.space(10.0)
+    c.page.space(28.0)
     c.definitions(entries, how)
     if how.thesaurus && has_synonyms(entries) { c.thesaurus(entries, how.all_synonyms) }
     c.page.space(6.0)
@@ -172,8 +172,8 @@ pub fn word(move fonts: font.Fonts, text: str, entries: Vec<dictionary.Entry>, h
 pub fn wikipedia(move fonts: font.Fonts, a: wiki.Article, picture: Option<Size>, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
     let right = c.right()
-    c.page.space(16.0)
-    c.page.paragraph([sans(a.title, 19.0, .Title)], LEFT, LEFT, right - 60.0, 25.0)
+    c.page.space(34.0)
+    c.page.paragraph([sans(a.title, 19.0, .Title)], LEFT, LEFT, right, 25.0)
     if !a.about.is_empty() { c.page.paragraph([sans(a.about, 12.5, .Dim)], LEFT, LEFT, right, 17.0) }
     c.page.space(9.0)
     c.page.rule(LEFT, right)

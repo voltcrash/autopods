@@ -159,7 +159,7 @@ fn Popover.tools(p: Popover) -> Vec<Tool> {
     for i in 0..n {
         let from_right = (n - i).to_f32()
         let x = right - from_right * TOOL_SIZE - (from_right - 1.0) * TOOL_GAP
-        out.push(Tool { box: line.Box { x, y: 12.0, w: TOOL_SIZE, h: TOOL_SIZE }, icon: items[i].0.clone(), action: items[i].1, active: items[i].2 })
+        out.push(Tool { box: line.Box { x, y: 8.0, w: TOOL_SIZE, h: TOOL_SIZE }, icon: items[i].0.clone(), action: items[i].1, active: items[i].2 })
     }
     out
 }
@@ -322,9 +322,7 @@ fn Popover.draw_page(p: Popover, mut c: canvas.Canvas, body: canvas.Area, radius
 fn moved(a: canvas.Area, x: i32, y: i32) -> canvas.Area { canvas.Area { x: a.x + x, y: a.y + y, ..a } }
 
 fn Popover.draw_tools(p: Popover, mut c: canvas.Canvas, body: canvas.Area) {
-    let tools = p.tools()
-    if tools.is_empty() { return }
-    for t in tools {
+    for t in p.tools() {
         let lit = p.over == .Tool(t.action)
         let bg = if lit && p.pressed == p.over { p.palette.row_pressed } else if lit || t.active { p.palette.row } else { p.palette.ground }
         c.fill(moved(p.pixels(t.box), body.x, body.y), 6.0 * p.scale, bg)

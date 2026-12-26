@@ -209,6 +209,7 @@ fn State.go_to(mut s: State, spot: screen.Spot) needs { System } fails { wire.Pr
     if is_elsewhere && s.phase != .Hidden { s.vanish()? }
     s.spot = .Some(spot)
     s.online.scale = spot.scale
+    s.online.light = s.config.light
     s.window.prepare(spot)?
 }
 
@@ -301,6 +302,7 @@ fn State.navigate(mut s: State, forward: bool) needs { System } fails { wire.Pro
 
 /// Asks the internet for more about what is shown, as far as the settings allow it.
 fn State.ask(mut s: State) needs { sys.C } {
+    s.online.light = s.config.light
     let shown = s.shown
     if shown.target.thing is .Some(t) {
         if !s.config.previews { return }
@@ -448,7 +450,8 @@ fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
     s.is_stale = false
     let area = s.window.area(s.popover.reach())
     let popover = s.popover
-    s.window.show(area, true) { mut c => popover.draw(mut c) }?
+    let pinned: Option<line.Box> = if s.pinned { .Some(s.popover.place.at) } else { .None }
+    s.window.show(area, true, pinned) { mut c => popover.draw(mut c) }?
     true
 }
 
@@ -524,6 +527,11 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .Expand => s.expanded = !s.expanded
         .Change(setting) => {
             s.config.change(setting)
+            if setting == .Theme && s.shown.target.thing is .Some(t) && t.kind is .Address && s.config.previews {
+                s.online.light = s.config.light
+                s.popover.cover = .None
+                s.online.ask_address(s.shown.target.text)
+            }
             try { config.save(s.config)? } catch {
                 std.sys.IoError { path, kind } => log("can't save the settings: $path: $kind")
                 std.Malformed { .. } => log("can't save the settings: the file isn't text")

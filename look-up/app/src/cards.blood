@@ -57,7 +57,7 @@ fn Card.does(mut c: Card, text: str, icon: str, move t: Task) needs { sys.C, fon
 pub fn message(move fonts: font.Fonts, title: str, text: str, search: str, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
     let right = c.right()
-    c.page.space(18.0)
+    c.page.space(34.0)
     c.page.paragraph([bold(title, 15.0, .Title)], LEFT, LEFT, right, 21.0)
     if !text.is_empty() { c.page.paragraph([sans(text, 13.0, .Dim)], LEFT, LEFT, right, 18.0) }
     c.page.space(12.0)
@@ -71,11 +71,11 @@ pub fn message(move fonts: font.Fonts, title: str, text: str, search: str, width
 pub fn settings(move fonts: font.Fonts, s: config.Config, width: f32 = WIDTH) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
     let right = c.right()
-    c.page.space(12.0)
+    c.page.space(34.0)
     let top = c.page.y
     c.page.icons.push(flow.Icon { at: line.Box { x: LEFT - 7.0, y: top + 4.0, w: 18.0, h: 18.0 }, path: icons.BACK, ink: .Accent })
     c.page.hits.push(flow.Hit { at: line.Box { x: LEFT - 12.0, y: top, w: 28.0, h: 26.0 }, action: .Back, row: true })
-    c.page.line(sans("Configure Dictionaries", 19.0, .Title), LEFT + 18.0, right - 60.0, 26.0)
+    c.page.line(sans("Configure Dictionaries", 19.0, .Title), LEFT + 18.0, right, 26.0)
     c.page.space(10.0)
     c.setting("Theme", if s.light { "Light" } else { "Dark" }, .Theme)
     c.setting("Thesaurus", if s.thesaurus { "On" } else { "Off" }, .Thesaurus)

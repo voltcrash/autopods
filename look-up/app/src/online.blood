@@ -21,6 +21,8 @@ pub struct Online {
     errands: Vec<Errand> = []
     /// Pixels per point, for pictures as sharp as the screen.
     pub scale: f32 = 2.0
+    /// Whether maps should be drawn in light colours instead of inverted for dark mode.
+    pub light: bool = false
     pub article: Option<wiki.Article> = .None
     pub portrait: Option<image.Image> = .None
     pub site: Option<web.Page> = .None
@@ -122,7 +124,7 @@ fn Online.take(mut o: Online, move want: Want, answer: [u8]) needs { sys.C } {
         }
         .Tiles { map } => {
             let (w, h) = map.size()
-            if map.draw(answer) is .Some(pixels) { o.cover = .Some(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move pixels }) }
+            if map.draw(answer, o.light) is .Some(pixels) { o.cover = .Some(image.Image { w: w.to_u32(), h: h.to_u32(), pixels: move pixels }) }
         }
     }
 }
@@ -171,5 +173,5 @@ pub fn Online.stop(mut o: Online) needs { sys.C } {
 /// Forgets what has arrived too.
 pub fn Online.forget(mut o: Online) needs { sys.C } {
     o.stop()
-    o = Online { watcher: o.watcher, scale: o.scale }
+    o = Online { watcher: o.watcher, scale: o.scale, light: o.light }
 }

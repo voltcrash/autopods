@@ -92,7 +92,8 @@ dictionary to Wikipedia. Press hard on a word in the popover to look that up.
 The dictionary is an English one. Dates, addresses and phone numbers are found in the ways they are
 written in English.
 
-The popover is always dark, maps included, so that a word at night doesn't blind you.
+The popover defaults to dark, maps included, so that a word at night doesn't blind you. You can
+switch between dark and light themes in *Configure Dictionaries* or with `theme = "light"`.
 
 ## What leaves your computer
 
@@ -134,6 +135,7 @@ They are in *Configure Dictionaries*, except for two languages, and kept in
 | `previews` | `true` | Previews of links, and maps of addresses |
 | `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
 | `atspi` | `false` | Ask the focused application for text first on Umbriel |
+| `theme` | `"dark"` | `"dark"` or `"light"` popover and map appearance |
 
 When the word under the pointer is uncertain, Look Up can read the same
 image once more at a larger size with stronger local contrast. A matched
