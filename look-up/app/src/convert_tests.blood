@@ -83,3 +83,17 @@ test "math and percentage expressions evaluate offline" {
 
     assert find("plain 42 here", 7) is .None
 }
+
+test "IPv4 addresses and CIDR ranges are classified offline" {
+    let lan = find("router 192.168.1.1 online", 10) ?? { assert false; return }
+    assert lan.result.title == "192.168.1.1"
+    assert lan.result.rows[0].1 == "Private network (RFC 1918)"
+
+    let dns = find("dns 8.8.8.8", 5) ?? { assert false; return }
+    assert dns.result.rows[0].1 == "Public internet"
+
+    let cidr = find("subnet 10.0.0.0/24", 10) ?? { assert false; return }
+    assert cidr.result.rows[2].1 == "/24 (254 usable hosts)"
+
+    assert find("version 1.2.3.999", 10) is .None
+}

@@ -724,6 +724,68 @@ fn math_expr(text: str, at: u64) -> Option<Found> {
     })
 }
 
+// ── IPv4 addresses (192.168.1.1, 8.8.8.8, 10.0.0.0/8) ──────────────────────
+
+fn is_ip_byte(b: u8) -> bool { letters.is_digit_byte(b) || b == '.' || b == '/' }
+
+fn ip_addr(text: str, at: u64) -> Option<Found> {
+    if !is_ip_byte(text.byte(at)) { return .None }
+    let from = at
+    while from > 0 && is_ip_byte(text.byte(from - 1)) { from -= 1 }
+    let to = at + 1
+    while to < text.len() && is_ip_byte(text.byte(to)) { to += 1 }
+    while from < to && !letters.is_digit_byte(text.byte(from)) { from += 1 }
+    while to > from && !letters.is_digit_byte(text.byte(to - 1)) { to -= 1 }
+    if at < from || at >= to { return .None }
+    if from > 0 && letters.is_word(text.byte(from - 1).to_u32()) { return .None }
+    if to < text.len() && letters.is_word(text.byte(to).to_u32()) { return .None }
+    let raw = text[from..to].clone()
+    let (ip_part, prefix): (str, Option<u64>) = match scan.index(raw, "/") {
+        .Some(slash) => {
+            let p = std.num.parse_u64(raw[slash + 1..]) ?? return .None
+            if p > 32 { return .None }
+            (raw[..slash].clone(), .Some(p))
+        }
+        .None => (raw.clone(), .None)
+    }
+    let parts: Vec<str> = [p.clone() for p in ip_part.split(".")]
+    if parts.len() != 4 { return .None }
+    let oct: [u64; 4] = [0; 4]
+    for i in 0..4u64 {
+        if parts[i].is_empty() || parts[i].len() > 3 { return .None }
+        let v = std.num.parse_u64(parts[i]) ?? return .None
+        if v > 255 { return .None }
+        oct[i] = v
+    }
+    let (a, b, c, d) = (oct[0], oct[1], oct[2], oct[3])
+    let scope = if a == 127 { "Loopback (RFC 1122)" }
+        else if a == 10 || a == 172 && b >= 16 && b <= 31 || a == 192 && b == 168 { "Private network (RFC 1918)" }
+        else if a == 169 && b == 254 { "Link-local (RFC 3927)" }
+        else if a == 100 && b >= 64 && b <= 127 { "Shared / CGNAT (RFC 6598)" }
+        else if a == 0 { "This network (RFC 1122)" }
+        else if a >= 224 && a <= 239 { "Multicast" }
+        else if a == 255 && b == 255 && c == 255 && d == 255 { "Broadcast" }
+        else if a >= 240 { "Reserved" }
+        else { "Public internet" }
+    let class = if a < 128 { "Class A" } else if a < 192 { "Class B" } else if a < 224 { "Class C" } else if a < 240 { "Class D" } else { "Class E" }
+    let rows: Vec<(str, str)> = [("Scope", scope.clone()), ("Class", class)]
+    if prefix is .Some(p) {
+        let hosts: u64 = if p >= 31 { 1u64 << (32 - p) } else { (1u64 << (32 - p)) - 2 }
+        rows.push(("CIDR", "/$p ($hosts usable hosts)"))
+    }
+    let hex = "0x${hex_byte(a.to_u32())}${hex_byte(b.to_u32())}${hex_byte(c.to_u32())}${hex_byte(d.to_u32())}"
+    rows.push(("Hex", hex))
+    .Some(Found {
+        from, to
+        result: Result {
+            title: raw.clone()
+            subtitle: "IPv4 · $scope"
+            rows: move rows
+            copy: raw
+        }
+    })
+}
+
 /// Finds a convertible or inspectable item at byte `at` in `text`.
 pub fn find(text: str, at: u64) -> Option<Found> {
     if at >= text.len() { return .None }
@@ -731,6 +793,7 @@ pub fn find(text: str, at: u64) -> Option<Found> {
     if color_rgb(text, at) is .Some(c) { return .Some(move c) }
     if currency(text, at) is .Some(c) { return .Some(move c) }
     if units(text, at) is .Some(c) { return .Some(move c) }
+    if ip_addr(text, at) is .Some(c) { return .Some(move c) }
     if math_expr(text, at) is .Some(c) { return .Some(move c) }
     .None
 }
