@@ -16,3 +16,19 @@ test "hex and rgb colours are detected with swatch and formats" {
     assert rgb.result.swatch == .Some(0xff5733)
     assert find("#12345", 2) is .None
 }
+
+test "currencies convert offline with Indian grouping" {
+    let usd = find("costs $149.99 today", 8) ?? { assert false; return }
+    assert usd.from == 6 && usd.to == 13
+    assert usd.result.title == "₹12,749.15"
+
+    let inr = find("total ₹1,25,000 paid", 8) ?? { assert false; return }
+    assert inr.result.rows[0].0 == "USD"
+    assert inr.result.title.starts_with("$")
+
+    let code = find("pay 100 EUR now", 6) ?? { assert false; return }
+    assert code.result.title == "₹9,000.00"
+
+    let rs = find("price Rs. 2500", 8) ?? { assert false; return }
+    assert rs.result.rows[0].0 == "USD"
+}

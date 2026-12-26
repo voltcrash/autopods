@@ -39,7 +39,9 @@ test "phone numbers" {
 }
 
 test "other numbers are not phone numbers" {
-    for text in ["3.^14159265", "1^735084800", "10 ^20 30 40", "192.168.^10.12", "$1^000000000", "2^3", "1^0", "^1234-5678"] { assert at(text) == "none" }
+    for text in ["3.^14159265", "1^735084800", "10 ^20 30 40", "192.168.^10.12", "$1^000000000", "2^3", "1^0", "^1234-5678"] {
+        assert !at(text).starts_with("phone ")
+    }
 }
 
 test "parcels" {

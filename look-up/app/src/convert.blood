@@ -66,6 +66,135 @@ pub fn fmt2(value: f64) -> str {
     "$sign$whole.$f"
 }
 
+/// Formats an integer with Indian digit grouping (e.g. 125000 -> "1,25,000").
+fn indian_group(n: u64) -> str {
+    let s = "$n"
+    if s.len() <= 3 { return s }
+    let tail = s[s.len() - 3..].clone()
+    let head = s[..s.len() - 3].clone()
+    let out = ""
+    let i = head.len()
+    while i > 2 {
+        out = ",${head[i - 2..i]}$out"
+        i -= 2
+    }
+    "${head[..i]}$out,$tail"
+}
+
+fn fmt_inr(value: f64) -> str {
+    let neg = value < 0.0
+    let v = if neg { -value } else { value }
+    let scaled = std.f64.round(v * 100.0).to_u64()
+    let whole = scaled / 100
+    let frac = scaled % 100
+    let sign = if neg && scaled > 0 { "-" } else { "" }
+    let f = if frac < 10 { "0$frac" } else { "$frac" }
+    "${sign}₹${indian_group(whole)}.$f"
+}
+
+/// Parses a non-negative number that may contain grouping commas (e.g. "1,25,000.50").
+fn parse_amount(raw: str) -> Option<f64> {
+    if raw.is_empty() { return .None }
+    let clean = raw.replace(",", "")
+    if clean.is_empty() { return .None }
+    let dot = scan.index(clean, ".")
+    match dot {
+        .None => .Some((std.num.parse_u64(clean) ?? return .None).to_f64())
+        .Some(pos) => {
+            if pos == 0 || pos + 1 >= clean.len() { return .None }
+            let a = std.num.parse_u64(clean[..pos]) ?? return .None
+            let frac_str = clean[pos + 1..].clone()
+            let b = std.num.parse_u64(frac_str) ?? return .None
+            let div: f64 = 1.0
+            for _ in 0..frac_str.len() { div *= 10.0 }
+            .Some(a.to_f64() + b.to_f64() / div)
+        }
+    }
+}
+
+// ── Currencies ($149.99, €50, £20, ₹1,25,000, 100 USD, Rs. 500) ─────────────
+
+/// Approximate INR value of 1 unit of each currency (offline reference rates).
+fn inr_rate(code: str) -> Option<(str, f64)> {
+    match code {
+        "INR" => .Some(("₹", 1.0))
+        "USD" => .Some(("$", 85.0))
+        "EUR" => .Some(("€", 90.0))
+        "GBP" => .Some(("£", 107.0))
+        "JPY" => .Some(("¥", 0.55))
+        "CAD" => .Some(("CA$", 60.0))
+        "AUD" => .Some(("A$", 53.0))
+        "SGD" => .Some(("S$", 63.0))
+        "AED" => .Some(("AED ", 23.15))
+        "CHF" => .Some(("CHF ", 95.0))
+        _ => .None
+    }
+}
+
+fn currency_card(code: str, amount: f64, source: str) -> Result {
+    let (_, rate) = inr_rate(code) ?? ("", 1.0)
+    let inr = amount * rate
+    let usd = inr / 85.0
+    let eur = inr / 90.0
+    let gbp = inr / 107.0
+    let rows: Vec<(str, str)> = []
+    let usd_str = "$$${fmt2(usd)}"
+    let primary = if code == "INR" { usd_str.clone() } else { fmt_inr(inr) }
+    if code != "INR" { rows.push(("INR", fmt_inr(inr))) }
+    if code != "USD" { rows.push(("USD", usd_str)) }
+    if code != "EUR" { rows.push(("EUR", "€${fmt2(eur)}")) }
+    if code != "GBP" { rows.push(("GBP", "£${fmt2(gbp)}")) }
+    Result {
+        title: primary.clone()
+        subtitle: "$source · offline reference rates"
+        rows: move rows
+        copy: primary
+    }
+}
+
+fn is_num_char(b: u8) -> bool { letters.is_digit_byte(b) || b == ',' || b == '.' }
+
+fn scan_number(text: str, start: u64) -> (u64, u64) {
+    let i = start
+    while i < text.len() && text.byte(i) == ' ' { i += 1 }
+    let from = i
+    while i < text.len() && is_num_char(text.byte(i)) { i += 1 }
+    while i > from && (text.byte(i - 1) == '.' || text.byte(i - 1) == ',') { i -= 1 }
+    (from, i)
+}
+
+fn currency(text: str, at: u64) -> Option<Found> {
+    // 1. Prefix symbols: $, €, £, ₹, ¥, Rs., Rs
+    let sym_prefixes: [(str, str); 7] = [("$", "USD"), ("€", "EUR"), ("£", "GBP"), ("₹", "INR"), ("¥", "JPY"), ("Rs.", "INR"), ("Rs ", "INR")]
+    for pair in sym_prefixes {
+        let search: u64 = 0
+        while search < text.len() {
+            let pos = std.text.find(text[search..], pair.0) ?? break
+            let from = search + pos
+            search = from + pair.0.len()
+            if from > 0 && letters.is_word(text.byte(from - 1).to_u32()) { continue }
+            let (n_from, n_to) = scan_number(text, from + pair.0.len())
+            if n_to <= n_from || at < from || at >= n_to { continue }
+            if n_to < text.len() && letters.is_word(text.byte(n_to).to_u32()) { continue }
+            let amt = parse_amount(text[n_from..n_to].clone()) ?? continue
+            return .Some(Found { from, to: n_to, result: currency_card(pair.1, amt, text[from..n_to].clone()) })
+        }
+    }
+    // 2. Suffix ISO codes: "149.99 USD", "500 INR"
+    let words = line.tokens(text)
+    for i in 0..words.len() {
+        if i + 1 >= words.len() { break }
+        let (a_from, a_to) = words[i]
+        let (c_from, c_to) = words[i + 1]
+        if c_from > a_to + 1 || at < a_from || at >= c_to { continue }
+        let code = text[c_from..c_to].clone()
+        if code.len() != 3 || inr_rate(code) is .None { continue }
+        let amt = parse_amount(text[a_from..a_to].clone()) ?? continue
+        return .Some(Found { from: a_from, to: c_to, result: currency_card(code, amt, text[a_from..c_to].clone()) })
+    }
+    .None
+}
+
 // ── Colours (#FF5733, #abc, rgb(255, 87, 51)) ───────────────────────────────
 
 fn color_result(r: u32, g: u32, b: u32) -> Result {
@@ -154,5 +283,6 @@ pub fn find(text: str, at: u64) -> Option<Found> {
     if at >= text.len() { return .None }
     if color_hex(text, at) is .Some(c) { return .Some(move c) }
     if color_rgb(text, at) is .Some(c) { return .Some(move c) }
+    if currency(text, at) is .Some(c) { return .Some(move c) }
     .None
 }
