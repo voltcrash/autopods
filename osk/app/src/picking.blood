@@ -137,7 +137,7 @@ fn State.scroll(mut s: State, by: i64) needs { sys.C, std.sys.Clock, ui.WindowHo
     s.turn_page(by > 0)
     // Resting on what came under the pointer isn't choosing it.
     s.dwelt = true
-    if s.hovered is .Some(.Pick(i)) && i >= s.picks.len() { s.hovered = .Some(.Panel) }
+    if s.aim is .Some(.Pick(i)) && i >= s.picks.len() || s.hovered is .Some(.Pick(j)) && j >= s.picks.len() { s.lose_pointer(.Some(.Panel)) }
 }
 
 /// Types what is at this place on the page.
