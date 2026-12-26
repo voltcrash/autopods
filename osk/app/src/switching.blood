@@ -1,0 +1,161 @@
+/// Works the keyboard with one switch: see `scanning`.
+namespace view
+
+/// How soon the switch counts again, for one that bounces or that repeats while it is held.
+fn State.is_bounce(mut s: State) -> bool needs { std.sys.Clock } {
+    let now = std.sys.Clock.now()
+    let soon = now < s.switched + s.config.repeat_ms.to_u64() * 1_000_000
+    s.switched = now
+    soon
+}
+
+/// The switch was pressed, or the one that only goes on was.
+fn State.switch(mut s: State, choose: bool, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.Unsafe, ui.WindowHost } {
+    if s.is_bounce() { return }
+    if s.phase != .Shown {
+        s.scanning = true
+        s.show(mut cmds)
+        return
+    }
+    let .Some(scan) = s.scan else { return s.start_scan(mut cmds) }
+    if s.scan_rows() != s.targets { return s.start_scan(mut cmds) }
+    if !choose { return s.scan_on(mut cmds) }
+    match scan.choose(s.scan_sizes()) {
+        .Closer(next) => s.scan_to(.Some(next), true, mut cmds)
+        .Key { row, key } => {
+            let action = s.targets[row][key]
+            s.act(action, mut cmds)
+            if s.phase != .Shown { return }
+            if s.scans_again(action) && s.scan_rows() == s.targets { s.scan_to(.Some(scan.again()), true, mut cmds) } else { s.start_scan(mut cmds) }
+        }
+    }
+}
+
+/// Whether someone who does this may well want it more than once.
+fn State.scans_again(s: State, action: Action) -> bool {
+    match action {
+        .Key { row, key: at } => {
+            let key = s.rows[row].keys[at]
+            s.is_repeater(action) || key.place != .Full
+        }
+        .Edit(code) => code != layout.RETURN
+        .Turn { .. } | .Step { .. } | .Voice { .. } => true
+        _ => false
+    }
+}
+
+fn State.start_scan(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    s.scanning = false
+    s.model.suggest.refresh(MAX_SUGGESTIONS)
+    s.targets = s.scan_rows()
+    s.scan_to(scanning.start(s.scan_sizes()), true, mut cmds)
+}
+
+/// Lights up the next one.
+fn State.scan_on(mut s: State, mut cmds: ui.Cmds<Msg>) {
+    let .Some(scan) = s.scan else { return }
+    // Something else shows now.
+    if s.scan_rows() != s.targets { return s.start_scan(mut cmds) }
+    s.scan_to(scan.next(s.scan_sizes()), false, mut cmds)
+}
+
+/// Lights up what `to` says. After a press it stays longer, as it takes a while to see what the press did.
+fn State.scan_to(mut s: State, to: Option<scanning.Scan>, pressed: bool, mut cmds: ui.Cmds<Msg>) {
+    s.stop_scan()
+    s.faded = false
+    let ms = s.config.scan_ms
+    if to is .Some(scan) {
+        s.scan = to
+        let (from, end) = scan.lit(s.scan_sizes())
+        for i in from..end { s.marked.push(s.targets[scan.row()][i]) }
+        if ms > 0 {
+            s.fade_turn += 1
+            cmds.after(std.time.millis(if pressed { ms + ms / 2 } else { ms }), .Scan(s.scan_turn))
+            return
+        }
+    }
+    if s.hovered is .None { s.fade_later(mut cmds) }
+}
+
+fn State.stop_scan(mut s: State) {
+    s.scan = .None
+    s.scan_turn += 1
+    s.marked = []
+}
+
+fn State.scan_sizes(s: State) -> Vec<u64> { [row.len() for row in s.targets] }
+
+/// `style` for the control that does `action`, with a ring around it if that is lit.
+fn State.marked_style(s: State, action: Action, style: ui.Style) -> ui.Style {
+    let lit = false
+    for a in s.marked { lit = lit || a == action }
+    if !lit { return style }
+    let out = style
+    out.border = .Some(theme.rgb(s.colors().scan))
+    out.border_w = metrics.round(s.unit * 0.07)
+    out
+}
+
+/// What there is to click, row by row, what is needed most first. Rows can be empty.
+fn State.scan_rows(s: State) -> Vec<Vec<Action>> {
+    match s.menu {
+        .Closed => {}
+        .Power => return [[.Session(.Lock)], [.Session(.Sleep)], [.Open(.Confirm(.Restart))], [.Open(.Confirm(.ShutDown))], [.Open(.Closed)]]
+        .Confirm(which) => return [[.Open(.Closed)], [.Session(which)]]
+        .Picker => return s.scan_picker()
+        _ => return s.scan_settings()
+    }
+    let title: Vec<Action> = [.Close, .Open(.Picker), .Speak, .Flip(.Dwell), .Open(.Options)]
+    if s.purpose is .Some(_) { title.push(.Standard) }
+    let context = s.context()
+    let rows: Vec<Vec<Action>> = []
+    if context == .Some(.Number) {
+        for row in 0..4u64 {
+            let line: Vec<Action> = [.Insert(.Number, row * 3 + col) for col in 0..3u64]
+            line.push(.Edit(PAD_KEYS[row]))
+            rows.push(line)
+        }
+        rows.push(title)
+        return rows
+    }
+    if context is .Some(p) {
+        rows.push([.Insert(p, i) for i in 0..EMAIL.len()])
+    } else if s.config.suggestions {
+        rows.push([.Suggestion(i) for i in 0..s.model.suggest.shown.len()])
+    }
+    for row in 2..s.rows.len() { rows.push(s.scan_keys(row)) }
+    rows.push(title)
+    // The address keys take the place of the first row when there is no room for both.
+    if context is .None || s.config.suggestions { rows.push(s.scan_keys(0)) }
+    rows.push(s.scan_keys(1))
+    rows
+}
+
+fn State.scan_keys(s: State, row: u64) -> Vec<Action> { [.Key { row, key } for key in 0..s.rows[row].keys.len()] }
+
+fn State.scan_picker(s: State) -> Vec<Vec<Action>> {
+    let rows: Vec<Vec<Action>> = []
+    for row in 0..picker.ROWS {
+        rows.push([.Pick(i) for i in std.num.min(row * picker.COLUMNS, s.picks.len())..std.num.min((row + 1) * picker.COLUMNS, s.picks.len())])
+    }
+    rows.push([.Open(.Closed), .Turn { up: false }, .Turn { up: true }, .Edit(layout.BACKSPACE)])
+    rows.push([.Group(group) for group in picker.GROUPS])
+    rows.push([.Close, .Speak, .Flip(.Dwell), .Open(.Options)])
+    rows
+}
+
+fn changes(number: config.Number) -> Vec<Action> { [.Step { number, up: false }, .Step { number, up: true }] }
+
+/// The settings line by line, as `settings` draws them.
+fn State.scan_settings(s: State) -> Vec<Vec<Action>> {
+    let rows: Vec<Vec<Action>> = match s.menu {
+        .LookOptions => [[.Size(size) for size in config.SIZES], [.Flip(.HighContrast)], changes(.KeySpacing), changes(.LabelSize), changes(.FadeAfter), changes(.FadedOpacity)]
+        .TypingOptions => [[.Flip(.OpenInFields)], [.Flip(.HideOnTyping)], changes(.RepeatTime), changes(.HoldTime), [.Tone(tone) for tone in config.TONES], [.Flip(.RecentEmoji)]]
+        .WordOptions => [[.Flip(.Suggestions)], [.Flip(.ReadFields)], [.Flip(.Swipe)], [.Flip(.Autocorrect)]]
+        .SpeechOptions => [changes(.SoundVolume), [.Flip(.SpeakKeys)], [.Voice { up: false }, .Voice { up: true }], changes(.SpeechRate), [.Flip(.SpeechControls)]]
+        _ => [[.HotCorner(corner) for corner in config.CORNERS], changes(.ScanTime), [.Flip(.Dwell)], changes(.DwellTime), changes(.DwellExtra), changes(.Steady)]
+    }
+    rows.push([.Open(.Options), .Open(.LookOptions), .Open(.TypingOptions), .Open(.WordOptions), .Open(.SpeechOptions)])
+    rows.push([.Open(.Closed), .Close])
+    rows
+}
