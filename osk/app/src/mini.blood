@@ -97,3 +97,54 @@ fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.Syst
         }
     }
 }
+
+fn start(order: Order) -> bool needs { sys.C, std.sys.Env, std.sys.Clock } fails { std.os.Errno } {
+    if order == .Hide { instance.end(.Mini)?; return false }
+    if instance.claim(.Mini)? is .None { return true }
+    if order == .Toggle { instance.end(.Mini)? }
+    false
+}
+
+pub fn run(order: Order) -> u8 needs { sys.System, std.Unsafe, ui.WindowHost, ui.WaylandHost } {
+    try { if !start(order)? { return 0 } } catch { std.os.Errno { code } => {
+        log.failed("cannot control the mini keyboard", code)
+        return 1
+    } }
+    let c = config.mini_settings(config.mini_text() ?? "")
+    let row = keys(c.keys)
+    if row.is_empty() {
+        if !c.keys.is_empty() { log.say("invalid mini keys, using defaults") }
+        row = keys(DEFAULT)
+    }
+    let t = try { typist.Typist.open()? } catch { e => {
+        log.say("cannot type here: $e")
+        return 1
+    } }
+    let u = c.size.unit()
+    let window = panel.open("osk-mini", width(row.len(), u), u + 2.0 * PAD, place.at(c.position), true) ?? {
+        log.say("cannot open the mini panel on this screen")
+        return 2
+    }
+    let host = window.host_handle()
+    let screen: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+    if ui.WindowHost.window_display(host, mut screen) == 1 {
+        let frame = std.simd.f32x4.to_array(screen[0].frame)
+        let available = frame[2] - 2.0 * metrics.EDGE.to_f32() - width(row.len(), 0.0)
+        u = std.num.max(12.0, std.num.min(u, std.f32.floor(available / (row.len().to_f32() + 1.5))))
+    }
+    let w = metrics.round(width(row.len(), u))
+    let h = metrics.round(u + 2.0 * PAD)
+    window.set_logical_size(w.to_u32(), h.to_u32())
+    let state = State { keys: move row, unit: u, colors: theme.colors(c.high_contrast), host, typist: move t }
+    let scene = ui.Scene.new<Msg>(w, h)
+    sys.C.place(host, c.position.x, c.position.y)
+    let _ = ui.WindowHost.set_visible(host, 1)
+    provide { sys.Live, ui.WindowHost } {
+        window.run_with(mut scene, mut state, 16, draw) { mut s, move msg, move cmds =>
+            s.update(msg, mut cmds)
+            move cmds
+        }
+    }
+    window.close()
+    0
+}
