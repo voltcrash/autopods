@@ -1,0 +1,75 @@
+/// What the picker shows: emoji and other characters in groups, page by page.
+namespace picker
+
+@derive(Copy, Eq, Show)
+pub enum Group { Recent, Smileys, People, Nature, Food, Travel, Activities, Objects, Signs, Flags, Characters }
+
+pub const GROUPS: [Group; 11] = [.Recent, .Smileys, .People, .Nature, .Food, .Travel, .Activities, .Objects, .Signs, .Flags, .Characters]
+
+/// How many fit on a page.
+pub const COLUMNS: u64 = 13
+pub const ROWS: u64 = 5
+pub const PAGE: u64 = COLUMNS * ROWS
+
+/// What the title says.
+pub fn Group.name(g: Group) -> str {
+    match g {
+        .Recent => "Recent", .Smileys => "Smileys", .People => "People", .Nature => "Animals and nature", .Food => "Food and drink"
+        .Travel => "Travel and places", .Activities => "Activities", .Objects => "Objects", .Signs => "Signs", .Flags => "Flags"
+        .Characters => "Characters"
+    }
+}
+
+/// What is on its tab. The first has an icon instead.
+pub fn Group.sign(g: Group) -> str {
+    match g {
+        .Recent => "", .Smileys => "😀", .People => "👋", .Nature => "🐻", .Food => "🍔", .Travel => "🚗", .Activities => "⚽"
+        .Objects => "💡", .Signs => "🔣", .Flags => "🏁", .Characters => "Ω"
+    }
+}
+
+fn Group.list(g: Group) -> str {
+    match g {
+        .Recent => "", .Smileys => emoji.SMILEYS, .People => emoji.PEOPLE, .Nature => emoji.NATURE, .Food => emoji.FOOD
+        .Travel => emoji.TRAVEL, .Activities => emoji.ACTIVITIES, .Objects => emoji.OBJECTS, .Signs => emoji.SIGNS, .Flags => emoji.FLAGS
+        .Characters => characters.LIST
+    }
+}
+
+fn words(text: str) -> Vec<str> {
+    let out: Vec<str> = []
+    for line in text.split("\n") { for word in line.split(" ") { if !word.is_empty() { out.push(word.clone()) } } }
+    out
+}
+
+/// Whether osk has it only as a character, in one ink. The others are emoji.
+pub fn is_plain(text: str) -> bool { words(characters.LIST).contains(text) }
+
+/// An emoji of the list with this skin tone, if it can have one.
+fn toned(text: str, tone: config.Tone) -> str {
+    if tone == .None { return text.replace("^", "") }
+    // The tone also asks for the colourful form.
+    text.replace("^\u{fe0f}", "^").replace("^", tone.text())
+}
+
+/// Everything in the group.
+pub fn Group.all(g: Group, tone: config.Tone, recent: Vec<str>) -> Vec<str> {
+    if g == .Recent { return recent.clone() }
+    [toned(word, tone) for word in words(g.list())]
+}
+
+/// How many pages `n` of them take.
+pub fn pages(n: u64) -> u64 { std.num.max(1, (n + PAGE - 1) / PAGE) }
+
+/// The page after this one or before it, which may be in another group.
+pub fn turn(at: (Group, u64), up: bool, tone: config.Tone, recent: Vec<str>) -> (Group, u64) {
+    let (group, page) = at
+    if up && page + 1 < pages(group.all(tone, recent).len()) { return (group, page + 1) }
+    if !up && page > 0 { return (group, page - 1) }
+    let i: u64 = 0
+    for k in 0..GROUPS.len() { if GROUPS[k] == group { i = k } }
+    let next = GROUPS[(i + if up { 1 } else { GROUPS.len() - 1 }) % GROUPS.len()]
+    // Nobody looks for an empty page.
+    if next == .Recent && recent.is_empty() { return turn((next, 0), up, tone, recent) }
+    (next, if up { 0 } else { pages(next.all(tone, recent).len()) - 1 })
+}
