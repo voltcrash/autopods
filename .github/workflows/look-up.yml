@@ -4,9 +4,9 @@ on:
   # Branches of this repo build on push (their PRs show those checks); pull
   # requests only build here when they come from a fork.
   push:
-    paths: ["look-up/**", ".github/workflows/look-up.yml"]
+    paths: ["look-up/**", "osk/tests/desktop.py", ".github/workflows/look-up.yml"]
   pull_request:
-    paths: ["look-up/**", ".github/workflows/look-up.yml"]
+    paths: ["look-up/**", "osk/tests/desktop.py", ".github/workflows/look-up.yml"]
   workflow_dispatch:
 
 permissions:
