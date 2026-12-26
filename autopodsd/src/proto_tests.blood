@@ -451,9 +451,9 @@ test "the snapshot offers unreported settings" {
         assert same(s.shown().assumed, ALL_ASSUMED[2..])
         let snap = snapshot(s)?
         if snap is .Object { keys, .. } {
-            assert keys[0] == "connected" && keys[15] == "assumed"
+            assert keys[0] == "connected" && keys[16] == "assumed"
         }
-        assert snap.len() == 16
+        assert snap.len() == 17
     }
 }
 
@@ -464,7 +464,7 @@ test "an unknown product falls back" {
         w.begin_object()
         s.write(mut w, .None)
         w.end_object()
-        assert w.finish() == "{\"connected\":false,\"address\":\"AA:BB:CC:DD:EE:FF\",\"name\":\"AirPods\",\"product\":\"AirPods\",\"family\":\"buds\",\"model\":\"\",\"firmware\":\"\",\"serial\":\"\",\"battery\":{},\"ear\":{},\"speaking\":false,\"hosts\":0,\"source\":null,\"settings\":{},\"supported\":[],\"assumed\":[]}"
+        assert w.finish() == "{\"connected\":false,\"address\":\"AA:BB:CC:DD:EE:FF\",\"name\":\"AirPods\",\"product\":\"AirPods\",\"family\":\"buds\",\"model\":\"\",\"firmware\":\"\",\"serial\":\"\",\"battery\":{},\"ear\":{},\"speaking\":false,\"hosts\":0,\"alone\":false,\"source\":null,\"settings\":{},\"supported\":[],\"assumed\":[]}"
     }
 }
 
@@ -483,5 +483,16 @@ test "a case reading fills in only for a missing one" {
         let w = std.json.Writer.new()
         write_battery(mut w, [], .Some(CaseShown { stale: true, ..write }))
         assert w.finish() == "{\"case\":{\"level\":54,\"charging\":false,\"available\":false,\"last_known\":true}}"
+    }
+}
+
+test "dropping the other devices leaves the AirPods as they were" {
+    provide { Bench, std.sys.Clock.Live } {
+        let s = connected(pods())?
+        s.0.drop_others()?
+        assert s.0.alone
+        assert sent(s.1).view_of() == ["0400040009002002000000", "0400040009002001000000"]
+        s.0.close()
+        sys.close(mut s.1)
     }
 }
