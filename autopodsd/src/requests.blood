@@ -39,6 +39,9 @@ pub enum Event {
     Lost { text: str },
 }
 
+/// Why a call that got no answer in time failed.
+pub const LATE: str = "Connection timed out"
+
 struct Waiting {
     serial: u32,
     deadline: u64,
@@ -164,7 +167,7 @@ pub fn Requests.expire(mut r: Requests, now: u64) {
         let late = r.waiting.find_index { w => w.deadline <= now }
         let .Some(i) = late else { return }
         let w = r.waiting.remove(i) ?? return
-        r.fail_answer(w.purpose, "Connection timed out")
+        r.fail_answer(w.purpose, LATE)
     }
 }
 

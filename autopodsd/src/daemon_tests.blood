@@ -632,6 +632,19 @@ test "a channel that never says anything is opened less and less often" {
     }
 }
 
+test "a search without an answer changes nothing" {
+    provide { Bench } {
+        let s = empty_stage()?
+        s.list([bluez.adapter(true), paired()])?
+        s.d.next_discover = 0
+        s.d.work()
+        s.d.bluez.expire(NEVER)
+        s.d.on_bluez()
+        assert s.d.step == .Idle && s.d.powered && s.d.status == .NoDevice && s.d.next_discover <= sys.now() + DISCOVER
+        s.end()?
+    }
+}
+
 test "only the last search counts" {
     provide { Bench } {
         let s = empty_stage()?
