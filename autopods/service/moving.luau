@@ -21,13 +21,16 @@ local ALONE_S = 5
 local JOIN_MS = 10000
 -- How often to ask the helper to watch. It stops after 150 seconds.
 local WATCH_MS = 60000
+-- How long a player may take to go on after we told it to.
+local RESUME_MS = 3000
 
 -- Runs a helper command, given as its arguments. Set by the service.
 M.run = nil
 
 local wasPlaying = nil -- nil until the first look
+local resumedAt = nil -- when we told a player to go on, until it does
 local takeSince = nil -- when playback started, while looking for the AirPods
-local move = nil -- the move in progress: player, from, deadline, connecting, waiting
+local move = nil -- the move in progress: player, from, deadline, connecting, pushed, waiting
 local silentSince = nil
 local played = false -- something played on them since they connected
 local wasAway = nil -- whether they play for another device, nil while not connected
@@ -39,6 +42,12 @@ local watchAt = 0 -- when the helper was last asked to watch for the AirPods
 
 local function mayTake()
 	return noctalia.getConfig("take_on_play") ~= false
+end
+
+-- A player takes a moment to do what we told it. Seen as stopped before it has
+-- stopped, or while it is about to go on, it would look like someone started it.
+local function lookAgain()
+	wasPlaying = media.playing() ~= nil or resumedAt ~= nil
 end
 
 -- ── Here ───────────────────────────────────────────────────────────────────
@@ -68,7 +77,7 @@ local function considerTaking(state)
 end
 
 -- Goes on playing once the AirPods can play, or won't come, and offers the way
--- back.
+-- back. What played on them when they left stays paused if they don't come back.
 local function finishMove(state, now)
 	if move == nil then
 		return
@@ -83,11 +92,18 @@ local function finishMove(state, now)
 	end
 	local done = move
 	move = nil
-	if done.waiting and (common.elsewhere(state) == "music" or common.inCall(state)) then
-		wasPlaying = false -- in use there: stay paused
+	if not ready then
+		joinAt = now -- not again at once
+	end
+	local source = type(state.source) == "table" and state.source.here == false and state.source.use or nil
+	if done.pushed and not ready then
+		lookAgain() -- they are gone: don't go on from the speakers
+	elseif source == "call" or (done.pushed and source ~= nil) then
+		lookAgain() -- in use there by now
 	elseif done.player ~= nil then
 		if media.playing() ~= done.player then
 			media.play(done.player)
+			resumedAt = now
 		end
 		wasPlaying = true -- our own start is no reason to look for them again
 	end
@@ -107,7 +123,7 @@ local function watchPlace(old, new, now)
 	local left = old.connected and not new.connected and new.status ~= "connecting" and not sentAway
 	local inUse = media.playing() ~= nil and type(old.audio) == "table" and old.audio.playing == true
 	if left and inUse and (ears.count(old) or 0) > 0 and new.shared == true and move == nil and mayTake() then
-		move = { from = "idle", deadline = now + MOVE_MS, player = media.pause(), waiting = true }
+		move = { from = "idle", deadline = now + MOVE_MS, player = media.pause(), pushed = true, waiting = true }
 		M.run({ "locate" })
 	end
 end
@@ -130,6 +146,12 @@ local function watchPlayback(state, now)
 	end
 	local connected = common.isConnected(state)
 	local playing = media.playing() ~= nil
+	if resumedAt ~= nil then
+		if not playing and now - resumedAt < RESUME_MS then
+			return
+		end
+		resumedAt = nil
+	end
 	local started = playing and wasPlaying == false
 	wasPlaying = playing
 	if not playing or connected or (takeSince ~= nil and now - takeSince > TAKE_MS) then
@@ -157,6 +179,9 @@ function M.letGo(state)
 		media.pause()
 	end
 	sentAway = true
+	-- Nor may a move under way bring them back, or go on playing.
+	move, takeSince = nil, nil
+	lookAgain()
 	M.run({ "release" })
 end
 
@@ -196,7 +221,7 @@ local function takeTurns(state)
 	end
 	local away = type(state.source) == "table" and state.source.here == false
 	if away and wasAway == false and move == nil and media.pause() ~= nil then
-		wasPlaying = false
+		lookAgain()
 	end
 	wasAway = away
 end
@@ -251,12 +276,12 @@ function M.changed(old, new, now)
 	considerReturning(new, now)
 	considerTaking(new)
 	takeTurns(new)
-	considerJoining(new, now)
 	if new.connected and not old.connected then
 		sentAway = false
 	elseif old.connected and not new.connected then
 		joinAt = now
 	end
+	considerJoining(new, now)
 end
 
 -- Every second. What an old state didn't allow may be allowed by now.

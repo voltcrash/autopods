@@ -217,6 +217,7 @@ function update()
 		publish()
 		startHelper()
 	end
+	ears.tick()
 	moving.tick(state, now)
 	if commandError ~= "" and now >= commandErrorUntil then
 		commandError = ""
