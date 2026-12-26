@@ -24,8 +24,10 @@ fn Card.heading(mut c: Card, text: str) needs { sys.C, font.C } {
 /// How much of an entry shows before "more", in letters.
 const SHORT: u64 = 150
 
-/// The headword with how it is said.
+/// The headword with how it is said, and a button to speak it aloud.
 fn Card.headword(mut c: Card, e: dictionary.Entry, british: bool) needs { sys.C, font.C } {
+    let top = c.page.y
+    let right = c.right()
     let spans: Vec<flow.Span> = [flow.Span { text: if e.syllables.is_empty() { e.word.clone() } else { e.syllables.clone() }, face: .SerifBold, size: 17.0 }]
     let said = ""
     for b in e.blocks {
@@ -34,7 +36,10 @@ fn Card.headword(mut c: Card, e: dictionary.Entry, british: bool) needs { sys.C,
         if !s.is_empty() && !scan.one_of(s, said.replace(",", "")) { said = if said.is_empty() { s } else { "$said, $s" } }
     }
     if !said.is_empty() { spans.push(flow.Span { text: "  | $said |", size: 15.0, ink: .Dim }) }
-    c.page.paragraph(spans, ENTRY, BODY, c.right(), 24.0)
+    let action = c.task(.Speak { text: e.word.clone(), british })
+    c.page.icons.push(flow.Icon { at: line.Box { x: right - 17.0, y: top + 3.0, w: 16.0, h: 16.0 }, path: icons.SPEAK, ink: .Accent })
+    c.page.hits.push(flow.Hit { at: line.Box { x: right - 21.0, y: top, w: 24.0, h: 22.0 }, action, row: true })
+    c.page.paragraph(spans, ENTRY, BODY, right - 24.0, 24.0)
 }
 
 /// Whether there is anything to say about a part of speech besides its senses.

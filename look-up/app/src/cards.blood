@@ -8,6 +8,7 @@ pub enum Task {
     Open { url: str }
     Copy { text: str }
     Event { moment: dates.Moment, title: str }
+    Speak { text: str, british: bool }
 }
 
 pub struct Card { pub page: flow.Page, pub tasks: Vec<Task> = [] }

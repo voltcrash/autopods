@@ -494,7 +494,11 @@ fn State.turn_to(mut s: State, tab: flow.Tab) needs { System } {
 fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Problem } {
     match action {
         .Task(i) => {
-            if i < s.popover.card.tasks.len() { s.perform(i)? }
+            if i < s.popover.card.tasks.len() {
+                let keep = s.popover.card.tasks[i] is .Speak { .. }
+                s.perform(i)?
+                if keep { return }
+            }
             s.dismiss()
             return
         }
@@ -528,7 +532,14 @@ fn State.perform(mut s: State, i: u64) needs { System } fails { wire.Problem } {
             let text = calendar.event(moment, title, std.sys.Clock.wall())
             try { std.sys.Fs.write_atomic(path, text)?; open(path) } catch { std.sys.IoError { path: at, kind } => log("can't write the event: $at: $kind") }
         }
+        .Speak { text, british } => speak(text, british)
     }
+}
+
+fn speak(text: str, british: bool) needs { sys.C, std.sys.Stdio } {
+    let voice = if british { "en-gb" } else { "en-us" }
+    let cmd = "if command -v espeak-ng >/dev/null 2>&1; then exec espeak-ng -v \"$1\" -- \"$2\"; elif command -v espeak >/dev/null 2>&1; then exec espeak -v \"$1\" -- \"$2\"; elif command -v spd-say >/dev/null 2>&1; then exec spd-say -- \"$2\"; fi"
+    try { sys.launch(["sh", "-c", cmd, "_", voice, text.clone()])? } catch { std.os.Errno { code } => log("can't speak $text (error $code)") }
 }
 
 fn open(what: str) needs { sys.C, std.sys.Stdio } {
