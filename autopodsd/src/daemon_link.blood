@@ -130,12 +130,12 @@ fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env
     d.connect_error = ""
     d.error = ""
     d.status = .Connecting
-    d.called_off = 0
-    d.target = .None
     if d.step == .Releasing {
         d.connect_next = true
         return
     }
+    d.called_off = 0
+    d.target = .None
     d.step = .Connecting
     d.bluez.forget(.ConnectObjects)
     let full = if d.nearby is .Some(n) { n.heard.presence.hosts >= ROOM } else { false }
