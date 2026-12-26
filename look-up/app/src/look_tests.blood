@@ -20,4 +20,9 @@ test "excluded applications match visible window under pointer even with nested 
     assert is_excluded("vault", raw, 700.0, 200.0)
     assert !is_excluded("keepassxc,bitwarden", raw, 100.0, 200.0)
     assert !is_excluded("", raw, 700.0, 200.0)
+
+    // Non-zero output origin (e.g. eDP-1 at 549,1440): local (700,200) -> global (1249,1640).
+    let offset = std.bytes.of_str("[{\"app_id\":\"org.keepassxc.KeePassXC\",\"title\":\"Vault\",\"visible\":true,\"x\":549,\"y\":1440,\"w\":1462,\"h\":914}]")
+    assert is_excluded("keepassxc", offset.view_of(), 549.0 + 700.0, 1440.0 + 200.0)
+    assert !is_excluded("keepassxc", offset.view_of(), 700.0, 200.0)
 }

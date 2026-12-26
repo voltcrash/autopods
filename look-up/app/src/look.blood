@@ -84,12 +84,13 @@ pub fn is_excluded(exclude_apps: str, windows_json: [u8], px: f32, py: f32) -> b
     false
 }
 
-/// Checks whether a visible Umbriel window under `spot` is in `exclude_apps`.
+/// Checks whether a visible Umbriel window under `spot` (converted to global compositor
+/// coordinates via the output's logical origin) is in `exclude_apps`.
 pub fn is_excluded_at(exclude_apps: str, spot: screen.Spot) -> bool needs { sys.C, std.sys.Env } {
     if exclude_apps.trim().is_empty() || std.sys.Env.var_non_empty("UMBRIEL_SOCKET") is .None { return false }
-    let reader = job.start(["umbriel", "windows", "--json"]) ?? return false
-    let data = reader.finish(50) ?? return false
-    is_excluded(exclude_apps, data.view_of(), spot.x, spot.y)
+    let reader = job.start(["umbriel", "windows", "--json"]) ?? return true
+    let data = reader.finish(50) ?? return true
+    is_excluded(exclude_apps, data.view_of(), spot.origin_x + spot.x, spot.origin_y + spot.y)
 }
 
 /// Ask only a known compositor. The helper checks the surface and text bounds.
