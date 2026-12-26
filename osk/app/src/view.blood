@@ -246,13 +246,18 @@ fn title_bar(mut v: ui.View<Msg>, s: State) {
         v.row("middle", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
             text(mut v, "text", TITLE, h * 0.5, theme.INK)
         }
-        v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Drag(0)) } else { .Pass } }
         v.row("right", ui.Box { w: .Fixed(side), align: .Center, justify: .End, gap: metrics.gap(s.unit) }) { mut v =>
             title_button(mut v, s, "speak", icons.VOLUME_UP, .Speak, s.speaking)
             title_button(mut v, s, "dwell", icons.CLOCK, .Flip(.Dwell), s.config.dwell)
             title_button(mut v, s, "options", icons.DOTS, .Open(.Options), false)
         }
     }
+    drag_window(mut v)
+}
+
+/// Makes the bar just drawn move the keyboard, wherever there is no button on it.
+fn drag_window(mut v: ui.View<Msg>) {
+    v.on_input { move e => if e.kind is .Down { button: .Left, .. } { .Send(.Drag(0)) } else { .Pass } }
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
