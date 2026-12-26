@@ -102,7 +102,7 @@ fn Typist.key(t: Typist, keyboard: u32, code: u32, pressed: u32) needs { sys.C, 
 pub fn Typist.stroke(mut t: Typist, physical: bool, code: u32, mask: u32) needs { sys.C, std.sys.Clock } fails { wire.Problem } {
     t.wire.fill()?
     while t.wire.next()? is .Some(_) {}
-    let mapped = physical && t.system != 0
+    let mapped = physical && t.revision != 0
     let keyboard = if mapped { t.system } else { t.keyboard }
     let group = if mapped { t.group } else { 0 }
     if mask != 0 || mapped { t.wire.send(keyboard, 2, [mask, 0, 0, group])? }
