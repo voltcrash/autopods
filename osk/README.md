@@ -57,7 +57,7 @@ osk speak    # read the selected text aloud, or stop
   the key to stop. With Control on, most apps delete a word at a time.
 - **Swipe over the letters** of a word to type it: press the first one, slide to the others and
   let go on the last. osk adds the space between two words. If it took the wrong one, click
-  another above the keys and it takes its place. It knows about 18,700 English words. This works
+  another above the keys and it takes its place. It knows about 28,000 English words. This works
   while suggestions are on, but not in password fields; you can turn it off in the settings.
 - **Slide along the space bar** to move the cursor. With Shift on, that selects text, and with
   Control on, most apps go a word at a time.
