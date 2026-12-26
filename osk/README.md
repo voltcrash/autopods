@@ -53,6 +53,13 @@ osk speak    # read the selected text aloud, or stop
   or let go first and click one. Other keys than letters also offer what they type with Shift. This
   works in every layout: osk types these characters with a keymap of its own. Set how long to hold
   in the settings, or turn it off there. While Control, Option or Command is on, keys offer nothing.
+- **The face** in the title bar opens emoji in the place of the keys, and other characters such as
+  arrows, fractions and Greek letters under Ω. Turn the pages with the arrows, the wheel or a
+  touchpad. It stays open to pick more than one; **ABC** leads back to the keys. The clock shows the
+  ones you picked last. They are kept in `~/.local/state/osk/emoji`, but never from a password
+  field that osk knows of. You can turn that off in the settings, which deletes the list. The skin
+  tone is in the settings too. Emoji show in colour if there is a font for them, like Noto Color
+  Emoji, and Cairo, which most desktops have.
 - **Hold backspace** to delete faster and faster, also on the number pad. Let go or slide off
   the key to stop. With Control on, most apps delete a word at a time.
 - **Swipe over the letters** of a word to type it: press the first one, slide to the others and
@@ -71,7 +78,7 @@ osk speak    # read the selected text aloud, or stop
   and Page Down, and delete into forward delete.
 - **Suggestions** above the keys finish the word you are typing and offer the
   next one, going by the sentence. They come from fixed lists of English words;
-  nothing you type is learned or stored. There are none in password fields. If you mistype a
+  no words you type are learned or stored. There are none in password fields. If you mistype a
   word, they offer what it may have been, and a click puts that in its place.
 - **Correct words** in the settings goes further: a misspelt word is corrected when you type a space
   or a punctuation mark after it. The first suggestion is then what you typed. Click it to have
@@ -155,6 +162,8 @@ you can also edit; osk reads it each time it shows.
 | `read_fields` | `true` | Whether suggestions go by the text in the field. Otherwise they only go by the keys you click. |
 | `swipe` | `true` | Whether sliding from letter to letter types a word. This needs `suggestions`. |
 | `autocorrect` | `false` | Whether a misspelt word is corrected when it ends. This needs `suggestions`. |
+| `skin_tone` | `"none"` | The skin tone of emoji: `none`, `light`, `medium_light`, `medium`, `medium_dark` or `dark` |
+| `recent_emoji` | `true` | Whether the picker remembers what you picked last |
 | `open_in_fields` | `false` | Whether the keyboard comes and goes with text fields. To have it after you log in, start `osk watch` with your compositor. |
 | `hide_on_typing` | `false` | Whether typing on a real keyboard hides osk |
 | `repeat_ms` | `100` | Trackpads and touchscreens can report one press as two, which would type a letter twice. A second press in the same place within this time is ignored; `0` ignores none. Raise it if letters still double. |
@@ -272,6 +281,10 @@ sentence by command, then checks that two short sentences finish on their own.
 | `app/src/layout.blood` | The keys, row by row |
 | `app/src/alternates.blood` | What a key offers when it is held |
 | `app/src/contextual.blood` | Number pad and address shortcuts for the focused field |
+| `app/src/picking.blood`, `picker.blood` | Drawing the picker for emoji, and its groups and pages |
+| `app/src/emoji.blood`, `characters.blood` | What is in the picker |
+| `app/src/recent.blood` | The emoji picked last |
+| `emojilist.py` | Makes `emoji.blood` from [Unicode's list](https://unicode.org/Public/emoji/latest/emoji-test.txt) ([Unicode License](https://www.unicode.org/license.txt)) |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words osk knows, and which follow which |
 | `app/src/swipe.blood` | Finds the words that a swipe may mean |
