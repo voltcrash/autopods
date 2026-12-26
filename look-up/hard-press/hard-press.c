@@ -34,7 +34,7 @@ struct touch {
 #include "filter.h"
 
 struct press {
-    bool down, hard, drag;
+    bool down, hard, drag, fired;
     int finger, x, y;
 };
 
@@ -47,8 +47,10 @@ static bool step(struct press *p, struct touch t, int x_mm, int y_mm) {
     long dx = t.x - p->x, dy = t.y - p->y;
     if (labs(dx) > (long)DRAG * x_mm || labs(dy) > (long)DRAG * y_mm) p->drag = true;
     // A hard press that starts to move stays one until it eases.
-    if (p->drag && !p->hard) return false;
-    return p->hard = t.pressure >= (p->hard ? sensitivity.eased : sensitivity.hard);
+    if ((p->drag || p->fired) && !p->hard) return false;
+    p->hard = t.pressure >= (p->hard ? sensitivity.eased : sensitivity.hard);
+    if (p->hard) p->fired = true;
+    return p->hard;
 }
 
 #ifndef TEST

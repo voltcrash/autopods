@@ -13,7 +13,7 @@ int main(void) {
     assert(PRESS(true, 500, 20));
     assert(PRESS(true, 350, 20));
     assert(!PRESS(true, 349, 20));
-    assert(PRESS(true, 600, 20));
+    assert(!PRESS(true, 600, 20));
     assert(!PRESS(false, 600, 20));
     // Not in a drag, even once it is back, but in the next press
     assert(!PRESS(true, 200, 100));
