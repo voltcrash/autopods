@@ -137,8 +137,8 @@ def check_stall(root, env, empty, sway):
         print("hiding survived a stalled compositor")
 
 
-class Pointer:
-    """A virtual mouse. Headless Sway has none, and swaymsg can't stand in for one."""
+class Client:
+    """A bare Wayland connection, for what headless Sway lacks and swaymsg can't stand in for."""
 
     def __init__(self, path):
         self.socket = socket.socket(socket.AF_UNIX)
@@ -146,7 +146,7 @@ class Pointer:
         self.socket.connect(str(path))
         self.send(1, 1, struct.pack("=I", 2))  # get_registry
         self.send(1, 0, struct.pack("=I", 3))  # sync
-        names, data, done = {}, b"", False
+        self.names, data, done = {}, b"", False
         while not done:
             data += self.socket.recv(65536)
             while len(data) >= 8:
@@ -156,15 +156,25 @@ class Pointer:
                     break
                 if sender == 2:
                     name, length = struct.unpack_from("=II", data, 8)
-                    names[data[16:15 + length]] = name
+                    self.names[data[16:15 + length]] = name
                 done = done or sender == 3
                 data = data[size:]
-        manager = b"zwlr_virtual_pointer_manager_v1\0"
-        self.send(2, 0, struct.pack("=II", names[manager[:-1]], len(manager)) + manager + struct.pack("=II", 1, 4))
-        self.send(4, 0, struct.pack("=II", 0, 5))
+
+    def bind(self, name, new):
+        text = name + bytes(4 - len(name) % 4)
+        self.send(2, 0, struct.pack("=II", self.names[name], len(name) + 1) + text + struct.pack("=II", 1, new))
 
     def send(self, target, opcode, body=b""):
         self.socket.sendall(struct.pack("=II", target, (len(body) + 8) << 16 | opcode) + body)
+
+
+class Pointer(Client):
+    """A virtual mouse."""
+
+    def __init__(self, path):
+        super().__init__(path)
+        self.bind(b"zwlr_virtual_pointer_manager_v1", 4)
+        self.send(4, 0, struct.pack("=II", 0, 5))
 
     def act(self, opcode, *values):
         self.send(5, opcode, struct.pack("=I" + "i" * len(values), time.monotonic_ns() // 1000000 & 0xffffffff, *values))
