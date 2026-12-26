@@ -9,6 +9,10 @@ run two builds of it against fake AirPods, a fake BlueZ and a fake PipeWire
   scripted day and 3000 random packets.
 - `bench.py` measures both.
 
+CI also uses `compare.py` to check the release build against one without
+optimization, and `storm.py` puts a single build through random trouble (see
+[Building](../README.md#building)).
+
 ## Results
 
 The aarch64 binaries the plugin ships: the last Rust one (`opt-level = "s"`,

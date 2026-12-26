@@ -32,7 +32,21 @@ graph with `pw-dump` on the PipeWire you are running:
 AUTOPODSD_LIVE=1 blood test src/live_tests.blood
 ```
 
-CI builds the release binaries for x86_64 and aarch64 on Ubuntu 22.04. They
+Two scripts run the built helper against fake AirPods, a fake BlueZ and a fake
+PipeWire. They need Python with `dbus-python` and PyGObject, a C compiler,
+`dbus-daemon` and `openssl`:
+
+```sh
+blood build autopodsd.main --dev -o autopodsd-dev
+bench/compare.py autopodsd-dev autopodsd  # both do the same, or the compiler broke one
+bench/storm.py autopodsd                  # random trouble, and it has to get over it
+```
+
+`storm.py` takes less than a minute. It picks new seeds every time and prints
+the one that failed; `--seed` runs it again, though not to the millisecond.
+
+CI does all of this, the storm also with AddressSanitizer. It builds the
+release binaries for x86_64 and aarch64 on Ubuntu 22.04. They
 need glibc 2.34 or newer.
 
 ## Layout
