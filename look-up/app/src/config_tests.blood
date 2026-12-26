@@ -13,6 +13,7 @@ test "the rest of the file stays" {
 
 test "what can't be read keeps its default" {
     assert parse("previews\nwikipedia\n= 3\nwikipedia_language = \"en.evil/x\"\nreads = \"-c\"\n") == Config {}
+    assert !parse("previews = false\n").maps
 }
 
 test "every setting can be changed and changed back" {

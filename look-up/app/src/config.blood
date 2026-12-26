@@ -82,6 +82,7 @@ fn is_app_list(text: str) -> bool {
 /// Reads the settings in `text`. Anything missing or unreadable keeps its default.
 pub fn parse(text: str) -> Config {
     let c = Config {}
+    let maps_set = false
     for line in text.split("\n") {
         let (key, value) = setting(line) ?? continue
         match key {
@@ -89,7 +90,7 @@ pub fn parse(text: str) -> Config {
             "wikipedia_on_demand" => c.wikipedia_on_demand = value == "true"
             "wikipedia_language" => if is_plain(value) && !value.contains("/") { c.wikipedia_language = value.clone() }
             "previews" => c.previews = value != "false"
-            "maps" => c.maps = value != "false"
+            "maps" => { c.maps = value != "false"; maps_set = true }
             "offline" => c.offline = value == "true"
             "thesaurus" => c.thesaurus = value != "false"
             "pronunciation" => c.british = value == "uk"
@@ -101,6 +102,7 @@ pub fn parse(text: str) -> Config {
             _ => {}
         }
     }
+    if !maps_set { c.maps = c.previews }
     c
 }
 
