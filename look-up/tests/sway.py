@@ -37,7 +37,11 @@ def check(root, env, font, pointer, light):
     path = root / "page.png"
     page.save(path)
     with running(env, "swaybg", "-i", path, "-m", "center"):
-        wait_for_frame(env, lambda im: im == page)
+        # Some compositors include the virtual cursor in screencopies.
+        pointer.move_to(5, 715)
+        box = (500, 150, 780, 210)
+        word = page.crop(box)
+        wait_for_frame(env, lambda im: im.crop(box) == word)
         pointer.move_to(640, 180)
         started = time.monotonic()
         with running(env, ROOT / "look-up") as app:
