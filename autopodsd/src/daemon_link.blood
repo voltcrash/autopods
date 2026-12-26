@@ -126,7 +126,8 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
 /// Connects the paired AirPods over Bluetooth. BlueZ can take seconds to give up on AirPods out of
 /// reach.
 fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
-    if d.step == .Connecting { return }
+    // Asked again before BlueZ said which AirPods there are: it may have missed the first time.
+    if d.step == .Connecting && d.target is .Some(_) { return }
     d.connect_error = ""
     d.error = ""
     d.status = .Connecting
