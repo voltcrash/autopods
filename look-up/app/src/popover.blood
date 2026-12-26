@@ -240,6 +240,7 @@ fn Popover.find(mut p: Popover) {
     for t in p.tools() {
         if holds(t.box, x, y) { p.over = .Tool(t.action); return }
     }
+    if p.scrolled > 0.0 && y < 32.0 { return }
     for i in 0..p.card.page.hits.len() { if holds(p.card.page.hits[i].at, x, y + p.scrolled) { p.over = .Hit(i) } }
 }
 
@@ -298,7 +299,12 @@ pub fn Popover.draw(p: Popover, mut c: canvas.Canvas) {
     c.shadow(p.shadows[0], dy)
     c.fill(body, radius, p.palette.ground)
     c.only(body)
+    if p.scrolled > 0.0 {
+        let head = p.scale_up(32.0)
+        c.only(canvas.Area { y: body.y + head, h: std.num.max(0, body.h - head), ..body })
+    }
     p.draw_page(mut c, body, radius)
+    c.only(body)
     p.draw_tools(mut c, body)
     if p.tab is .Some(on) { p.draw_tabs(mut c, body, on, dy) }
     p.draw_grip(mut c, body)
