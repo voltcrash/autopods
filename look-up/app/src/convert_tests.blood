@@ -99,7 +99,10 @@ test "math and percentage expressions evaluate offline" {
     assert find("pages 10-20", 7) is .None
     assert find("open 24/7", 6) is .None
     assert find("9999999999999% of 99999999999999", 5) is .None
+    assert find("9999999999999999% of 1", 5) is .None
     assert find("99999999999999999 GB", 5) is .None
+    assert find("99999999999999999 USD", 5) is .None
+    assert find("10^15", 1) is .None
 }
 
 test "IPv4 addresses and CIDR ranges are classified offline" {

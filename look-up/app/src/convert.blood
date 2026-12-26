@@ -196,6 +196,7 @@ fn currency(text: str, at: u64) -> Option<Found> {
             if n_to <= n_from || at < from || at >= n_to { continue }
             if n_to < text.len() && letters.is_word(text.byte(n_to).to_u32()) { continue }
             let amt = parse_amount(text[n_from..n_to].clone()) ?? continue
+            if amt >= 1.0e13 { continue }
             return .Some(Found { from, to: n_to, result: currency_card(pair.1, amt, text[from..n_to].clone()) })
         }
     }
@@ -214,6 +215,7 @@ fn currency(text: str, at: u64) -> Option<Found> {
         if a_to <= a_from || at < a_from || at >= c_to { continue }
         if a_from > 0 && letters.is_word(text.byte(a_from - 1).to_u32()) { continue }
         let amt = parse_amount(text[a_from..a_to].clone()) ?? continue
+        if amt >= 1.0e13 { continue }
         return .Some(Found { from: a_from, to: c_to, result: currency_card(code, amt, text[a_from..c_to].clone()) })
     }
     .None
@@ -647,7 +649,7 @@ fn percent_of(text: str, at: u64) -> Option<Found> {
         let pct = parse_amount(text[from..p_at].clone()) ?? continue
         let base = parse_amount(text[n_from..n_to].clone()) ?? continue
         let ans = pct * base / 100.0
-        if !(ans == ans) || std.f64.abs(ans) >= 1.0e15 || std.f64.abs(base + ans) >= 1.0e15 { continue }
+        if !(ans == ans) || pct >= 1.0e15 || std.f64.abs(ans) >= 1.0e15 || std.f64.abs(base + ans) >= 1.0e15 { continue }
         let ans_str = fmt(ans, 4)
         return .Some(Found {
             from, to: n_to
@@ -758,7 +760,7 @@ fn math_expr(text: str, at: u64) -> Option<Found> {
     // Ignore bare unspaced ranges/ratios like "10-20", "2024-2025", or "24/7".
     if expr.ops == 1 && !raw.contains(" ") && (raw.contains("-") || raw.contains("/"))
         && !raw.contains("(") && !raw.contains("*") && !raw.contains("^") && !raw.contains("+") { return .None }
-    if val != val || val > 1.0e15 || val < -1.0e15 { return .None }
+    if val != val || val >= 1.0e15 || val <= -1.0e15 { return .None }
     let ans = fmt(val, 6)
     .Some(Found {
         from, to
