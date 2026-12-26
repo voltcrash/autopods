@@ -15,8 +15,8 @@ OSK = HERE.parent / "osk"
 
 
 @contextmanager
-def running(env, *command):
-    with subprocess.Popen(command, env=env) as process:
+def running(env, *command, stderr=None):
+    with subprocess.Popen(command, env=env, stderr=stderr) as process:
         try:
             yield process
         finally:
@@ -107,35 +107,32 @@ def check_stall(root, env, empty, sway):
     # so that size is still to come when osk gives up waiting and hides. Answering
     # it then is a protocol error, which would end the keyboard (ui/unmap.patch).
     log = root / "wayland.log"
-    with log.open("w") as out, subprocess.Popen(
-        [OSK, "show"], env=dict(env, WAYLAND_DEBUG="client"), stderr=out
-    ) as keyboard:
-        try:
-            settled(env, empty, True)
-            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
-            settled(env, empty, False)
-            with log.open() as lines:
-                lines.seek(0, os.SEEK_END)
-                subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
-                deadline = time.monotonic() + 5
-                while "ack_configure" not in lines.readline():
-                    if time.monotonic() >= deadline:
-                        raise AssertionError("keyboard was not told its size")
-            sway.send_signal(signal.SIGSTOP)
-            try:
-                subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
-                time.sleep(0.5)
-            finally:
-                sway.send_signal(signal.SIGCONT)
-            settled(env, empty, False)
+    debug = dict(env, WAYLAND_DEBUG="client")
+    with log.open("w") as out, running(debug, OSK, "show", stderr=out) as keyboard:
+        settled(env, empty, True)
+        subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+        settled(env, empty, False)
+        with log.open() as lines:
+            lines.seek(0, os.SEEK_END)
             subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
-            settled(env, empty, True)
-            if keyboard.poll() is not None or "wrong configure serial" in log.read_text():
-                raise AssertionError("keyboard did not survive a stalled compositor")
-            print("hiding survived a stalled compositor")
+            deadline = time.monotonic() + 5
+            while "ack_configure" not in (line := lines.readline()):
+                if time.monotonic() >= deadline:
+                    raise AssertionError("keyboard was not told its size")
+                if not line:
+                    time.sleep(0.0005)
+        sway.send_signal(signal.SIGSTOP)
+        try:
+            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+            time.sleep(0.5)
         finally:
-            keyboard.terminate()
-            keyboard.wait(timeout=5)
+            sway.send_signal(signal.SIGCONT)
+        settled(env, empty, False)
+        subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+        settled(env, empty, True)
+        if keyboard.poll() is not None or "wrong configure serial" in log.read_text():
+            raise AssertionError("keyboard did not survive a stalled compositor")
+        print("hiding survived a stalled compositor")
 
 
 def check_speech(root, env, settings, empty):
