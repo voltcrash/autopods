@@ -46,6 +46,8 @@ osk speak    # read the selected text aloud, or stop
   same place.
 - **Drag an edge or a corner** to resize the keyboard. It keeps its proportions, and the edge
   across from the one you drag stays where it is.
+- **Each screen** has its own size and position. A screen you haven't moved or resized the
+  keyboard on uses the ones at the top of the settings file.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
