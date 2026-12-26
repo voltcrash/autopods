@@ -32,6 +32,8 @@ test "currencies convert offline with Indian grouping" {
 
     let rs = find("price Rs. 2500", 8) ?? { assert false; return }
     assert rs.result.rows[0].0 == "USD"
+
+    assert find("In 2019, USD rose", 9) is .None
 }
 
 test "units convert temperature, height, distance, weight, speed, and data" {
@@ -70,6 +72,9 @@ test "time zones convert to IST and UTC" {
     let sec = timezone("log 12:05:09 UTC ok", 5) ?? { assert false; return }
     assert sec.result.title == "5:35 PM IST"
 
+    let labeled = timezone("Time:14:00 UTC", 6) ?? { assert false; return }
+    assert labeled.result.title == "7:30 PM IST"
+
     let ist = timezone("call 10:30am IST", 6) ?? { assert false; return }
     assert ist.result.title == "05:00 UTC"
 }
@@ -84,12 +89,17 @@ test "math and percentage expressions evaluate offline" {
     let pow = find("2^45 bytes", 1) ?? { assert false; return }
     assert pow.result.title == "35184372088832"
 
+    let neg_pow = find("2^-3 scale", 1) ?? { assert false; return }
+    assert neg_pow.result.title == "0.125"
+
     let paren = find("result (12 + 8) / 4. done", 10) ?? { assert false; return }
     assert paren.result.title == "5"
 
     assert find("plain 42 here", 7) is .None
     assert find("pages 10-20", 7) is .None
     assert find("open 24/7", 6) is .None
+    assert find("9999999999999% of 99999999999999", 5) is .None
+    assert find("99999999999999999 GB", 5) is .None
 }
 
 test "IPv4 addresses and CIDR ranges are classified offline" {

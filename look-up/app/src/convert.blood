@@ -40,6 +40,7 @@ fn hex_byte(v: u32) -> str {
 pub fn fmt(value: f64, places: u64) -> str {
     let neg = value < 0.0
     let v = if neg { -value } else { value }
+    if !(v == v) || v >= 1.0e15 { return "" }
     let factor: u64 = 1
     for _ in 0..places { factor *= 10 }
     let whole = std.f64.floor(v).to_u64()
@@ -206,10 +207,10 @@ fn currency(text: str, at: u64) -> Option<Found> {
         if code.len() != 3 || inr_rate(code) is .None { continue }
         let a_to = c_from
         if a_to > 0 && text.byte(a_to - 1) == ' ' { a_to -= 1 }
+        if a_to == 0 || !letters.is_digit_byte(text.byte(a_to - 1)) { continue }
         let a_from = a_to
         while a_from > 0 && is_num_char(text.byte(a_from - 1)) { a_from -= 1 }
         while a_from < a_to && !letters.is_digit_byte(text.byte(a_from)) { a_from += 1 }
-        while a_to > a_from && !letters.is_digit_byte(text.byte(a_to - 1)) { a_to -= 1 }
         if a_to <= a_from || at < a_from || at >= c_to { continue }
         if a_from > 0 && letters.is_word(text.byte(a_from - 1).to_u32()) { continue }
         let amt = parse_amount(text[a_from..a_to].clone()) ?? continue
@@ -270,6 +271,7 @@ fn height_imperial(text: str, at: u64) -> Option<Found> {
 }
 
 fn unit_result(value: f64, unit: str, source: str) -> Option<Result> {
+    if !(value == value) || std.f64.abs(value) > 1.0e11 { return .None }
     let u = letters.fold(unit)
     if u == "°f" || u == "f" && source.contains("°") {
         let c = (value - 32.0) * 5.0 / 9.0
@@ -540,6 +542,12 @@ fn fmt_clock(total_min: i64) -> (str, str) {
     ("$h12:$mm $ampm$day_shift", "$hh24:$mm$day_shift")
 }
 
+fn is_all_digits(s: str) -> bool {
+    if s.is_empty() { return false }
+    for i in 0..s.len() { if !letters.is_digit_byte(s.byte(i)) { return false } }
+    true
+}
+
 /// Finds a time with a timezone abbreviation such as "8 PM PST" or "14:00 UTC".
 pub fn timezone(text: str, at: u64) -> Option<Found> {
     let words = line.tokens(text)
@@ -554,10 +562,11 @@ pub fn timezone(text: str, at: u64) -> Option<Found> {
         } else {
             (i - 1, "")
         }
-        // `line.tokens` splits "14:00" and "12:05:09" on ':', so rejoin adjacent colon-separated tokens.
+        // `line.tokens` splits "14:00" and "12:05:09" on ':', so rejoin adjacent digit tokens.
         let t_to = words[t_idx].1
         let t_first = t_idx
-        while t_first > 0 && words[t_first - 1].1 + 1 == words[t_first].0 && text.byte(words[t_first - 1].1) == ':' {
+        while t_first > 0 && words[t_first - 1].1 + 1 == words[t_first].0 && text.byte(words[t_first - 1].1) == ':'
+            && is_all_digits(text[words[t_first - 1].0..words[t_first - 1].1].clone()) {
             t_first -= 1
         }
         let t_from = words[t_first].0
@@ -638,6 +647,7 @@ fn percent_of(text: str, at: u64) -> Option<Found> {
         let pct = parse_amount(text[from..p_at].clone()) ?? continue
         let base = parse_amount(text[n_from..n_to].clone()) ?? continue
         let ans = pct * base / 100.0
+        if !(ans == ans) || std.f64.abs(ans) >= 1.0e15 || std.f64.abs(base + ans) >= 1.0e15 { continue }
         let ans_str = fmt(ans, 4)
         return .Some(Found {
             from, to: n_to
@@ -746,7 +756,8 @@ fn math_expr(text: str, at: u64) -> Option<Found> {
     expr.skip()
     if expr.pos != raw.len() || expr.ops == 0 { return .None }
     // Ignore bare unspaced ranges/ratios like "10-20", "2024-2025", or "24/7".
-    if expr.ops == 1 && !raw.contains(" ") && (raw.contains("-") || raw.contains("/")) && !raw.contains("(") { return .None }
+    if expr.ops == 1 && !raw.contains(" ") && (raw.contains("-") || raw.contains("/"))
+        && !raw.contains("(") && !raw.contains("*") && !raw.contains("^") && !raw.contains("+") { return .None }
     if val != val || val > 1.0e15 || val < -1.0e15 { return .None }
     let ans = fmt(val, 6)
     .Some(Found {
