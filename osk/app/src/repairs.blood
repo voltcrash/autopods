@@ -9,8 +9,7 @@ fn restores(word: str, typed: str, missing: str) -> bool {
         if at < typed.len() && typed.byte(at) == c {
             at += 1
         } else {
-            let allowed = false
-            for j in 0..missing.len() { if missing.byte(j) == c { allowed = true; break } }
+            let allowed = for j in 0..missing.len() { if missing.byte(j) == c { break true } } else { false }
             if !allowed { return false }
         }
     }

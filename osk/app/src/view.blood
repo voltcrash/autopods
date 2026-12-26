@@ -406,7 +406,10 @@ fn extra_row(mut v: ui.View<Msg>, s: State) {
     v.row("extra", box) { mut v =>
         match s.menu {
             .Closed => {
-                for i in 0..s.model.suggest.shown.len() { pill(mut v, s, "word$i", s.model.suggest.shown[i], .Suggestion(i), s.colors().key) }
+                for i in 0..s.model.suggest.shown.len() {
+                    let look = if i < s.model.suggest.repair_count { s.colors().locked } else { s.colors().key }
+                    pill(mut v, s, "word$i", s.model.suggest.shown[i], .Suggestion(i), look)
+                }
                 return
             }
             .Power => {
