@@ -107,3 +107,15 @@ test "typing goes on from what the field said" {
         assert !s.completions(6).is_empty()
     }
 }
+
+test "special fields discard earlier words and ignore typed characters" {
+    for p in [field.Purpose.Number, .Email, .Url] {
+        let s = after("tha")
+        s.look(.Special(p))
+        s.typed('t')
+        assert s.completions(6).is_empty()
+        s.look(.None)
+        s.typed('t')
+        assert !s.completions(6).is_empty()
+    }
+}
