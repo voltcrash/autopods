@@ -60,7 +60,7 @@ pub fn colors(high_contrast: bool) -> Colors {
         danger: Look { fill: 0x8a0000, hover: 0xa80000, pressed: 0x5c0000, border: 0xffffff, outline: 2.0 }
         plain: dark(0x000000, 0x000000), plain_on: yellow
         card: 0x000000, line: 0x7a7a7a, well: 0x303030, choice: dark(0x303030, 0x303030), chosen: white
-        off: Look { fill: 0x7a7a7a, hover: 0x8c8c8c, border: 0x7a7a7a, ink: 0x000000 }, on: yellow
+        off: Look { fill: 0x7a7a7a, hover: 0x8c8c8c, pressed: 0xe6e6e6, border: 0x7a7a7a, ink: 0x000000 }, on: yellow
     }
 }
 
@@ -84,7 +84,7 @@ pub fn button(look: Look, bordered: bool, radius: f32, progress: f32) -> ui.Styl
 
 /// The background of a window.
 pub fn panel(c: Colors, radius: f32) -> ui.Style {
-    ui.Style { bg: .Some(rgb(c.panel)), border: .Some(rgb(c.panel_border)), border_w: 1.0, radius }
+    ui.Style { bg: .Some(rgb(c.panel)), border: .Some(rgb(c.panel_border)), border_w: c.key.outline, radius }
 }
 
 /// One line of text, centered by the height of its capitals.
