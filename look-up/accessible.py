@@ -91,12 +91,16 @@ def main():
     import gi
     gi.require_version("Atspi", "2.0")
     from gi.repository import Atspi, Gio, GLib
-    bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
-    enabled = bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
-                            "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
-                            None, Gio.DBusCallFlags.NO_AUTO_START, 50, None)
-    if enabled.unpack()[0]:
-        text_at(Atspi, window, x, y)
+    try:
+        bus = Gio.bus_get_sync(Gio.BusType.SESSION, None)
+        enabled = bus.call_sync("org.a11y.Bus", "/org/a11y/bus", "org.freedesktop.DBus.Properties",
+                                "Get", GLib.Variant("(ss)", ("org.a11y.Status", "IsEnabled")),
+                                None, Gio.DBusCallFlags.NO_AUTO_START, 50, None)
+        if enabled.unpack()[0]:
+            text_at(Atspi, window, x, y)
+    except GLib.Error:
+        # The bus or accessible may disappear during a query.
+        sys.exit(1)
 
 
 if __name__ == "__main__":
