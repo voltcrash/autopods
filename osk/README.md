@@ -47,7 +47,8 @@ osk speak    # read the selected text aloud, or stop
 - **Drag an edge or a corner** to resize the keyboard. It keeps its proportions, and the edge
   across from the one you drag stays where it is.
 - **Each screen** has its own size and position. A screen you haven't moved or resized the
-  keyboard on uses the ones at the top of the settings file.
+  keyboard on uses the ones at the top of the settings file. The keyboard follows a screen
+  that you turn or scale.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
@@ -187,6 +188,7 @@ It also applies these patches to that library:
 | `ui/drag.patch` | Moves the panel with the pointer or a finger, and puts it back there later |
 | `ui/resize.patch` | Resizes the panel with the pointer or a finger while the opposite edge stays still |
 | `ui/screen.patch` | Finds out which screen the panel goes to before it shows |
+| `ui/output.patch` | Knows how large a screen is when it is turned or at a scale like 1.75, and tells when that changes |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |

@@ -1,0 +1,150 @@
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -24,6 +24,17 @@
+ static const struct wl_message relative_pointer_events[] = { { "relative_motion", "uuffff", relative_types + 2 } };
+ static const struct wl_interface relative_pointer_interface = { "zwp_relative_pointer_v1", 1, 1, relative_pointer_requests, 1, relative_pointer_events };
+ 
++// xdg-output-unstable-v1, likewise.
++static const struct wl_interface xdg_output_interface;
++static const struct wl_interface *xdg_output_types[] = { &xdg_output_interface, &wl_output_interface };
++static const struct wl_message xdg_output_manager_requests[] = { { "destroy", "", NULL }, { "get_xdg_output", "no", xdg_output_types } };
++static const struct wl_interface xdg_output_manager_interface = { "zxdg_output_manager_v1", 3, 2, xdg_output_manager_requests, 0, NULL };
++static const struct wl_interface *xdg_no_types[] = { NULL, NULL };
++static const struct wl_message xdg_output_requests[] = { { "destroy", "", xdg_no_types } };
++static const struct wl_message xdg_output_events[] = { { "logical_position", "ii", xdg_no_types }, { "logical_size", "ii", xdg_no_types },
++    { "done", "", xdg_no_types }, { "name", "2s", xdg_no_types }, { "description", "2s", xdg_no_types } };
++static const struct wl_interface xdg_output_interface = { "zxdg_output_v1", 3, 1, xdg_output_requests, 5, xdg_output_events };
++
+ // Matches ui.LayerRequest. Window.open_layer scopes this copy to one synchronous
+ // Window.open, clearing it even if the host never tries Wayland.
+ typedef struct {
+@@ -68,6 +79,11 @@
+     struct wl_proxy *motions; // zwp_relative_pointer_manager_v1
+     struct wl_shm *shm;
+     char screens[MAX_OUTPUTS][64]; // what the outputs are called, like "DP-1"
++    // How large the outputs are as the compositor lays them out: turned, and at any scale.
++    struct wl_proxy *outputs; // zxdg_output_manager_v1
++    struct wl_proxy *output[MAX_OUTPUTS];
++    int32_t logical[MAX_OUTPUTS][2];
++    bool sideways[MAX_OUTPUTS];
+     // Set while the drag resizes the panel, and until the next one. Also x then y: how large the panel and
+     // the room around it were at the press, which way the edges go to make it larger, and which part of
+     // the growth goes left or up: 0 holds the left or top edge still, 1 the other one.
+@@ -858,6 +874,22 @@
+     put_panel(reg, (int32_t)lround(reg->room[0] * (x / 1000.0)), (int32_t)lround(reg->room[1] * (y / 1000.0)));
+ }
+ 
++// The same for one that shows, with a size in points: for when its screen has changed.
++void osk_fit(uint64_t handle, uint32_t w, uint32_t h, uint32_t x, uint32_t y) {
++    BORROW_SHELL(s, handle);
++    WaylandRegistry *reg = s && !s->dead && s->kind == UI_SURFACE_WAYLAND ? wayland_registry(s) : NULL;
++    if (!reg) return;
++    bool same = w == s->w_pt && h == s->h_pt;
++    reg->grow.on = reg->displaced = false;
++    if (!same) {
++        reg->resized = true;
++        set_size(s, w, h);
++    }
++    osk_place(handle, x, y);
++    // Otherwise it goes with the frame for the new size, or for a new scale.
++    if (same && !s->wl_scale_pending) wl_surface_commit(s->wl_surf);
++}
++
+ // Where the panel was dragged to, in the same thousandths: `x` in the high half, `y` in the low one.
+ uint32_t osk_placed(uint64_t handle) {
+     BORROW_SHELL(s, handle);
+@@ -1243,10 +1275,11 @@
+ static const struct wl_seat_listener seat_l = { .capabilities = seat_caps, .name = seat_name };
+ 
+ static void out_geometry(void *d, struct wl_output *o, int32_t x, int32_t y, int32_t pw, int32_t ph, int32_t sub, const char *make, const char *model, int32_t tr) {
+-    (void)pw; (void)ph; (void)sub; (void)make; (void)model; (void)tr;
++    (void)pw; (void)ph; (void)sub; (void)make; (void)model;
+     LinuxShell *s = d;
+     for (uint32_t i = 0; i < s->out_n; i++) {
+         if (s->wl_out[i] == o) {
++            if (wayland_registry(s)) wayland_registry(s)->sideways[i] = tr & 1;
+             s->out_x[i] = x;
+             s->out_y[i] = y;
+         }
+@@ -1274,7 +1307,31 @@
+     resize_gpu_for_shell(s);
+     ui_linux_request_repaint(s);
+ }
+-static void out_done(void *d, struct wl_output *o) { (void)o; follow_output_scale(d); }
++static void out_done(void *d, struct wl_output *o) {
++    LinuxShell *s = d;
++    follow_output_scale(s);
++    if (s->is_panel && s->has_active_out && s->wl_out[s->active_out] == o)
++        ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 0x6f736d, .t_ns = mono_ns() });
++}
++static void logical_position(void *d, struct wl_proxy *o, int32_t x, int32_t y) { (void)d; (void)o; (void)x; (void)y; }
++static void logical_size(void *d, struct wl_proxy *o, int32_t w, int32_t h) {
++    WaylandRegistry *reg = d;
++    for (uint32_t i = 0; i < MAX_OUTPUTS; i++)
++        if (reg->output[i] == o) { reg->logical[i][0] = w; reg->logical[i][1] = h; }
++}
++static void logical_done(void *d, struct wl_proxy *o) { (void)d; (void)o; }
++static void logical_text(void *d, struct wl_proxy *o, const char *text) { (void)d; (void)o; (void)text; }
++static void (*const logical_l[])(void) = { (void (*)(void))logical_position, (void (*)(void))logical_size,
++    (void (*)(void))logical_done, (void (*)(void))logical_text, (void (*)(void))logical_text };
++
++// The outputs and what tells their size can come in any order.
++static void measure_outputs(LinuxShell *s, WaylandRegistry *reg) {
++    for (uint32_t i = 0; reg->outputs && i < s->out_n; i++) {
++        if (!s->wl_out[i] || reg->output[i]) continue;
++        reg->output[i] = wl_proxy_marshal_flags(reg->outputs, 1, &xdg_output_interface, wl_proxy_get_version(reg->outputs), 0, NULL, s->wl_out[i]);
++        if (reg->output[i]) wl_proxy_add_listener(reg->output[i], (void (**)(void))logical_l, reg);
++    }
++}
+ static void out_scale(void *d, struct wl_output *o, int32_t factor) {
+     LinuxShell *s = d;
+     for (uint32_t i = 0; i < s->out_n; i++) {
+@@ -1513,6 +1570,9 @@
+         state->manager = wl_registry_bind(reg, name, &zwlr_layer_shell_v1_interface, ver < 4u ? ver : 4u);
+     } else if (s->is_panel && !state->motions && strcmp(iface, relative_manager_interface.name) == 0) {
+         state->motions = wl_registry_bind(reg, name, &relative_manager_interface, 1);
++    } else if (s->is_panel && !state->outputs && strcmp(iface, xdg_output_manager_interface.name) == 0) {
++        state->outputs = wl_registry_bind(reg, name, &xdg_output_manager_interface, ver < 3u ? ver : 3u);
++        measure_outputs(s, state);
+     } else if (s->is_panel && !state->shm && strcmp(iface, wl_shm_interface.name) == 0) {
+         state->shm = wl_registry_bind(reg, name, &wl_shm_interface, 1);
+     } else if (strcmp(iface, wl_compositor_interface.name) == 0 && !s->wl_comp) {
+@@ -1559,10 +1619,14 @@
+             state->screens[i][0] = '\0';
+             s->wl_out[i] = out;
+             wl_output_add_listener(out, &out_l, s);
++            measure_outputs(s, state);
+         }
+     }
+ }
+ static void drop_output(LinuxShell *s, uint32_t i) {
++    WaylandRegistry *reg = wayland_registry(s);
++    if (reg && reg->output[i]) wl_proxy_marshal_flags(reg->output[i], 0, NULL, wl_proxy_get_version(reg->output[i]), WL_MARSHAL_FLAG_DESTROY);
++    if (reg) { reg->output[i] = NULL; memset(reg->logical[i], 0, sizeof(reg->logical[i])); }
+     struct wl_output *out = s->wl_out[i];
+     if (out && wl_output_get_version(out) >= WL_OUTPUT_RELEASE_SINCE_VERSION) wl_output_release(out);
+     else if (out) wl_output_destroy(out);
+@@ -1647,6 +1711,7 @@
+     if (reg) memset(&reg->drag, 0, sizeof(reg->drag));
+     if (reg && reg->motions) wl_proxy_marshal_flags(reg->motions, 0, NULL, 1, WL_MARSHAL_FLAG_DESTROY);
+     if (reg && reg->shm) wl_shm_destroy(reg->shm);
++    if (reg && reg->outputs) wl_proxy_marshal_flags(reg->outputs, 0, NULL, wl_proxy_get_version(reg->outputs), WL_MARSHAL_FLAG_DESTROY);
+     if (reg && reg->surface) zwlr_layer_surface_v1_destroy(reg->surface);
+     if (reg && reg->manager) {
+         if (zwlr_layer_shell_v1_get_version(reg->manager) >= ZWLR_LAYER_SHELL_V1_DESTROY_SINCE_VERSION)
+@@ -1982,6 +2047,15 @@
+     float sc = s->out_scale[idx] > 0 ? (float)s->out_scale[idx] : 1.0f;
+     float w_pt = (float)s->out_w_px[idx] / sc;
+     float h_pt = (float)s->out_h_px[idx] / sc;
++    const WaylandRegistry *reg = wayland_registry(s);
++    if (reg && reg->logical[idx][0] > 0 && reg->logical[idx][1] > 0) {
++        w_pt = (float)reg->logical[idx][0];
++        h_pt = (float)reg->logical[idx][1];
++    } else if (reg && reg->sideways[idx]) {
++        float turned = w_pt;
++        w_pt = h_pt;
++        h_pt = turned;
++    }
+     memset(out, 0, sizeof(*out));
+     blood_f32x4 fr = { (float)s->out_x[idx], (float)s->out_y[idx], w_pt, h_pt };
+     out->frame = fr;

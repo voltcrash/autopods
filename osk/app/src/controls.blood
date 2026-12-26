@@ -58,13 +58,19 @@ pub fn State.measure(mut s: State, screen: str, w: f32, h: f32) -> bool needs { 
     s.place() != place || s.unit != unit
 }
 
-/// Whether the keyboard came, went or changed.
-fn State.look(mut s: State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
+/// Whether the keyboard came, went or changed, or the screen did.
+fn State.look(mut s: State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs, ui.WindowHost } {
     let now = config.load(s.config.screen)
     let beside = instance.is_running(.Shown)
     let moved = beside != s.beside || !now.same_window(s.config)
     s.beside = beside
     s.config = move now
+    let display: [ui.DisplayMetrics; 1] = [ui.DisplayMetrics.zero()]
+    if ui.WindowHost.window_display(s.host, mut display) == 1 {
+        let size = std.simd.f32x4.to_array(display[0].frame)
+        moved = moved || (size[2], size[3]) != s.screen
+        s.screen = (size[2], size[3])
+    }
     s.fit()
     moved
 }
