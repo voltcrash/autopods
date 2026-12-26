@@ -5,6 +5,8 @@ namespace daemon
 const CONNECT_TIMEOUT_MS: u64 = 30000
 const RELEASE_TIMEOUT_MS: u64 = 10000
 const MAX_BACKOFF: u64 = 60 * sys.SEC
+/// How many devices the AirPods stay connected to, next to a computer that is an Apple one.
+const ROOM: u8 = 2
 
 fn Daemon.drop_session(mut d: Daemon, reason: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     d.mic.hang_up(d.session.fd, sys.now())
@@ -59,6 +61,11 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
         }
     }
     util.log("connected to ${session.dev.name} ${session.dev.address}")
+    if std.mem.replace(mut d.crowded, false) {
+        util.log("they had no room for this computer; dropping the other devices")
+        // A channel that broke is noticed when it is read.
+        session.drop_others() ?? ()
+    }
     d.session = session
     d.heart.connected(d.session.dev.address)
     d.status = .Connected
@@ -74,6 +81,7 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
 fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
     if d.step == .Connecting { return }
     d.step = .Connecting
+    d.crowded = if d.nearby is .Some(n) { d.host.apple && n.heard.presence.hosts >= ROOM } else { false }
     d.connect_error = ""
     d.error = ""
     d.status = .Connecting
@@ -83,7 +91,10 @@ fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env
 /// The connect is over. `error` says why it failed, or is "".
 fn Daemon.finish_connect(mut d: Daemon, error: str) needs { std.sys.Clock, std.sys.Stdio } {
     d.step = .Idle
-    if !error.is_empty() { util.log(error) }
+    if !error.is_empty() {
+        util.log(error)
+        d.crowded = false
+    }
     // Not worth showing while there is another try to come.
     d.connect_error = if d.arrival.trying() { "" } else { error.clone() }
     d.next_discover = sys.now()

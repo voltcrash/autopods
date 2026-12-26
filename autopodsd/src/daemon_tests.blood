@@ -619,6 +619,26 @@ fn Stage.answer_call(mut s: Stage, member: str, error: str) needs { System } fai
     s.d.bluez.read()
 }
 
+test "AirPods that have two devices are told to drop them" {
+    provide { Bench } {
+        let s = watching(true)?
+        for case in [(ble.Use.Idle, 2u8, true), (ble.Use.Music, 2u8, true), (ble.Use.Music, 1u8, false)] {
+            s.hear(ble.Presence { usage: case.0, worn: true, hosts: case.1 }, 0)
+            s.d.step = .Idle
+            let _ = s.ask("reconnect")
+            assert s.d.crowded == case.2
+            s.d.finish_connect("no")
+            assert !s.d.crowded
+        }
+        // Next to a computer that isn't an Apple one, they drop the others anyway.
+        s.d.host.apple = false
+        s.hear(ble.Presence { usage: .Idle, worn: true, hosts: 2 }, 0)
+        let _ = s.ask("reconnect")
+        assert !s.d.crowded
+        s.end()?
+    }
+}
+
 test "release lets another device have the AirPods" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?
