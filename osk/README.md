@@ -116,6 +116,8 @@ osk switch   # type with one button: bind this to a key, see below
   them where the app tells the compositor what a field is for, which terminals, for one, don't.
 - **Dwell clicking** (the clock) clicks whatever the pointer rests on. Set how long in the settings. Keys that type
   nothing, like return, delete and the buttons in the title bar, can take longer than letters.
+  You can jump straight onto a key and hold still. If the keyboard opens under the pointer,
+  move it to start dwelling.
 - **A shaky pointer** can be steadied: set in the settings for how long it may slip off a key. If it
   is back by then, a dwell click goes on, and a key it only brushes isn't clicked. A key on the keyboard you
   press also counts if you let go just off it. To type a letter twice by dwelling, stay away longer than that.
@@ -295,6 +297,7 @@ It also applies these patches to that library:
 | `ui/hold.patch` | Tells where a finger goes while it is down, for swiping and for sliding to an accent or along the space bar, and lets go of a key when the pointer leaves during a click, as when the screen gets locked |
 | `ui/emoji.patch` | Draws emoji in colour, with Cairo if it is installed |
 | `ui/sound.patch` | Plays the sound of a key, with ALSA if it is installed |
+| `ui/entry.patch` | Starts hover when a pointer lands directly on a key after the keyboard appears |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |
