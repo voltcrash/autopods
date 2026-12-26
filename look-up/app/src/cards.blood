@@ -94,7 +94,7 @@ pub fn settings(move fonts: font.Fonts, s: config.Config, hp: hardpress.Settings
         c.page.line(sans("Settings", 19.0, .Title), LEFT, right, 26.0)
     }
     c.section("APPEARANCE & DICTIONARY")
-    c.setting("Theme", if s.light { "Light" } else { "Dark" }, .Theme)
+    c.setting("Theme", match s.theme { .Light => "Light", .Dark => "Dark", .System => "System" }, .Theme)
     c.setting("Thesaurus", if s.thesaurus { "On" } else { "Off" }, .Thesaurus)
     c.setting("Pronunciation", if s.british { "British" } else { "American" }, .Pronunciation)
 

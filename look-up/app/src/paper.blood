@@ -65,3 +65,45 @@ pub fn Palette.ink(p: Palette, i: flow.Ink) -> u32 {
         .OnAccent => p.on_accent
     }
 }
+
+/// Desktop preferences for this popover. Keep both accent shades for an
+/// immediate theme switch, with darker shades on light backgrounds.
+@derive(Copy)
+pub struct Desktop {
+    pub light: bool = false
+    dark_ink: u32 = 0x6aa1ff
+    light_ink: u32 = 0x0066cc
+}
+
+pub fn Desktop.colours(d: Desktop, light: bool) -> Palette {
+    Palette { accent: if light { d.light_ink } else { d.dark_ink }, ..palette(light) }
+}
+
+fn preferences(text: str) -> Desktop {
+    let d = Desktop {}
+    for line in text.split("\n") {
+        if line == "org.gnome.desktop.interface color-scheme 'prefer-light'" { d.light = true }
+        let prefix = "org.gnome.desktop.interface accent-color "
+        if !line.starts_with(prefix) { continue }
+        let pair: (u32, u32) = match line[prefix.len()..] {
+            "'teal'" => (0x55d6c2, 0x00695c)
+            "'green'" => (0x65d486, 0x146a34)
+            "'yellow'" => (0xffd65a, 0x795800)
+            "'orange'" => (0xffa553, 0xa34200)
+            "'red'" => (0xff8282, 0xb32230)
+            "'pink'" => (0xff96c3, 0xa42065)
+            "'purple'" => (0xc5a0ff, 0x7131ac)
+            "'slate'" => (0xb6c6d7, 0x46596d)
+            _ => continue
+        }
+        d.dark_ink = pair.0
+        d.light_ink = pair.1
+    }
+    d
+}
+
+pub fn desktop(request: Option<job.Job>) -> Desktop needs { sys.C } {
+    let j = request ?? return Desktop {}
+    let data = j.finish(30) ?? return Desktop {}
+    preferences(std.text.from_utf8_lossy(data.view_of()))
+}

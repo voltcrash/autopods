@@ -1,6 +1,9 @@
 /// The settings, in `~/.config/look-up/config.toml`: one `key = value` per line.
 namespace config
 
+@derive(Copy, Eq, Show)
+pub enum Theme { System, Dark, Light }
+
 @derive(Eq, Show)
 pub struct Config {
     /// Whether words are also looked up on Wikipedia, whether only when its tab is opened, and in which language.
@@ -17,8 +20,7 @@ pub struct Config {
     /// The languages Tesseract reads, as it calls them: "eng", or "eng+deu".
     pub reads: str = "eng"
     pub atspi: bool = false
-    /// Whether to use the light theme instead of the default dark theme.
-    pub light: bool = false
+    pub theme: Theme = .System
     /// Comma-separated app IDs or window titles where Look Up is suppressed (e.g. "keepassxc,bitwarden").
     pub exclude_apps: str = ""
     /// Whether to save a local lookup history (disabled by default).
@@ -56,7 +58,7 @@ pub fn Config.change(mut c: Config, s: Setting) {
             "eng+fra" => "eng+spa"
             _ => "eng"
         }
-        .Theme => c.light = !c.light
+        .Theme => c.theme = match c.theme { .System => .Dark, .Dark => .Light, .Light => .System }
     }
 }
 
@@ -103,7 +105,7 @@ pub fn parse(text: str) -> Config {
             "thesaurus" => c.thesaurus = value != "false"
             "pronunciation" => c.british = value == "uk"
             "atspi" => c.atspi = value == "true"
-            "theme" => c.light = value == "light"
+            "theme" => c.theme = match value { "light" => .Light, "dark" => .Dark, _ => .System }
             "exclude_apps" => if is_app_list(value) { c.exclude_apps = value.clone() }
             "history" => c.history = value == "true"
             "reads" => if is_plain(value) { c.reads = value.clone() }
@@ -153,7 +155,7 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "maps", "${c.maps}")
     t = put(t, "offline", "${c.offline}")
     t = put(t, "atspi", "${c.atspi}")
-    t = put(t, "theme", if c.light { "\"light\"" } else { "\"dark\"" })
+    t = put(t, "theme", match c.theme { .Light => "\"light\"", .Dark => "\"dark\"", .System => "\"system\"" })
     if !c.exclude_apps.is_empty() || text.contains("exclude_apps") { t = put(t, "exclude_apps", "\"${c.exclude_apps}\"") }
     t = put(t, "history", "${c.history}")
     put(t, "reads", "\"${c.reads}\"")
