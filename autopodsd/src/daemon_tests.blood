@@ -706,6 +706,11 @@ test "the devices the AirPods dropped are not forgotten" {
         s.d.others_due = 0
         let _ = s.ask("reconnect")
         assert !s.d.crowded
+        // Asked for before that look. The first ask was given up.
+        s.d.session.alone = true
+        let _ = requests.received(mut s.bluez)?
+        s.list([own_adapter(), paired()])?
+        assert s.d.crowded
         s.end()?
     }
 }
