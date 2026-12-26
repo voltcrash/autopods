@@ -1,0 +1,15 @@
+--- a/pkg/ui/linux/wgpu_linux.c
++++ b/pkg/ui/linux/wgpu_linux.c
+@@ -862,6 +862,12 @@
+     atomic_init(&dw->done, false);
+     dw->lost = device_lost_retain(g->device_lost);
+     WGPUDeviceDescriptor ddesc = WGPU_DEVICE_DESCRIPTOR_INIT;
++    // A keyboard needs only a fraction of the default Vulkan allocation block.
++    WGPUDeviceExtras extras = {
++        .chain = { .sType = (WGPUSType)WGPUSType_DeviceExtras },
++        .memoryHints = WGPUMemoryHints_MemoryUsage,
++    };
++    ddesc.nextInChain = &extras.chain;
+     ddesc.requiredLimits = &want;
+     ddesc.deviceLostCallbackInfo.mode = WGPUCallbackMode_AllowSpontaneous;
+     ddesc.deviceLostCallbackInfo.callback = on_device_lost;

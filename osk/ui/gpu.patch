@@ -1,13 +1,12 @@
 --- a/pkg/ui/linux/wgpu_linux.c
 +++ b/pkg/ui/linux/wgpu_linux.c
-@@ -715,6 +715,48 @@
+@@ -715,6 +715,47 @@
  static WGPUInstance    g_instance;
  static uint32_t        g_instance_refs;
  
 +// Only Vulkan: wgpu would also start OpenGL, which is never drawn with. And any driver there is: wgpu hides
 +// one that doesn't claim to conform, as Mesa's own builds do, and would draw every frame on the CPU instead.
 +// NULL when it has no driver, as wgpu then aborts on making a surface.
-+// A later wgpu-native can also be told to take less than 64 MB of graphics memory at a time (`memoryHints`).
 +static WGPUInstance create_instance(void) {
 +    WGPUInstanceExtras extras = {
 +        .chain = { .sType = (WGPUSType)WGPUSType_InstanceExtras },
