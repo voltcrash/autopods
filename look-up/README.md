@@ -45,6 +45,23 @@ Where the kernel reports a hard press on a Force Touch trackpad, it is the key `
 In Hyprland it is `bind = , XF86Info, exec, look-up`, in Sway `bindsym XF86Info exec look-up`, and in
 niri `XF86Info { spawn "look-up"; }`.
 
+### On an M1 MacBook Air
+
+The driver has that key, but never presses it: it only looks for hard presses while it makes the
+trackpad's clicks itself, which this trackpad doesn't let it. `hard-press` presses it instead:
+
+```sh
+sudo sh hard-press/install.sh           # a C compiler is all it needs
+sudo sh hard-press/install.sh 200       # with a stronger second click, up to 255; it is 144
+sudo sh hard-press/install.sh remove
+```
+
+It also makes the trackpad click a second time when you have pressed hard enough, as on macOS. It is a
+system service of 1 MB, which sleeps until you click, and gets nothing but the trackpad's devices.
+It is for the trackpads that Linux calls "Apple SPI Trackpad", and has only been tried on that Mac.
+
+### Elsewhere
+
 Kernels that don't report it, and other trackpads, need something else to bind: a tap with three
 fingers if your compositor has that, which is the other way to look up on macOS, or a key such as
 Super+D. `wev` shows whether a hard press arrives as a key.
