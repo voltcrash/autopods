@@ -1,7 +1,6 @@
-/// Types keys through one Wayland virtual keyboard.
+/// Types through Wayland virtual keyboards.
 ///
-/// One keyboard with one keymap stays connected for as long as osk runs. So a key is sent as soon
-/// as it is clicked, and every app sees the same keycodes as on a real keyboard.
+/// Keep the original US map for literal shortcuts and as a fallback before any physical map arrives.
 namespace typist
 
 /// US ANSI, on the usual evdev keycodes. The compositor and the apps have these files; every
@@ -25,7 +24,14 @@ pub const SUPER: u32 = 64
 /// Some apps miss a key that is released in the instant it is pressed.
 const HOLD_MS: i64 = 2
 
-pub struct Typist { wire: wire.Wire, keyboard: u32 }
+pub struct Typist {
+    wire: wire.Wire
+    keyboard: u32
+    seat: u32
+    manager: u32
+    system: u32 = 0
+    group: u32 = 0
+}
 
 /// Adds a virtual keyboard to the session.
 pub fn Typist.open() -> Typist needs { sys.C, std.sys.Env, std.Unsafe } fails { wire.Problem } {
@@ -41,7 +47,7 @@ pub fn Typist.open() -> Typist needs { sys.C, std.sys.Env, std.Unsafe } fails { 
     // Format 1 is XKB text.
     w.send_file(keyboard, 0, [1, keymap.len().to_u32()], keymap.view_of())?
     w.roundtrip()?
-    Typist { wire: move w, keyboard }
+    Typist { wire: move w, keyboard, seat, manager }
 }
 
 /// Whether the compositor it types through is still there.
@@ -59,18 +65,40 @@ pub fn Typist.source(t: Typist) -> i32 { t.wire.source() }
 /// How many screens there are.
 pub fn Typist.screens(mut t: Typist) -> u64 needs { sys.C } { if t.connected() { t.wire.count("wl_output") } else { 0 } }
 
-fn Typist.key(t: Typist, code: u32, pressed: u32) needs { sys.C, std.sys.Clock } fails { wire.Problem } {
+/// Install the compositor's map before changing any legends.
+pub fn Typist.follow(mut t: Typist) -> bool needs { sys.C, std.Unsafe } fails { wire.Problem } {
+    let map = std.bytes.Bytes.new()
+    let buf: [u8; 4096] = [0; 4096]
+    loop {
+        let n = sys.C.layout_text(map.len(), mut buf)
+        if n == 0 { break }
+        map.push_bytes(buf[..n])
+    }
+    if map.len() == 0 { return false }
+    if t.system == 0 {
+        t.system = t.wire.id()
+        t.wire.send(t.manager, 0, [t.seat, t.system])?
+    }
+    t.wire.send_file(t.system, 0, [1, map.len().to_u32()], map.view_of())?
+    t.group = sys.C.layout_group()
+    true
+}
+
+fn Typist.key(t: Typist, keyboard: u32, code: u32, pressed: u32) needs { sys.C, std.sys.Clock } fails { wire.Problem } {
     let now = (std.sys.Clock.now() / 1_000_000 & 0xffff_ffff).to_u32()
-    t.wire.send(t.keyboard, 1, [now, code, pressed])?
+    t.wire.send(keyboard, 1, [now, code, pressed])?
 }
 
 /// Presses and releases the evdev key `code` with the modifiers in `mask` held.
-pub fn Typist.stroke(mut t: Typist, code: u32, mask: u32) needs { sys.C, std.sys.Clock } fails { wire.Problem } {
+pub fn Typist.stroke(mut t: Typist, physical: bool, code: u32, mask: u32) needs { sys.C, std.sys.Clock } fails { wire.Problem } {
     t.wire.fill()?
     while t.wire.next()? is .Some(_) {}
-    if mask != 0 { t.wire.send(t.keyboard, 2, [mask, 0, 0, 0])? }
-    t.key(code, 1)?
+    let mapped = physical && t.system != 0
+    let keyboard = if mapped { t.system } else { t.keyboard }
+    let group = if mapped { t.group } else { 0 }
+    if mask != 0 || mapped { t.wire.send(keyboard, 2, [mask, 0, 0, group])? }
+    t.key(keyboard, code, 1)?
     std.sys.Clock.sleep(std.time.millis(HOLD_MS))
-    t.key(code, 0)?
-    if mask != 0 { t.wire.send(t.keyboard, 2, [0, 0, 0, 0])? }
+    t.key(keyboard, code, 0)?
+    if mask != 0 { t.wire.send(keyboard, 2, [0, 0, 0, group])? }
 }
