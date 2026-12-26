@@ -79,7 +79,7 @@ fn between(p: screen.Picture, x: u64, y: u64, grow: u64) -> u8 {
 }
 
 /// The words in Tesseract's table. `scale` is how many of its pixels a point has.
-fn words(table: str, x: f32, y: f32, scale: f32) -> Vec<Word> {
+pub fn words(table: str, x: f32, y: f32, scale: f32) -> Vec<Word> {
     let out: Vec<Word> = []
     for row in table.split("\n") {
         // level, page, block, paragraph, line, word, left, top, width, height, confidence, text

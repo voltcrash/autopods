@@ -4,7 +4,7 @@ Look up what the pointer is on, as on macOS, for Wayland. In [Blood](https://blo
 
 Press the trackpad hard on a word, and a popover on it says what it means. If it isn't a word but a
 link, a date or an address, the popover shows that instead, with what you can do with it. It works in
-every app, as look-up reads the screen instead of asking the app.
+every app, as look-up can read the screen when the app cannot supply text.
 
 It is for compositors with layer-shell and screen copying, which are most of those based on wlroots,
 Hyprland and niri. So far it has only been tried on umbriel. GNOME has neither, and KDE keeps screen
@@ -133,6 +133,20 @@ They are in *Configure Dictionaries*, except for two languages, and kept in
 | `wikipedia_language` | `"en"` | Which Wikipedia, as in `en.wikipedia.org` |
 | `previews` | `true` | Previews of links, and maps of addresses |
 | `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
+| `atspi` | `false` | Ask the focused application for text first on Umbriel |
+
+### Application text on Umbriel
+
+Set `atspi = true` in the configuration file to try the application’s own
+text and word boundaries. This needs Python 3 with PyGObject, the Atspi 2.0
+typelib and an already enabled accessibility bus. Look Up leaves desktop
+accessibility settings alone. The optional Python process exits after the
+query. It adds startup time and may wait up to 150 ms before falling back.
+
+This path supports one display at the origin and a focused window whose
+process, title and size can be matched. It skips ambiguous windows and
+password widgets. The screen is still captured for highlighting and OCR
+fallback. The same online lookup settings apply to application text.
 
 ## Building
 
