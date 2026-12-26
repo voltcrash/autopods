@@ -38,7 +38,14 @@ doctor() {
         return
     fi
     need blood clang git pkg-config
-    if command -v blood >/dev/null; then blood --version; fi
+    if command -v blood >/dev/null; then
+        if version=$(blood --version 2>/dev/null); then
+            echo "  $version"
+        else
+            echo '  cannot run blood --version'
+            missing=1
+        fi
+    fi
     libs="fontconfig freetype2 harfbuzz"
     if [ "$1" = look-up ]; then
         need python3 fc-match tesseract
