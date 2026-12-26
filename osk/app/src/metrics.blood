@@ -32,10 +32,33 @@ pub fn height(unit: f32, extra: bool) -> f32 {
     h
 }
 
+/// The edges of the keyboard, as they go together in `grip`.
+pub const LEFT: u32 = 1
+pub const RIGHT: u32 = 2
+pub const TOP: u32 = 4
+pub const BOTTOM: u32 = 8
+
+/// The edges that a press at `x`, `y` takes hold of: none on or between the keys, one in the margin
+/// around them, and two near a corner.
+pub fn grip(unit: f32, w: f32, h: f32, x: f32, y: f32) -> u32 {
+    let side = padding_h(unit)
+    let above = padding_v(unit)
+    if x >= side && x < w - side && y >= above && y < h - above { return 0 }
+    let near = unit * 0.6
+    let across = if x < near { LEFT } else if x >= w - near { RIGHT } else { 0 }
+    let along = if y < near { TOP } else if y >= h - near { BOTTOM } else { 0 }
+    across | along
+}
+
+fn fits(unit: f32, w: f32, h: f32) -> bool { width(unit) <= w && height(unit, true) <= h }
+
 /// `unit`, or less when the keyboard would not fit on a screen of `w` by `h`.
 pub fn fit(unit: f32, w: f32, h: f32) -> f32 {
     let edges = 2.0 * EDGE.to_f32()
-    let u = unit
-    while u > MIN_UNIT && (width(u) > w - edges || height(u, true) > h - edges) { u -= 1.0 }
-    u
+    let (room_w, room_h) = (w - edges, h - edges)
+    if fits(unit, room_w, room_h) { return unit }
+    // In small steps, and the same ones from wherever it starts, for it to stay still while it's resized.
+    let tenths = (unit * 10.0).to_u32()
+    while tenths.to_f32() / 10.0 > MIN_UNIT && !fits(tenths.to_f32() / 10.0, room_w, room_h) { tenths -= 1 }
+    std.num.max(tenths.to_f32() / 10.0, MIN_UNIT)
 }

@@ -7,5 +7,14 @@ test "the keyboard is as wide as the original at every size" {
 test "it shrinks to fit a small screen, and no further than it must" {
     assert fit(46.0, 1920.0, 1080.0) == 46.0
     let u = fit(66.0, 800.0, 600.0)
-    assert width(u) <= 776.0 && height(u, true) <= 576.0 && width(u + 1.0) > 776.0
+    assert width(u) <= 776.0 && height(u, true) <= 576.0 && width(u + 0.2) > 776.0
+    // Whatever it starts from, so that resizing past the limit doesn't shake it.
+    assert fit(66.3, 800.0, 600.0) == u && fit(200.0, 800.0, 600.0) == u
+}
+
+test "the margin around the keys is what resizes the keyboard" {
+    assert grip(46.0, 681.0, 344.0, 340.0, 170.0) == 0 && grip(46.0, 681.0, 344.0, 11.0, 8.0) == 0
+    assert grip(46.0, 681.0, 344.0, 4.0, 170.0) == LEFT && grip(46.0, 681.0, 344.0, 677.0, 170.0) == RIGHT
+    assert grip(46.0, 681.0, 344.0, 340.0, 3.0) == TOP && grip(46.0, 681.0, 344.0, 340.0, 340.0) == BOTTOM
+    assert grip(46.0, 681.0, 344.0, 4.0, 20.0) == LEFT | TOP && grip(46.0, 681.0, 344.0, 660.0, 341.0) == RIGHT | BOTTOM
 }
