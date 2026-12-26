@@ -252,6 +252,7 @@ pub fn find(text: str, at: u64, now: dates.Now) -> Option<Thing> {
     if at >= text.len() || text.byte(at) == ' ' { return .None }
     if link(text, at) is .Some(t) { return .Some(move t) }
     if parcel(text, at) is .Some(t) { return .Some(move t) }
+    if convert.timezone(text, at) is .Some(c) { return .Some(Thing { from: c.from, to: c.to, kind: .Converted(move c.result) }) }
     if dates.find(text, at, now) is .Some(d) { return .Some(Thing { from: d.from, to: d.to, kind: .When(d.moment) }) }
     if phone(text, at) is .Some(t) { return .Some(move t) }
     if flight(text, at) is .Some(t) { return .Some(move t) }

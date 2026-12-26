@@ -55,3 +55,15 @@ test "units convert temperature, height, distance, weight, speed, and data" {
     let gb = find("disk 10 GB", 6) ?? { assert false; return }
     assert gb.result.title == "9.31 GiB"
 }
+
+test "time zones convert to IST and UTC" {
+    let pst = timezone("meeting at 8 PM PST tomorrow", 12) ?? { assert false; return }
+    assert pst.from == 11 && pst.to == 19
+    assert pst.result.title == "9:30 AM (next day) IST"
+
+    let utc = timezone("deploy at 14:00 UTC", 11) ?? { assert false; return }
+    assert utc.result.title == "7:30 PM IST"
+
+    let ist = timezone("call 10:30am IST", 6) ?? { assert false; return }
+    assert ist.result.title == "05:00 UTC"
+}

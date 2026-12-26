@@ -473,6 +473,120 @@ fn color_rgb(text: str, at: u64) -> Option<Found> {
     .None
 }
 
+// ── Time zones (8 PM PST, 10:30 UTC, 14:00 EST) ────────────────────────────
+
+/// Offset from UTC in minutes, and full name.
+fn tz_offset(code: str) -> Option<(i64, str)> {
+    match code {
+        "UTC" | "GMT" => .Some((0, "UTC"))
+        "PST" => .Some((-480, "Pacific Standard"))
+        "PDT" => .Some((-420, "Pacific Daylight"))
+        "MST" => .Some((-420, "Mountain Standard"))
+        "MDT" => .Some((-360, "Mountain Daylight"))
+        "CST" => .Some((-360, "Central Standard"))
+        "CDT" => .Some((-300, "Central Daylight"))
+        "EST" => .Some((-300, "Eastern Standard"))
+        "EDT" => .Some((-240, "Eastern Daylight"))
+        "BST" => .Some((60, "British Summer"))
+        "CET" => .Some((60, "Central European"))
+        "CEST" => .Some((120, "Central European Summer"))
+        "EET" => .Some((120, "Eastern European"))
+        "GST" => .Some((240, "Gulf Standard"))
+        "IST" => .Some((330, "India Standard"))
+        "SGT" | "HKT" => .Some((480, "Singapore / HK"))
+        "JST" | "KST" => .Some((540, "Japan / Korea"))
+        "AEST" => .Some((600, "Australian Eastern"))
+        "AEDT" => .Some((660, "Australian Eastern Daylight"))
+        "NZST" => .Some((720, "New Zealand"))
+        _ => .None
+    }
+}
+
+fn fmt_clock(total_min: i64) -> (str, str) {
+    let day_shift = if total_min < 0 { " (prev day)" } else if total_min >= 1440 { " (next day)" } else { "" }
+    let m = ((total_min % 1440) + 1440) % 1440
+    let h = m / 60
+    let min = m % 60
+    let mm = if min < 10 { "0$min" } else { "$min" }
+    let hh24 = if h < 10 { "0$h" } else { "$h" }
+    let ampm = if h < 12 { "AM" } else { "PM" }
+    let h12 = if h % 12 == 0 { 12 } else { h % 12 }
+    ("$h12:$mm $ampm$day_shift", "$hh24:$mm$day_shift")
+}
+
+/// Finds a time with a timezone abbreviation such as "8 PM PST" or "14:00 UTC".
+pub fn timezone(text: str, at: u64) -> Option<Found> {
+    let words = line.tokens(text)
+    for i in 0..words.len() {
+        let (tz_from, tz_to) = words[i]
+        let tz_code = text[tz_from..tz_to].clone()
+        let (offset, tz_name) = tz_offset(tz_code) ?? continue
+        if i == 0 { continue }
+        // Case A: "<time> <AM/PM> <TZ>" or Case B: "<time><am/pm> <TZ>" or "<24h> <TZ>"
+        let (t_idx, ampm_word): (u64, str) = if i >= 2 && letters.fold(text[words[i - 1].0..words[i - 1].1]) is "am" | "pm" {
+            (i - 2, letters.fold(text[words[i - 1].0..words[i - 1].1]))
+        } else {
+            (i - 1, "")
+        }
+        // `line.tokens` splits "14:00" on ':', so rejoin adjacent "HH:MM" tokens.
+        let t_to = words[t_idx].1
+        let t_from = if t_idx > 0 && words[t_idx - 1].1 + 1 == words[t_idx].0 && text.byte(words[t_idx - 1].1) == ':' {
+            words[t_idx - 1].0
+        } else {
+            words[t_idx].0
+        }
+        if tz_from > t_to + 6 || at < t_from || at >= tz_to { continue }
+        let raw = text[t_from..t_to].clone()
+        let low = letters.fold(raw)
+        let suffix = ampm_word
+        let clock_part = raw.clone()
+        if suffix.is_empty() && (low.ends_with("am") || low.ends_with("pm")) && raw.len() > 2 {
+            suffix = low[low.len() - 2..].clone()
+            clock_part = raw[..raw.len() - 2].clone()
+        }
+        let (h, min): (i64, i64) = match scan.index(clock_part, ":") {
+            .Some(colon) => {
+                let hh = (std.num.parse_u64(clock_part[..colon]) ?? continue).to_i64()
+                let mm = (std.num.parse_u64(clock_part[colon + 1..]) ?? continue).to_i64()
+                (hh, mm)
+            }
+            .None => {
+                if suffix.is_empty() { continue }
+                ((std.num.parse_u64(clock_part) ?? continue).to_i64(), 0)
+            }
+        }
+        if min >= 60 { continue }
+        let hour24 = if !suffix.is_empty() {
+            if h < 1 || h > 12 { continue }
+            if suffix == "pm" { if h == 12 { 12 } else { h + 12 } } else { if h == 12 { 0 } else { h } }
+        } else {
+            if h > 23 { continue }
+            h
+        }
+        let utc_min = hour24 * 60 + min - offset
+        let (ist12, _) = fmt_clock(utc_min + 330)
+        let (_, utc24) = fmt_clock(utc_min)
+        let (est12, _) = fmt_clock(utc_min - 300)
+        let (pst12, _) = fmt_clock(utc_min - 480)
+        let primary = if tz_code == "IST" { "$utc24 UTC" } else { "$ist12 IST" }
+        let rows: Vec<(str, str)> = []
+        if tz_code != "IST" { rows.push(("IST", ist12)) }
+        if tz_code != "UTC" && tz_code != "GMT" { rows.push(("UTC", "$utc24 UTC")) }
+        if tz_code != "EST" && tz_code != "EDT" { rows.push(("EST", est12)) }
+        if tz_code != "PST" && tz_code != "PDT" { rows.push(("PST", pst12)) }
+        return .Some(Found {
+            from: t_from, to: tz_to
+            result: Result {
+                title: primary.clone()
+                subtitle: "${text[t_from..tz_to]} ($tz_name)"
+                rows: move rows
+                copy: primary
+            }
+        })
+    }
+    .None
+}
+
 /// Finds a convertible or inspectable item at byte `at` in `text`.
 pub fn find(text: str, at: u64) -> Option<Found> {
     if at >= text.len() { return .None }
