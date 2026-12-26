@@ -13,12 +13,6 @@ fn State.context(s: State) -> Option<field.Purpose> {
     if s.standard { .None } else { s.purpose }
 }
 
-fn State.switch_layout(mut s: State) {
-    s.standard = !s.standard
-    s.hovered = .None
-    s.dwell_turn += 1
-}
-
 fn State.field_changed(mut s: State, f: field.Field) {
     let purpose: Option<field.Purpose> = if f is .Special(p) { .Some(p) } else { .None }
     if purpose != s.purpose {

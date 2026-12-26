@@ -160,7 +160,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
                 .PowerMenu => s.menu = .Power
             }
         }
-        .Standard => s.switch_layout()
+        .Standard => s.standard = !s.standard
         .Edit(code) => if s.context() == .Some(.Number) {
             s.model.release_latched()
             s.stroke(code, 0)
