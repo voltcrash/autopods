@@ -30,6 +30,11 @@ pub struct Suggest {
     /// long to do it each time the keyboard is drawn.
     pub shown: Vec<str>,
     stale: bool,
+    pub missing: str = "",
+    /// Only an unedited report from a text field can supply a repair.
+    reported: bool = false,
+    pub repair_count: u64 = 0,
+    pending: Option<(u64, u64)> = .None,
 }
 
 /// How a swiped word is written.
@@ -50,11 +55,19 @@ fn is_letter(c: u8) -> bool { (c | 0x20) >= 'a' && (c | 0x20) <= 'z' }
 /// Every character beyond ASCII counts as part of a word.
 pub fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '\'' || c >= 128 }
 
+fn Suggest.invalidate(mut s: Suggest) {
+    s.stale = true
+    s.reported = false
+    s.repair_count = 0
+    s.pending = .None
+    s.shown = []
+}
+
 /// A character typed through osk.
 pub fn Suggest.typed(mut s: Suggest, c: u8) {
     s.meant = []
     s.corrected = .None
-    s.stale = true
+    s.invalidate()
     s.ended = c == ' ' || c == '.' || c == ',' || c == '!' || c == '?' || c == ';' || c == ':'
     if !s.on || s.wordless || c >= 128 { return }
     s.before.push_byte(c)
@@ -72,7 +85,7 @@ fn Suggest.forget_start(mut s: Suggest) {
 pub fn Suggest.backspace(mut s: Suggest) {
     s.meant = []
     s.corrected = .None
-    s.stale = true
+    s.invalidate()
     s.ended = false
     if s.before.is_empty() { s.whole = false }
     let end = s.before.len()
@@ -87,7 +100,7 @@ pub fn Suggest.reset(mut s: Suggest) {
     s.whole = false
     s.after = false
     s.ended = false
-    s.stale = true
+    s.invalidate()
 }
 
 /// Takes in what the text field says about itself.
@@ -95,6 +108,7 @@ pub fn Suggest.look(mut s: Suggest, f: field.Field) {
     s.reset()
     s.wordless = f is .Wordless | .Secret | .Special(_) | .Pin
     if s.on && f is .Text { before, after } {
+        s.reported = true
         s.before = before.clone()
         s.whole = before.len() + 4 < REACH
         s.after = after
@@ -149,7 +163,20 @@ fn followers(context: str) -> str {
 /// Brings the suggestions up to date.
 pub fn Suggest.refresh(mut s: Suggest, limit: u64) {
     if !s.stale { return }
-    s.shown = s.completions(limit)
+    let out: Vec<str> = []
+    if s.reported && !s.missing.is_empty() && !s.after && !s.is_swiped() {
+        let start = s.word_start()
+        let alone = if start == 0 { s.whole } else { " \n\t\"(".contains(s.before[start - 1..start]) }
+        if alone { out = repairs(s.before[start..], s.missing, limit) }
+    }
+    s.repair_count = out.len()
+    if out.is_empty() { out = s.completions(limit) } else {
+        for word in s.completions(limit) {
+            if out.len() >= limit { break }
+            if !out.contains(word) { out.push(word.clone()) }
+        }
+    }
+    s.shown = move out
     s.stale = false
 }
 
@@ -235,7 +262,7 @@ pub fn Suggest.correct(mut s: Suggest) -> Option<(u64, str)> {
     if word == typed { return .None }
     s.before = "${s.before[..start]}$word$key"
     s.corrected = .Some((typed, "$word$key"))
-    s.stale = true
+    s.invalidate()
     .Some((end - start, word))
 }
 
@@ -297,14 +324,14 @@ pub fn Suggest.swiped(mut s: Suggest, guesses: Vec<swipe.Guess>, case: Case, lim
         })
     }
     s.before.push(s.meant[0])
-    s.stale = true
+    s.invalidate()
     if spaced { " ${s.meant[0]}" } else { s.meant[0].clone() }
 }
 
 /// Takes a suggestion: returns how many characters to delete, and what to type then. A word that isn't
 /// from a swipe gets a space after it.
 pub fn Suggest.accept(mut s: Suggest, word: str) -> (u64, str) {
-    s.stale = true
+    s.invalidate()
     if s.is_swiped() {
         let old = s.meant[0].clone()
         for other in mut s.meant { if other == word { other = old.clone() } }

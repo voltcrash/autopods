@@ -10,3 +10,26 @@ test "insert only missing letters, including runs and letters at either end" {
     assert !restores("just", "just", "ju")
     for bad in ["", "t", "sT", "s7", "s't", "é"] { assert repairs(bad, "mju", 2).is_empty() }
 }
+
+test "repair requests expire, cancel on a new field report and apply only once" {
+    let s = inside("good orning")
+    s.missing = "mju"
+    s.refresh(6)
+    assert s.shown[0] == "morning" && s.shown.len() <= 6
+    assert s.request(0, 1)
+    assert s.confirm("1", 500_000_002) is .None
+    assert s.request(0, 2)
+    s.look(.Pin)
+    assert s.confirm("2", 3) is .None && !s.request(0, 3)
+    for f in [field.Field.Secret, .None, .Silent, .Text { before: "st", after: true }, .Text { before: "/st", after: false }] {
+        s.look(f)
+        s.refresh(6)
+        assert !s.request(0, 4)
+    }
+    s.look(.Text { before: "st", after: false })
+    s.refresh(6)
+    assert s.request(0, 5)
+    assert s.confirm("4", 6) is .None
+    assert s.confirm("5", 7) == .Some((2, "just "))
+    assert s.confirm("5", 8) is .None
+}
