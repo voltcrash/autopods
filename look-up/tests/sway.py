@@ -1,4 +1,5 @@
 """Run real screen recognition and check the rendered definition on private Sway."""
+import io
 import os
 from pathlib import Path
 import subprocess
@@ -6,7 +7,7 @@ import sys
 import tempfile
 import time
 
-from PIL import Image, ImageDraw, ImageFont
+from PIL import ImageOps, Image, ImageDraw, ImageFont
 
 ROOT = Path(__file__).resolve().parents[1]
 # Reuse the repo's virtual pointer and compositor process cleanup.
@@ -46,11 +47,27 @@ def check(root, env, font, pointer, light):
             elapsed = time.monotonic() - started
             time.sleep(0.2)
             screen = capture(env)
+            check_card(screen, light)
             status = Path(f"/proc/{app.pid}/status").read_text().splitlines()
             peak = int(next(row for row in status if row.startswith("VmHWM:")).split()[1])
             print(f"{theme} visible in {elapsed:.3f}s, peak app RSS {peak} KiB")
             if elapsed > 3 or peak > 96 * 1024:
                 raise AssertionError("lookup exceeded desktop budget")
+
+
+def check_card(screen, light):
+    # Read the actual rendered card, with room for small font metric differences.
+    # Check both its position below the word and the definition, since a
+    # "No entries found" card has the same background as a successful lookup.
+    card = screen.crop((458, 235, 820, 363))
+    if not light:
+        card = ImageOps.invert(card)
+    data = io.BytesIO()
+    card.resize((724, 256)).save(data, "PNG")
+    text = subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "6"],
+                                   input=data.getvalue(), timeout=10).decode().lower()
+    if "dictionary" not in text or "fortunate discoveries" not in " ".join(text.split()):
+        raise AssertionError(f"missing dictionary heading or definition in {text!r}")
 
 
 def run(root):
