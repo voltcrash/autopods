@@ -338,6 +338,32 @@ test "the loop publishes PipeWire changes and packets" {
     }
 }
 
+test "the listening mode stays when a bud comes out" {
+    provide { Bench } {
+        let anc = "040004000900 0d 02 00 00 00"
+        let off = "040004000900 0d 01 00 00 00"
+        for one_bud in [true, false] {
+            let s = stage(audio.Graph.new())?
+            s.send(if one_bud { "040004000900 1b 01 00 00 00" } else { "040004000900 1b 02 00 00 00" })?
+            s.send(anc)?
+            s.send("040004000600 00 00")?
+            s.d.on_aap()
+            let _ = proto.sent(s.pods)
+            // One comes out, and the AirPods take up the mode they had for one.
+            s.send("040004000600 00 01")?
+            s.send(off)?
+            s.d.on_aap()
+            assert proto.sent(s.pods).len() == (if one_bud { 1 } else { 0 })
+            // The next change is someone's.
+            s.send(anc)?
+            s.send(off)?
+            s.d.on_aap()
+            assert proto.sent(s.pods).is_empty() && s.d.session.mode() == "off"
+            s.end()?
+        }
+    }
+}
+
 test "quiet AirPods are asked, and silent ones reconnected" {
     provide { Bench } {
         let s = stage(audio.Graph.new())?

@@ -21,6 +21,8 @@ const PROBE_IDLE: u64 = 10 * sys.SEC
 const PROBE_NEW: u64 = 2 * sys.SEC
 /// How long to wait for an answer before trying harder.
 const PROBE_WAIT: u64 = 3 * sys.SEC
+/// How long after a bud came out the AirPods may change the listening mode by themselves.
+const KEEP_MODE: u64 = 3 * sys.SEC
 /// A case reading older than this is shown as the last known level.
 const CASE_FRESH: u64 = 30 * sys.SEC
 /// A broadcast older than this no longer says how they are used. BlueZ often passes on only one
@@ -107,6 +109,9 @@ pub struct Daemon {
     target: Option<proto.Device>,
     /// Someone called off a connect that BlueZ may still finish until then.
     called_off: u64,
+    /// The listening mode before a bud came out, until the AirPods change it or it no longer matters.
+    kept: str,
+    kept_at: u64,
     /// When they were last connected to this computer.
     left: u64,
     /// Why the last connect failed, shown until the next one.
@@ -173,6 +178,8 @@ pub fn Daemon.new(prefer: str, move socket: control.Socket, signals: i32) -> Dae
         connect_next: false,
         target: .None,
         called_off: 0,
+        kept: "",
+        kept_at: 0,
         left: 0,
         connect_error: "",
         paired: .None,
@@ -497,15 +504,38 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
             d.answered = true
             d.backoff = DISCOVER
         }
+        let (mode, worn) = (d.session.mode(), d.session.worn_count())
         if mic.is_sound(packet) {
             d.mic.hear(packet, sys.now())
         } else if heart.is_sensor(packet) {
             if d.heart.handle(packet, d.session.fd, sys.now(), wall()) { changed = true }
         } else if d.session.handle(packet) {
             changed = true
+            d.keep_mode(mode, worn)
         }
     }
     if changed { d.emit(false) }
+}
+
+/// The AirPods remember a listening mode for one bud next to the one for both, and take it up when a
+/// bud comes out. Nobody can see or change that one, so with noise control for one bud on, they keep
+/// the mode they had. `mode` and `worn` are from before the last packet.
+fn Daemon.keep_mode(mut d: Daemon, mode: str, worn: u64) needs { System } {
+    let now = sys.now()
+    if d.session.worn_count() != 1 { d.kept = "" }
+    if worn == 2 && d.session.worn_count() == 1 {
+        d.kept = mode.clone()
+        d.kept_at = now
+    }
+    if d.kept.is_empty() || d.session.mode() == mode || now >= d.kept_at + KEEP_MODE { return }
+    // Once: whoever changes it next means it.
+    let kept = std.mem.replace(mut d.kept, "")
+    if !d.session.is_on("one_bud_anc") || d.session.mode() == kept { return }
+    util.log("the AirPods changed to ${d.session.mode()} for one bud; setting $kept again")
+    try { let _ = d.session.set("listening_mode", kept)? } catch {
+        util.Refused { why } => util.log("could not set it: $why"),
+        e => util.log("could not set it: ${util.error_text(e)}"),
+    }
 }
 
 // ── The loop ─────────────────────────────────────────────────────────────────

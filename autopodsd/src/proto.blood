@@ -259,6 +259,18 @@ pub fn Session.handshake_again(s: Session) needs { sys.C } fails { std.os.Errno 
 /// Whether either bud is in the case.
 pub fn Session.bud_in_case(s: Session) -> bool { s.ears.0 == .Case || s.ears.1 == .Case }
 
+/// How many buds are in an ear.
+pub fn Session.worn_count(s: Session) -> u64 { (if s.ears.0 == .In { 1 } else { 0 }) + (if s.ears.1 == .In { 1 } else { 0 }) }
+
+/// The listening mode, or "" while it isn't known.
+pub fn Session.mode(s: Session) -> str { if s.values.get("listening_mode") is .Some(v) { settings.as_text(v) } else { "" } }
+
+/// Whether the setting `name` is known to be on.
+pub fn Session.is_on(s: Session, name: str) -> bool {
+    if s.values.get(name) is .Some(v) { if v is .Bool { on } { return on } }
+    false
+}
+
 /// Whether a bud is in an ear.
 pub fn Session.worn(s: Session) -> bool { s.ears.0 == .In || s.ears.1 == .In }
 
@@ -598,7 +610,7 @@ pub fn Session.cycle(mut s: Session) -> str needs { sys.C, std.sys.Env, std.sys.
     let order: [str; 4] = ["off", "transparency", "adaptive", "anc"]
     let modes = [mode.clone() for mode in order if cycle.contains(mode)]
     if modes.is_empty() { fail util.refuse("the listening cycle has no known modes") }
-    let current = if s.values.get("listening_mode") is .Some(v) { settings.as_text(v) } else { "" }
+    let current = s.mode()
     let at: u64 = 0
     for i in 0..modes.len() { if modes[i] == current { at = (i + 1) % modes.len() } }
     let next = modes[at].clone()
