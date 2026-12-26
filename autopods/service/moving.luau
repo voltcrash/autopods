@@ -44,6 +44,12 @@ local function mayTake()
 	return noctalia.getConfig("take_on_play") ~= false
 end
 
+-- A player we paused takes a moment to stop. Until it has, it still plays: seen as
+-- stopped too early, it would look like someone started it.
+local function lookAgain()
+	wasPlaying = media.playing() ~= nil
+end
+
 -- ── Here ───────────────────────────────────────────────────────────────────
 
 -- Connects the AirPods here. What plays waits for them, so it doesn't start on
@@ -91,9 +97,9 @@ local function finishMove(state, now)
 	end
 	local source = type(state.source) == "table" and state.source.here == false and state.source.use or nil
 	if done.pushed and not ready then
-		wasPlaying = false -- they are gone: don't go on from the speakers
+		lookAgain() -- they are gone: don't go on from the speakers
 	elseif source == "call" or (done.pushed and source ~= nil) then
-		wasPlaying = false -- in use there by now
+		lookAgain() -- in use there by now
 	elseif done.player ~= nil then
 		if media.playing() ~= done.player then
 			media.play(done.player)
@@ -175,7 +181,7 @@ function M.letGo(state)
 	sentAway = true
 	-- Nor may a move under way bring them back, or go on playing.
 	move, takeSince, resumedAt = nil, nil, nil
-	wasPlaying = false
+	lookAgain()
 	M.run({ "release" })
 end
 
@@ -215,7 +221,7 @@ local function takeTurns(state)
 	end
 	local away = type(state.source) == "table" and state.source.here == false
 	if away and wasAway == false and move == nil and media.pause() ~= nil then
-		wasPlaying = false
+		lookAgain()
 	end
 	wasAway = away
 end
