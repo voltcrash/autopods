@@ -40,17 +40,19 @@ fn open_controls(mut s: controls.State) -> Option<ui.Window> needs { ui.WindowHo
 /// Shows the controls for as long as they stay in one place. Returns whether they could open.
 fn show_controls(mut s: controls.State, orders: i32) -> bool needs { sys.System, ui.WindowHost, ui.WaylandHost } {
     let window = open_controls(mut s) ?? return false
+    s.listen(window.host_handle(), orders)
     let scene = ui.Scene.new<controls.Msg>(s.width(), s.height())
     provide { sys.Live, ui.WindowHost } {
-        ui.dispatch_with(mut scene, mut s, .Tick, controls.draw) { mut s, move msg, move cmds =>
-            s.update(msg, orders, mut cmds)
+        ui.dispatch_with(mut scene, mut s, .Open, controls.draw) { mut s, move msg, move cmds =>
+            s.update(msg, mut cmds)
             move cmds
         }
         window.run_with(mut scene, mut s, 16, controls.draw) { mut s, move msg, move cmds =>
-            s.update(msg, orders, mut cmds)
+            s.update(msg, mut cmds)
             move cmds
         }
     }
+    s.close()
     window.close()
     // The compositor took them away.
     if !s.reopen { s.player.obey(.Stop) }

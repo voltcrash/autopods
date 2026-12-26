@@ -2,12 +2,13 @@
 /// forward, the speed, and stop.
 namespace controls
 
-const TICK_MS: i64 = 50
-/// How many ticks pass between looks at where the keyboard is.
-const LOOK_EVERY: u64 = 8
+/// Keep checking for keyboard placement and settings changes independently of speech.
+const LOOK_MS: i64 = 400
+const FALLBACK_MS: i64 = 50
+const EV_HOTKEY: u32 = 11
 
 @derive(Copy, Eq, Show)
-pub enum Msg { Tick, Do(player.Order) }
+pub enum Msg { Open, Look, Wake, Poll, Do(player.Order) }
 
 pub struct State {
     pub player: player.Player
@@ -18,7 +19,11 @@ pub struct State {
     unit: f32
     /// The screen's width and height. Until a window has been on it, that is a guess.
     screen: (f32, f32)
-    ticks: u64 = 0
+    host: u64 = 0
+    orders: i32 = -1
+    order_watch: u64 = 0
+    child_watch: u64 = 0
+    polling: bool = false
     /// Open again, in another place.
     pub reopen: bool = false
 }
@@ -62,18 +67,54 @@ fn State.look(mut s: State) -> bool needs { sys.C, std.sys.Env, std.sys.Fs } {
     moved
 }
 
-/// Handles a message and any orders from other osk commands. `orders` is their socket.
-pub fn State.update(mut s: State, msg: Msg, orders: i32, mut cmds: ui.Cmds<Msg>) needs { sys.C, std.sys.Env, std.sys.Fs } {
-    if msg is .Do(o) { s.player.obey(o) }
-    while player.next_order(orders) is .Some(o) { s.player.obey(o) }
-    s.player.tick()
-    if msg == .Tick {
-        s.ticks += 1
-        s.reopen = s.ticks % LOOK_EVERY == 0 && s.look()
-        cmds.after(std.time.millis(TICK_MS), .Tick)
+pub fn State.listen(mut s: State, host: u64, orders: i32) needs { ui.WindowHost } {
+    s.host = host
+    s.orders = orders
+    s.order_watch = ui.WindowHost.watch_fd(host, orders, EV_HOTKEY)
+}
+
+fn State.unwatch_child(mut s: State) needs { ui.WindowHost } {
+    if s.child_watch != 0 {
+        let _ = ui.WindowHost.unwatch_fd(s.child_watch)
+        s.child_watch = 0
     }
-    if !s.player.is_busy() { s.reopen = false }
-    if s.reopen || !s.player.is_busy() { cmds.quit() }
+}
+
+pub fn State.close(mut s: State) needs { ui.WindowHost } {
+    s.unwatch_child()
+    if s.order_watch != 0 { let _ = ui.WindowHost.unwatch_fd(s.order_watch) }
+    s.polling = false
+}
+
+pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.C, std.sys.Env, std.sys.Fs, ui.WindowHost } {
+    if msg == .Look && s.look() {
+        s.reopen = true
+        cmds.quit()
+        return
+    }
+    if msg == .Open || msg == .Look { cmds.after(std.time.millis(LOOK_MS), .Look) }
+    if msg == .Look { return }
+    if msg == .Open { s.reopen = false }
+    if msg == .Poll { s.polling = false }
+
+    // An order can replace the child and reuse its descriptor number.
+    s.unwatch_child()
+    if msg is .Do(o) { s.player.obey(o) }
+    while player.next_order(s.orders) is .Some(o) { s.player.obey(o) }
+    s.player.tick()
+    if !s.player.is_busy() {
+        s.reopen = false
+        cmds.quit()
+        return
+    }
+    if s.order_watch != 0 { let _ = ui.WindowHost.rearm_fd(s.order_watch) }
+    if s.player.completion >= 0 {
+        s.child_watch = ui.WindowHost.watch_fd(s.host, s.player.completion, EV_HOTKEY)
+    }
+    if !s.polling && (s.order_watch == 0 || s.player.status == .Speaking && s.child_watch == 0) {
+        s.polling = true
+        cmds.after(std.time.millis(FALLBACK_MS), .Poll)
+    }
 }
 
 fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: str) {
@@ -90,6 +131,8 @@ fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: 
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.key(.Hotkey { id: s.orders.to_u32() }, ui.Mods {}, .Wake)
+    if s.player.completion >= 0 { v.key(.Hotkey { id: s.player.completion.to_u32() }, ui.Mods {}, .Wake) }
     let one = button(s.unit)
     let panel = v.style(theme.panel(one * 0.4))
     v.row("panel", ui.Box { style: panel, w: .Fill, h: .Fill, gap: GAP, align: .Center, pad: ui.Insets.all(PAD) }) { mut v =>
