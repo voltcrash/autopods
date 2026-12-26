@@ -39,8 +39,9 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     d.step = .Idle
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }
     d.powered = bluez.any_powered(objects)
-    d.host = bluez.host(objects)
     let found: Option<proto.Device> = if d.powered { bluez.pick(objects, d.prefer) } else { .None }
+    let paired: Option<proto.Device> = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
+    d.host = bluez.host(objects, if found is .Some(_) { found.clone() } else { paired.clone() })
     if found is .Some(dev) {
         // Connected over Bluetooth: a failed connect no longer applies.
         d.connect_error = ""
@@ -50,7 +51,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         d.parted()
         d.status = if d.powered { .NoDevice } else { .BluetoothOff }
         d.error = d.connect_error.clone()
-        d.paired = if bluez.pick_paired(objects, d.prefer) is .Some(p) { .Some(p.device.clone()) } else { .None }
+        d.paired = paired
         let paths = bluez.paired_paths(objects, d.prefer)
         for path in paths { d.bluez.follow(bluez.device_changed(path)) }
         d.next_discover = sys.now() + (if paths.is_empty() { DISCOVER } else { CHECK })
