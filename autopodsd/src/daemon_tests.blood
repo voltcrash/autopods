@@ -818,6 +818,20 @@ test "opening the case connects the AirPods" {
     }
 }
 
+test "a case that was closed only for a moment counts as opened" {
+    provide { Bench } {
+        let s = watching(true)?
+        s.d.arrival.away = false
+        s.hear(arrival.free(), 0)
+        assert s.d.step != .Connecting
+        // Both broadcasts came in one go: only the last is kept.
+        s.d.scanner.closed = true
+        s.hear(arrival.free(), 0)
+        assert s.d.step == .Connecting
+        s.end()?
+    }
+}
+
 test "what was heard before the computer slept doesn't count" {
     provide { Bench } {
         let s = watching(true)?

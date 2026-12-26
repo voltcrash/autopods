@@ -75,6 +75,13 @@ pub fn Arrival.next_deadline(a: Arrival, now: u64, until: u64) -> u64 {
     if a.trying() && a.next_try > now { std.num.min(a.next_try, until) } else { until }
 }
 
+/// Their case was closed: when heard again, they turn up.
+pub fn Arrival.closed(mut a: Arrival) {
+    a.away = true
+    a.released = false
+    a.give_up()
+}
+
 /// The AirPods were sent away on request.
 pub fn Arrival.release(mut a: Arrival) {
     a.released = true

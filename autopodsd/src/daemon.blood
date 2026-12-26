@@ -274,6 +274,7 @@ fn Daemon.scan_target(mut d: Daemon, now: u64) -> Option<scan.Target> needs { st
         d.case_for = dev.address.clone()
         d.scanner.seen = .None
         d.scanner.heard = .None
+        d.scanner.closed = false
     }
     let adapter = bluez.adapter_of(dev.path) ?? return .None
     if connected {
@@ -327,6 +328,7 @@ fn Daemon.woke(mut d: Daemon, now: u64) needs { sys.C } {
 /// Connects AirPods that turn up.
 fn Daemon.sync_arrival(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Stdio } {
     let now = sys.now()
+    if std.mem.replace(mut d.scanner.closed, false) { d.arrival.closed() }
     if d.session.connected() { return d.arrival.connected(now) }
     if d.step is .Connecting | .Releasing || !d.arrival.due(d.scanner.heard, d.host.apple, now) { return }
     d.start_connect()
