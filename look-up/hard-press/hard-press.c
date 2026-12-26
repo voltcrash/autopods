@@ -20,6 +20,7 @@
 #include "feel.h"
 
 #include "pressure.h"
+#include "settings.h"
 // How far a finger can go before the press is a drag, in mm. Pressing hard moves it a little.
 enum { DRAG = 5 };
 // Of the second click. The driver would use 0x37, which is hard to feel after the first one.

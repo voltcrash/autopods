@@ -72,5 +72,11 @@ int main(void) {
     assert(!decide(&p, &motion, &c, 10, 10));
     c.down = true;
     assert(decide(&p, &motion, &c, 10, 10));
+    struct settings cfg = {0};
+    assert(parse_settings("firm 144 24 long\n", &cfg));
+    assert(cfg.longer && cfg.pressure.hard == 700);
+    assert(!parse_settings("light 256 24 short\n", &cfg));
+    assert(!parse_settings("light 150 61 short\n", &cfg));
+    assert(cfg.strength == 144 && cfg.pressure.hard == 700);
     puts("hard-press: ok");
 }
