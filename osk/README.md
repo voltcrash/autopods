@@ -9,6 +9,8 @@ touchscreen is all it takes to type. It works on compositors with layer-shell an
 keyboard support: Hyprland, niri, Sway, umbriel, river, labwc and most others
 based on wlroots. GNOME has neither.
 
+For broken physical keys, see the optional [keyd layer](#broken-physical-keys).
+
 ## Installing
 
 There are no packages yet, so it takes a build; see [Building](#building) for
@@ -217,6 +219,93 @@ section after these:
 size = "120.0%"
 position = "50.0% 100.0%"
 ```
+
+## Broken physical keys
+
+The optional [broken-keys.py](broken-keys.py) helper prints a Linux
+[keyd](https://github.com/rvaiya/keyd) configuration. Building, installing and
+running osk leave your physical keyboard alone. Once you set up keyd it works
+even with osk closed, system-wide, including at the login screen.
+
+Hold Caps Lock first and press one of these keys. Tap Caps alone to toggle it.
+
+| Press with Caps | K | I | comma | 8 | H | minus |
+| --- | --- | --- | --- | --- | --- | --- |
+| Sends | J | U | M | 7 | Left arrow | equal |
+
+The layer activates on key down without waiting for a timer. Other keys pass
+through. Hold a replacement for normal repeat, or add Ctrl or Shift as usual.
+These are physical US key positions. Your layout decides the character, so
+Caps+Shift+minus gives **+** on US. The layer does not suppress faulty switches
+that send extra events. Disable any conflicting Caps remap before trying it.
+
+### Preview and customize
+
+From the osk source directory, with Python 3, try a dummy keyboard ID.
+Neither command needs keyd or administrator privileges.
+
+```sh
+./broken-keys.py 0001:0002:1234abcd
+python3 tests/test_broken_keys.py
+```
+
+Use `--hold f12` to change the layer key and `--no-tap` to turn off its tap
+action. Any `--map` replaces the entire set, so list every pair you want.
+For example, to use F12 for just Left and equal:
+
+```sh
+./broken-keys.py 0001:0002:1234abcd --hold f12 --no-tap --map h:left --map minus:equal
+./broken-keys.py --keys
+```
+
+For offline event tests with a keyd source checkout, run `make test-io` there,
+then run `KEYD_TEST_IO=/path/to/keyd/bin/test-io python3 tests/test_broken_keys.py`
+here. Without that variable the event test skips. Tested with keyd 2.6.0.
+
+### Try it and undo it
+
+These steps assume keyd is installed with systemd. Check `systemctl is-active keyd`
+first and remember the result. Inspect `/etc/keyd/*.conf`. If any configuration
+already handles your keyboard (including a wildcard), stop here to avoid
+displacing existing mappings. Keep a pointer or spare keyboard handy.
+Backspace+Escape+Enter together is keyd's emergency exit.
+
+Run `sudo keyd monitor`, press K on the affected keyboard, copy its full ID
+and quit with Ctrl+C. Avoid typing secrets while monitoring. Identical devices
+can share an ID. A shorter vendor:product ID matches more broadly.
+
+```sh
+work=$(mktemp -d)
+printf 'Keyboard ID: '
+read -r device
+./broken-keys.py "$device" > "$work/osk.conf" &&
+    cat "$work/osk.conf" && keyd check "$work/osk.conf"
+```
+
+Review the output and proceed only if validation succeeds. Add any custom
+options to the generator command above before validating. This creates a new
+file with overwrite protection. Stop if it fails.
+
+```sh
+sudo sh -C -c 'cat > /etc/keyd/osk-broken.conf' < "$work/osk.conf"
+```
+
+If keyd was inactive, run `sudo systemctl start keyd`. If already active, run
+`sudo keyd reload`. This leaves startup settings unchanged. In a text editor
+try the six keys with and without Caps, hold Caps+H for repeat, try
+Ctrl+Caps+H for a word jump and test Caps+Shift+minus. Tap Caps twice to
+check the toggle and restore it.
+
+To undo, only if you created the file above, remove it and the preview:
+
+```sh
+sudo rm /etc/keyd/osk-broken.conf
+rm "$work/osk.conf"
+rmdir "$work"
+```
+
+Run `sudo systemctl stop keyd` if you started it, or `sudo keyd reload`
+if it was already running.
 
 ## Building
 
