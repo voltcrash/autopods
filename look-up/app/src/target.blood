@@ -58,7 +58,8 @@ fn piece(word: str, at: u64) -> (u64, u64) {
 /// What the pointer means on this line, by the dictionary in `book`.
 pub fn on(l: line.Line, around: line.Around, selection: Option<str>, book: [u8], now: dates.Now) -> Option<Target> {
     if selection is .Some(s) && selected(l, s) is .Some(span) {
-        let text = l.text[span.0..span.1].clone()
+        let seen = l.text[span.0..span.1]
+        let text = if same(seen, s.trim()) { s.trim() } else { seen.clone() }
         let (from, to) = span
         if detect.find(l.text, l.at, now) is .Some(t) && t.from >= from && t.to <= to { return .Some(found(l, move t)) }
         return .Some(Target { entries: dictionary.look(book, text), place: .Some(l.place(span.0, span.1)), text })

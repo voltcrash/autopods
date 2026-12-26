@@ -55,3 +55,9 @@ test "selection punctuation has to match even when the words agree" {
     assert picked("fetch ^words", "fetch_words") == ""
     assert picked("help ^red panda", "red/panda") == ""
 }
+
+test "a verified selection keeps its spelling rather than OCR casing" {
+    let now = dates.Now { today: std.time.civil_from_days(20000), month_first: true }
+    let chosen = on(at("use ^openai"), line.Around {}, .Some("OpenAI"), b"", now)
+    assert whole(chosen) == "OpenAI"
+}
