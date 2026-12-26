@@ -19,6 +19,11 @@ local MOVE_MS = 15000
 local ALONE_S = 5
 -- How long to leave them alone after they left or were asked to join.
 local JOIN_MS = 10000
+-- The same when they dropped out as one bud was taken out: the AirPods hand over to the
+-- other bud then, and often let go of this computer.
+local REJOIN_MS = 1000
+-- Not again and again, though: only after they were here for this long.
+local HERE_MS = 10000
 -- How often to ask the helper to watch. It stops after 150 seconds.
 local WATCH_MS = 60000
 -- How long a player may take to go on after we told it to.
@@ -36,6 +41,7 @@ local played = false -- something played on them since they connected
 local wasAway = nil -- whether they play for another device, nil while not connected
 local sentAway = false -- disconnected on request: don't join them again
 local joinAt = 0
+local hereAt = 0 -- when they were connected last
 local locateAt = 0
 local heardAt = 0
 local watchAt = 0 -- when the helper was last asked to watch for the AirPods
@@ -278,8 +284,12 @@ function M.changed(old, new, now)
 	takeTurns(new)
 	if new.connected and not old.connected then
 		sentAway = false
+		hereAt = now
 	elseif old.connected and not new.connected then
 		joinAt = now
+		if ears.count(old) == 1 and now - hereAt >= HERE_MS then
+			joinAt = now - JOIN_MS + REJOIN_MS
+		end
 	end
 	considerJoining(new, now)
 end
