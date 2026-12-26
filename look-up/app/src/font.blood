@@ -66,6 +66,7 @@ pub struct Fonts {
     own: Vec<u64> = []
     /// More fonts, for characters that those lack.
     others: Vec<u64> = []
+    emoji: Option<u64> = .None
     /// Characters that no font has.
     unknown: Vec<u32> = []
     drawn: Vec<Drawn> = []
@@ -132,8 +133,15 @@ fn Fonts.parts(mut f: Fonts, face: Face, text: str) -> Vec<(u64, u64)> needs { s
     let own = f.face(face)
     let out: Vec<(u64, u64)> = []
     let now = own
-    for p in letters.points(text) {
-        let wanted = if p.1 > 0 && joins(p.0) { now } else if p.0 < 128 { own } else { f.having(own, p.0) }
+    let points = letters.points(text)
+    for i in 0..points.len() {
+        let p = points[i]
+        // A text font may have a monochrome heart even when the caller
+        // explicitly requested emoji presentation with U+FE0F.
+        let pictograph = p.0 >= 0x1f000 && p.0 <= 0x1faff || i + 1 < points.len() && points[i + 1].0 == 0xfe0f
+        if pictograph && f.emoji is .None { f.emoji = .Some(opened(ask("emoji"))) }
+        let wanted = if pictograph && f.emoji is .Some(o) && o != 0 && C.has(o, p.0) != 0 { o }
+            else if p.1 > 0 && joins(p.0) { now } else if p.0 < 128 { own } else { f.having(own, p.0) }
         if wanted != now && p.1 > 0 { out.push((now, p.1)) }
         now = wanted
     }
@@ -222,4 +230,6 @@ pub fn Fonts.forget(mut f: Fonts) needs { C } {
     f.ink = []
     for o in f.others { C.close(o) }
     f.others = []
+    if f.emoji is .Some(o) && o != 0 { C.close(o) }
+    f.emoji = .None
 }
