@@ -4,7 +4,7 @@
 set -eu
 cd "$(dirname -- "$0")"
 prefix="${PREFIX:-$HOME/.local}"
-wgpu="${WGPU_NATIVE:-$HOME/.local/wgpu-native}/lib/libwgpu_native.so"
+wgpu="${WGPU_NATIVE:-$PWD/.wgpu}/lib/libwgpu_native.so"
 [ -f osk ] || ./build.sh
 # A build downloaded from CI has the library next to it.
 [ ! -f libwgpu_native.so ] || wgpu=libwgpu_native.so
