@@ -86,8 +86,10 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
         d.error = d.connect_error.clone()
         d.paired = paired
         let paths = bluez.paired_paths(objects, d.prefer)
-        for path in paths { d.bluez.follow(bluez.device_changed(path)) }
-        d.next_discover = sys.now() + (if paths.is_empty() { DISCOVER } else { CHECK })
+        let new = false
+        for path in paths { if d.bluez.follow(bluez.device_changed(path)) { new = true } }
+        // They may have connected just before BlueZ was asked to tell.
+        d.next_discover = sys.now() + (if new { FRESH } else if paths.is_empty() { DISCOVER } else { CHECK })
     }
     d.emit(false)
 }
@@ -126,7 +128,8 @@ fn Daemon.open_session(mut d: Daemon, move dev: proto.Device) needs { System } {
 /// Connects the paired AirPods over Bluetooth. BlueZ can take seconds to give up on AirPods out of
 /// reach.
 fn Daemon.start_connect(mut d: Daemon) needs { sys.C, std.sys.Clock, std.sys.Env } {
-    if d.step == .Connecting { return }
+    // Asked again before BlueZ said which AirPods there are: it may have missed the first time.
+    if d.step == .Connecting && d.target is .Some(_) { return }
     d.connect_error = ""
     d.error = ""
     d.status = .Connecting

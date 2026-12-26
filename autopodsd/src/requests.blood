@@ -79,11 +79,12 @@ fn Requests.open(mut r: Requests) needs { sys.C, std.sys.Clock, std.sys.Env } fa
     for rule in r.rules { r.bus.subscribe(rule)? }
 }
 
-/// Gets the signals `rule` describes from now on.
-pub fn Requests.follow(mut r: Requests, rule: str) needs { sys.C } {
-    if r.rules.contains(rule) { return }
+/// Gets the signals `rule` describes from now on. Returns whether that is new.
+pub fn Requests.follow(mut r: Requests, rule: str) -> bool needs { sys.C } {
+    if r.rules.contains(rule) { return false }
     r.rules.push(rule.clone())
     if r.bus.is_open() { try { r.bus.subscribe(rule)? } catch { e => r.lose(e) } }
+    true
 }
 
 /// Sends `m` and expects an answer within `timeout_ms`.

@@ -50,13 +50,15 @@ jobs:
 
       - name: Install Clang and PipeWire
         # Blood needs Clang 16 or newer, and 22.04 has 15 at most. PipeWire is
-        # only here to test against.
+        # only here to test against, and the Python packages play the AirPods
+        # and BlueZ in bench/.
         working-directory: .
         run: |
           sudo curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key -o /etc/apt/trusted.gpg.d/apt.llvm.org.asc
           echo "deb https://apt.llvm.org/jammy/ llvm-toolchain-jammy-19 main" | sudo tee /etc/apt/sources.list.d/llvm.list
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 pipewire pipewire-bin
+          sudo apt-get install -y --no-install-recommends clang-19 lld-19 llvm-19 libclang-rt-19-dev \
+            pipewire pipewire-bin dbus python3-dbus python3-gi
           echo /usr/lib/llvm-19/bin >> "$GITHUB_PATH"
 
       - name: Install Blood
@@ -97,6 +99,24 @@ jobs:
           objdump -T "autopodsd-${{ matrix.arch }}" | grep -o 'GLIBC_[0-9.]*' | sort -uV | tail -1
           ldd "autopodsd-${{ matrix.arch }}"
           ./source-hash.sh > source-sha256
+
+      - name: Same day with and without optimization
+        # Blood is young: this finds what its compiler or Clang gets wrong in
+        # the binary that ships.
+        run: |
+          BLOOD_CPU=generic blood build autopodsd.main --dev -o "$RUNNER_TEMP/dev"
+          python3 bench/compare.py "$RUNNER_TEMP/dev" "autopodsd-${{ matrix.arch }}"
+
+      - name: Storm
+        # Random trouble with fake AirPods, for the binary that ships and for
+        # one that notices every wrong memory access. A failure prints its seed.
+        run: |
+          BLOOD_CPU=generic blood build autopodsd.main --dev --asan -o "$RUNNER_TEMP/asan"
+          python3 bench/storm.py "$RUNNER_TEMP/asan" > asan.log & asan=$!
+          python3 bench/storm.py "autopodsd-${{ matrix.arch }}" || failed=1
+          wait $asan || failed=1
+          cat asan.log
+          exit ${failed:-0}
 
       - uses: actions/upload-artifact@v4
         with:

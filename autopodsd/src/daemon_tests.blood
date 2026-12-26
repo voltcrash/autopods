@@ -587,10 +587,14 @@ test "BlueZ tells when the paired AirPods connect" {
         assert s.d.next_discover <= sys.now() + DISCOVER // none to be told about
         s.d.next_discover = 0
         s.list([bluez.adapter(true), paired()])?
-        assert s.d.next_discover > sys.now() + DISCOVER
         s.bluez.fill()?
         let .Some(told) = s.bluez.next()? else { assert false; return }
         assert told.member == "AddMatch" && told.args()?[0].as_text() == bluez.device_changed("/org/bluez/hci0/dev_1")
+        // They may have connected just before that.
+        assert s.d.next_discover <= sys.now() + FRESH
+        s.d.next_discover = 0
+        s.list([bluez.adapter(true), paired()])?
+        assert s.d.next_discover > sys.now() + DISCOVER
         s.news("/org/bluez/hci0", "Discovering")?
         assert s.d.next_discover > sys.now() + DISCOVER
         s.news("/org/bluez/hci0/dev_1", "Connected")?
@@ -603,7 +607,6 @@ test "reconnect connects the paired AirPods" {
     provide { Bench } {
         let s = empty_stage()?
         // Reconnect asks BlueZ to connect them, once at a time.
-        assert s.ask("reconnect") == "{\"ok\":true,\"changed\":true}"
         assert s.ask("reconnect") == "{\"ok\":true,\"changed\":true}"
         assert s.ask("status").contains("\"status\":\"connecting\"")
         s.list([bluez.adapter(true), paired()])?
@@ -736,9 +739,9 @@ test "the devices the AirPods dropped are not forgotten" {
         s.d.others_due = 0
         let _ = s.ask("reconnect")
         assert !s.d.crowded
-        // Asked for before that look. The first ask was given up.
+        // Asked for before that look. The first two asks, one of them by itself, were given up.
         s.d.session.alone = true
-        let _ = requests.received(mut s.bluez)?
+        for _ in 0..2 { let _ = requests.received(mut s.bluez)? }
         s.list([own_adapter(), paired()])?
         assert s.d.crowded
         s.end()?
@@ -774,6 +777,22 @@ test "a reconnect during a release connects the AirPods after it" {
         assert s.d.connect_next
         let _ = s.d.release()
         assert !s.d.connect_next
+        s.end()?
+    }
+}
+
+test "asking to connect again asks a silent BlueZ again" {
+    provide { Bench } {
+        let s = empty_stage()?
+        let _ = s.ask("reconnect")
+        let _ = requests.received(mut s.bluez)? // no answer
+        let _ = s.ask("reconnect")
+        s.list([bluez.adapter(true), paired()])?
+        // It is connecting them now, so another time changes nothing.
+        let _ = s.ask("reconnect")
+        s.answer_call("Connect", "")?
+        s.d.on_bluez()
+        assert s.d.step == .Idle && s.d.connect_error.is_empty()
         s.end()?
     }
 }
