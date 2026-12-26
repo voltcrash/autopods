@@ -20,6 +20,12 @@ pub struct Suggest {
     on: bool,
     /// What the last swipe may have meant. The first of them was typed.
     meant: Vec<str>,
+    /// Whether the last key ended a word.
+    ended: bool,
+    /// The last word that was corrected: as it was typed, and what it is now with the character after it.
+    corrected: Option<(str, str)>,
+    /// The words that were put back, in lower case. They stay as they are until the keyboard hides.
+    right: Vec<str>,
     /// The suggestions as they are shown, and whether the text has changed since. Finding them takes too
     /// long to do it each time the keyboard is drawn.
     pub shown: Vec<str>,
@@ -31,7 +37,7 @@ pub struct Suggest {
 pub enum Case { Plain, Capital, Capitals }
 
 pub fn Suggest.new() -> Suggest {
-    Suggest { before: "", whole: false, after: false, wordless: false, on: true, meant: [], shown: [], stale: true }
+    Suggest { before: "", whole: false, after: false, wordless: false, on: true, meant: [], ended: false, corrected: .None, right: [], shown: [], stale: true }
 }
 
 /// Turned off, it doesn't follow what is typed at all.
@@ -47,7 +53,9 @@ pub fn is_word(c: u8) -> bool { is_letter(c) || (c >= '0' && c <= '9') || c == '
 /// A character typed through osk.
 pub fn Suggest.typed(mut s: Suggest, c: u8) {
     s.meant = []
+    s.corrected = .None
     s.stale = true
+    s.ended = c == ' ' || c == '.' || c == ',' || c == '!' || c == '?' || c == ';' || c == ':'
     if !s.on || s.wordless || c >= 128 { return }
     s.before.push_byte(c)
     if s.before.len() > REACH { s.forget_start() }
@@ -63,7 +71,9 @@ fn Suggest.forget_start(mut s: Suggest) {
 
 pub fn Suggest.backspace(mut s: Suggest) {
     s.meant = []
+    s.corrected = .None
     s.stale = true
+    s.ended = false
     if s.before.is_empty() { s.whole = false }
     let end = s.before.len()
     // The rest of a character beyond ASCII goes along.
@@ -150,6 +160,7 @@ fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
         for i in 1..std.num.min(limit + 1, s.meant.len()) { out.push(s.meant[i].clone()) }
         return out
     }
+    if s.is_corrected() is .Some(from) { out.push(from) }
     let start = s.word_start()
     let typed: str = s.before[start..].clone()
     let context = s.context(start)
@@ -170,7 +181,56 @@ fn Suggest.completions(s: Suggest, limit: u64) -> Vec<str> {
         if out.len() >= limit { break }
         for word in line.split(" ") { offer(mut out, limit, word, typed, prefix, capitals) }
     }
+    if out.len() < limit && typed.len() > 2 && is_plain(typed) {
+        for near in spelling.nearest(prefix, true) {
+            if out.len() >= limit { break }
+            let word = if capitals { near.word.ascii_upper_str() } else if typed.byte(0) < 'a' { capitalized(near.word) } else { near.word.clone() }
+            if word != typed && !out.contains(word) { out.push(word) }
+        }
+    }
     out
+}
+
+/// Whether there is nothing in `word` but letters and apostrophes.
+fn is_plain(word: str) -> bool {
+    for i in 0..word.len() { if !is_letter(word.byte(i)) && word.byte(i) != '\'' { return false } }
+    true
+}
+
+/// What the word before the cursor was before it was corrected.
+fn Suggest.is_corrected(s: Suggest) -> Option<str> {
+    let .Some((from, now)) = s.corrected else { return .None }
+    if s.before.ends_with(now) { .Some(from.clone()) } else { .None }
+}
+
+/// Corrects the word that the last key ended, if it did and the word is misspelt. Returns how many
+/// characters to delete before that key types something, and what to type instead.
+pub fn Suggest.correct(mut s: Suggest) -> Option<(u64, str)> {
+    if !s.ended || s.after || s.wordless || !s.on { return .None }
+    s.ended = false
+    let end = s.before.len() - 1
+    let key: str = s.before[end..].clone()
+    let s_before: str = s.before.clone()
+    s.before = s_before[..end].clone()
+    let start = s.word_start()
+    let context = s.context(start)
+    s.before = s_before
+    // It may have begun before what is known, or belong to a path or an address.
+    let alone = if start == 0 { s.whole } else { " \n\"(".contains(s.before[start - 1..start]) }
+    let typed: str = s.before[start..end].clone()
+    if !alone || typed.is_empty() || !is_plain(typed) { return .None }
+    let lower = typed.ascii_lower_str()
+    if s.right.contains(lower) { return .None }
+    // Anything else with a capital is a name or an abbreviation.
+    let capital = typed != lower
+    if capital && (typed != capitalized(lower) || context != ["^"]) { return .None }
+    let word = spelling.correction(lower)?
+    if capital { word = capitalized(word) }
+    if word == typed { return .None }
+    s.before = "${s.before[..start]}$word$key"
+    s.corrected = .Some((typed, "$word$key"))
+    s.stale = true
+    .Some((end - start, word))
 }
 
 fn capitalized(word: str) -> str {
@@ -180,7 +240,10 @@ fn capitalized(word: str) -> str {
 
 /// Adds `word` when it goes on from what is typed, and isn't there yet.
 fn offer(mut out: Vec<str>, limit: u64, word: str, typed: str, prefix: str, capitals: bool) {
-    if out.len() >= limit || word.len() <= prefix.len() || !word.ascii_lower_str().starts_with(prefix) { return }
+    if out.len() >= limit || word.len() <= prefix.len() { return }
+    // Quick to tell for most words.
+    if !prefix.is_empty() && word.byte(0) | 0x20 != prefix.byte(0) { return }
+    if !word.ascii_lower_str().starts_with(prefix) { return }
     let rest: str = word[prefix.len()..].clone()
     if capitals { rest = rest.ascii_upper_str() }
     let whole = "$typed$rest"
@@ -239,7 +302,18 @@ pub fn Suggest.accept(mut s: Suggest, word: str) -> (u64, str) {
         s.before = "${s.before[..s.before.len() - old.len()]}$word"
         return (old.len(), word.clone())
     }
-    let rest = "${word[s.before.len() - s.word_start()..]} "
-    s.before.push(rest)
-    (0, rest)
+    if s.is_corrected() == .Some(word.clone()) {
+        let now = if s.corrected is .Some((_, now)) { now.clone() } else { "" }
+        let back = "$word${now[now.len() - 1..]}"
+        s.right.push(word.ascii_lower_str())
+        s.corrected = .None
+        s.before = "${s.before[..s.before.len() - now.len()]}$back"
+        return (now.len(), back)
+    }
+    let start = s.word_start()
+    let typed: str = s.before[start..].clone()
+    let goes_on = word.starts_with(typed)
+    let rest = if goes_on { "${word[typed.len()..]} " } else { "$word " }
+    s.before = "${s.before[..start]}$word "
+    (if goes_on { 0 } else { typed.len() }, rest)
 }
