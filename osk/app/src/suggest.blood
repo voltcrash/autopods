@@ -67,7 +67,7 @@ pub fn Suggest.reset(mut s: Suggest) {
 /// Takes in what the text field says about itself.
 pub fn Suggest.look(mut s: Suggest, f: field.Field) {
     s.reset()
-    s.wordless = f == .Wordless
+    s.wordless = f is .Wordless | .Special(_)
     if s.on && f is .Text { before, after } {
         s.before = before.clone()
         s.whole = before.len() + 4 < REACH
