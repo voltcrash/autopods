@@ -17,6 +17,13 @@ pub fn title_height(unit: f32) -> f32 { std.num.max(24.0, round(unit * 0.57)) }
 pub fn row_height(units: f32, unit: f32) -> f32 { round(units * unit) - gap(unit) }
 pub const EXTRA_ROW: f32 = 0.85
 
+/// How much smaller than its cell a key `h` tall is on each side, across and along, for the gaps to be
+/// `spacing` percent of the usual ones. The keyboard keeps its size. Low keys keep most of their height.
+pub fn inset(unit: f32, spacing: i64, h: f32) -> (f32, f32) {
+    let side = round(unit * 0.125 * (spacing - 100).to_f32() / 200.0)
+    (side, std.num.min(side, std.f32.floor(h * 0.15)))
+}
+
 /// Width of a cell from `start` units on, so every row ends exactly where the others do.
 pub fn span(start: f32, units: f32, unit: f32) -> f32 {
     round((start + units) * unit) - gap(unit) - round(start * unit)

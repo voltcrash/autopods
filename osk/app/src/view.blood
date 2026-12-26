@@ -14,15 +14,15 @@ const ECHO: u32 = 0x6f736f
 /// What is printed on a control.
 enum Face {
     Text { text: str, size: f32 }
-    /// The shifted character above the plain one.
-    Pair { above: str, below: str }
+    /// The shifted character above the plain one, and how much larger than usual.
+    Pair { above: str, below: str, scale: f32 }
     Icon { path: str, size: f32 }
     /// A round patch of a colour.
     Dot { ink: u32, size: f32 }
     /// Nothing: a picture goes over it.
     Blank
     /// Caps lock: a light above the icon.
-    Light { path: str, on: bool }
+    Light { path: str, on: bool, size: f32 }
 }
 
 fn State.colors(s: State) -> theme.Colors { theme.colors(s.config.high_contrast) }
@@ -41,20 +41,20 @@ fn face(mut v: ui.View<Msg>, s: State, f: Face, h: f32, ink: u32) {
             v.rect("dot", ui.Box { style: round, w: .Fixed(size), h: .Fixed(size) })
         }
         .Blank => {}
-        .Pair { above, below } => {
+        .Pair { above, below, scale } => {
             let half = std.f32.floor(h * 0.43)
             v.col("above", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
-                text(mut v, "text", above, unit * 0.28, s.colors().dim)
+                text(mut v, "text", above, std.num.min(unit * 0.28 * scale, h * 0.45), s.colors().dim)
             }
             v.col("below", ui.Box { w: .Fill, h: .Fixed(half), align: .Center, justify: .Center }) { mut v =>
-                text(mut v, "text", below, unit * 0.31, ink)
+                text(mut v, "text", below, std.num.min(unit * 0.31 * scale, h * 0.5), ink)
             }
         }
-        .Light { path, on } => {
+        .Light { path, on, size } => {
             let dot = metrics.round(unit * 0.11)
             let light = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(if on { s.colors().light } else { s.colors().light_off })), transition: .Curve(theme.EASE) })
             v.rect("light", ui.Box { style: light, w: .Fixed(dot), h: .Fixed(dot) })
-            theme.icon(mut v, path, unit * 0.36, ink)
+            theme.icon(mut v, path, size, ink)
         }
     }
 }
@@ -136,14 +136,33 @@ fn key_face(s: State, key: layout.Key, h: f32) -> Face {
             if model.is_letter(key) || s.model.active(.Shift) || plain == upper {
                 return .Text { text: if s.model.shifted(key) { upper } else { plain }, size: u * 0.4 }
             }
-            .Pair { above: upper, below: plain }
+            .Pair { above: upper, below: plain, scale: 1.0 }
         }
-        .Caps => .Light { path: key.icon.clone(), on: s.model.capital() }
+        .Caps => .Light { path: key.icon.clone(), on: s.model.capital(), size: u * 0.36 }
         .Function | .Power => .Icon { path: key.icon.clone(), size: u * 0.36 }
         .Named | .Modifier => {
             if key.icon.is_empty() { return .Text { text: key.text.clone(), size: small } }
             .Icon { path: key.icon.clone(), size: if low { u * 0.34 } else { u * 0.4 } }
         }
+    }
+}
+
+/// The face as large as the settings want it, if that fits on a control of `w` by `h`.
+fn State.enlarged(s: State, f: Face, w: f32, h: f32) -> Face {
+    let scale = s.config.label_size.to_f32() / 100.0
+    match f {
+        .Text { text: words, size } => {
+            // Most characters are narrower than this.
+            let wide: f32 = 0.0
+            for _ in words.chars() { wide += 0.62 }
+            let widest = (w - s.unit * 0.1) / wide
+            .Text { text: words.clone(), size: std.num.min(size * scale, std.num.min(widest, h * 0.7)) }
+        }
+        .Icon { path, size } => .Icon { path: path.clone(), size: std.num.min(size * scale, 0.85 * std.num.min(w, h)) }
+        .Pair { above, below, .. } => .Pair { above: above.clone(), below: below.clone(), scale }
+        .Light { path, on, size } => .Light { path: path.clone(), on, size: std.num.min(size * scale, h * 0.6) }
+        .Dot { ink, size } => .Dot { ink, size }
+        .Blank => .Blank
     }
 }
 
@@ -157,21 +176,35 @@ fn key_look(s: State, key: layout.Key) -> theme.Look {
     s.colors().key
 }
 
+/// Draws a key in a cell of this size, smaller if there should be wider gaps. `body` gets the size.
+fn spaced(mut v: ui.View<Msg>, s: State, key: str, w: f32, h: f32, body: |mut ui.View<Msg>, f32, f32| -> ()) {
+    let (x, y) = metrics.inset(s.unit, s.config.key_spacing, h)
+    if x == 0.0 { return body(mut v, w, h) }
+    v.col(key, ui.Box { w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v => body(mut v, w - 2.0 * x, h - 2.0 * y) }
+}
+
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
+    spaced(mut v, s, "space$at", w, h) { mut v, inner_w, inner_h =>
+        let k = s.rows[row].keys[at]
+        key_button(mut v, s, row, at, inner_w, inner_h, s.enlarged(key_face(s, k, h), inner_w, inner_h))
+    }
+}
+
+fn key_button(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32, f: Face) {
     let k = s.rows[row].keys[at]
     let action: Action = .Key { row, key: at }
     let repeats = s.is_repeater(action)
     if k.code == layout.SPACE {
-        let f = if s.pressed == .Some(action) && s.repeating is .Some(_) { Face.Icon { path: icons.CURSOR, size: s.unit * 0.5 } } else { key_face(s, k, h) }
-        held_button(mut v, s, "key$at", action, w, h, s.colors().key, f)
+        let sliding = s.pressed == .Some(action) && s.repeating is .Some(_)
+        held_button(mut v, s, "key$at", action, w, h, s.colors().key, if sliding { Face.Icon { path: icons.CURSOR, size: s.unit * 0.5 } } else { f })
         watch_space(mut v, s, action)
         return
     }
     if !repeats && !s.swipes(row, at) && s.offers(row, at).is_empty() && s.pressed != .Some(action) {
-        control(mut v, s, "key$at", action, w, h, key_look(s, k), true, key_face(s, k, h))
+        control(mut v, s, "key$at", action, w, h, key_look(s, k), true, f)
         return
     }
-    held_button(mut v, s, "key$at", action, w, h, key_look(s, k), key_face(s, k, h))
+    held_button(mut v, s, "key$at", action, w, h, key_look(s, k), f)
     if repeats { watch_repeater(mut v, s, action) } else { watch_key(mut v, s, row, at) }
 }
 
@@ -242,6 +275,10 @@ fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
     let unit = s.unit
     let (x, y) = metrics.key_at(unit, s.config.suggestions, row, s.start(row, at))
     let left = metrics.strip_at(unit, n, x, y).0
+    // The key may be smaller than its cell.
+    let (in_x, in_y) = metrics.inset(unit, s.config.key_spacing, metrics.row_height(layout.HEIGHTS[row], unit))
+    x += in_x
+    y += in_y
     // What is held shows what it offers, and a swipe is over then.
     let swipes = down && s.held is .None && s.swipes(row, at)
     let last = if s.trail.is_empty() { ui.canvas.Pt.new(0.0, 0.0) } else { s.trail[s.trail.len() - 1] }
@@ -296,7 +333,7 @@ fn strip(mut v: ui.View<Msg>, s: State) {
             for i in 0..n {
                 let look = if s.chosen == .Some(i) { s.colors().locked } else { s.colors().key }
                 let words: str = s.alternates[i].clone()
-                control(mut v, s, "alternate$i", .Alternate(i), metrics.span(i.to_f32(), 1.0, u), h, look, true, .Text { text: words, size: u * 0.4 })
+                control(mut v, s, "alternate$i", .Alternate(i), metrics.span(i.to_f32(), 1.0, u), h, look, true, s.enlarged(.Text { text: words, size: u * 0.4 }, metrics.span(i.to_f32(), 1.0, u), h))
             }
         }
     }
@@ -348,7 +385,8 @@ fn key_row(mut v: ui.View<Msg>, s: State, row: u64) {
 }
 
 fn pill(mut v: ui.View<Msg>, s: State, key: str, words: str, action: Action, look: theme.Look) {
-    control(mut v, s, key, action, 0.0, s.extra_height(), look, true, .Text { text: words.clone(), size: s.unit * 0.31 })
+    let size = std.num.min(s.unit * 0.31 * s.config.label_size.to_f32() / 100.0, s.extra_height() * 0.7)
+    control(mut v, s, key, action, 0.0, s.extra_height(), look, true, .Text { text: words.clone(), size })
 }
 
 fn State.extra_height(s: State) -> f32 {
