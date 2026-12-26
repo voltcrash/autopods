@@ -20,6 +20,10 @@ const TELL_MS: i64 = 100
 /// this much longer, or it could keep pace with someone who types.
 const RELISTENS: u32 = 8
 const RELISTEN_MS: i64 = 37
+/// How long backspace is held before it repeats. Then it gets faster, from the first of these to the last.
+const REPEAT_AFTER_MS: i64 = 500
+const REPEAT_SLOW_MS: i64 = 100
+const REPEAT_FAST_MS: i64 = 30
 /// How long an echo may take. A key is drawn as well before osk hears it.
 const KEY_ECHO_MS: u32 = 50
 const NUDGE_ECHO_MS: u32 = 15
@@ -113,6 +117,10 @@ pub enum Next {
     Reopen
 }
 
+/// A key that is typed again and again: `physical` as in `typist.stroke`.
+@derive(Copy)
+struct Repeat { physical: bool, code: u32, mask: u32 }
+
 pub struct State {
     pub rows: Vec<layout.Row>
     purpose: Option<field.Purpose> = .None
@@ -147,6 +155,9 @@ pub struct State {
     /// The key that is down, if it does something when it is held.
     pressed: Option<Action> = .None
     press_turn: u64 = 0
+    /// What it types over and over, and how often it has.
+    repeating: Option<Repeat> = .None
+    repeats: u32 = 0
     /// The key whose alternatives show, by row and place.
     held: Option<(u64, u64)> = .None
     alternates: Vec<str> = []
@@ -192,9 +203,42 @@ fn State.offers(s: State, row: u64, key: u64) -> Vec<str> {
     alternates.of(typed, if model.is_letter(k) { "" } else { other })
 }
 
+/// Whether holding `action` does it again and again.
+fn State.is_repeater(s: State, action: Action) -> bool {
+    match action {
+        .Key { row, key } => s.rows[row].keys[key].code == layout.BACKSPACE
+        _ => false
+    }
+}
+
+/// Types the held key once more, and again a little later.
+fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
+    let again = s.repeating ?? {
+        // Modifiers that wait for a key count for all of them.
+        let first = match action {
+            .Key { row, key } => match s.model.press(s.rows[row].keys[key]) {
+                .Stroke { code, mask } => Repeat { physical: true, code, mask }
+                _ => return
+            }
+            _ => return
+        }
+        s.repeats = 0
+        // To notice when a finger slides off the key.
+        sys.C.follow_touch(1)
+        first
+    }
+    if s.repeating is .Some(_) && again.code == layout.BACKSPACE && again.mask == 0 { s.model.suggest.backspace() }
+    s.repeating = .Some(again)
+    s.stroke(again.physical, again.code, again.mask)
+    s.repeats += 1
+    let wait = std.num.max(REPEAT_FAST_MS, REPEAT_SLOW_MS - 2 * s.repeats.to_i64())
+    cmds.after(std.time.millis(wait), .Held(s.press_turn))
+}
+
 /// Lets go of the held key, and takes its alternatives away.
 fn State.settle_key(mut s: State) needs { sys.C } {
     s.pressed = .None
+    s.repeating = .None
     s.held = .None
     s.alternates = []
     s.chosen = .None
@@ -514,11 +558,16 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.dwelt = true
             s.faded = false
             s.fade_turn += 1
-            cmds.after(std.time.millis(s.config.hold_ms), .Held(s.press_turn))
+            let wait = if s.is_repeater(action) { REPEAT_AFTER_MS } else { s.config.hold_ms }
+            cmds.after(std.time.millis(wait), .Held(s.press_turn))
         }
         .Held(turn) => {
             let .Some(action) = s.pressed else { return }
             if turn != s.press_turn || s.phase != .Shown { return }
+            if s.is_repeater(action) {
+                s.repeat(action, mut cmds)
+                return
+            }
             let .Key { row, key } = action else { return }
             s.alternates = s.offers(row, key)
             if s.alternates.is_empty() { return }
@@ -528,9 +577,11 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         .Slide(at) => s.chosen = at
         .Lift { on_key } => {
             let .Some(action) = s.pressed else { return }
+            let repeated = s.repeating is .Some(_)
             s.pressed = .None
+            s.repeating = .None
             sys.C.follow_touch(0)
-            if s.held is .None && on_key {
+            if s.held is .None && on_key && !repeated {
                 s.update(.Act(action), mut cmds)
             } else if s.chosen is .Some(i) {
                 s.update(.Act(.Alternate(i)), mut cmds)

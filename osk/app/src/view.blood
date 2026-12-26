@@ -143,12 +143,13 @@ fn key_look(s: State, key: layout.Key) -> theme.Look {
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
     let k = s.rows[row].keys[at]
     let action: Action = .Key { row, key: at }
-    if s.offers(row, at).is_empty() && s.pressed != .Some(action) {
+    let repeats = s.is_repeater(action)
+    if !repeats && s.offers(row, at).is_empty() && s.pressed != .Some(action) {
         control(mut v, s, "key$at", action, w, h, key_look(s, k), true, key_face(s, k, h))
         return
     }
     held_button(mut v, s, "key$at", action, w, h, key_look(s, k), key_face(s, k, h))
-    watch_key(mut v, s, row, at)
+    if repeats { watch_repeater(mut v, s, action) } else { watch_key(mut v, s, row, at) }
 }
 
 /// A button for a key that does something when it is held.
@@ -159,6 +160,22 @@ fn held_button(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, 
 }
 
 fn is_inside(e: ui.InputEvent) -> bool { e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h }
+
+/// `watch` for a key that repeats while it is down, until the pointer or finger leaves it.
+fn watch_repeater(mut v: ui.View<Msg>, s: State, action: Action) {
+    let here = s.hovered == .Some(action)
+    let down = s.pressed == .Some(action)
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button: .Left, .. } => .Send(.Press(action))
+            .Move => if down && !is_inside(e) { .Send(.Lift { on_key: false }) } else if here { .Pass } else { .Send(.Enter(action)) }
+            .Up { button: .Left } => .Send(.Lift { on_key: is_inside(e) })
+            .Cancel => .Send(.Lift { on_key: false })
+            .Leave => if here { .Send(.Leave) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
 
 /// Where the key starts, in key units from the left.
 fn State.start(s: State, row: u64, at: u64) -> f32 {
