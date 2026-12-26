@@ -50,6 +50,12 @@ fn face(mut v: ui.View<Msg>, f: Face, unit: f32, h: f32, ink: u32) {
 /// Draws a control and makes it work. `w` 0 fits the face, at least 1.2 key units wide.
 fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: theme.Look, bordered: bool, f: Face) {
     let progress = if s.lit == .Some(action) { 1.0 } else { s.dwell_progress(action, v.now_ns) }
+    button(mut v, s, key, action, w, h, look, bordered, progress, f)
+    watch(mut v, s, action)
+}
+
+/// The same, but without `watch`. `progress` is how close it is to looking pressed.
+fn button(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: theme.Look, bordered: bool, progress: f32, f: Face) {
     let style = v.style(theme.button(look, bordered, std.num.min(s.unit * 0.15, h * 0.3), progress))
     let side = std.f32.floor(s.unit * 0.3)
     let box = ui.Box {
@@ -61,7 +67,6 @@ fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f
     }
     v.col(key, box) { mut v => face(mut v, f, s.unit, h, look.ink) }
     v.on_click(.Act(action))
-    watch(mut v, s, action)
 }
 
 /// Tells the keyboard when the pointer comes to rest on the node just drawn, and leaves it.
@@ -137,7 +142,71 @@ fn key_look(s: State, key: layout.Key) -> theme.Look {
 
 fn key(mut v: ui.View<Msg>, s: State, row: u64, at: u64, w: f32, h: f32) {
     let k = s.rows[row].keys[at]
-    control(mut v, s, "key$at", .Key { row, key: at }, w, h, key_look(s, k), true, key_face(s, k, h))
+    let action: Action = .Key { row, key: at }
+    if s.offers(row, at).is_empty() && s.pressed != .Some((row, at)) {
+        control(mut v, s, "key$at", action, w, h, key_look(s, k), true, key_face(s, k, h))
+        return
+    }
+    let down = s.lit == .Some(action) || s.pressed == .Some((row, at)) || s.held == .Some((row, at))
+    let progress = if down { 1.0 } else { s.dwell_progress(action, v.now_ns) }
+    button(mut v, s, "key$at", action, w, h, key_look(s, k), true, progress, key_face(s, k, h))
+    watch_key(mut v, s, row, at)
+}
+
+/// Where the key starts, in key units from the left.
+fn State.start(s: State, row: u64, at: u64) -> f32 {
+    let start: f32 = 0.0
+    for i in 0..at { if s.rows[row].keys[i].place != .Lower { start += s.rows[row].keys[i].width } }
+    start
+}
+
+/// `watch` for a key that offers alternatives. It keeps the pointer or finger while it is down, so it
+/// also does what `on_click` does for the others.
+fn watch_key(mut v: ui.View<Msg>, s: State, row: u64, at: u64) {
+    let action: Action = .Key { row, key: at }
+    let here = s.hovered == .Some(action)
+    let down = s.pressed == .Some((row, at))
+    let n = if s.held == .Some((row, at)) { s.alternates.len() } else { 0 }
+    let chosen = s.chosen
+    let unit = s.unit
+    let (x, y) = metrics.key_at(unit, s.config.suggestions, row, s.start(row, at))
+    let left = metrics.strip_at(unit, n, x, y).0
+    v.on_input { move e =>
+        match e.kind {
+            .Down { button: .Left, .. } => .Send(.Press { row, key: at })
+            .Move => if down {
+                // Anywhere above the key: a finger hides what it is on.
+                let over: Option<u64> = if n > 0 && e.y < 0.0 { .Some(metrics.strip_key(unit, n, left, x + e.x)) } else { .None }
+                if over == chosen { .Take } else { .Send(.Slide(over)) }
+            } else if here { .Pass } else { .Send(.Enter(action)) }
+            .Up { button: .Left } => .Send(.Lift { on_key: e.x >= 0.0 && e.y >= 0.0 && e.x < e.rect.w && e.y < e.rect.h })
+            .Cancel => .Send(.Lift { on_key: false })
+            .Leave => if here { .Send(.Leave) } else { .Pass }
+            _ => .Pass
+        }
+    }
+}
+
+/// What the held key offers, in a strip above it.
+fn strip(mut v: ui.View<Msg>, s: State) {
+    let .Some(from) = s.held else { return }
+    let n = s.alternates.len()
+    let u = s.unit
+    let (x, y) = metrics.key_at(u, s.config.suggestions, from.0, s.start(from.0, from.1))
+    let (left, top) = metrics.strip_at(u, n, x, y)
+    let h = metrics.row_height(1.0, u)
+    v.col("above", ui.Box { w: .Fill, h: .Fill, pad: ui.Insets { left, top } }) { mut v =>
+        let look = theme.panel(u * 0.15 + metrics.gap(u) * 0.6)
+        look.bg = .Some(theme.rgb(theme.RAISED))
+        let box = ui.Box { style: v.style(look), w: .Fixed(metrics.strip(u, n)), h: .Hug, gap: metrics.gap(u), pad: ui.Insets.xy(metrics.gap(u), metrics.gap(u)) }
+        v.row("strip", box) { mut v =>
+            for i in 0..n {
+                let look = if s.chosen == .Some(i) { theme.LOCKED } else { theme.Look {} }
+                let words: str = s.alternates[i].clone()
+                control(mut v, s, "alternate$i", .Alternate(i), metrics.span(i.to_f32(), 1.0, u), h, look, true, .Text { text: words, size: u * 0.4 })
+            }
+        }
+    }
 }
 
 /// How a key at `x`, `y` (0 to 1 across the keys) comes in: it slides from the edge of the screen
@@ -259,6 +328,13 @@ fn drag_window(mut v: ui.View<Msg>) {
 }
 
 pub fn draw(s: State, mut v: ui.View<Msg>) {
+    v.stack("window", ui.Box { w: .Fill, h: .Fill }) { mut v =>
+        draw_panel(mut v, s)
+        strip(mut v, s)
+    }
+}
+
+fn draw_panel(mut v: ui.View<Msg>, s: State) {
     let u = s.unit
     let (opacity, seconds): (f32, f32) = match s.phase {
         .Hidden => (0.0, 0.0)

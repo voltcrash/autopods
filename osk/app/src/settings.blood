@@ -187,10 +187,11 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
             hairline(mut v)
             switch(mut v, s, "Hide when typing on a real keyboard", h, .HideOnTyping)
         }
-        card(mut v, s, "repeats", h) { mut v =>
+        card(mut v, s, "presses", pair) { mut v =>
             line(mut v, s, "Ignore repeated clicks within", h) { mut v => stepper(mut v, s, .RepeatTime) }
+            hairline(mut v)
+            line(mut v, s, "Hold a key for accents", h) { mut v => stepper(mut v, s, .HoldTime) }
         }
-        hint(mut v, s, "Some apps don't report their text fields. There, suggestions follow your clicks.", h - between)
     }
 }
 

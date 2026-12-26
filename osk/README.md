@@ -49,6 +49,10 @@ osk speak    # read the selected text aloud, or stop
 - **Each screen** has its own size and position. A screen you haven't moved or resized the
   keyboard on uses the ones at the top of the settings file. The keyboard follows a screen
   that you turn or scale.
+- **Hold a key** for accents and other characters like the one on it. Slide to one and let go,
+  or let go first and click one. Other keys than letters also offer what they type with Shift. This
+  works in every layout: osk types these characters with a keymap of its own. Set how long to hold
+  in the settings, or turn it off there. While Control, Option or Command is on, keys offer nothing.
 - **Modifiers are sticky.** One click holds a modifier for the next key, a
   second click keeps it down (blue), a third lets go.
 - **Real modifier keys count too.** Hold Shift, Control, Option or Command on a real
@@ -139,6 +143,7 @@ you can also edit; osk reads it each time it shows.
 | `open_in_fields` | `false` | Whether the keyboard comes and goes with text fields. To have it after you log in, start `osk watch` with your compositor. |
 | `hide_on_typing` | `false` | Whether typing on a real keyboard hides osk |
 | `repeat_ms` | `100` | Trackpads and touchscreens can report one press as two, which would type a letter twice. A second press in the same place within this time is ignored; `0` ignores none. Raise it if letters still double. |
+| `hold_ms` | `500` | How long to hold a key for accents, up to 2000; `0` turns it off. Raise it if you click slowly. |
 | `dwell` | `false` | Dwell clicking |
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
@@ -196,6 +201,7 @@ It also applies these patches to that library:
 | `ui/screen.patch` | Finds out which screen the panel goes to before it shows |
 | `ui/output.patch` | Knows how large a screen is when it is turned or at a scale like 1.75, and tells when that changes |
 | `ui/typing.patch` | Tells when another keyboard was used after osk’s own |
+| `ui/hold.patch` | Tells where a finger goes while it is down, for sliding to an accent |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |
@@ -248,6 +254,7 @@ sentence by command, then checks that two short sentences finish on their own.
 | `app/src/instance.blood` | Keeps to one of each process, finds them, and delivers messages |
 | `app/src/message.blood` | What the other processes tell the keyboard |
 | `app/src/layout.blood` | The keys, row by row |
+| `app/src/alternates.blood` | What a key offers when it is held |
 | `app/src/contextual.blood` | Number pad and address shortcuts for the focused field |
 | `app/src/model.blood` | What pressing a key does: sticky modifiers, caps lock and fn |
 | `app/src/suggest.blood`, `words.blood`, `next.blood` | Typing suggestions, the words they come from, and which follow which |

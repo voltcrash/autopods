@@ -35,7 +35,7 @@ pub fn Model.active(m: Model, which: layout.Modifier) -> bool { m.held(which).ho
 /// Caps lock here and on a real keyboard undo each other, so that a click always changes it.
 pub fn Model.capital(m: Model) -> bool { m.caps != (m.real & typist.CAPS != 0) }
 
-fn Model.shortcut(m: Model) -> bool { m.active(.Control) || m.active(.Option) || m.active(.Command) }
+pub fn Model.shortcut(m: Model) -> bool { m.active(.Control) || m.active(.Option) || m.active(.Command) }
 
 fn Model.mask(m: Model) -> u32 {
     let mask: u32 = 0

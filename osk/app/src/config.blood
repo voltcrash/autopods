@@ -41,6 +41,8 @@ pub struct Config {
     pub hide_on_typing: bool = false
     /// How soon a second press on the same key is the first one reported twice. 0 ignores none.
     pub repeat_ms: i64 = 100
+    /// How long a key is held before it offers alternatives. 0 for never.
+    pub hold_ms: i64 = 500
     pub dwell: bool = false
     pub dwell_ms: i64 = 1000
     /// 0 never fades.
@@ -155,13 +157,13 @@ pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
 
 /// The settings that are numbers, which the keyboard changes step by step.
 @derive(Copy, Eq, Show)
-pub enum Number { RepeatTime, DwellTime, FadeAfter, FadedOpacity, SpeechRate }
+pub enum Number { RepeatTime, HoldTime, DwellTime, FadeAfter, FadedOpacity, SpeechRate }
 
-const NUMBERS: [Number; 5] = [.RepeatTime, .DwellTime, .FadeAfter, .FadedOpacity, .SpeechRate]
+const NUMBERS: [Number; 6] = [.RepeatTime, .HoldTime, .DwellTime, .FadeAfter, .FadedOpacity, .SpeechRate]
 
 fn Number.name(n: Number) -> str {
     match n {
-        .RepeatTime => "repeat_ms", .DwellTime => "dwell_ms", .FadeAfter => "fade_seconds"
+        .RepeatTime => "repeat_ms", .HoldTime => "hold_ms", .DwellTime => "dwell_ms", .FadeAfter => "fade_seconds"
         .FadedOpacity => "faded_percent", .SpeechRate => "speech_rate"
     }
 }
@@ -170,6 +172,7 @@ fn Number.name(n: Number) -> str {
 fn Number.scale(n: Number) -> (i64, i64, i64) {
     match n {
         .RepeatTime => (0, 1000, 50)
+        .HoldTime => (0, 2000, 100)
         .DwellTime => (200, 5000, 100)
         .FadeAfter => (0, 3600, 5)
         .FadedOpacity => (10, 100, 5)
@@ -179,7 +182,7 @@ fn Number.scale(n: Number) -> (i64, i64, i64) {
 
 pub fn Config.number(c: Config, n: Number) -> i64 {
     match n {
-        .RepeatTime => c.repeat_ms, .DwellTime => c.dwell_ms, .FadeAfter => c.fade_seconds
+        .RepeatTime => c.repeat_ms, .HoldTime => c.hold_ms, .DwellTime => c.dwell_ms, .FadeAfter => c.fade_seconds
         .FadedOpacity => c.faded_percent, .SpeechRate => c.speech_rate
     }
 }
@@ -190,6 +193,7 @@ fn Config.set(mut c: Config, n: Number, value: i64) {
     let v = std.num.clamp(value, low, high)
     match n {
         .RepeatTime => c.repeat_ms = v
+        .HoldTime => c.hold_ms = v
         .DwellTime => c.dwell_ms = v
         .FadeAfter => c.fade_seconds = v
         .FadedOpacity => c.faded_percent = v
@@ -208,6 +212,7 @@ pub fn Config.step(mut c: Config, n: Number, up: bool) {
 pub fn Config.shown(c: Config, n: Number) -> str {
     match n {
         .RepeatTime => if c.repeat_ms == 0 { "Off" } else { "${c.repeat_ms} ms" }
+        .HoldTime => if c.hold_ms == 0 { "Off" } else { "${c.hold_ms / 1000}.${c.hold_ms / 100 % 10} s" }
         .DwellTime => "${c.dwell_ms / 1000}.${c.dwell_ms / 100 % 10} s"
         .FadeAfter => if c.fade_seconds == 0 { "Never" } else { "${c.fade_seconds} s" }
         .FadedOpacity => "${c.faded_percent}%"
@@ -314,6 +319,7 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
         ("open_in_fields", "${c.open_in_fields}"),
         ("hide_on_typing", "${c.hide_on_typing}"),
         ("repeat_ms", "${c.repeat_ms}"),
+        ("hold_ms", "${c.hold_ms}"),
         ("dwell", "${c.dwell}"),
         ("dwell_ms", "${c.dwell_ms}"),
         ("fade_seconds", "${c.fade_seconds}"),

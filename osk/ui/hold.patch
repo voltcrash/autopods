@@ -1,0 +1,20 @@
+--- a/pkg/ui/linux/wayland_linux.c
++++ b/pkg/ui/linux/wayland_linux.c
+@@ -1215,11 +1215,16 @@
+     s->lift_ms = time;
+     if (s->touching && id == s->touch_id) touch_end(s, true);
+ }
++// While the app follows it, a finger that is down moves like the pointer does with its button down.
++static bool follow_touch;
++void osk_follow_touch(uint32_t on) { follow_touch = on; }
+ static void touch_motion(void *d, struct wl_touch *t, uint32_t time, int32_t id, wl_fixed_t x, wl_fixed_t y) {
+     (void)t; (void)time;
+     LinuxShell *s = d;
+     if (!s->touching || id != s->touch_id) return;
+-    if (!drag_to(s, true, wl_fixed_to_double(x), wl_fixed_to_double(y))) touch_to(s, x, y);
++    if (drag_to(s, true, wl_fixed_to_double(x), wl_fixed_to_double(y))) return;
++    touch_to(s, x, y);
++    if (follow_touch) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->touch_x, s->touch_y);
+ }
+ static void touch_frame(void *d, struct wl_touch *t) { (void)d; (void)t; }
+ static void touch_cancel(void *d, struct wl_touch *t) { (void)t; touch_end(d, false); }

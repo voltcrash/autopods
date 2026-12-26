@@ -33,6 +33,8 @@ pub struct Typist {
     system: u32 = 0
     group: u32 = 0
     revision: u64 = 0
+    /// For characters that the layout doesn't have, once there was one.
+    extra: u32 = 0
 }
 
 /// Adds a virtual keyboard to the session.
@@ -99,6 +101,52 @@ fn Typist.key(t: Typist, keyboard: u32, code: u32, pressed: u32) needs { sys.C, 
     t.wire.send(keyboard, 1, [now, code, pressed])?
 }
 
+/// The Unicode number of the first character in `text`, or 0 when it is empty.
+pub fn codepoint(text: str) -> u32 {
+    for c in text.chars() { return c }
+    0
+}
+
+/// What XKB calls the character key with the evdev code `code`.
+fn key_name(code: u32) -> str {
+    // Where each row of keys starts.
+    for (row, first, last) in [("AE", 2u32, 13u32), ("AD", 16, 27), ("AC", 30, 40), ("AB", 44, 53)] {
+        if code < first || code > last { continue }
+        let at = code - first + 1
+        return "$row${at / 10}${at % 10}"
+    }
+    if code == 41 { "TLDE" } else { "BKSL" }
+}
+
+fn hex(n: u32) -> str {
+    let out = ""
+    for shift in [20u32, 16, 12, 8, 4, 0] { out.push("0123456789ABCDEF"[(n >> shift & 15).to_u64()..(n >> shift & 15).to_u64() + 1]) }
+    out
+}
+
+/// Types `text`, one character, with the key `code`, whatever the layout has on it. For that a keyboard
+/// of its own has nothing but this character there.
+pub fn Typist.character(mut t: Typist, code: u32, text: str) needs { sys.C, std.sys.Clock, std.Unsafe } fails { wire.Problem } {
+    t.wire.fill()?
+    while t.wire.next()? is .Some(_) {}
+    if t.extra == 0 {
+        t.extra = t.wire.id()
+        t.wire.send(t.manager, 0, [t.seat, t.extra])?
+    }
+    let only = "include \"pc+us+inet(evdev)\" replace key <${key_name(code)}> { type[Group1]=\"ONE_LEVEL\", [ U${hex(codepoint(text))} ] };"
+    let map = std.bytes.Bytes.new()
+    map.push_str(KEYMAP.replace("include \"pc+us+inet(evdev)\"", only))
+    map.push_byte(0)
+    t.wire.send_file(t.extra, 0, [1, map.len().to_u32()], map.view_of())?
+    t.press(t.extra, code)?
+}
+
+fn Typist.press(t: Typist, keyboard: u32, code: u32) needs { sys.C, std.sys.Clock } fails { wire.Problem } {
+    t.key(keyboard, code, 1)?
+    std.sys.Clock.sleep(std.time.millis(HOLD_MS))
+    t.key(keyboard, code, 0)?
+}
+
 /// Makes osk's keyboard the one that was used last without typing anything, so that the compositor
 /// tells when a real one is used next. Mod3 means nothing on nearly all layouts.
 pub fn Typist.nudge(mut t: Typist) needs { sys.C } fails { wire.Problem } {
@@ -119,8 +167,6 @@ pub fn Typist.stroke(mut t: Typist, physical: bool, code: u32, mask: u32) needs 
     let keyboard = if mapped { t.system } else { t.keyboard }
     let group = if mapped { t.group } else { 0 }
     if mask != 0 || mapped { t.wire.send(keyboard, 2, [mask, 0, 0, group])? }
-    t.key(keyboard, code, 1)?
-    std.sys.Clock.sleep(std.time.millis(HOLD_MS))
-    t.key(keyboard, code, 0)?
+    t.press(keyboard, code)?
     if mask != 0 { t.wire.send(keyboard, 2, [0, 0, 0, group])? }
 }
