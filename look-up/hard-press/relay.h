@@ -45,6 +45,12 @@ static void button(int out, bool down) {
     emit(out, &(struct input_event){.type = EV_SYN});
 }
 
+static void relay_error(int key, bool hard, int error, const char *message) {
+    if (hard) send(key, false);
+    errno = error;
+    fail(message);
+}
+
 // Forward movement even while deciding. Insert a normal click before the release
 // frame so libinput can still see the fingers that chose the mouse button.
 static void relay(int pad, int out, int key, int motor, int strength, int x_mm, int y_mm) {
@@ -58,18 +64,16 @@ static void relay(int pad, int out, int key, int motor, int strength, int x_mm, 
     for (;;) {
         ssize_t bytes = read(pad, events, sizeof events);
         if (bytes < 0 && errno == EINTR) continue;
-        if (bytes <= 0) fail("trackpad read");
+        if (bytes <= 0) relay_error(key, hard, bytes ? errno : ENODEV, "trackpad read");
         for (size_t i = 0; i < (size_t)bytes / sizeof *events; i++) {
             struct input_event e = events[i];
             if (e.type == EV_SYN && e.code == SYN_DROPPED) {
-                errno = EOVERFLOW;
-                fail("lost trackpad frames");
+                relay_error(key, hard, EOVERFLOW, "lost trackpad frames");
             }
             observe(&c, e);
             if (e.type == EV_KEY && e.code == BTN_LEFT) continue;
             if (n == sizeof frame / sizeof *frame) {
-                errno = EOVERFLOW;
-                fail("trackpad frame too large");
+                relay_error(key, hard, EOVERFLOW, "trackpad frame too large");
             }
             frame[n++] = e;
             if (e.type != EV_SYN || e.code != SYN_REPORT) continue;
