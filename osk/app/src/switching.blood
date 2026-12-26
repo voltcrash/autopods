@@ -176,3 +176,11 @@ fn State.scan_settings(s: State) -> Vec<Vec<Action>> {
     rows.push([.Open(.Closed), .Close])
     rows
 }
+
+/// Undo a selection without activating it or changing how the scan advances.
+fn State.scan_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock } {
+    let .Some(scan) = s.scan else { return }
+    if s.phase != .Shown || s.is_bounce() { return }
+    if !s.still_lit(scan.row()) { return s.start_scan(mut cmds) }
+    s.scan_to(scan.back(s.scan_sizes()), true, mut cmds)
+}
