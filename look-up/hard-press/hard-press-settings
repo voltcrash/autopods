@@ -1,0 +1,46 @@
+#!/usr/bin/python3 -I
+"""Adjust hard-press without restarting the trackpad or the compositor."""
+import argparse
+import fcntl
+import sys
+from pathlib import Path
+
+CONFIG = Path("/etc/hard-press.conf")
+
+
+def edit(path, args):
+    with path.open("r+", encoding="ascii") as f:
+        fcntl.flock(f, fcntl.LOCK_EX)
+        current = f.read(64).split()
+        if len(current) != 4 or args.reset:
+            current = ["medium", "144", "24", "short"]
+        values = [args.sensitivity, args.strength, args.gap, args.shape]
+        new = [old if value is None else str(value) for old, value in zip(current, values)]
+        if args.reset or any(value is not None for value in values):
+            f.seek(0)
+            f.write(" ".join(new) + "\n")
+            f.truncate()
+        return new
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--sensitivity", choices=["light", "medium", "firm"])
+    parser.add_argument("--strength", type=int, choices=range(1, 256), metavar="1..255")
+    parser.add_argument("--gap", type=int, choices=range(61), metavar="0..60")
+    parser.add_argument("--shape", choices=["short", "long"])
+    parser.add_argument("--reset", action="store_true")
+    parser.add_argument("--test", action="store_true", help="show a target for physical presses")
+    args = parser.parse_args()
+    try:
+        preset, strength, gap, shape = edit(CONFIG, args)
+    except OSError as error:
+        sys.exit(f"{error}. Enable live settings with the installer first.")
+    print(f"{preset}, strength {strength}, gap {gap} ms, {shape} pulse")
+    if args.test:
+        print("\nPress hard on this word to test the new click.\n\n             dictionary\n")
+        input("Press Enter to finish. ")
+
+
+if __name__ == "__main__":
+    main()

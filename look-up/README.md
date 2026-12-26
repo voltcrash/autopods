@@ -220,3 +220,22 @@ releases at 300, medium (default) at 500/350, firm at 700/450.
 Each physical press activates at most once. Three or more fingers, or
 movement over 2 mm along either axis with two fingers down during a click,
 reserve the click for the desktop. A stationary second finger is fine.
+
+### Live settings
+
+From the look-up directory, run `sudo sh hard-press/install.sh 144 direct live`
+once (or substitute `filter` for `direct`). Requires Python 3 and `setfacl`
+from acl. The installing account can change the system-wide settings in
+`/etc/hard-press.conf` without access to the input devices. The file takes
+precedence over service overrides. Changes persist and apply on the next click.
+
+```sh
+hard-press-settings                              # current settings
+hard-press-settings --strength 144 --shape long --test
+hard-press-settings --sensitivity medium --gap 24 --shape short
+hard-press-settings --reset                      # medium, 144, 24 ms, short
+```
+
+Strength ranges from 1 to 255 and the minimum gap from 0 to 60 ms.
+The test prints a word to press in the terminal. It uses your real Look Up
+binding. Removing the service also removes its settings and editor.
