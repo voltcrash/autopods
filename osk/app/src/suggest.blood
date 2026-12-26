@@ -212,7 +212,7 @@ fn Suggest.is_corrected(s: Suggest) -> Option<str> {
 pub fn Suggest.correct(mut s: Suggest) -> Option<(u64, str)> {
     let ended = s.ended
     s.ended = false
-    if !ended || s.after || s.wordless || !s.on { return .None }
+    if !ended || s.after || s.wordless || !s.on || s.before.is_empty() { return .None }
     let end = s.before.len() - 1
     let key: str = s.before[end..].clone()
     let s_before: str = s.before.clone()

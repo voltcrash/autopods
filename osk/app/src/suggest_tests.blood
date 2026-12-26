@@ -195,6 +195,9 @@ test "only the key that ends a word corrects it" {
     let _ = s.swiped(meant("on in"), .Plain, 6)
     s.reset()
     assert s.correct() is .None
+    // So long a word that all of it is forgotten.
+    let long = after("${"x".repeat(200)} ")
+    assert long.correct() is .None
 }
 
 test "words with a mistake are among the suggestions, and take its place" {
