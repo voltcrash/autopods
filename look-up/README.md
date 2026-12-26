@@ -99,6 +99,20 @@ dictionary to Wikipedia. Press hard on a word in the popover to look that up.
 
 The dictionary is an English one, with automatic British/American spelling fallback, context-sensitive
 sense ranking from the surrounding line, and a compact offline phrasebook for common foreign words.
+For more coverage, run `look-up-packs origins eng-hin fra-eng spa-eng` after installation.
+Choose any subset. Each invocation replaces the active set, leaving your own dictionary alone.
+This explicit command downloads missing sources even when the popover is offline. It verifies
+the downloads and keeps the originals and their notices under `$XDG_DATA_HOME/look-up`
+(default `~/.local/share/look-up`). `look-up-packs clear` removes the generated index and
+leaves these cached downloads available for offline reinstalls.
+
+- `origins` adds historical, sometimes abbreviated etymologies from
+  [Webster’s Unabridged Dictionary](https://www.gutenberg.org/ebooks/29765).
+- The [FreeDict](https://freedict.org/downloads/) packs translate English to Hindi,
+  French to English and Spanish to English respectively. They match whole words and
+  dictionary phrases, including selected text. They do not translate arbitrary sentences.
+  For Hindi, install a font covering Devanagari such as Noto Sans Devanagari.
+
 You can also add your own custom dictionary at `~/.local/share/look-up/custom.txt` (or set
 `LOOK_UP_EXTRA_DICTIONARY`) with lowercase `word<TAB>definition` or `word<TAB>part<TAB>definition`
 lines sorted in byte order (`LC_ALL=C sort`, e.g. `mkdir -p ~/.local/share/look-up && printf 'foo\tnoun\ta made up thing\n' | LC_ALL=C sort > ~/.local/share/look-up/custom.txt`, which replaces the file).
