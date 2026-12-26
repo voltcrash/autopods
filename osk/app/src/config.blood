@@ -37,6 +37,8 @@ pub struct Config {
     pub read_fields: bool = true
     /// Whether the keyboard comes and goes with the text fields.
     pub open_in_fields: bool = false
+    /// Hide once a real keyboard is used.
+    pub hide_on_typing: bool = false
     /// How soon a second press on the same key is the first one reported twice. 0 ignores none.
     pub repeat_ms: i64 = 100
     pub dwell: bool = false
@@ -122,21 +124,21 @@ pub fn Config.needs_helper(c: Config) -> bool { c.hot_corner != .Off || c.open_i
 
 /// The settings that are on or off.
 @derive(Copy, Eq, Show)
-pub enum Switch { Suggestions, ReadFields, OpenInFields, Dwell, SpeechControls }
+pub enum Switch { Suggestions, ReadFields, OpenInFields, HideOnTyping, Dwell, SpeechControls }
 
-const SWITCHES: [Switch; 5] = [.Suggestions, .ReadFields, .OpenInFields, .Dwell, .SpeechControls]
+const SWITCHES: [Switch; 6] = [.Suggestions, .ReadFields, .OpenInFields, .HideOnTyping, .Dwell, .SpeechControls]
 
 fn Switch.name(w: Switch) -> str {
     match w {
         .Suggestions => "suggestions", .ReadFields => "read_fields", .OpenInFields => "open_in_fields"
-        .Dwell => "dwell", .SpeechControls => "speech_controls"
+        .HideOnTyping => "hide_on_typing", .Dwell => "dwell", .SpeechControls => "speech_controls"
     }
 }
 
 pub fn Config.is_on(c: Config, w: Switch) -> bool {
     match w {
         .Suggestions => c.suggestions, .ReadFields => c.read_fields, .OpenInFields => c.open_in_fields
-        .Dwell => c.dwell, .SpeechControls => c.speech_controls
+        .HideOnTyping => c.hide_on_typing, .Dwell => c.dwell, .SpeechControls => c.speech_controls
     }
 }
 
@@ -145,6 +147,7 @@ pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
         .Suggestions => c.suggestions = on
         .ReadFields => c.read_fields = on
         .OpenInFields => c.open_in_fields = on
+        .HideOnTyping => c.hide_on_typing = on
         .Dwell => c.dwell = on
         .SpeechControls => c.speech_controls = on
     }
@@ -309,6 +312,7 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
         ("suggestions", "${c.suggestions}"),
         ("read_fields", "${c.read_fields}"),
         ("open_in_fields", "${c.open_in_fields}"),
+        ("hide_on_typing", "${c.hide_on_typing}"),
         ("repeat_ms", "${c.repeat_ms}"),
         ("dwell", "${c.dwell}"),
         ("dwell_ms", "${c.dwell_ms}"),
