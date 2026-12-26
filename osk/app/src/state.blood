@@ -315,6 +315,12 @@ fn State.type_text(mut s: State, text: str) needs { sys.C, std.sys.Clock, std.sy
     }
 }
 
+/// Deletes `back` characters and types `text`.
+fn State.replace(mut s: State, back: u64, text: str) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
+    for _ in 0..back { s.stroke(false, layout.BACKSPACE, 0) }
+    s.type_text(text)
+}
+
 /// Starts the helper over, with the settings as they are saved now.
 fn renew_helper() needs { std.sys.Process, std.sys.Stdio } { system.osk("watch") }
 
@@ -346,7 +352,10 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
         .Key { row, key } => {
             match s.model.press(s.rows[row].keys[key]) {
                 .Nothing => {}
-                .Stroke { code, mask } => s.stroke(true, code, mask)
+                .Stroke { code, mask } => {
+                    if s.config.autocorrect && s.model.suggest.correct() is .Some((back, word)) { s.replace(back, word) }
+                    s.stroke(true, code, mask)
+                }
                 .Control(c) => system.run(c.command())
                 .PowerMenu => s.menu = .Power
             }
@@ -364,8 +373,7 @@ fn State.act(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.S
             if i < s.model.suggest.shown.len() {
                 let word = s.model.suggest.shown[i].clone()
                 let (back, rest) = s.model.suggest.accept(word)
-                for _ in 0..back { s.stroke(false, layout.BACKSPACE, 0) }
-                s.type_text(rest)
+                s.replace(back, rest)
             }
         }
         .Alternate(i) => s.choose(i)

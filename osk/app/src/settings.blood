@@ -198,9 +198,12 @@ fn word_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32)
             hairline(mut v)
             switch(mut v, s, "Follow the text in the field", h, .ReadFields)
         }
-        card(mut v, s, "swipe", h) { mut v => switch(mut v, s, "Swipe typing", h, .Swipe) }
-
-        hint(mut v, s, "Slide from letter to letter to type a word. This needs the suggestions.", h)
+        card(mut v, s, "help", pair) { mut v =>
+            switch(mut v, s, "Swipe over letters to type a word", h, .Swipe)
+            hairline(mut v)
+            switch(mut v, s, "Correct words", h, .Autocorrect)
+        }
+        hint(mut v, s, "Swiping and correcting only work with suggestions.", h)
     }
 }
 
