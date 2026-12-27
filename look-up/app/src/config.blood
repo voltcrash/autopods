@@ -99,7 +99,7 @@ fn is_plain(text: str) -> bool {
     !text.is_empty() && !text.starts_with("-")
 }
 
-fn is_app_list(text: str) -> bool {
+pub fn is_app_list(text: str) -> bool {
     for i in 0..text.len() {
         let c = text.byte(i)
         if c < 32 || c == '"' || c == '\n' || c == '\r' || c == '#' { return false }
@@ -181,7 +181,6 @@ fn written(c: Config, text: str) -> str {
     t = put(t, "offline", "${c.offline}")
     t = put(t, "atspi", "${c.atspi}")
     t = put(t, "theme", match c.theme { .Light => "\"light\"", .Dark => "\"dark\"", .System => "\"system\"" })
-    if !c.exclude_apps.is_empty() || text.contains("exclude_apps") { t = put(t, "exclude_apps", "\"${c.exclude_apps}\"") }
     t = put(t, "history", "${c.history}")
     put(t, "reads", "\"${c.reads}\"")
 }
@@ -202,4 +201,17 @@ pub fn save_size(width: u64, height: u64) needs { std.sys.Env, std.sys.Fs } fail
     let t = sized(text()?, width, height)
     std.sys.Fs.make_dir_all(folder())?
     std.sys.Fs.write_atomic("${folder()}/config.toml", std.bytes.of_str(t))?
+}
+
+/// Keep privacy edits separate from ordinary settings writes. Refuse a stale draft.
+fn with_exclusions(original: str, previous: str, value: str) -> Option<str> {
+    if !is_app_list(value) || parse(original).exclude_apps != previous { return .None }
+    .Some(put(original, "exclude_apps", "\"$value\""))
+}
+
+pub fn save_exclusions(previous: str, value: str) -> bool needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let t = with_exclusions(text()?, previous, value) ?? return false
+    std.sys.Fs.make_dir_all(folder())?
+    std.sys.Fs.write_atomic("${folder()}/config.toml", std.bytes.of_str(t))?
+    true
 }
