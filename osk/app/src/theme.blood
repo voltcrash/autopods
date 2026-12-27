@@ -76,7 +76,7 @@ pub fn transition(reduced: bool) -> ui.Transition {
 }
 
 /// A button. `progress`, from 0 to 1, is how close it is to looking pressed by itself.
-pub fn button(look: Look, bordered: bool, radius: f32, progress: f32, reduced: bool) -> ui.Style {
+pub fn button(look: Look, bordered: bool, radius: f32, progress: f32, easing: ui.Transition) -> ui.Style {
     ui.Style {
         bg: .Some(ui.Color.mix_srgb(rgb(look.fill), rgb(look.pressed), progress))
         hover_bg: .Some(ui.Color.mix_srgb(rgb(look.hover), rgb(look.pressed), progress))
@@ -84,7 +84,7 @@ pub fn button(look: Look, bordered: bool, radius: f32, progress: f32, reduced: b
         border: .Some(rgb(look.border))
         border_w: if bordered { look.outline } else { 0.0 }
         radius
-        transition: transition(reduced)
+        transition: easing
     }
 }
 
