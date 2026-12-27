@@ -73,3 +73,29 @@ test "dates and addresses go before other numbers" {
 test "words are none of these" {
     for text in ["^hike", "We ^enjoyed it", "well-^known"] { assert at(text) == "none" }
 }
+
+test "explicit hexadecimal integers take precedence over bare numbers" {
+    assert at("mask (0x^FF)") == "converted 255: 0xFF"
+    assert at("^0Xffffffffffffffff") == "converted 18446744073709551615: 0Xffffffffffffffff"
+    assert at("0x^10000000000000000") == "none"
+    assert at("0x^ZZ") == "none"
+    assert at("0x^DEAD_BEEF") == "none"
+}
+
+test "chmod mode explains permission bits only for three octal digits" {
+    assert at("$ ch^mod 755 file") == "converted rwxr-xr-x: chmod 755"
+    assert at("chmod ^640") == "converted rw-r-----: chmod 640"
+    assert at("chmod ^888") == "none"
+    assert at("chmod ^4755") == "none"
+}
+
+test "HTTP codes need the protocol label" {
+    assert at("got HTTP ^429 today") == "converted Too Many Requests: HTTP 429"
+    assert at("^HTTP 404") == "converted Not Found: HTTP 404"
+    assert at("got ^429 today") == "none"
+}
+
+test "signal names are case sensitive" {
+    assert at("caught SIG^SEGV.") == "converted SIGSEGV: SIGSEGV"
+    assert at("caught sig^segv.") == "none"
+}

@@ -180,3 +180,14 @@ fn Page.fitted(mut p: Page, s: Span, width: f32) -> str needs { sys.C, font.C } 
 pub fn Page.space(mut p: Page, h: f32) { p.y += h }
 
 pub fn Page.rule(mut p: Page, x: f32, right: f32) { p.rules.push(Rule { x, y: p.y, w: right - x }) }
+
+/// Wrap a conversion value only when every word fits in its column.
+pub fn Page.value(mut p: Page, move s: Span, left: f32, right: f32, pitch: f32) needs { sys.C, font.C } {
+    for word in s.text.split(" ") {
+        if p.fonts.width(s.face, s.size, word) > right - left {
+            p.line(s, left, right, pitch)
+            return
+        }
+    }
+    p.paragraph([s], left, left, right, pitch)
+}
