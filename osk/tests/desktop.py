@@ -778,7 +778,9 @@ def check_real_keyboard(env, settings, pointer, keyboard):
     print("typing on a real keyboard hides it when it should")
 
 
-def check_spoken_settings(root, env, settings, pointer, empty):
+def check_spoken_settings(root, env, settings, pointer):
+    # The pointer is now parked outside the keyboard. Some compositors capture it too.
+    empty = capture(env)
     engine = root / "espeak-ng"
     engine.write_text('''#!/bin/sh
 case "$1" in
@@ -947,7 +949,7 @@ def run(root):
         check_accents(env, settings, pointer)
         check_picker(root, env, settings, pointer)
         check_real_keyboard(env, settings, pointer, Keyboard(root / env["WAYLAND_DISPLAY"]))
-        check_spoken_settings(root, env, settings, pointer, empty)
+        check_spoken_settings(root, env, settings, pointer)
         check_turning(root, env, settings)
         check_screens(root, env, settings)
         check_speech(root, env, settings, empty)
