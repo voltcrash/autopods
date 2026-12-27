@@ -1,0 +1,53 @@
+namespace view
+
+/// Trade eighths within a half-row so the split, stagger and total width stay exact.
+/// Never take more than a quarter of a neighbouring character key.
+fn widen_half(mut keys: Vec<layout.Key>, begin: u64, end: u64, names: str) {
+    let targets: Vec<u64> = []
+    let donors: Vec<u64> = []
+    for i in begin..end {
+        if keys[i].kind != .Char { continue }
+        let name = key_name(keys[i])
+        let wanted = false
+        for word in names.split(" ") { if word == name { wanted = true } }
+        if wanted { targets.push(i) } else { donors.push(i) }
+    }
+    if targets.is_empty() { return }
+    let steps = std.num.min(4u64, donors.len() * 2 / targets.len()) * targets.len()
+    for i in 0..steps {
+        keys[targets[i % targets.len()]].width += 0.125
+        keys[donors[i % donors.len()]].width -= 0.125
+    }
+}
+
+fn widen(mut rows: Vec<layout.Row>, names: str) {
+    if names.is_empty() { return }
+    for row in 1..5 {
+        let split: u64 = 0
+        let start: f32 = 0.0
+        for key in rows[row].keys {
+            if start >= metrics.split_at(row) { break }
+            start += key.width
+            split += 1
+        }
+        let end = rows[row].keys.len()
+        widen_half(mut rows[row].keys, 0, split, names)
+        widen_half(mut rows[row].keys, split, end, names)
+    }
+    // The stacked arrows share one cell. Pay for each wider cell once.
+    let space: u64 = 0
+    let extra: f32 = 0.0
+    for i in 0..rows[5].keys.len() {
+        let code = rows[5].keys[i].code
+        if code == layout.SPACE { space = i }
+        if !layout.arrow(code) { continue }
+        for word in names.split(" ") {
+            if word == key_name(rows[5].keys[i]) || (code == layout.UP || code == layout.DOWN) && (word == "up" || word == "down") {
+                rows[5].keys[i].width += 0.5
+                if code != layout.DOWN { extra += 0.5 }
+                break
+            }
+        }
+    }
+    rows[5].keys[space].width -= extra
+}

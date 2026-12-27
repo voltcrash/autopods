@@ -275,6 +275,7 @@ in the file. osk reads it each time it shows.
 | `dwell_extra_ms` | `0` | How much longer that is for keys and buttons that type nothing, up to 3000 |
 | `tolerance_percent` | `-1` | Extra release distance on the main keyboard, 0 to 50 percent of a key unit. `-1` selects Auto |
 | `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
+| `wide_keys` | `""` | [Wider keys](#wider-keys) for frequently used or broken keys |
 | `scan_first` | `""` | [Keys to scan first](#keys-to-scan-first), separated by spaces |
 | `scan_first_direct` | `false` | Start inside the shortcut group to save a switch press |
 | `scan_ms` | `1000` | Row highlight time in milliseconds, 400 to 5000 |
@@ -304,6 +305,24 @@ section after these:
 size = "120.0%"
 position = "50.0% 100.0%"
 ```
+
+### Wider keys
+
+Put the keys you need most in the active profile, before the first section header.
+For example, to make M, J, U, 7, Left and the =/+ key easier to hit, use
+
+```toml
+wide_keys = "m j u 7 left equal"
+```
+
+Hide and show the keyboard to apply changes. Remove the line to restore normal widths.
+The clickable area grows with the key. OSK does not record typing frequency.
+Use the same names as for dwell times. Letters, digits and punctuation can grow
+by up to half their width. They share space with other character keys on the same
+side of the row. Those cells keep at least three quarters of their original width.
+Large key gaps reduce the clickable area further. If too many
+keys are selected there may be no room to grow. Arrows borrow from Space, with
+Up and Down widening together. Other controls and unknown names are ignored.
 
 ### Keys to scan first
 
