@@ -46,6 +46,16 @@ fn State.words_after(s: State, action: Action) -> str {
                 _ => ""
             }
         }
+        .Open(_) => match s.menu {
+            .Closed => "keyboard"
+            .Options => "general settings"
+            .LookOptions => "look settings"
+            .TypingOptions => "typing settings"
+            .WordOptions => "words settings"
+            .SpeechOptions => "sound settings"
+            .Picker => "emoji picker"
+            .Power | .Confirm(_) => ""
+        }
         .Size(_) => "keyboard size ${s.config.size.name().replace("_", " ")}"
         .Hand(_) => "keyboard layout ${s.config.hand.name()}"
         .HotCorner(_) => "hot corner ${s.config.hot_corner.name().replace("_", " ")}"
