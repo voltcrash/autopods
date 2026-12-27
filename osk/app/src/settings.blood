@@ -181,7 +181,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
         card(mut v, s, "care", pair) { mut v =>
             line(mut v, s, "Extra dwell time for keys that type nothing", h) { mut v => stepper(mut v, s, .DwellExtra) }
             hairline(mut v, s)
-            line(mut v, s, "Steady a shaky pointer", h) { mut v => stepper(mut v, s, .Steady) }
+            paired_steps(mut v, s, h, "Steady pointer", .Steady, "Release tolerance", .Tolerance)
         }
     }
 }

@@ -471,6 +471,20 @@ def check_arrows(root, env, settings, pointer):
             time.sleep(0.3)
             if presses.read_text().splitlines() != ["113"]:
                 raise AssertionError("releasing Left with repeat off should send one press")
+            # Release just inside the adjacent key. Only the original press may count.
+            presses.write_text("")
+            pointer.drag(1146, 340, (28, 0))
+            if presses.read_text():
+                raise AssertionError("default release margin accepted a slip")
+            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+            settled(env, empty, False)
+            settings.write_text(settings.read_text() + "tolerance_percent = 30\n")
+            subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+            settled(env, empty, True)
+            pointer.drag(1146, 340, (28, 0))
+            pointer.drag(1146, 340, (46, 0))
+            if presses.read_text().splitlines() != ["113"]:
+                raise AssertionError("expected only the short slip to type Left")
     finally:
         for code, _, _ in arrows:
             swaymsg(root, env, f"unbindcode {code}")

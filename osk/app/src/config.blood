@@ -90,6 +90,8 @@ pub struct Config {
     pub dwell_extra_ms: i64 = 0
     /// How long the pointer may slip off a key before that counts. 0 is not at all.
     pub steady_ms: i64 = 0
+    /// Extra release distance in percent of a key unit. Negative follows Steady.
+    pub tolerance_percent: i64 = -1
     /// How long each row and key is lit when a switch chooses them.
     pub scan_ms: i64 = 1000
     pub scan_passes: i64 = 2
@@ -230,13 +232,13 @@ pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
 
 /// The settings that are numbers, which the keyboard changes step by step.
 @derive(Copy, Eq, Show)
-pub enum Number { RepeatTime, HoldTime, RepeatDelay, DwellTime, DwellExtra, Steady, ScanTime, ScanPasses, FadeAfter, FadedOpacity, KeySpacing, LabelSize, SoundVolume, SpeechRate }
+pub enum Number { RepeatTime, HoldTime, RepeatDelay, DwellTime, DwellExtra, Steady, Tolerance, ScanTime, ScanPasses, FadeAfter, FadedOpacity, KeySpacing, LabelSize, SoundVolume, SpeechRate }
 
-const NUMBERS: [Number; 14] = [.RepeatTime, .HoldTime, .RepeatDelay, .DwellTime, .DwellExtra, .Steady, .ScanTime, .ScanPasses, .FadeAfter, .FadedOpacity, .KeySpacing, .LabelSize, .SoundVolume, .SpeechRate]
+const NUMBERS: [Number; 15] = [.RepeatTime, .HoldTime, .RepeatDelay, .DwellTime, .DwellExtra, .Steady, .Tolerance, .ScanTime, .ScanPasses, .FadeAfter, .FadedOpacity, .KeySpacing, .LabelSize, .SoundVolume, .SpeechRate]
 
 fn Number.name(n: Number) -> str {
     match n {
-        .RepeatTime => "repeat_ms", .HoldTime => "hold_ms", .RepeatDelay => "repeat_delay_ms", .DwellTime => "dwell_ms", .DwellExtra => "dwell_extra_ms", .Steady => "steady_ms", .ScanTime => "scan_ms", .ScanPasses => "scan_passes", .FadeAfter => "fade_seconds"
+        .RepeatTime => "repeat_ms", .HoldTime => "hold_ms", .RepeatDelay => "repeat_delay_ms", .DwellTime => "dwell_ms", .DwellExtra => "dwell_extra_ms", .Steady => "steady_ms", .Tolerance => "tolerance_percent", .ScanTime => "scan_ms", .ScanPasses => "scan_passes", .FadeAfter => "fade_seconds"
         .FadedOpacity => "faded_percent", .KeySpacing => "key_spacing", .LabelSize => "label_size", .SoundVolume => "sound_volume", .SpeechRate => "speech_rate"
     }
 }
@@ -250,6 +252,7 @@ fn Number.scale(n: Number) -> (i64, i64, i64) {
         .DwellTime => (200, 5000, 100)
         .DwellExtra => (0, 3000, 100)
         .Steady => (0, 500, 50)
+        .Tolerance => (-1, 50, 5)
         .ScanTime => (400, 5000, 200)
         .ScanPasses => (1, 10, 1)
         .FadeAfter => (0, 3600, 5)
@@ -263,7 +266,7 @@ fn Number.scale(n: Number) -> (i64, i64, i64) {
 
 pub fn Config.number(c: Config, n: Number) -> i64 {
     match n {
-        .RepeatTime => c.repeat_ms, .HoldTime => c.hold_ms, .RepeatDelay => c.repeat_delay_ms, .DwellTime => c.dwell_ms, .DwellExtra => c.dwell_extra_ms, .Steady => c.steady_ms, .ScanTime => c.scan_ms, .ScanPasses => c.scan_passes, .FadeAfter => c.fade_seconds
+        .RepeatTime => c.repeat_ms, .HoldTime => c.hold_ms, .RepeatDelay => c.repeat_delay_ms, .DwellTime => c.dwell_ms, .DwellExtra => c.dwell_extra_ms, .Steady => c.steady_ms, .Tolerance => c.tolerance_percent, .ScanTime => c.scan_ms, .ScanPasses => c.scan_passes, .FadeAfter => c.fade_seconds
         .FadedOpacity => c.faded_percent, .KeySpacing => c.key_spacing, .LabelSize => c.label_size, .SoundVolume => c.sound_volume, .SpeechRate => c.speech_rate
     }
 }
@@ -279,6 +282,7 @@ fn Config.set(mut c: Config, n: Number, value: i64) {
         .DwellTime => c.dwell_ms = v
         .DwellExtra => c.dwell_extra_ms = v
         .Steady => c.steady_ms = v
+        .Tolerance => c.tolerance_percent = v
         .ScanTime => c.scan_ms = v
         .ScanPasses => c.scan_passes = v
         .FadeAfter => c.fade_seconds = v
@@ -293,6 +297,11 @@ fn Config.set(mut c: Config, n: Number, value: i64) {
 /// Goes to the next even step up or down.
 pub fn Config.step(mut c: Config, n: Number, up: bool) {
     let (low, _, by) = n.scale()
+    // Auto precedes the ordinary steps at zero, five, ten and so on.
+    if n == .Tolerance {
+        if c.tolerance_percent <= 0 && (!up || c.tolerance_percent < 0) { return c.set(n, if up { 0 } else { -1 }) }
+        low = 0
+    }
     let at = c.number(n) - low
     c.set(n, low + if up { (at / by + 1) * by } else { (at - 1) / by * by })
 }
@@ -306,6 +315,7 @@ pub fn Config.shown(c: Config, n: Number) -> str {
         .DwellTime => "${c.dwell_ms / 1000}.${c.dwell_ms / 100 % 10} s"
         .DwellExtra => if c.dwell_extra_ms == 0 { "None" } else { "${c.dwell_extra_ms / 1000}.${c.dwell_extra_ms / 100 % 10} s" }
         .Steady => if c.steady_ms == 0 { "Off" } else { "${c.steady_ms} ms" }
+        .Tolerance => if c.tolerance_percent < 0 { "Auto" } else { "${c.tolerance_percent}%" }
         .ScanTime => "${c.scan_ms / 1000}.${c.scan_ms / 100 % 10} s"
         .ScanPasses => "${c.scan_passes}"
         .FadeAfter => if c.fade_seconds == 0 { "Never" } else { "${c.fade_seconds} s" }
@@ -437,6 +447,7 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
         ("dwell_ms", "${c.dwell_ms}"),
         ("dwell_extra_ms", "${c.dwell_extra_ms}"),
         ("steady_ms", "${c.steady_ms}"),
+        ("tolerance_percent", "${c.tolerance_percent}"),
         ("scan_passes", "${c.scan_passes}"),
         ("scan_ms", "${c.scan_ms}"),
         ("fade_seconds", "${c.fade_seconds}"),
@@ -471,4 +482,9 @@ pub fn save(c: Config) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError
     let t = c.written(text()?)
     if !std.sys.Fs.exists(folder())? { std.sys.Fs.create_dir(folder())? }
     std.sys.Fs.write_atomic("${folder()}/config.toml", std.bytes.of_str(t))?
+}
+
+/// Keep the previous release margin unless an explicit distance is set.
+pub fn Config.release_percent(c: Config) -> i64 {
+    if c.tolerance_percent >= 0 { c.tolerance_percent } else if c.steady_ms > 0 { 30 } else { 0 }
 }
