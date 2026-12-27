@@ -184,10 +184,11 @@ fn scan_number(text: str, start: u64) -> (u64, u64) {
     (from, i)
 }
 
+const CURRENCY_PREFIXES: [(str, str); 7] = [("$", "USD"), ("€", "EUR"), ("£", "GBP"), ("₹", "INR"), ("¥", "JPY"), ("Rs.", "INR"), ("Rs ", "INR")]
+
 fn currency(text: str, at: u64) -> Option<Found> {
     // 1. Prefix symbols: $, €, £, ₹, ¥, Rs., Rs
-    let sym_prefixes: [(str, str); 7] = [("$", "USD"), ("€", "EUR"), ("£", "GBP"), ("₹", "INR"), ("¥", "JPY"), ("Rs.", "INR"), ("Rs ", "INR")]
-    for pair in sym_prefixes {
+    for pair in CURRENCY_PREFIXES {
         let search: u64 = 0
         while search < text.len() {
             let pos = std.text.find(text[search..], pair.0) ?? break
@@ -944,8 +945,8 @@ pub fn find(text: str, at: u64) -> Option<Found> {
     if color_hex(text, at) is .Some(c) { return .Some(move c) }
     if color_rgb(text, at) is .Some(c) { return .Some(move c) }
     if emoji(text, at) is .Some(c) { return .Some(move c) }
-    if currency(text, at) is .Some(c) { return .Some(move c) }
     if indian_quantity(text, at) is .Some(c) { return .Some(move c) }
+    if currency(text, at) is .Some(c) { return .Some(move c) }
     if units(text, at) is .Some(c) { return .Some(move c) }
     if ip_addr(text, at) is .Some(c) { return .Some(move c) }
     if math_expr(text, at) is .Some(c) { return .Some(move c) }
@@ -983,10 +984,20 @@ fn indian_quantity(text: str, at: u64) -> Option<Found> {
             from = tokens[i - 2].0
             number = "${text[from..tokens[i - 2].1]}$number"
         }
-        if at < from || number.len() + zeros > 15 || !is_all_digits(number) { continue }
+        if number.len() + zeros > 15 || !is_all_digits(number) { continue }
         if from > 0 && text.byte(from - 1) is '-' | '.' | ',' | '_' { continue }
         for _ in 0..zeros { number.push("0") }
         let value = std.num.parse_u64(number) ?? continue
+        let prefix = text[..from].trim_end()
+        for pair in CURRENCY_PREFIXES {
+            let symbol = pair.0.trim_end()
+            if !prefix.ends_with(symbol) { continue }
+            let begin = prefix.len() - symbol.len()
+            if begin > 0 && letters.is_word(text.byte(begin - 1).to_u32()) { continue }
+            if at < begin || value >= 10000000000000 { return .None }
+            return .Some(Found { from: begin, to: end, result: currency_card(pair.1, value.to_f64(), text[begin..end].clone()) })
+        }
+        if at < from { continue }
         let title = international_group(value)
         return .Some(Found { from, to: end, result: Result {
             title: title.clone(), subtitle: text[from..end].clone()

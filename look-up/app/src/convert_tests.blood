@@ -139,3 +139,11 @@ test "lakh and crore quantities expand to whole units without floating point rou
     assert l.result.title == "200,001"
     assert find("2.000001 lakh", 11) is .None
 }
+
+test "a currency prefix scales the full quantity before conversion" {
+    for pos in [0u64, 4, 9] {
+        let c = find("₹1.5 crore", pos) ?? { assert false; return }
+        assert c.from == 0 && c.to == 12
+        assert c.result.title == "$$176470.59"
+    }
+}
