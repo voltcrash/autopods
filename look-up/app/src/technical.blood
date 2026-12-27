@@ -115,6 +115,13 @@ pub fn technical(text: str, at: u64) -> Option<Found> {
     .None
 }
 
+/// A comma group like 1,280 must not produce a partial dimension of 280.
+fn grouped_at(parts: Vec<scan.Part>, comma: u64) -> bool {
+    comma > 0 && comma + 1 < parts.len() && parts[comma].text == "," && parts[comma].joined
+        && parts[comma - 1].kind == .Number && parts[comma - 1].text.len() <= 3
+        && parts[comma + 1].joined && parts[comma + 1].kind == .Number && parts[comma + 1].text.len() == 3
+}
+
 /// Recognise display dimensions, leaving small products and hexadecimal tokens alone.
 fn resolution(text: str, at: u64) -> Option<Found> {
     if !text.contains("×") && !text.contains("x") && !text.contains("X") { return .None }
@@ -123,11 +130,13 @@ fn resolution(text: str, at: u64) -> Option<Found> {
         if i + 1 >= parts.len() || !(parts[i].text is "×" | "x") { continue }
         let from = parts[i - 1].from
         let to = parts[i + 1].to
-        if text.byte(from) == '0' || text.byte(parts[i + 1].from) == '0' { continue }
         if to + 1 < text.len() && text.byte(to) == '.' && letters.is_digit_byte(text.byte(to + 1)) { continue }
         if at < from || at >= to { continue }
-        if i > 1 && parts[i - 1].joined && (parts[i - 2].kind == .Word || parts[i - 2].text is "." | "_" | "-") { continue }
+        if i > 1 && parts[i - 1].joined && (parts[i - 2].kind == .Word || parts[i - 2].text is "." | "_" | "-" | "$$" | "€" | "£" | "₹") { continue }
         if i + 2 < parts.len() && parts[i + 2].joined && (parts[i + 2].kind == .Word || parts[i + 2].text == "_") { continue }
+        if (i > 2 && grouped_at(parts, i - 2)) || grouped_at(parts, i + 2) { continue }
+        if i > 1 && parts[i - 2].text is "x" | "×" { continue }
+        if i + 2 < parts.len() && parts[i + 2].text is "x" | "×" { continue }
         let width = parts[i - 1].number() ?? continue
         let height = parts[i + 1].number() ?? continue
         if width < 100 || height < 100 || width > 99999 || height > 99999 { continue }
