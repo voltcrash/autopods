@@ -121,7 +121,7 @@
      } else if (strcmp(iface, wl_compositor_interface.name) == 0 && !s->wl_comp) {
          uint32_t bind_ver = ver < 4u ? ver : 4u;
          s->wl_comp = wl_registry_bind(reg, name, &wl_compositor_interface, bind_ver);
-@@ -1460,11 +1551,12 @@
+@@ -1460,12 +1551,13 @@
      } else if (strcmp(iface, wl_output_interface.name) == 0 && ver >= 2u) {
          uint32_t i = 0;
          while (i < s->out_n && s->wl_out[i]) i++;
@@ -130,6 +130,7 @@
          if (out) {
              if (i == s->out_n) s->out_n++;
              s->out_scale[i] = 1;
+             s->out_transform[i] = (int32_t)WL_OUTPUT_TRANSFORM_NORMAL;
              s->out_name[i] = name;
 +            state->screens[i][0] = '\0';
              s->wl_out[i] = out;
