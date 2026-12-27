@@ -129,3 +129,36 @@ test "common emoji report name, meaning, and codepoint" {
     assert heart.result.title == "Red Heart"
     assert heart.result.copy == "❤️"
 }
+
+test "lakh and crore quantities expand to whole units without floating point rounding" {
+    let c = find("total 1.5 crore", 11) ?? { assert false; return }
+    assert c.from == 6 && c.to == 15
+    assert c.result.title == "15,000,000" && c.result.rows[0].1 == "1,50,00,000"
+    assert c.result.copy == "15000000"
+    let l = find("2.00001 Lakhs", 0) ?? { assert false; return }
+    assert l.result.title == "200,001"
+    assert find("2.000001 lakh", 11) is .None
+}
+
+test "a currency prefix scales the full quantity before conversion" {
+    for pos in [0u64, 4, 9] {
+        let c = find("₹1.5 crore", pos) ?? { assert false; return }
+        assert c.from == 0 && c.to == 12
+        assert c.result.title == "$$176470.59"
+    }
+}
+
+test "rupee abbreviations and compound scales use the full quantity" {
+    for pos in [0u64, 3, 8] {
+        let c = find("Rs.1.5 crore", pos) ?? { assert false; return }
+        assert c.result.title == "$$176470.59" && c.to == 12
+    }
+    let simple = find("Rs.5 lakh", 3) ?? { assert false; return }
+    assert simple.result.title == "$$5882.35"
+    for pos in [0u64, 5, 12] {
+        let compound = find("1.5 lakh crore", pos) ?? { assert false; return }
+        assert compound.result.copy == "1500000000000" && compound.to == 14
+    }
+    assert find("₹1000000 crore", 0) is .None
+    assert find("₹2.000001 lakh", 0) is .None
+}

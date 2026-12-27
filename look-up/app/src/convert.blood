@@ -184,10 +184,11 @@ fn scan_number(text: str, start: u64) -> (u64, u64) {
     (from, i)
 }
 
+const CURRENCY_PREFIXES: [(str, str); 7] = [("$", "USD"), ("€", "EUR"), ("£", "GBP"), ("₹", "INR"), ("¥", "JPY"), ("Rs.", "INR"), ("Rs ", "INR")]
+
 fn currency(text: str, at: u64) -> Option<Found> {
     // 1. Prefix symbols: $, €, £, ₹, ¥, Rs., Rs
-    let sym_prefixes: [(str, str); 7] = [("$", "USD"), ("€", "EUR"), ("£", "GBP"), ("₹", "INR"), ("¥", "JPY"), ("Rs.", "INR"), ("Rs ", "INR")]
-    for pair in sym_prefixes {
+    for pair in CURRENCY_PREFIXES {
         let search: u64 = 0
         while search < text.len() {
             let pos = std.text.find(text[search..], pair.0) ?? break
@@ -197,6 +198,10 @@ fn currency(text: str, at: u64) -> Option<Found> {
             let (n_from, n_to) = scan_number(text, from + pair.0.len())
             if n_to <= n_from || at < from || at >= n_to { continue }
             if n_to < text.len() && letters.is_word(text.byte(n_to).to_u32()) { continue }
+            // Never convert the bare prefix if the scaled amount was unsupported.
+            let rest = text[n_to..].trim_start()
+            let stop = rest.skip_bytes(0, { c => letters.is_plain(c) })
+            if letters.fold(rest[..stop]) is "lakh" | "lakhs" | "crore" | "crores" { continue }
             let amt = parse_amount(text[n_from..n_to].clone()) ?? continue
             if amt >= 1.0e13 { continue }
             return .Some(Found { from, to: n_to, result: currency_card(pair.1, amt, text[from..n_to].clone()) })
@@ -944,9 +949,73 @@ pub fn find(text: str, at: u64) -> Option<Found> {
     if color_hex(text, at) is .Some(c) { return .Some(move c) }
     if color_rgb(text, at) is .Some(c) { return .Some(move c) }
     if emoji(text, at) is .Some(c) { return .Some(move c) }
+    if indian_quantity(text, at) is .Some(c) { return .Some(move c) }
     if currency(text, at) is .Some(c) { return .Some(move c) }
     if units(text, at) is .Some(c) { return .Some(move c) }
     if ip_addr(text, at) is .Some(c) { return .Some(move c) }
     if math_expr(text, at) is .Some(c) { return .Some(move c) }
+    .None
+}
+
+fn international_group(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// Expand decimal lakh and crore quantities exactly, without rounding a fractional unit.
+fn indian_quantity(text: str, at: u64) -> Option<Found> {
+    let tokens = line.tokens(text)
+    for i in 1..tokens.len() {
+        let (start, end) = tokens[i]
+        let places: u64 = match letters.fold(text[start..end]) {
+            "lakh" | "lakhs" => 5
+            "crore" | "crores" => 7
+            _ => continue
+        }
+        if places == 5 && i + 1 < tokens.len() {
+            let (next, last) = tokens[i + 1]
+            if text[end..next].trim().is_empty() && letters.fold(text[next..last]) is "crore" | "crores" {
+                places = 12
+                end = last
+            }
+        }
+        let (from, to) = tokens[i - 1]
+        if at >= end || !text[to..start].trim().is_empty() { continue }
+        let number = text[from..to].clone()
+        if !is_all_digits(number) { continue }
+        let zeros = places
+        if i >= 2 && from == tokens[i - 2].1 + 1 && text.byte(from - 1) == '.'
+            && is_all_digits(text[tokens[i - 2].0..tokens[i - 2].1].clone()) {
+            if number.len() > places { continue }
+            zeros -= number.len()
+            from = tokens[i - 2].0
+            number = "${text[from..tokens[i - 2].1]}$number"
+        }
+        if number.len() + zeros > 15 { continue }
+        if from > 0 && text.byte(from - 1) is '-' | '.' | ',' | '_' && !text[..from].ends_with("Rs.") { continue }
+        for _ in 0..zeros { number.push("0") }
+        let value = std.num.parse_u64(number) ?? continue
+        let prefix = text[..from].trim_end()
+        for pair in CURRENCY_PREFIXES {
+            let symbol = pair.0.trim_end()
+            if !prefix.ends_with(symbol) { continue }
+            let begin = prefix.len() - symbol.len()
+            if begin > 0 && letters.is_word(text.byte(begin - 1).to_u32()) { continue }
+            if at < begin || value >= 10000000000000 { return .None }
+            return .Some(Found { from: begin, to: end, result: currency_card(pair.1, value.to_f64(), text[begin..end].clone()) })
+        }
+        if at < from { continue }
+        let title = international_group(value)
+        return .Some(Found { from, to: end, result: Result {
+            title: title.clone(), subtitle: text[from..end].clone()
+            rows: [("Indian", indian_group(value)), ("International", title)]
+            copy: "$value"
+        } })
+    }
     .None
 }

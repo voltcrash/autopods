@@ -116,6 +116,7 @@ inside this popover. Use the expand button to return to a preset.
 | a phone number | Call it, send it a message, or copy it. |
 | a flight | Track it. |
 | a parcel's number | Track it, for UPS, USPS, FedEx and DHL. |
+| a lakh or crore quantity | Indian and international grouping with plain digits for Copy (`1.5 crore`, `1.5 lakh crore`). Use an ungrouped decimal amount that expands to a whole number of up to 15 digits. A currency prefix such as ₹ uses the offline conversion card for amounts below 10 lakh crore. |
 | a currency amount | Offline conversion to INR, USD, EUR and GBP (`$149.99`, `₹1,25,000`, `100 EUR`). |
 | a unit or height | Offline conversion for temperature (`72°F`), height (`6'2"`), length, weight, volume, speed and data. |
 | a time with zone | Offline conversion to IST, UTC, EST and PST (`8 PM PST`, `14:00 UTC`). |
