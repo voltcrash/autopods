@@ -16,3 +16,10 @@ test "history appends entries, deduplicates consecutive repeats, and caps size" 
     assert count == MAX_ENTRIES
     assert big.ends_with("word204\n")
 }
+
+test "removing a recent lookup targets just that occurrence and preserves other lines" {
+    let r = recent("2026-12-23\tbank\ninvalid\n2026-12-24\triver\n2026-12-25\tbank\n")
+    assert r.rows.len() == 3
+    assert r.without(2) == "2026-12-23\tbank\ninvalid\n2026-12-24\triver\n"
+    assert r.without(0) == "invalid\n2026-12-24\triver\n2026-12-25\tbank\n"
+}
