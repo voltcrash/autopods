@@ -1,0 +1,22 @@
+/// Named settings files. The original config.toml is always the default profile.
+namespace config
+
+fn valid_profile(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false }
+    }
+    true
+}
+
+fn profile_path(name: str) -> str needs { std.sys.Env } {
+    if name == "default" { "${folder()}/config.toml" } else { "${folder()}/profile-$name.toml" }
+}
+
+fn active_profile() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "${folder()}/active-profile"
+    if !std.sys.Fs.exists(path)? { return "default" }
+    let name = std.sys.Fs.read_text(path)?.trim().clone()
+    if valid_profile(name) { name } else { "default" }
+}
