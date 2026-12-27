@@ -1,0 +1,31 @@
+namespace view
+
+test "swaps move characters, shift legends and scan shortcuts together" {
+    let rows = layout.rows()
+    rearrange(mut rows, "m:f f:j 7:equal")
+    assert rows[3].keys[4].code == 50 && rows[3].keys[4].shifted == 'M'
+    assert rows[3].keys[7].base == 'f' && rows[4].keys[7].base == 'j'
+    assert rows[1].keys[7].code == 13 && rows[1].keys[7].shifted == '+'
+    assert rows[1].keys[12].base == '7'
+    widen(mut rows, "m")
+    assert rows[3].keys[4].width == 1.5 && rows[4].keys[7].width == 1.0
+    let first = first_keys(rows, "m j", true)
+    assert first.len() == 2
+    assert first[0] == Action.Key { row: 3, key: 4 }
+    assert first[1] == Action.Key { row: 4, key: 7 }
+}
+
+test "malformed swaps and fixed controls leave other valid swaps intact" {
+    let rows = layout.rows()
+    rearrange(mut rows, "a:space bad  x: y:y left:m a:b:c :d q:comma")
+    assert rows[3].keys[1].base == 'a' && rows[4].keys[7].base == 'm'
+    assert rows[2].keys[1].base == ',' && rows[4].keys[8].base == 'q'
+    assert rows[5].keys[7].code == layout.LEFT
+}
+
+test "swipe centres follow a letter exchanged with punctuation" {
+    let rows = layout.rows()
+    rearrange(mut rows, "m:comma")
+    let centres = swipe.letters(rows)
+    assert centres[12] is .Some(point) && point.x == 9.75
+}

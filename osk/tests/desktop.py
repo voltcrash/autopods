@@ -665,6 +665,16 @@ def check_wide_keys(root, env, settings, pointer):
             pointer.drag(1028, 283)
             if sent.read_text().splitlines() != ["58", "113", "59"]:
                 raise AssertionError(f"unexpected keys after resizing and restoring: {sent.read_text()}")
+            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+            settled(env, empty, False)
+            settings.write_text(normal + 'swap_keys = "m:comma"\nwide_keys = "m"\n')
+            subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+            settled(env, empty, True)
+            sent.write_text("")
+            pointer.drag(1000, 283)
+            pointer.drag(1045, 283)
+            if sent.read_text().splitlines() != ["59", "58"]:
+                raise AssertionError(f"expected comma and M after swapping: {sent.read_text()}")
     finally:
         for code in (58, 59, 113):
             swaymsg(root, env, f"unbindcode {code}")
@@ -821,7 +831,7 @@ def check_profiles(env, settings, pointer):
     other = settings.with_name("profile-large.toml")
     if other.read_text() != original:
         raise AssertionError("profile copy lost file-only settings")
-    other.write_text("high_contrast = true\nrecent_emoji = false\n" + original)
+    other.write_text('high_contrast = true\nrecent_emoji = false\nswap_keys = "m:f"\n' + original)
     history = Path(env["HOME"]) / ".local/state/osk/emoji"
     history.parent.mkdir(parents=True, exist_ok=True)
     history.write_text("😀\n", encoding="utf-8")

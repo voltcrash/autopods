@@ -100,6 +100,7 @@ pub struct Config {
     pub scan_group_ms: i64 = 0
     pub scan_key_ms: i64 = 0
     pub scan_passes: i64 = 2
+    pub swap_keys: str = ""
     pub wide_keys: str = ""
     /// Space-separated keyboard positions to scan before the regular rows.
     pub scan_first: str = ""
@@ -393,6 +394,7 @@ pub fn parse(text: str, screen: str) -> Config {
             "hand" => for h in HANDS { if h.name() == value { c.hand = h } }
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
             "skin_tone" => for t in TONES { if t.name() == value { c.skin_tone = t } }
+            "swap_keys" => c.swap_keys = value.clone()
             "wide_keys" => c.wide_keys = value.clone()
             "scan_first" => c.scan_first = value.clone()
             "scan_first_direct" => if value == "true" || value == "false" { c.scan_first_direct = value == "true" }
