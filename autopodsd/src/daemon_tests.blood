@@ -1026,3 +1026,34 @@ test "a client gets one answer to one line" {
         s.end()?
     }
 }
+
+test "shared AirPods give this computer the controls only when it plays" {
+    provide { Bench } {
+        let s = stage(audio.Graph.new())?
+        s.d.host.apple = true
+        s.d.session.own = ble.octets("60:3E:5F:01:02:03")
+        let both = "040004002e00 010202 aabbccddeeff0207 603e5f0102030200"
+        let here = "040004000e00 0302015f3e60 02"
+        let away = "040004000e00 ffeeddccbbaa 02"
+        s.send(both)?
+        s.send(away)?
+        s.send("040004000e00 0302015f3e60 01")? // a call
+        s.d.on_aap()
+        assert proto.sent(s.pods).is_empty()
+        s.send(here)?
+        s.send(here)?
+        s.send(both)?
+        s.send(away)?
+        s.d.on_aap()
+        assert proto.sent(s.pods).view_of() == ["0400040009000601000000"]
+        s.send("040004002e00 010201 603e5f0102030200")?
+        s.send(here)?
+        s.d.on_aap()
+        assert proto.sent(s.pods).is_empty()
+        // The phone joins while playback is already running.
+        s.send(both)?
+        s.d.on_aap()
+        assert proto.sent(s.pods).view_of() == ["0400040009000601000000"]
+        s.end()?
+    }
+}
