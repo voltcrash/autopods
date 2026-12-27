@@ -27,3 +27,22 @@ fn modifier(m: layout.Modifier) -> str {
 pub fn held(m: layout.Modifier, hold: model.Hold) -> str {
     match hold { .Latched => modifier(m), .Locked => "${modifier(m)} locked", .Off => "${modifier(m)} off" }
 }
+
+/// Use only the setting itself, never the field contents, for spoken confirmations.
+pub fn toggle(c: config.Config, which: config.Switch) -> str {
+    let name = match which {
+        .Suggestions => "suggestions"
+        .ReadFields => "follow field text"
+        .Swipe => "swipe typing"
+        .Autocorrect => "correct words"
+        .RecentEmoji => "remember recent emoji"
+        .OpenInFields => "open in text fields"
+        .HideOnTyping => "hide when typing"
+        .Dwell => "dwell clicking"
+        .HighContrast => "high contrast"
+        .ReduceMotion => "reduce motion"
+        .SpeakKeys => return "speaking keys"
+        .SpeechControls => "speech controls"
+    }
+    if c.is_on(which) { "$name on" } else { "$name off" }
+}

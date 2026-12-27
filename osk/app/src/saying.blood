@@ -46,7 +46,7 @@ fn State.words_after(s: State, action: Action) -> str {
                 _ => ""
             }
         }
-        .Flip(.SpeakKeys) => "speaking keys"
+        .Flip(which) => naming.toggle(s.config, which)
         _ => ""
     }
 }
