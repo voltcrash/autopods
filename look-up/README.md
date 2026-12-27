@@ -203,7 +203,15 @@ Wikipedia to *On demand* or *Off*, and toggle *Link Previews* and *Address Maps*
 Most settings live inside the Look Up popover itself (click *Settings* at the bottom of any word
 card, or run `look-up settings`) — no separate settings window is opened. Look Up stores its own
 preferences in `~/.config/look-up/config.toml` and reads them on each lookup.
-Edit `exclude_apps` directly in that file. When live Force Click settings are enabled
+
+Under *Privacy & Online*, choose *Excluded Apps* to edit `exclude_apps`.
+Enter comma-separated app IDs or window title fragments, such as
+`keepassxc,bitwarden`. Press Enter to save or Escape to cancel. Empty the
+field and save to clear the list. Double quotes and # are unsupported.
+Matching requires Umbriel and checks visible windows under the pointer.
+If another process changes the list while you edit, reopen it before saving.
+
+When live Force Click settings are enabled
 (`sudo sh hard-press/install.sh 144 direct live`), the same popover also lets you adjust Force
 Click sensitivity, haptic strength, pulse shape and minimum gap immediately without sudo or
 restarting.

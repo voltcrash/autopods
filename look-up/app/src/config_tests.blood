@@ -2,7 +2,7 @@ namespace config
 
 test "settings survive being saved" {
     let c = Config { wikipedia: true, wikipedia_on_demand: true, wikipedia_language: "de", previews: false, maps: false, offline: true, thesaurus: false, british: true, atspi: true, theme: .Light, exclude_apps: "keepassxc,bitwarden", history: true, reads: "eng+deu" }
-    assert parse(written(c, "")) == c
+    assert parse(written(c, with_exclusions("", "", c.exclude_apps) ?? "")) == c
     assert parse(written(Config {}, "")) == Config {}
 }
 
@@ -61,4 +61,14 @@ test "resize preserves other settings and invalid dimensions fall back independe
     assert parse(sized(text, 0, 0)) == Config { offline: true }
     assert parse(sized("", 339, 200)).popover_width == 0
     assert parse(sized("", 500, 139)).popover_max_height == 0
+}
+
+test "exclusion edits preserve settings and reject stale or unsafe input" {
+    let old = "offline = true\nexclude_apps = \"vault\"\n"
+    let next = with_exclusions(old, "vault", "vault,Mail") ?? ""
+    assert parse(next) == Config { offline: true, exclude_apps: "vault,Mail" }
+    assert with_exclusions(next, "vault", "") is .None
+    assert with_exclusions(next, "vault,Mail", "wrong#name") is .None
+    assert parse(written(Config {}, next)).exclude_apps == "vault,Mail"
+    assert parse(with_exclusions(next, "vault,Mail", "") ?? "") == Config { offline: true }
 }
