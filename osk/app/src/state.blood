@@ -726,15 +726,16 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.U
             .Order(.Hide) => s.hide(mut cmds)
             .Order(.Toggle) => if s.phase == .Shown { s.hide(mut cmds) } else { s.show(mut cmds) }
             .Order(.Ready) => {}
-            .Order(.Reload) => if s.phase == .Shown {
+            .Order(.Reload) => if s.phase != .Hidden || s.wanted {
+                let shown = s.phase == .Shown
                 let scanning = s.scan is .Some(_)
                 let secret = s.secret
                 s.drop_pictures()
                 s.forget()
                 s.secret = secret
                 s.config = config.load(s.config.screen)
-                s.scanning = scanning
-                s.wanted = true
+                s.scanning = s.scanning || scanning
+                s.wanted = s.wanted || shown
                 s.next = .Some(.Reopen)
                 cmds.quit()
             }
