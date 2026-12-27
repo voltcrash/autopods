@@ -163,7 +163,7 @@ pub fn thing(move fonts: font.Fonts, t: detect.Thing, text: str, around: str, no
                 c.page.space(7.0)
                 c.page.line(sans(row.0, 12.5, .Dim), LEFT + 4.0, LEFT + 96.0, 18.0)
                 c.page.y -= 18.0
-                c.page.line(bold(row.1, 13.5, .Text), LEFT + 100.0, right, 18.0)
+                c.page.paragraph([bold(row.1, 13.5, .Text)], LEFT + 100.0, LEFT + 100.0, right, 18.0)
                 c.page.space(7.0)
             }
             c.does("Copy", icons.COPY, .Copy { text: r.copy.clone() })

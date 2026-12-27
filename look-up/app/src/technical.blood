@@ -4,7 +4,10 @@ namespace convert
 fn radix(value: u64, base: u64) -> str {
     let n = value
     let digits = ""
+    let count: u64 = 0
     loop {
+        if base == 2 && count > 0 && count % 8 == 0 { digits = " $digits" }
+        count += 1
         digits = "${n % base}$digits"
         n /= base
         if n == 0 { return digits }
