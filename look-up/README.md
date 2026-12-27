@@ -107,7 +107,7 @@ inside this popover. Use the expand button to return to a preset.
 
 | On | It shows |
 | --- | --- |
-| a word | Its meanings, how it is said, its synonyms, and what Wikipedia says about it. Terms count as one, such as "New York" or "kicked the bucket". |
+| a word | Its meanings, how it is said, its synonyms, and what Wikipedia says about it. Terms count as one, such as "New York" or "kicked the bucket". With both lines visible, a word split at a line-ending hyphen can be looked up from either half if the local dictionary recognises it. |
 | selected text | The same for all of it |
 | a link | The page's title, description and picture. Open or copy it. Copy Without Tracking Parameters removes utm_* fields and common click IDs from a separate copy. Use Copy Link for the original, especially for signed URLs. |
 | a date or time | The month, with the day marked. Make an event of it, which goes to your calendar app. |
