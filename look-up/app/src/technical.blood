@@ -123,6 +123,8 @@ fn resolution(text: str, at: u64) -> Option<Found> {
         if i + 1 >= parts.len() || !(parts[i].text is "×" | "x") { continue }
         let from = parts[i - 1].from
         let to = parts[i + 1].to
+        if text.byte(from) == '0' || text.byte(parts[i + 1].from) == '0' { continue }
+        if to + 1 < text.len() && text.byte(to) == '.' && letters.is_digit_byte(text.byte(to + 1)) { continue }
         if at < from || at >= to { continue }
         if i > 1 && parts[i - 1].joined && (parts[i - 2].kind == .Word || parts[i - 2].text is "." | "_" | "-") { continue }
         if i + 2 < parts.len() && parts[i + 2].joined && (parts[i + 2].kind == .Word || parts[i + 2].text == "_") { continue }
