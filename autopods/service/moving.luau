@@ -65,9 +65,7 @@ local function moveHere(use)
 	M.run({ "reconnect" })
 end
 
--- Playback started here while the AirPods are elsewhere: take them, even if that
--- stops music there. Never during a call. What was heard shortly before the start
--- counts too: waiting for more would take seconds, with the sound on the speakers.
+-- Only take idle AirPods. Move here in the panel is still an explicit override.
 local function considerTaking(state)
 	local near = state.nearby
 	if takeSince == nil or state.connected or state.status ~= "no_device" or type(near) ~= "table" then
@@ -77,7 +75,7 @@ local function considerTaking(state)
 		return -- still time to put one in
 	end
 	takeSince = nil
-	if near.use == "idle" or near.use == "none" or near.use == "music" then
+	if near.use == "idle" or near.use == "none" then
 		moveHere(near.use)
 	end
 end
@@ -104,7 +102,7 @@ local function finishMove(state, now)
 	local source = type(state.source) == "table" and state.source.here == false and state.source.use or nil
 	if done.pushed and not ready then
 		lookAgain() -- they are gone: don't go on from the speakers
-	elseif source == "call" or (done.pushed and source ~= nil) then
+	elseif source ~= nil then
 		lookAgain() -- in use there by now
 	elseif done.player ~= nil then
 		if media.playing() ~= done.player then
@@ -115,7 +113,7 @@ local function finishMove(state, now)
 	end
 	-- Shared AirPods go back by themselves when the other device plays.
 	if state.connected and not state.shared and done.from ~= "none" then
-		noctalia.notify(noctalia.tr("notify.moved_title"), noctalia.tr(done.from == "music" and "notify.moved_body_playing" or "notify.moved_body"), {
+		noctalia.notify(noctalia.tr("notify.moved_title"), noctalia.tr("notify.moved_body"), {
 			actions = { { id = "back", label = noctalia.tr("notify.move_back") } },
 			onAction = "onMoveBack",
 		})
