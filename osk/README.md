@@ -134,9 +134,11 @@ osk switch   # type with one button: bind this to a key, see below
   nothing, like return, delete and the buttons in the title bar, can take longer than letters.
   You can jump straight onto a key and hold still. If the keyboard opens under the pointer,
   move it to start dwelling.
-- **A shaky pointer** can be steadied: set in the settings for how long it may slip off a key. If it
-  is back by then, a dwell click goes on, and a key it only brushes isn't clicked. A key on the keyboard you
-  press also counts if you let go just off it. To type a letter twice by dwelling, stay away longer than that.
+- **Steady pointer** under *General* lets a dwell continue if you briefly drift off a key
+  and return. Stay away longer than that to type the same letter twice.
+- **Release tolerance** under *General* lets you release a pressed key slightly past its edge.
+  For example, at 20% you can slip by one fifth of a standard key unit in either direction.
+  Choose 0% for a strict edge. *Auto* uses 30% when *Steady pointer* is on and 0% otherwise.
 - **One-handed typing.** In settings under *Look*, choose *Left* or *Right* under *Layout*.
   The keys move closer together on that side, keeping their height and order. Drag the title bar
   to place the keyboard within reach. The number pad and address shortcuts follow the same side.
@@ -239,6 +241,7 @@ in the file. osk reads it each time it shows.
 | `dwell` | `false` | Dwell clicking |
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `dwell_extra_ms` | `0` | How much longer that is for keys and buttons that type nothing, up to 3000 |
+| `tolerance_percent` | `-1` | Extra release distance on the main keyboard, 0 to 50 percent of a key unit. `-1` selects Auto |
 | `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
 | `scan_first` | `""` | [Keys to scan first](#keys-to-scan-first), separated by spaces |
 | `scan_ms` | `1000` | How long each row or key is lit for `osk switch`, 400 to 5000 |
