@@ -32,10 +32,11 @@ pub fn Draft.apply(mut d: Draft, key: keys.Key) {
         }
         .Delete => d.text = "${d.text[..d.cursor]}${d.text[d.after()..]}"
         .Character(c) => {
-            if c < 32 || (c >= 127 && c < 160) || d.text.len() >= 1024 { return }
+            if c < 32 || (c >= 127 && c < 160) { return }
             let one = std.text.Builder.with_capacity(4)
             one.push_scalar(c)
             let inserted = one.finish()
+            if d.text.len() + inserted.len() > 1024 { return }
             d.text = "${d.text[..d.cursor]}$inserted${d.text[d.cursor..]}"
             d.cursor += inserted.len()
         }
