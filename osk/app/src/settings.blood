@@ -171,7 +171,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
         card(mut v, s, "corner", pair) { mut v =>
             line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
             hairline(mut v, s)
-            scan_choices(mut v, s, h)
+            paired_steps(mut v, s, h, "Switch scan time", .ScanTime, "Rounds", .ScanPasses)
         }
         card(mut v, s, "dwell", pair) { mut v =>
             line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }
@@ -238,7 +238,7 @@ fn typing_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
         card(mut v, s, "presses", pair) { mut v =>
             line(mut v, s, "Ignore repeated clicks within", h) { mut v => stepper(mut v, s, .RepeatTime) }
             hairline(mut v, s)
-            line(mut v, s, "Hold a key for accents", h) { mut v => stepper(mut v, s, .HoldTime) }
+            paired_steps(mut v, s, h, "Hold for accents", .HoldTime, "Repeat delay", .RepeatDelay)
         }
         card(mut v, s, "emoji", pair) { mut v =>
             line(mut v, s, "Skin tone of emoji", h) { mut v => tones(mut v, s) }
@@ -295,13 +295,13 @@ fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
     }
 }
 
-fn scan_choices(mut v: ui.View<Msg>, s: State, h: f32) {
+fn paired_steps(mut v: ui.View<Msg>, s: State, h: f32, left: str, first: config.Number, right: str, second: config.Number) {
     let u = s.unit
-    v.row("scan", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: u * 0.24 }) { mut v =>
-        text(mut v, "time", "Switch scan time", u * 0.29, s.colors().ink)
-        stepper(mut v, s, .ScanTime)
+    v.row("pair", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: u * 0.24 }) { mut v =>
+        text(mut v, "left", left, u * 0.29, s.colors().ink)
+        stepper(mut v, s, first)
         v.space()
-        text(mut v, "count", "Rounds", u * 0.29, s.colors().ink)
-        v.row("rounds", ui.Box { w: .Hug, h: .Hug }) { mut v => stepper(mut v, s, .ScanPasses) }
+        text(mut v, "right", right, u * 0.29, s.colors().ink)
+        v.row("second", ui.Box { w: .Hug, h: .Hug }) { mut v => stepper(mut v, s, second) }
     }
 }
