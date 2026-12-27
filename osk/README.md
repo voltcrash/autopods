@@ -290,7 +290,7 @@ Names follow US key positions even with Shift, Fn or another system layout activ
 
 Run the commands below from `osk/` so the compiler wrapper finds `.wgpu/`.
 
-Needs Blood 0.0.22, Clang 19+, Git, libclang, stable Rust with Cargo,
+Needs Blood 0.0.24, Python 3, Clang 19+, Git, libclang, stable Rust with Cargo,
 and the development packages for Wayland, XCB, xkbcommon, FreeType, HarfBuzz
 and Fontconfig. On Fedora those
 are `wayland-devel libxcb-devel libxkbcommon-devel freetype-devel harfbuzz-devel
@@ -309,7 +309,7 @@ v29.0.1.1 headers lack the memory hints osk uses. To supply your own build, set
 `WGPU_NATIVE` to a matching prefix with `include/webgpu/` and `lib/` during setup, build
 and installation. CI downloads already include the shared library.
 
-`setup.sh` fetches Blood's `ui` library into `pkg/`, pinned by
+`setup.sh` copies Blood’s verified UI packages from the cache into `pkg/`, pinned by
 `ui/package.lock`. It exists because Blood can't build `ui` on Linux as an
 ordinary dependency yet ([anomalyco/blood#229](https://github.com/anomalyco/blood/issues/229)).
 It also applies these patches to that library:
