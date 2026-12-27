@@ -505,6 +505,7 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
             d.backoff = DISCOVER
         }
         let (mode, worn) = (d.session.mode(), d.session.worn_count())
+        let playing = d.session.playing_shared()
         if mic.is_sound(packet) {
             d.mic.hear(packet, sys.now())
         } else if heart.is_sensor(packet) {
@@ -512,6 +513,12 @@ fn Daemon.on_aap(mut d: Daemon) needs { System } {
         } else if d.session.handle(packet) {
             changed = true
             d.keep_mode(mode, worn)
+            if d.host.apple && !playing && d.session.playing_shared() {
+                try { d.session.claim_controls()? } catch {
+                    util.Refused { why } => util.log(why),
+                    e => util.log("could not claim controls: ${util.error_text(e)}"),
+                }
+            }
         }
     }
     if changed { d.emit(false) }
