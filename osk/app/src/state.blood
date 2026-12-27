@@ -286,11 +286,12 @@ fn State.end_swipe(mut s: State) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
 
 /// Whether holding `action` does it again and again.
 fn State.is_repeater(s: State, action: Action) -> bool {
-    match action {
-        .Key { row, key } => s.rows[row].keys[key].code == layout.BACKSPACE
-        .Edit(code) => code == layout.BACKSPACE
-        _ => false
+    let code = match action {
+        .Key { row, key } => s.rows[row].keys[key].code
+        .Edit(code) => code
+        _ => return false
     }
+    code == layout.BACKSPACE || layout.arrow(code)
 }
 
 /// Types the held key once more, and again a little later.
