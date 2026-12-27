@@ -52,7 +52,7 @@ fn face(mut v: ui.View<Msg>, s: State, f: Face, h: f32, ink: u32) {
         }
         .Light { path, on, size } => {
             let dot = metrics.round(unit * 0.11)
-            let light = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(if on { s.colors().light } else { s.colors().light_off })), transition: .Curve(theme.EASE) })
+            let light = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(if on { s.colors().light } else { s.colors().light_off })), transition: theme.transition(s.config.reduce_motion) })
             v.rect("light", ui.Box { style: light, w: .Fixed(dot), h: .Fixed(dot) })
             theme.icon(mut v, path, size, ink)
         }
@@ -68,7 +68,7 @@ fn control(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f
 
 /// The same, but without `watch`. `progress` is how close it is to looking pressed.
 fn button(mut v: ui.View<Msg>, s: State, key: str, action: Action, w: f32, h: f32, look: theme.Look, bordered: bool, progress: f32, f: Face) {
-    let surface = theme.button(look, bordered, std.num.min(s.unit * 0.15, h * 0.3), progress)
+    let surface = theme.button(look, bordered, std.num.min(s.unit * 0.15, h * 0.3), progress, s.config.reduce_motion)
     // A released key should not keep fading from its pressed colour after the pointer leaves.
     if action is .Key { .. } && s.hovered != .Some(action) && progress == 0.0 { surface.transition = .Snap }
     let style = v.style(s.marked_style(action, surface))

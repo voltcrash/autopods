@@ -40,9 +40,9 @@ fn toggle(mut v: ui.View<Msg>, s: State, which: config.Switch) {
     let track = v.style(s.marked_style(action, ui.Style {
         corners: .Capsule
         bg: .Some(ui.Color.mix_srgb(theme.rgb(fill), theme.rgb(look.pressed), progress))
-        transition: .Curve(theme.EASE)
+        transition: theme.transition(s.config.reduce_motion)
     }))
-    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(look.ink)), animate: true, transition: .Curve(theme.EASE) })
+    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(look.ink)), animate: !s.config.reduce_motion, transition: theme.transition(s.config.reduce_motion) })
     let box = ui.Box {
         style: track, w: .Fixed(metrics.round(s.unit * 0.92)), h: .Fixed(h), pad: ui.Insets.all(2.0), align: .Center
         justify: if on { .End } else { .Start }

@@ -129,7 +129,7 @@ fn State.colors(s: State) -> theme.Colors { theme.colors(s.config.high_contrast)
 
 fn key(mut v: ui.View<Msg>, s: State, name: str, o: player.Order, w: f32, icon: str) {
     let h = button(s.unit)
-    let style = v.style(theme.button(s.colors().key, true, h * 0.24, 0.0))
+    let style = v.style(theme.button(s.colors().key, true, h * 0.24, 0.0, s.config.reduce_motion))
     v.col(name, ui.Box { style, w: .Fixed(w), h: .Fixed(h), align: .Center, justify: .Center }) { mut v =>
         if icon.is_empty() {
             v.text("text", s.player.speed_label(), v.style(theme.label(h * 0.45, s.colors().ink)))

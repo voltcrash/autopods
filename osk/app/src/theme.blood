@@ -71,8 +71,12 @@ pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 /// How a colour or a place eases into the next one.
 pub const EASE: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.0 }
 
+pub fn transition(reduced: bool) -> ui.Transition {
+    if reduced { .Snap } else { .Curve(EASE) }
+}
+
 /// A button. `progress`, from 0 to 1, is how close it is to looking pressed by itself.
-pub fn button(look: Look, bordered: bool, radius: f32, progress: f32) -> ui.Style {
+pub fn button(look: Look, bordered: bool, radius: f32, progress: f32, reduced: bool) -> ui.Style {
     ui.Style {
         bg: .Some(ui.Color.mix_srgb(rgb(look.fill), rgb(look.pressed), progress))
         hover_bg: .Some(ui.Color.mix_srgb(rgb(look.hover), rgb(look.pressed), progress))
@@ -80,7 +84,7 @@ pub fn button(look: Look, bordered: bool, radius: f32, progress: f32) -> ui.Styl
         border: .Some(rgb(look.border))
         border_w: if bordered { look.outline } else { 0.0 }
         radius
-        transition: .Curve(EASE)
+        transition: transition(reduced)
     }
 }
 
