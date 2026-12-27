@@ -473,6 +473,16 @@ fn send_control(s: Session, id: u8, a: u8, b: u8 = 0) needs { sys.C } fails { ut
     send(s, [4, 0, 4, 0, OP_CONTROL, 0, id, a, b, 0, 0])?
 }
 
+/// The source and device list can arrive in either order.
+pub fn Session.playing_shared(s: Session) -> bool {
+    s.hosts == 2 && s.source == Option.Some(Source { here: true, call: false })
+}
+
+/// Without ownership, volume swipes can still go to the phone during local playback.
+pub fn Session.claim_controls(s: Session) needs { sys.C } fails { util.Refused, std.os.Errno } {
+    send_control(s, 0x06, 1)?
+}
+
 /// Renames the AirPods. They keep the name and report it on later connections; Apple devices show
 /// it too. Returns the name they were given.
 pub fn Session.rename(mut s: Session, raw: str) -> str needs { sys.C } fails { util.Refused, std.os.Errno } {

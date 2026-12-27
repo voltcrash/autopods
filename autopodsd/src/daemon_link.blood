@@ -62,7 +62,7 @@ fn Daemon.on_found(mut d: Daemon, answer: requests.Answer) needs { System } {
     if answer.text == requests.LATE {
         // BlueZ is busy. That says nothing about Bluetooth or the AirPods.
         util.log("BlueZ took too long to list its devices")
-        d.next_discover = sys.now() + DISCOVER
+        d.next_discover = sys.now() + FRESH
         return
     }
     let objects: Vec<bluez.Object> = if answer.reply is .Some(m) { bluez.objects(m) } else { [] }

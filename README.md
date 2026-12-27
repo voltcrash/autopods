@@ -221,7 +221,11 @@ AirPods stay connected to a second device only next to a computer that says it i
 2. Remove the AirPods in your computer's Bluetooth menu. Your iPhone keeps them.
 3. Put them in the case with the lid open, start pairing (on AirPods Pro 3, double-tap the front of the case once; on older ones, hold the button on the back) and pair them with your computer again.
 
-From then on autopods joins them by itself, as soon as you open the case or wear them with the iPhone. If you pick the AirPods on the iPhone while only your computer has them, they leave your computer for a moment until autopods joins again. **Disconnect** in the panel keeps them away until you play something here, press **Move here**, or put them back in the case and open it again.
+From then on autopods joins them by itself, as soon as you open the case or wear them with the iPhone. When music starts on your computer, autopods asks the AirPods to send volume swipes there too.
+
+**If your iPhone plays through its speaker after you turn Bluetooth back on**, select the AirPods in the iPhone’s audio output menu or in **Settings → Bluetooth**. Turning Bluetooth back on alone may leave only the computer connected. The computer may briefly disconnect when you select the AirPods. Leave it alone and autopods will rejoin.
+
+**Disconnect** in the panel keeps them away until you play something here, press **Move here**, or put them back in the case and open it again.
 
 This makes your computer look like an Apple device to every Bluetooth device, not just to AirPods. To undo it, put the copy of `main.conf` back, restart Bluetooth and pair the AirPods again.
 
