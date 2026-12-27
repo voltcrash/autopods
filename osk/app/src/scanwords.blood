@@ -8,6 +8,10 @@ fn State.scan_label(s: State, action: Action) -> str {
             match k.kind {
                 .Modifier => naming.modifier(k.modifier)
                 .Caps => "caps lock"
+                .Char => {
+                    let label = s.words_for(action)
+                    if label == "'" { "apostrophe" } else { label }
+                }
                 _ => s.words_for(action)
             }
         }
