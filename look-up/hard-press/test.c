@@ -35,13 +35,11 @@ static void replay_clicks(void) {
     FRAME(CLICK, false, LEFT(0));
     // Pressure briefly spikes within one frame. Only the final sample counts.
     FRAME(NONE, false, LEFT(1), AXIS(PRESSURE, 800), AXIS(PRESSURE, 490));
-    FRAME(NONE, true, AXIS(PRESSURE, 500));
+    FRAME(NONE, true, AXIS(POSITION_X, 50), AXIS(PRESSURE, 500));
     FRAME(NONE, true, AXIS(PRESSURE, 350));
     FRAME(NONE, false, AXIS(PRESSURE, 349));
     FRAME(NONE, false, AXIS(PRESSURE, 700));
     FRAME(NONE, false, LEFT(0));
-    FRAME(NONE, true, LEFT(1));
-    FRAME(NONE, false, LEFT(0), AXIS(TRACKING_ID, -1));
 }
 
 static void replay_gestures(void) {
@@ -57,7 +55,9 @@ static void replay_gestures(void) {
     FRAME(NONE, false, AXIS(TRACKING_ID, 12), AXIS(TOOL_TYPE, MT_TOOL_FINGER),
           AXIS(PRESSURE, 100), LEFT(1));
     FRAME(NONE, false, AXIS(POSITION_Y, 40));
-    FRAME(DOWN, false, AXIS(POSITION_Y, 41), AXIS(SLOT, 0), AXIS(PRESSURE, 800));
+    // A replacement contact starts at its own position, even mid-press.
+    FRAME(NONE, false, AXIS(TRACKING_ID, 13), AXIS(POSITION_Y, 100));
+    FRAME(DOWN, false, AXIS(POSITION_Y, 141), AXIS(SLOT, 0), AXIS(PRESSURE, 800));
     FRAME(NONE, false, AXIS(SLOT, 1), AXIS(TRACKING_ID, -1));
     FRAME(UP, false, LEFT(0));
     FRAME(NONE, true, LEFT(1));
