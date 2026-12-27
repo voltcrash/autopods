@@ -178,3 +178,17 @@ test "spoken scanning requests field type without enabling typed speech or text 
     assert c.speak_scan && parse(c.written(""), "") == c
     assert !Config {}.speak_scan
 }
+
+test "group and key scan times step between row timing and bounded overrides" {
+    let c = parse("scan_ms = 800", "")
+    for n in [Number.ScanGroup, .ScanKey] {
+        assert c.shown(n) == "Row"
+        c.step(n, true)
+        assert c.number(n) == 400 && c.shown(n) == "0.4 s"
+        c.step(n, false)
+        assert c.number(n) == 0
+    }
+    let saved = parse("scan_group_ms = 100\nscan_key_ms = 7000", "")
+    assert saved.scan_group_ms == 400 && saved.scan_key_ms == 5000
+    assert parse(saved.written(""), "") == saved
+}
