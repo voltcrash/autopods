@@ -978,14 +978,15 @@ fn indian_quantity(text: str, at: u64) -> Option<Found> {
         let number = text[from..to].clone()
         if !is_all_digits(number) { continue }
         let zeros = places
-        if i >= 2 && from == tokens[i - 2].1 + 1 && text.byte(from - 1) == '.' {
+        if i >= 2 && from == tokens[i - 2].1 + 1 && text.byte(from - 1) == '.'
+            && is_all_digits(text[tokens[i - 2].0..tokens[i - 2].1].clone()) {
             if number.len() > places { continue }
             zeros -= number.len()
             from = tokens[i - 2].0
             number = "${text[from..tokens[i - 2].1]}$number"
         }
-        if number.len() + zeros > 15 || !is_all_digits(number) { continue }
-        if from > 0 && text.byte(from - 1) is '-' | '.' | ',' | '_' { continue }
+        if number.len() + zeros > 15 { continue }
+        if from > 0 && text.byte(from - 1) is '-' | '.' | ',' | '_' && !text[..from].ends_with("Rs.") { continue }
         for _ in 0..zeros { number.push("0") }
         let value = std.num.parse_u64(number) ?? continue
         let prefix = text[..from].trim_end()
