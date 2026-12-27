@@ -35,7 +35,7 @@ fn State.words_for(s: State, action: Action) -> str {
     }
 }
 
-/// What a click on `action` has turned on or off.
+/// The state or value to announce after applying `action`.
 fn State.words_after(s: State, action: Action) -> str {
     match action {
         .Key { row, key: at } => {
@@ -46,7 +46,8 @@ fn State.words_after(s: State, action: Action) -> str {
                 _ => ""
             }
         }
-        .Flip(.SpeakKeys) => "speaking keys"
+        .Flip(which) => naming.toggle(s.config, which)
+        .Step { number, .. } => naming.adjustment(s.config, number)
         _ => ""
     }
 }

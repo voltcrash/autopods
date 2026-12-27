@@ -119,7 +119,10 @@ osk switch   # type with one button: bind this to a key, see below
   keys like delete and shift. Set how loud they are in the settings, under *Sound*. They are off at
   first. They need ALSA's library, `libasound`, which PipeWire and PulseAudio can play through.
 - **Spoken keys** say what each click typed: letters, signs, words, and keys like delete and shift. Turn
-  on *Say what is typed* in the settings, under *Sound*. It needs `espeak-ng`; Piper voices are
+  on *Say what is typed* in the settings, under *Sound*. When you toggle a setting or use its
+  minus or plus button, osk also says the new state or value, such as “reduce motion on” or
+  “scan rounds 3”. Turning spoken keys off stops speech feedback immediately.
+  Spoken keys need `espeak-ng`. Piper voices are
   too slow to start for this. In password and PIN fields, osk doesn't say the characters. It only knows
   them where the app tells the compositor what a field is for, which terminals, for one, don't.
 - **Dwell clicking** (the clock) clicks whatever the pointer rests on. Set how long in the settings. Keys that type
@@ -231,7 +234,7 @@ in the file. osk reads it each time it shows.
 | `high_contrast` | `false` | White on black, with thicker outlines |
 | `reduce_motion` | `false` | Skip the opening wave and transitions on the keyboard and speech controls |
 | `sound_volume` | `0` | How loud the keys sound, 1 to 100; 0 is off |
-| `speak_keys` | `false` | Whether what you type is said aloud |
+| `speak_keys` | `false` | Read typed keys, toggle states and numeric adjustments aloud |
 | `speech_voice` | `""` | A voice of eSpeak NG (the File column of `espeak-ng --voices`), or the full path of a Piper `.onnx` voice |
 | `speech_rate` | `0` | -100 is half the normal speed, 100 double |
 | `speech_controls` | `true` | Show the controls while something is read aloud |
