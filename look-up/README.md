@@ -71,10 +71,18 @@ Super+D. `wev` shows whether a hard press arrives as a key.
 ```sh
 look-up              # show what is under the pointer
 look-up word TEXT    # look up TEXT
+look-up --no-history # look under the pointer without saving to local history
+look-up --no-history word TEXT  # skip local history for this text
 look-up settings     # open settings inside the Look Up popover
 look-up doctor       # check local lookup requirements without reading the screen
 look-up quit         # close the popover, and forget what was copied from it
 ```
+
+Bind `look-up --no-history` to a second keyboard shortcut to skip the local
+history file for one lookup. The next ordinary lookup uses your saved settings.
+Back and forward navigation still work in the open popover. Online permissions
+are unchanged, so enable Offline Mode separately to prevent provider requests.
+Text passed on the command line may also appear in shell history.
 
 Run `look-up doctor` inside the desktop session to check advertised Wayland
 interfaces, a readable nonempty dictionary and the configured Tesseract

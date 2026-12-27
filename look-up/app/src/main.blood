@@ -6,6 +6,7 @@ const HELP: str = """
 
       look-up              show what the word, link, date or address under the pointer is
       look-up word TEXT    look up TEXT
+      look-up --no-history [word TEXT]    skip the local history file for this lookup
       look-up doctor       check desktop and offline lookup requirements
       look-up settings     open settings inside the Look Up popover
       look-up quit         close the popover, and forget what was copied from it
@@ -17,8 +18,13 @@ const HELP: str = """
 enum Command { Help, Doctor, Quit, Give(instance.Order), Unknown }
 
 fn command(args: Vec<str>) -> Command {
-    if args.is_empty() { return .Give(.Look) }
-    if args[0] == "word" && args.len() > 1 { return .Give(.Word { text: std.text.join([args[i].clone() for i in 1..args.len()], " ") }) }
+    let skip_history = !args.is_empty() && args[0] == "--no-history"
+    let start: u64 = if skip_history { 1 } else { 0 }
+    if args.len() == start { return .Give(.Look { skip_history }) }
+    if args[start] == "word" && args.len() > start + 1 {
+        let text = std.text.join([args[i].clone() for i in start + 1..args.len()], " ")
+        return .Give(.Word { text, skip_history })
+    }
     if args.len() > 1 { return .Unknown }
     match args[0] { "doctor" => .Doctor, "quit" => .Quit, "settings" => .Give(.Settings), "help" | "--help" | "-h" => .Help, _ => .Unknown }
 }

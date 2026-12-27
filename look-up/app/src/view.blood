@@ -70,6 +70,7 @@ pub struct State {
     /// The screen it is on, or has to be on for what is shown next.
     spot: Option<screen.Spot> = .None
     next: Next = .Nothing
+    skip_history: bool = false
     /// Tesseract, started for a look that is waiting for the popover to go.
     reading: Option<ocr.Reading> = .None
     phase: Phase = .Hidden
@@ -173,11 +174,12 @@ fn today() -> dates.Now needs { std.sys.Clock, std.sys.Env } {
 fn State.begin(mut s: State, move order: instance.Order) needs { System } fails { wire.Problem } {
     s.config = config.load()
     match move order {
-        .Look => s.look()?
-        .Word { text } => {
+        .Look { skip_history } => { s.skip_history = skip_history; s.look()? }
+        .Word { text, skip_history } => {
             if text.trim().is_empty() { return }
             s.stop_reading()
             if s.phase == .Hidden { s.measure() }
+            s.skip_history = skip_history
             s.next = .Text(text)
         }
         .Settings => {
@@ -316,7 +318,7 @@ fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Op
         s.forward = []
     }
     s.start(Shown { target: move t, now })
-    if record && s.config.history && !s.shown.target.text.is_empty() {
+    if record && !s.skip_history && s.config.history && !s.shown.target.text.is_empty() {
         try { history.record(s.shown.target.text, now.today)? } catch {
             std.sys.IoError { path, kind } => log("can't save history: $path: $kind")
             std.Malformed { .. } => log("can't save history: the file isn't text")
