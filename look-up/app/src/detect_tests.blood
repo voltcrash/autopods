@@ -137,3 +137,9 @@ test "resolution pairs respect currency and physical unit detectors" {
     assert at("^640x480,800x600") == "converted 640 × 480: 640x480"
     assert at("640x480,^800x600") == "converted 800 × 600: 800x600"
 }
+
+test "display lists cannot start inside a price or a grouped dimension" {
+    for text in ["US$$^500 x 120", "CA$$^500 x 120", "2 x 1,^280 x 720", "2x 1,^280x720", "100 x 1,^200 x 300"] {
+        assert at(text) == "none"
+    }
+}
