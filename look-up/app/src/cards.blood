@@ -102,6 +102,11 @@ pub fn settings(move fonts: font.Fonts, s: config.Config, hp: hardpress.Settings
     c.setting("Offline Mode", if s.offline { "On" } else { "Off" }, .Offline)
     let wiki_label = if !s.wikipedia { "Off" } else if s.wikipedia_on_demand { "On demand" } else { "On" }
     c.setting("Wikipedia", wiki_label, .Wikipedia)
+    if config.wikipedia_edition(s.wikipedia_language) is .Some(edition) {
+        c.setting("Wikipedia Language", edition.0, .WikipediaLanguage)
+    } else {
+        c.info_row("Wikipedia Language", "Custom")
+    }
     c.setting("Link Previews", if s.previews { "On" } else { "Off" }, .Previews)
     c.setting("Address Maps", if s.maps { "On" } else { "Off" }, .Maps)
     c.setting("Lookup History", if s.history { "On" } else { "Off" }, .History)
