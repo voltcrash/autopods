@@ -99,3 +99,15 @@ pub fn Recent.remove(r: Recent, i: u64) needs { std.sys.Env, std.sys.Fs } fails 
         std.sys.Fs.write_atomic(path(), std.bytes.of_str(r.without(i)))?
     }
 }
+
+/// Newest first. Keep the indices into the displayed snapshot for reopen and delete.
+pub fn Recent.matches(r: Recent, query: str) -> Vec<u64> {
+    let filter = letters.fold(query.trim())
+    let out: Vec<u64> = []
+    let i = r.rows.len()
+    while i > 0 {
+        i -= 1
+        if filter.is_empty() || r.rows[i].0.contains(filter) || letters.fold(r.rows[i].1).contains(filter) { out.push(i) }
+    }
+    move out
+}
