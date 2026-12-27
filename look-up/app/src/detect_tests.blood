@@ -117,3 +117,11 @@ test "display dimensions preserve orientation and exact pixel counts" {
     assert at("^1920x1080.5") == "none"
     assert at("0x^123456") == "converted 1193046: 0x123456"
 }
+
+test "resolution detection leaves prices and grouped dimensions intact" {
+    assert at("$$^500 x 120") == "converted ₹42,500.00: $$500"
+    assert at("1,^280 x 720") == "none"
+    assert at("1920x^108,000") == "none"
+    assert at("2560x1440,^1920x1080") == "converted 1920 × 1080: 1920x1080"
+    assert at("300 × ^200 × 150 mm") == "none"
+}
