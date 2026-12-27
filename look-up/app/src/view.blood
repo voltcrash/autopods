@@ -409,7 +409,7 @@ fn State.compose(mut s: State) needs { System } {
     } else if shown.paging == .Exclusions {
         cards.exclusions(move fonts, shown.draft, shown.exclusion_error, width)
     } else if shown.paging == .Recent {
-        cards.recent(move fonts, shown.recent, width)
+        cards.recent(move fonts, shown.recent, shown.draft, width)
     } else if shown.paging == .Settings {
         let show_back = !t.text.is_empty() || shown.trouble is .Some(_)
         cards.settings(move fonts, s.config, s.hardpress, cards.SettingsView { has_history: history.has_entries(), show_back }, width)
@@ -551,6 +551,14 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
             }
         }
         return
+    }
+    if s.shown.paging == .Recent && input is .Key(k) {
+        if k is .Character(_) || !s.shown.draft.text.is_empty() && k is .BackSpace | .Delete | .Home | .End | .Left | .Right | .Escape {
+            if k == .Escape { s.shown.draft = edit.Draft {} } else { s.shown.draft.apply(k) }
+            s.popover.rewind()
+            s.compose()
+            return
+        }
     }
     let over = s.popover.over
     match input {
@@ -734,6 +742,7 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
             s.popover.rewind()
         }
         .Recent => {
+            s.shown.draft = edit.Draft {}
             s.shown.recent = history.load_recent()
             if !s.shown.recent.rows.is_empty() { s.shown.paging = .Recent }
             s.popover.rewind()
