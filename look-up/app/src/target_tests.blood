@@ -61,3 +61,14 @@ test "a verified selection keeps its spelling rather than OCR casing" {
     let chosen = on(at("use ^openai"), line.Around {}, .Some("OpenAI"), b"", now)
     assert whole(chosen) == "OpenAI"
 }
+
+test "a dictionary word split across lines is available from either fragment" {
+    let now = dates.Now { today: std.time.civil_from_days(20000), month_first: true }
+    let book = b"dictionary\tdictionary\t\tnoun\x1e\x1e\x1e\x1e\x1ebook\x1f\x1f\n"
+    let next = line.Around { below: "tionary, please" }
+    assert whole(on(at("a d^ic-"), next, .None, book, now)) == "dictionary"
+    assert whole(on(at("^tionary, please"), line.Around { above: "a dic‐" }, .None, book, now)) == "dictionary"
+    assert whole(on(at("a d^ic-"), next, .Some("dic"), book, now)) == "dic"
+    assert whole(on(at("a d^ic-"), next, .None, b"", now)) == "dic"
+    assert whole(on(at("a d^ic -"), next, .None, book, now)) == "dic"
+}
