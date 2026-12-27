@@ -206,7 +206,13 @@ fn look_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32)
         card(mut v, s, "keys", pair) { mut v =>
             line(mut v, s, "Gaps between keys", h) { mut v => stepper(mut v, s, .KeySpacing) }
             hairline(mut v, s)
-            line(mut v, s, "Size of labels", h) { mut v => stepper(mut v, s, .LabelSize) }
+            v.row("labels", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: s.unit * 0.24 }) { mut v =>
+                text(mut v, "magnify", "Magnify keys", s.unit * 0.29, s.colors().ink)
+                toggle(mut v, s, .MagnifyKeys)
+                v.space()
+                text(mut v, "size", "Size of labels", s.unit * 0.29, s.colors().ink)
+                stepper(mut v, s, .LabelSize)
+            }
         }
         card(mut v, s, "fade", pair) { mut v =>
             line(mut v, s, "Fade after", h) { mut v => stepper(mut v, s, .FadeAfter) }
