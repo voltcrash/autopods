@@ -171,12 +171,18 @@ fn settings(mut v: ui.View<Msg>, s: State) {
         card(mut v, s, "corner", pair) { mut v =>
             line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
             hairline(mut v, s)
-            paired_steps(mut v, s, h, "Switch scan time", .ScanTime, "Rounds", .ScanPasses)
+            paired_steps(mut v, s, h, "Row scan time", .ScanTime, "Rounds", .ScanPasses)
         }
         card(mut v, s, "dwell", pair) { mut v =>
-            line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }
+            paired_steps(mut v, s, h, "Group scan time", .ScanGroup, "Key scan time", .ScanKey)
             hairline(mut v, s)
-            line(mut v, s, "Dwell time", h) { mut v => stepper(mut v, s, .DwellTime) }
+            v.row("dwellControls", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: s.unit * 0.24 }) { mut v =>
+                text(mut v, "click", "Dwell clicking", s.unit * 0.29, s.colors().ink)
+                toggle(mut v, s, .Dwell)
+                v.space()
+                text(mut v, "time", "Dwell time", s.unit * 0.29, s.colors().ink)
+                stepper(mut v, s, .DwellTime)
+            }
         }
         card(mut v, s, "care", pair) { mut v =>
             line(mut v, s, "Extra dwell time for keys that type nothing", h) { mut v => stepper(mut v, s, .DwellExtra) }
