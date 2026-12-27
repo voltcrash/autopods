@@ -60,5 +60,5 @@ test "resize preserves other settings and invalid dimensions fall back independe
     assert parse(written(c, text)) == c
     assert parse(sized(text, 0, 0)) == Config { offline: true }
     assert parse(sized("", 339, 200)).popover_width == 0
-    assert parse(sized("", 500, 999999)).popover_max_height == 0
+    assert parse(sized("", 500, 139)).popover_max_height == 0
 }

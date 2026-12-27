@@ -109,7 +109,7 @@ fn is_app_list(text: str) -> bool {
 
 fn dimension(value: str, minimum: u64) -> u64 {
     let n = std.num.parse_u64(value) ?? return 0
-    if n >= minimum && n <= 16384 { n } else { 0 }
+    if n >= minimum { n } else { 0 }
 }
 
 /// Reads the settings in `text`. Anything missing or unreadable keeps its default.

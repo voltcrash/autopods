@@ -222,8 +222,8 @@ restarting.
 | `history` | `false` | Save a local lookup log at `~/.local/share/look-up/history.txt` (off by default) |
 | `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
 | `atspi` | `false` | Ask the focused application for text first on Umbriel |
-| `popover_width` | `0` | Saved width in logical points (340–16384). Zero uses the default. |
-| `popover_max_height` | `0` | Saved height limit in logical points (140–16384). Zero uses the default. |
+| `popover_width` | `0` | Saved width in logical points (at least 340). Zero uses the default. |
+| `popover_max_height` | `0` | Saved height limit in logical points (at least 140). Zero uses the default. |
 | `theme` | `"system"` | `"system"`, `"dark"` or `"light"` popover and map appearance |
 
 When the word under the pointer is uncertain, Look Up can read the same
