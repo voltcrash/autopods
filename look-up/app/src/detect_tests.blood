@@ -40,7 +40,7 @@ test "phone numbers" {
 }
 
 test "other numbers are not phone numbers" {
-    for text in ["3.^14159265", "1^735084800", "10 ^20 30 40", "2^3", "1^0", "^1234-5678"] {
+    for text in ["3.^14159265", "10 ^20 30 40", "2^3", "1^0", "^1234-5678"] {
         assert at(text) == "none"
     }
     assert at("192.168.^10.12") == "converted 192.168.10.12: 192.168.10.12"
@@ -98,4 +98,12 @@ test "HTTP codes need the protocol label" {
 test "signal names are case sensitive" {
     assert at("caught SIG^SEGV.") == "converted SIGSEGV: SIGSEGV"
     assert at("caught sig^segv.") == "none"
+}
+
+test "modern Unix timestamps preserve milliseconds and leave phone numbers alone" {
+    assert at("1^735084800") == "converted 2024-12-25 00:00:00 UTC: 1735084800"
+    assert at("time=^1700000000") == "converted 2023-11-14 22:13:20 UTC: 1700000000"
+    assert at("1700000000^003") == "converted 2023-11-14 22:13:20.003 UTC: 1700000000003"
+    assert at("call ^9876543210") == "phone 9876543210: 9876543210"
+    assert at("^1700000000.25") == "none"
 }
