@@ -267,7 +267,6 @@ pub fn find(text: str, at: u64, now: dates.Now) -> Option<Thing> {
 /// Restrict unlabelled epochs to contemporary values starting with 1, after
 /// phone, parcel, currency and calculation detection have had first refusal.
 fn epoch(text: str, at: u64) -> Option<Thing> {
-    if !letters.is_digit_byte(text.byte(at)) { return .None }
     let (from, to) = run(text, at, { b => letters.is_digit_byte(b) })
     let size = to - from
     if (size != 10 && size != 13) || text.byte(from) != '1' || is_cut(text, from, to) { return .None }
