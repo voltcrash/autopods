@@ -705,7 +705,12 @@ def check_real_keyboard(env, settings, pointer, keyboard):
 
 def check_spoken_settings(root, env, settings, pointer, empty):
     engine = root / "espeak-ng"
-    engine.write_text('#!/bin/sh\n[ "$1" = --stdin ] || exit 0\necho "$(cat)" >> "$HOME/feedback"\n')
+    engine.write_text('''#!/bin/sh
+case "$1" in
+    --voices*) echo "5 en M Test_Voice gmw/en" ;;
+    --stdin) echo "$(cat)" >> "$HOME/feedback" ;;
+esac
+''')
     engine.chmod(0o700)
     env = dict(env, PATH=f"{root}:{env['PATH']}")
     feedback = root / "feedback"
@@ -728,7 +733,13 @@ def check_spoken_settings(root, env, settings, pointer, empty):
         pointer.drag(836, 32)  # Look
         pointer.drag(1224, 121)
         expect("reduce motion on")
+        pointer.drag(1224, 78)
+        expect("keyboard layout split")
         pointer.drag(1106, 32)  # Sound
+        pointer.drag(1224, 177)
+        expect("voice Test Voice")
+        pointer.drag(1224, 177)
+        expect("voice Default")
         pointer.drag(1224, 121)
         pointer.drag(836, 32)
         pointer.drag(1224, 121)
