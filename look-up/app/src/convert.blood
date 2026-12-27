@@ -945,8 +945,54 @@ pub fn find(text: str, at: u64) -> Option<Found> {
     if color_rgb(text, at) is .Some(c) { return .Some(move c) }
     if emoji(text, at) is .Some(c) { return .Some(move c) }
     if currency(text, at) is .Some(c) { return .Some(move c) }
+    if indian_quantity(text, at) is .Some(c) { return .Some(move c) }
     if units(text, at) is .Some(c) { return .Some(move c) }
     if ip_addr(text, at) is .Some(c) { return .Some(move c) }
     if math_expr(text, at) is .Some(c) { return .Some(move c) }
+    .None
+}
+
+fn international_group(n: u64) -> str {
+    let digits = "$n"
+    let out = ""
+    for i in 0..digits.len() {
+        if i > 0 && (digits.len() - i) % 3 == 0 { out.push(",") }
+        out.push(digits[i..i + 1])
+    }
+    out
+}
+
+/// Expand decimal lakh and crore quantities exactly, without rounding a fractional unit.
+fn indian_quantity(text: str, at: u64) -> Option<Found> {
+    let tokens = line.tokens(text)
+    for i in 1..tokens.len() {
+        let (start, end) = tokens[i]
+        let places: u64 = match letters.fold(text[start..end]) {
+            "lakh" | "lakhs" => 5
+            "crore" | "crores" => 7
+            _ => continue
+        }
+        let (from, to) = tokens[i - 1]
+        if at >= end || !text[to..start].trim().is_empty() { continue }
+        let number = text[from..to].clone()
+        if !is_all_digits(number) { continue }
+        let zeros = places
+        if i >= 2 && from == tokens[i - 2].1 + 1 && text.byte(from - 1) == '.' {
+            if number.len() > places { continue }
+            zeros -= number.len()
+            from = tokens[i - 2].0
+            number = "${text[from..tokens[i - 2].1]}$number"
+        }
+        if at < from || number.len() + zeros > 15 || !is_all_digits(number) { continue }
+        if from > 0 && text.byte(from - 1) is '-' | '.' | ',' | '_' { continue }
+        for _ in 0..zeros { number.push("0") }
+        let value = std.num.parse_u64(number) ?? continue
+        let title = international_group(value)
+        return .Some(Found { from, to: end, result: Result {
+            title: title.clone(), subtitle: text[from..end].clone()
+            rows: [("Indian", indian_group(value)), ("International", title)]
+            copy: "$value"
+        } })
+    }
     .None
 }
