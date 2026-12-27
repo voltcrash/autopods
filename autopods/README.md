@@ -51,17 +51,21 @@ noctalia msg panel-toggle voltcrash/autopods:panel
 
 ### Switching between devices
 
-- **To your computer.** Start playback while you wear the AirPods on another device, such as your iPhone. Playback
-  waits a few seconds for them to connect, and whatever plays on the other device is paused. A notification offers to
+- **To your computer.** Pause the other device first, then start playback here. Playback waits a few seconds
+  for the AirPods to connect. A notification offers to
   **Move back**. During a call they stay where they are.
 - **To your iPhone.** Just play something there. It can't take the AirPods while your computer holds them, so the plugin
   lets go once your computer has been silent for 30 seconds (`release_after`). To not wait, press **Disconnect** in the
   panel.
 
-**Sharing.** AirPods can also stay connected to your computer and an iPhone at once and switch instantly, like with a
-Mac. That needs one line in BlueZ's settings and pairing them again; see
+**Sharing.** AirPods can also stay connected to your computer and an iPhone at once and switch when idle.
+That needs one line in BlueZ's settings and pairing them again; see
 [Share them with an iPhone](https://github.com/voltcrash/autopods#share-them-with-an-iphone). The plugin then joins them
-by itself, pauses your computer when the other device starts playing, and no longer lets them go after silence.
+by itself and keeps the connection after silence.
+
+Pause or stop the current player before starting the next one. If the iPhone interrupts active computer playback,
+autopods asks PipeWire to restore the running stream. You may hear a brief gap while the AirPods switch back.
+A paused player stays paused. Calls still take priority.
 
 **With a third device,** such as an Apple Watch, there is no room for your computer: AirPods take two. When you play
 something here, the plugin takes them and has them drop the others, so that those can't push your computer out. It lets
@@ -99,7 +103,7 @@ Plugin settings, in **Settings → Plugins**:
 | `low_battery_alert` | `bool` | `true` | Send a notification when the lowest AirPod that is not charging is at 15% or lower. It alerts again once that lowest level is back at 25% or higher. |
 | `osd_on_mode_change` | `bool` | `true` | Show an on-screen popup when the listening mode is cycled from the bar, the tile or a keybind. |
 | `connect_on_open` | `bool` | `true` | Connect the AirPods as soon as they turn up, for example when their case is opened, unless another device has them. While they are shared, one other device may. Never during a call. |
-| `take_on_play` | `bool` | `true` | Connect the AirPods when playback starts here while you wear them on another device, and pause what plays there. Never during a call. |
+| `take_on_play` | `bool` | `true` | Connect worn AirPods when playback starts here and the other device is idle. |
 | `release_after` | `int` | `30` | Disconnect the AirPods after this many seconds without sound from this computer while you wear them, so an iPhone can take them. `0` never does. Not used while they are shared, unless a third device is around: then it is 5 seconds after playback. |
 
 Bar widget settings, in **Settings → Bar**:
