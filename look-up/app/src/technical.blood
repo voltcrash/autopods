@@ -87,6 +87,7 @@ fn linux_signal(token: str) -> Option<Result> {
 }
 
 pub fn technical(text: str, at: u64) -> Option<Found> {
+    if resolution(text, at) is .Some(r) { return .Some(move r) }
     let words = line.tokens(text)
     for i in 0..words.len() {
         let (from, to) = words[i]
@@ -110,6 +111,38 @@ pub fn technical(text: str, at: u64) -> Option<Found> {
         if linux_signal(text[from..to].clone()) is .Some(result) {
             return .Some(Found { from, to, result: move result })
         }
+    }
+    .None
+}
+
+/// Recognise display dimensions, leaving small products and hexadecimal tokens alone.
+fn resolution(text: str, at: u64) -> Option<Found> {
+    if !text.contains("×") && !text.contains("x") && !text.contains("X") { return .None }
+    let parts = scan.parts(text)
+    for i in 1..parts.len() {
+        if i + 1 >= parts.len() || !(parts[i].text is "×" | "x") { continue }
+        let from = parts[i - 1].from
+        let to = parts[i + 1].to
+        if at < from || at >= to { continue }
+        if i > 1 && parts[i - 1].joined && (parts[i - 2].kind == .Word || parts[i - 2].text is "." | "_" | "-") { continue }
+        if i + 2 < parts.len() && parts[i + 2].joined && (parts[i + 2].kind == .Word || parts[i + 2].text == "_") { continue }
+        let width = parts[i - 1].number() ?? continue
+        let height = parts[i + 1].number() ?? continue
+        if width < 100 || height < 100 || width > 99999 || height > 99999 { continue }
+        let a = width
+        let b = height
+        while b != 0 {
+            let remainder = a % b
+            a = b
+            b = remainder
+        }
+        let pixels = width * height
+        let ratio = "${width / a}:${height / a}"
+        return .Some(Found { from, to, result: Result {
+            title: "$width × $height", subtitle: "Resolution"
+            rows: [("Aspect ratio", ratio), ("Pixels", "$pixels"), ("Megapixels", fmt(pixels.to_f64() / 1000000.0, 2))]
+            copy: "${width}x$height"
+        } })
     }
     .None
 }
