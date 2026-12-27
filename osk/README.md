@@ -150,6 +150,12 @@ osk switch   # type with one button: bind this to a key, see below
   for how many times to cycle through each level (1 to 10). A new scan uses the new count. A switch that
   bounces is ignored for as long as repeated clicks are. With **two switches**, bind `osk switch next` to the
   other one to advance manually.
+  Bind `osk switch pause` to a spare button to hold the current highlight without choosing it.
+  Press it again to resume timed scanning from the same spot. While paused, you can still
+  choose or move manually. If you already use manual scanning, the first press starts the
+  timer. With *Say what is typed* on, osk announces “scan paused” or “scan resumed”.
+  The command does nothing without an active scan.
+
   If you overshoot, `osk switch previous` moves back one row, block or key at the same level.
   For example, in the [shortcut group](#keys-to-scan-first), moving back from J highlights M.
   From the first item it wraps to the last. It starts a fresh set of rounds and keeps timed

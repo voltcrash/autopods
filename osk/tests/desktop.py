@@ -509,8 +509,24 @@ def check_switches(env, settings, pointer):
 
     switch("back")  # Must return even with no keyboard process.
     switch("previous")
+    switch("pause")
     with running(env, OSK, "show"):
         plain = settled(env, empty, True)
+        switch("pause")  # No scan to pause yet.
+        switch()
+        held = changed(plain)
+        switch("pause")
+        time.sleep(1.9)  # Past the first automatic step at 1.5 times scan_ms.
+        if capture(env) != held:
+            raise AssertionError("paused scan lost its highlight")
+        switch("pause")
+        following = changed(held)
+        switch("previous")
+        if changed(following) != held:
+            raise AssertionError("resumed scan skipped the next row")
+        switch("back")
+        if changed(held) != plain:
+            raise AssertionError("pausing changed the scan level")
         switch("next")
         row = changed(plain)
         switch()
@@ -526,9 +542,10 @@ def check_switches(env, settings, pointer):
         settled(env, empty, False)
         switch("back")
         switch("previous")
+        switch("pause")
         time.sleep(0.5)
         if capture(env) != empty:
-            raise AssertionError("a reverse switch command opened a hidden keyboard")
+            raise AssertionError("an inactive scan command opened a hidden keyboard")
         settings.write_text(settings.read_text() + 'scan_first = "m j u 7 left equal"\n')
         subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
         plain = settled(env, empty, True)
@@ -737,6 +754,11 @@ esac
     settings.write_text("speak_keys = true\nread_fields = false\nfade_seconds = 0\nrepeat_ms = 0\n")
     with running(env, OSK, "show"):
         settled(env, empty, True)
+        subprocess.run([OSK, "switch", "next"], env=env, check=True, timeout=5)
+        for words in ("scan resumed", "scan paused"):
+            subprocess.run([OSK, "switch", "pause"], env=env, check=True, timeout=5)
+            expect(words)
+        subprocess.run([OSK, "switch", "back"], env=env, check=True, timeout=5)
         pointer.drag(1149, 32)
         expect("emoji picker Recent")
         pointer.drag(1149, 32)
