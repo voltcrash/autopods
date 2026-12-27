@@ -198,8 +198,9 @@ typelib and an already enabled accessibility bus. Look Up leaves desktop
 accessibility settings alone. The optional Python process exits after the
 query. It adds startup time and may wait up to 150 ms before falling back.
 
-This path supports one display at the origin and a focused window whose
-process, title and size can be matched. It skips ambiguous windows and
+This path uses the display’s global logical position, including on offset and
+fractionally scaled displays. It needs one unambiguous output at the pointer
+and a focused window on that output whose process, title and size match. It skips ambiguous windows and
 password widgets. The screen is still captured for highlighting and OCR
 fallback. The same online lookup settings apply to application text.
 
