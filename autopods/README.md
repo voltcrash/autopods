@@ -63,7 +63,9 @@ That needs one line in BlueZ's settings and pairing them again; see
 [Share them with an iPhone](https://github.com/voltcrash/autopods#share-them-with-an-iphone). The plugin then joins them
 by itself and keeps the connection after silence.
 
-Pause or stop the current player before starting the next one. If the iPhone interrupts active computer playback,
+Pause or stop the current player before starting the next one. While the iPhone is playing, autopods pauses a
+new computer player through MPRIS. Apps that Noctalia cannot see or pause can still interrupt the phone.
+If the iPhone interrupts active computer playback,
 autopods asks PipeWire to restore the running stream. You may hear a brief gap while the AirPods switch back.
 A paused player stays paused. Calls still take priority.
 

@@ -202,7 +202,7 @@ autopods moves the AirPods between your computer and another device, such as you
 | **Play on the computer** | They move here in about 5 seconds if the other device is idle | Pause the iPhone first |
 | **Play on the iPhone** | They move there once your computer has been silent for 30 seconds, or after **Disconnect** in the panel | Pause the computer first |
 
-If the iPhone interrupts a playing computer, autopods tries to restore the running stream. You may hear a brief gap. Paused players stay paused and calls take priority.
+With sharing enabled, the device already playing keeps its turn. If the iPhone is playing, autopods pauses a new computer player that Noctalia can control through MPRIS. If the iPhone interrupts a playing computer, autopods tries to restore the running stream. You may hear a brief gap. Paused players stay paused and calls take priority.
 
 Out of the box, a notification offers to **Move back** after they moved here. In both cases autopods never connects them during a call on the other device. While they are elsewhere, the panel shows what they are doing there and has a **Move here** button.
 
