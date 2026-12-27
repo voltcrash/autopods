@@ -46,6 +46,12 @@ fn State.scan_label(s: State, action: Action) -> str {
 
 fn State.scan_words(s: State) -> str {
     if s.secret || s.marked.is_empty() { return "" }
+    // Let selection reading finish, but keep the way to stop it discoverable.
+    if s.speaking && !s.by_hand {
+        let stop = false
+        for action in s.marked { if action == .Speak { stop = true } }
+        if !stop { return "" }
+    }
     let first = s.marked[0]
     if s.marked.len() == 1 { return s.scan_label(first) }
     if first is .Step { number, .. } { return naming.setting(number) }

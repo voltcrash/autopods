@@ -505,7 +505,8 @@ fn State.next_voice(s: State, up: bool) -> str {
 }
 
 /// Shows whether something is being read aloud, and looks later whether that is so.
-fn State.speaks(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) {
+fn State.speaks(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
+    if on && s.scan_speaking { s.be_quiet() }
     s.speaking = on
     s.speech_turn += 1
     cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck(s.speech_turn))
