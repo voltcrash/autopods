@@ -313,3 +313,14 @@ hard-press-settings --reset                      # medium, 144, 24 ms, short
 Strength ranges from 1 to 255 and the minimum gap from 0 to 60 ms.
 The test prints a word to press in the terminal. It uses your real Look Up
 binding. Removing the service also removes its settings and editor.
+
+## Measuring lookup latency
+
+Run `python3 tests/sway.py --runs 5` from the built Look Up directory with
+the dictionary and the Sway test dependencies from CI installed. Each run
+launches a fresh process against the same offline English word. The test
+reports elapsed seconds from launch to the first observed yellow feedback,
+word highlight and readable dictionary card, plus peak app RSS in KiB.
+Repeated runs report the median and maximum per theme. Frame capture and
+polling add delay. These timings exclude the physical press and RSS excludes
+child processes such as Tesseract. Compare runs on the same machine.
