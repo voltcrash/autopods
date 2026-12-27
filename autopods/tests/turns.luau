@@ -45,3 +45,29 @@ assert(turns(phone, player, 17300) == nil)
 player.status = "Playing"
 turns(here, player, 18000)
 assert(turns(phone, { busName = "browser", status = "Playing" }, 18100) == "pause")
+
+-- The phone was playing first. Catch the laptop before the next source report.
+turns = newTurns()
+assert(turns(phone, nil, 0) == nil)
+assert(turns(phone, player, 100) == "pause")
+assert(turns(phone, player, 200) == nil) -- waiting for the pause to land
+player.status = "Paused"
+assert(turns(phone, player, 300) == nil)
+player.status = "Playing"
+assert(turns(phone, player, 400) == "pause")
+
+-- The source change can beat the player check. Don't reverse a recovery
+-- of our own stream, or pause a laptop start after the phone went idle.
+turns = newTurns()
+turns(phone, nil, 0)
+assert(turns(here, player, 100) == "pause")
+turns = newTurns()
+turns(phone, nil, 0)
+assert(turns(gap, player, 100) == "pause")
+turns = newTurns()
+turns(phone, nil, 0)
+turns(gap, nil, 100)
+assert(turns(here, player, 200) == nil)
+assert(turns(phone, player, 300) == "revive")
+assert(turns(phone, player, 400) == nil)
+assert(turns(here, player, 500) == nil)

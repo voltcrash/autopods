@@ -4,18 +4,28 @@
 local GAP_MS = 2000
 
 return function()
-	local owner, gap, away
+	local owner, gap, away, lastPlayer
 	return function(state, player, now)
 		if not state.connected then
-			owner, gap, away = nil, nil, nil
+			owner, gap, away, lastPlayer = nil, nil, nil, nil
 			return
 		end
 		local source = state.source
 		local playing = player and player.status == "Playing" and player.busName
+		local started = playing and playing ~= lastPlayer
+		lastPlayer = playing
 		-- Without MPRIS, audio revive itself checks for a running PipeWire stream.
 		local current = if player == nil then true else playing
 		if not state.shared or (source and source.use == "call") or owner ~= current then
 			owner = nil
+		end
+		-- A new local player may appear before, with, or just after the
+		-- report that the phone lost the output. An idle report without
+		-- a competing start releases the phone's turn immediately.
+		if state.shared and away and not gap and not owner and started
+			and not (source and source.here and source.use == "call") then
+			if not source then gap = now end
+			return "pause"
 		end
 		if not source then
 			gap = gap or now

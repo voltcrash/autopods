@@ -164,10 +164,8 @@ local function watchPlayback(state, now)
 	if not started then
 		return
 	end
-	if connected and state.shared and state.source and state.source.here == false then
-		-- Starting a new player here must not take the other device's turn.
-		media.pause()
-	elseif connected and state.shared then
+	if connected and state.shared then
+		if state.source and state.source.here == false then return end
 		-- The other device's turn can leave a player's sound stuck.
 		M.run({ "audio", "revive" })
 	elseif not connected and mayTake() then
@@ -263,22 +261,25 @@ function M.helperStarted()
 	watchAt = 0
 end
 
+-- Check both when the AirPods report a change and when a local player starts.
+local function checkTurn(state, now)
+	local action = takeTurns(state, noctalia.mediaPlayer(), now)
+	if move ~= nil or sentAway then return end
+	if action == "revive" then
+		lookAgain()
+		M.run({ "audio", "revive" })
+	elseif action == "pause" and media.pause() ~= nil then
+		lookAgain()
+	end
+end
+
 -- The state changed from `old` to `new`.
 function M.changed(old, new, now)
 	finishMove(new, now)
 	watchPlace(old, new, now)
 	considerReturning(new, now)
 	considerTaking(new)
-	local action = takeTurns(new, noctalia.mediaPlayer(), now)
-	if move == nil and not sentAway then
-		if action == "revive" then
-			-- A player that started between ticks is already playing here.
-			lookAgain()
-			M.run({ "audio", "revive" })
-		elseif action == "pause" and media.pause() ~= nil then
-			lookAgain()
-		end
-	end
+	checkTurn(new, now)
 	if new.connected and not old.connected then
 		sentAway = false
 		hereAt = now
@@ -291,9 +292,12 @@ function M.changed(old, new, now)
 	considerJoining(new, now)
 end
 
--- Every second. What an old state didn't allow may be allowed by now.
+-- Between reports. What an old state didn't allow may be allowed by now.
 function M.tick(state, now)
 	finishMove(state, now)
+	if state.shared and state.source and state.source.here == false then
+		checkTurn(state, now)
+	end
 	watchPlayback(state, now)
 	considerTaking(state)
 	considerJoining(state, now)
