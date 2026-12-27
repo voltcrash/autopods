@@ -93,3 +93,28 @@ test "custom scan rounds apply at every level and after backing out" {
         assert at.next(rows) is .None
     }
 }
+
+test "previous wraps across empty rows and refreshes the configured passes" {
+    let rows: Vec<u64> = [0, 2, 0, 0, 3, 0]
+    let row = start(rows, 3) ?? { assert false; return }
+    let last = row.previous(rows)
+    assert last.row() == 4 && last.left == 5
+    assert last.previous(rows) == row
+    let single: Vec<u64> = [0, 1]
+    let only = start(single, 1) ?? { assert false; return }
+    assert only.previous(single) == only
+    assert only.again().previous(single).lit(single) == (0, 1)
+}
+
+test "previous stays within an uneven block and reverses an overshoot" {
+    let rows: Vec<u64> = [14]
+    let row = start(rows, 1) ?? { assert false; return }
+    let block = closer(row.choose(rows)).previous(rows)
+    assert block.lit(rows) == (9, 14) && block.left == 2
+    let key = closer(block.choose(rows))
+    let last = key.previous(rows)
+    assert last.lit(rows) == (13, 14) && last.left == 4
+    let second = key.next(rows) ?? { assert false; return }
+    assert second.previous(rows) == key
+    assert last.back(rows) == .Some(block)
+}
