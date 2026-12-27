@@ -30,8 +30,9 @@ def window_at(x, y):
         if (layer["mapped"] and layer["layer"] in ("overlay", "top")
                 and layer["pid"] != os.getppid() and contains(layer, x, y)):
             return None
-    window, = [w for w in query("windows") if w["visible"] and contains(w, x, y)]
-    if window["focused"] and window["pid"] > 0 and window["output"] == output["name"]:
+    window, = [w for w in query("windows")
+               if w["visible"] and w["output"] == output["name"] and contains(w, x, y)]
+    if window["focused"] and window["pid"] > 0:
         return window
     return None
 
