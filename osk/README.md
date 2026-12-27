@@ -61,10 +61,13 @@ osk switch   # type with one button: bind this to a key, see below
   field that osk knows of. You can turn that off in the settings, which deletes the list. The skin
   tone is in the settings too. Emoji show in colour if there is a font for them, like Noto Color
   Emoji, and Cairo, which most desktops have.
-- **Hold an arrow** for half a second to move repeatedly at a steady pace. Release it or slide
+- **Hold an arrow** for half a second by default to move repeatedly at a steady pace. Release it or slide
   off to stop. Shift selects as you move. This also works with Left on the number pad.
 - **Hold backspace** to delete faster and faster, also on the number pad. Let go or slide off
   the key to stop. With Control on, most apps delete a word at a time.
+- **Repeat delay** under *Typing* sets how long to hold arrows or Backspace before they
+  repeat. Choose *Off* to move or delete once when you release, even after a long press.
+  This also applies to forward delete and the number pad. Accent timing stays separate.
 - **Swipe over the letters** of a word to type it: press the first one, slide to the others and
   let go on the last. osk adds the space between two words. If it took the wrong one, click
   another above the keys and it takes its place. It knows about 28,000 English words. This works
@@ -208,6 +211,7 @@ in the file. osk reads it each time it shows.
 | `open_in_fields` | `false` | Whether the keyboard comes and goes with text fields. To have it after you log in, start `osk watch` with your compositor. |
 | `hide_on_typing` | `false` | Whether typing on a real keyboard hides osk |
 | `repeat_ms` | `100` | Trackpads and touchscreens can report one press as two, which would type a letter twice. A second press in the same place within this time is ignored; `0` ignores none. Raise it if letters still double. |
+| `repeat_delay_ms` | `500` | Delay before a held arrow or Backspace repeats, up to 3000 ms. Set to `0` to disable automatic repeat. |
 | `hold_ms` | `500` | How long to hold a key for accents, up to 2000; `0` turns it off. Raise it if you click slowly. |
 | `dwell` | `false` | Dwell clicking |
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
