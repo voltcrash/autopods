@@ -246,7 +246,8 @@ Creation copies the current settings, including per-screen positions and file-on
 It leaves the original active and refuses an existing name. Names accept 1 to 64 ASCII
 letters, digits, hyphens and underscores. The default uses `config.toml`. Named profiles
 use `profile-NAME.toml` alongside it, with the selection in `active-profile`. The choice
-persists across launches. Recent emoji history is shared across profiles.
+persists across launches. Recent emoji history is shared across profiles. Turning off
+*Remember recent emoji* explicitly clears that shared history.
 
 ## Settings
 
