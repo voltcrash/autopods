@@ -45,7 +45,7 @@ fn State.scans_again(s: State, action: Action) -> bool {
     }
 }
 
-fn State.start_scan(mut s: State, mut cmds: ui.Cmds<Msg>) {
+fn State.start_scan(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     s.scanning = false
     s.model.suggest.refresh(MAX_SUGGESTIONS)
     let (rows, shortcuts) = s.scan_rows()
@@ -67,14 +67,14 @@ fn State.still_lit(mut s: State, row: u64) -> bool {
 }
 
 /// Starts again when something else shows, or when suggestions come right after it started.
-fn State.follow_page(mut s: State, mut cmds: ui.Cmds<Msg>) {
+fn State.follow_page(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     let .Some(scan) = s.scan else { return }
     let before = s.scan_sizes()
     if !s.still_lit(scan.row()) || scan.is_fresh(before) && s.scan_sizes() != before { s.start_scan(mut cmds) }
 }
 
 /// Lights up the next one.
-fn State.scan_on(mut s: State, mut cmds: ui.Cmds<Msg>) {
+fn State.scan_on(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     let .Some(scan) = s.scan else { return }
     // Something else shows now.
     if !s.still_lit(scan.row()) { return s.start_scan(mut cmds) }
@@ -82,7 +82,7 @@ fn State.scan_on(mut s: State, mut cmds: ui.Cmds<Msg>) {
 }
 
 /// Lights up what `to` says. After a press it stays longer, as it takes a while to see what the press did.
-fn State.scan_to(mut s: State, to: Option<scanning.Scan>, pressed: bool, mut cmds: ui.Cmds<Msg>) {
+fn State.scan_to(mut s: State, to: Option<scanning.Scan>, pressed: bool, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     s.stop_scan()
     s.faded = false
     let ms = s.config.scan_ms
@@ -90,6 +90,11 @@ fn State.scan_to(mut s: State, to: Option<scanning.Scan>, pressed: bool, mut cmd
         s.scan = to
         let (from, end) = scan.lit(s.scan_sizes())
         for i in from..end { s.marked.push(s.targets[scan.row()][i]) }
+        if s.config.speak_scan && !s.secret {
+            // Leave room for feedback from the selection that started this scan.
+            let delay = if pressed && s.saying != 0 { std.num.min(500, ms / 2) } else { 0 }
+            cmds.after(std.time.millis(delay), .ScanCue(s.scan_turn))
+        }
         if !s.by_hand {
             s.fade_turn += 1
             cmds.after(std.time.millis(if pressed { ms + ms / 2 } else { ms }), .Scan(s.scan_turn))
@@ -99,7 +104,8 @@ fn State.scan_to(mut s: State, to: Option<scanning.Scan>, pressed: bool, mut cmd
     if s.hovered is .None { s.fade_later(mut cmds) }
 }
 
-fn State.stop_scan(mut s: State) {
+fn State.stop_scan(mut s: State) needs { sys.C } {
+    if s.scan_speaking { s.be_quiet() }
     s.scan = .None
     s.scan_turn += 1
     s.marked = []
@@ -179,7 +185,7 @@ fn State.scan_settings(s: State) -> Vec<Vec<Action>> {
         .LookOptions => [[.Size(size) for size in config.SIZES], [.Hand(hand) for hand in config.HANDS], [.Flip(.HighContrast)], [.Flip(.ReduceMotion)], changes(.KeySpacing), [.Flip(.MagnifyKeys)], changes(.LabelSize), changes(.FadeAfter), changes(.FadedOpacity)]
         .TypingOptions => [[.Flip(.OpenInFields)], [.Flip(.HideOnTyping)], changes(.RepeatTime), changes(.HoldTime), changes(.RepeatDelay), [.Tone(tone) for tone in config.TONES], [.Flip(.RecentEmoji)]]
         .WordOptions => [[.Flip(.Suggestions)], [.Flip(.ReadFields)], [.Flip(.Swipe)], [.Flip(.Autocorrect)]]
-        .SpeechOptions => [changes(.SoundVolume), [.Flip(.SpeakKeys)], [.Voice { up: false }, .Voice { up: true }], changes(.SpeechRate), [.Flip(.SpeechControls)]]
+        .SpeechOptions => [changes(.SoundVolume), [.Flip(.SpeakKeys)], [.Voice { up: false }, .Voice { up: true }], changes(.SpeechRate), [.Flip(.SpeakScan)], [.Flip(.SpeechControls)]]
         _ => [[.HotCorner(corner) for corner in config.CORNERS], changes(.ScanTime), changes(.ScanPasses), [.Flip(.Dwell)], changes(.DwellTime), changes(.DwellExtra), changes(.Steady), changes(.Tolerance)]
     }
     rows.push([.Open(.Options), .Open(.LookOptions), .Open(.TypingOptions), .Open(.WordOptions), .Open(.SpeechOptions)])
@@ -188,7 +194,7 @@ fn State.scan_settings(s: State) -> Vec<Vec<Action>> {
 }
 
 /// Step back within a level or leave it, keeping timed or manual scanning.
-fn State.scan_back(mut s: State, previous: bool, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock } {
+fn State.scan_back(mut s: State, previous: bool, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock, sys.C } {
     let .Some(scan) = s.scan else { return }
     if s.phase != .Shown || s.is_bounce() { return }
     if !s.still_lit(scan.row()) { return s.start_scan(mut cmds) }

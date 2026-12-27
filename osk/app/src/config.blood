@@ -111,6 +111,7 @@ pub struct Config {
     pub reduce_motion: bool = false
     /// Say what each click types.
     pub speak_keys: bool = false
+    pub speak_scan: bool = false
     /// How loud the keys sound; 0 is silent.
     pub sound_volume: i64 = 0
     /// A voice of eSpeak NG, the path of a Piper voice, or empty for the usual one.
@@ -182,7 +183,7 @@ pub fn Config.same_window(c: Config, other: Config) -> bool {
 }
 
 /// Ask for field type so spoken keys and enlarged previews can avoid passwords.
-pub fn Config.asks_fields(c: Config) -> bool { c.reads() || c.speak_keys || c.magnify_keys }
+pub fn Config.asks_fields(c: Config) -> bool { c.reads() || c.speak_keys || c.speak_scan || c.magnify_keys }
 
 /// Whether the helper has the same to do as with `other`.
 pub fn Config.same_helper(c: Config, other: Config) -> bool {
@@ -194,21 +195,21 @@ pub fn Config.needs_helper(c: Config) -> bool { c.hot_corner != .Off || c.open_i
 
 /// The settings that are on or off.
 @derive(Copy, Eq, Show)
-pub enum Switch { Suggestions, ReadFields, Swipe, Autocorrect, RecentEmoji, OpenInFields, HideOnTyping, Dwell, HighContrast, MagnifyKeys, ReduceMotion, SpeakKeys, SpeechControls }
+pub enum Switch { Suggestions, ReadFields, Swipe, Autocorrect, RecentEmoji, OpenInFields, HideOnTyping, Dwell, HighContrast, MagnifyKeys, ReduceMotion, SpeakKeys, SpeakScan, SpeechControls }
 
-const SWITCHES: [Switch; 13] = [.Suggestions, .ReadFields, .Swipe, .Autocorrect, .RecentEmoji, .OpenInFields, .HideOnTyping, .Dwell, .HighContrast, .MagnifyKeys, .ReduceMotion, .SpeakKeys, .SpeechControls]
+const SWITCHES: [Switch; 14] = [.Suggestions, .ReadFields, .Swipe, .Autocorrect, .RecentEmoji, .OpenInFields, .HideOnTyping, .Dwell, .HighContrast, .MagnifyKeys, .ReduceMotion, .SpeakKeys, .SpeakScan, .SpeechControls]
 
 fn Switch.name(w: Switch) -> str {
     match w {
         .Suggestions => "suggestions", .ReadFields => "read_fields", .Swipe => "swipe", .Autocorrect => "autocorrect", .RecentEmoji => "recent_emoji"
-        .OpenInFields => "open_in_fields", .HideOnTyping => "hide_on_typing", .Dwell => "dwell", .HighContrast => "high_contrast", .MagnifyKeys => "magnify_keys", .ReduceMotion => "reduce_motion", .SpeakKeys => "speak_keys", .SpeechControls => "speech_controls"
+        .OpenInFields => "open_in_fields", .HideOnTyping => "hide_on_typing", .Dwell => "dwell", .HighContrast => "high_contrast", .MagnifyKeys => "magnify_keys", .ReduceMotion => "reduce_motion", .SpeakKeys => "speak_keys", .SpeakScan => "speak_scan", .SpeechControls => "speech_controls"
     }
 }
 
 pub fn Config.is_on(c: Config, w: Switch) -> bool {
     match w {
         .Suggestions => c.suggestions, .ReadFields => c.read_fields, .Swipe => c.swipe, .Autocorrect => c.autocorrect, .RecentEmoji => c.recent_emoji
-        .OpenInFields => c.open_in_fields, .HideOnTyping => c.hide_on_typing, .Dwell => c.dwell, .HighContrast => c.high_contrast, .MagnifyKeys => c.magnify_keys, .ReduceMotion => c.reduce_motion, .SpeakKeys => c.speak_keys, .SpeechControls => c.speech_controls
+        .OpenInFields => c.open_in_fields, .HideOnTyping => c.hide_on_typing, .Dwell => c.dwell, .HighContrast => c.high_contrast, .MagnifyKeys => c.magnify_keys, .ReduceMotion => c.reduce_motion, .SpeakKeys => c.speak_keys, .SpeakScan => c.speak_scan, .SpeechControls => c.speech_controls
     }
 }
 
@@ -226,6 +227,7 @@ pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
         .MagnifyKeys => c.magnify_keys = on
         .ReduceMotion => c.reduce_motion = on
         .SpeakKeys => c.speak_keys = on
+        .SpeakScan => c.speak_scan = on
         .SpeechControls => c.speech_controls = on
     }
 }
@@ -458,6 +460,7 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
         ("high_contrast", "${c.high_contrast}"),
         ("magnify_keys", "${c.magnify_keys}"),
         ("speak_keys", "${c.speak_keys}"),
+        ("speak_scan", "${c.speak_scan}"),
         ("sound_volume", "${c.sound_volume}"),
         ("speech_voice", "\"${c.speech_voice}\""),
         ("speech_rate", "${c.speech_rate}"),

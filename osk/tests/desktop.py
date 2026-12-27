@@ -778,7 +778,9 @@ def check_real_keyboard(env, settings, pointer, keyboard):
     print("typing on a real keyboard hides it when it should")
 
 
-def check_spoken_settings(root, env, settings, pointer, empty):
+def check_spoken_settings(root, env, settings, pointer):
+    # The pointer is now parked outside the keyboard. Some compositors capture it too.
+    empty = capture(env)
     engine = root / "espeak-ng"
     engine.write_text('''#!/bin/sh
 case "$1" in
@@ -798,6 +800,33 @@ esac
         if feedback.read_text().splitlines() != [words]:
             raise AssertionError(f"expected {words!r}, heard {feedback.read_text()!r}")
         feedback.write_text("")
+
+    settings.write_text('speak_scan = true\nscan_first = "m j u"\nread_fields = false\nrepeat_ms = 0\n')
+    with running(env, OSK, "show"):
+        settled(env, empty, True)
+        def scan(*args):
+            subprocess.run([OSK, "switch", *args], env=env, check=True, timeout=5)
+
+        scan("next")
+        expect("m to u")
+        scan()
+        expect("m")
+        scan("next")
+        expect("j")
+        scan("previous")
+        expect("m")
+        mailbox = str(root / f"osk-shown-{env['WAYLAND_DISPLAY']}.sock")
+        with socket.socket(socket.AF_UNIX, socket.SOCK_DGRAM) as channel:
+            channel.sendto(b"secret", mailbox)
+            scan("next")
+            time.sleep(0.5)
+            if feedback.read_text():
+                raise AssertionError("scan announced a secret field target")
+            channel.sendto(b"field", mailbox)
+            expect("j")
+            scan("previous")
+            expect("m")
+    settled(env, empty, False)
 
     recent = root / ".local/state/osk/emoji"
     recent.parent.mkdir(parents=True, exist_ok=True)
@@ -920,7 +949,7 @@ def run(root):
         check_accents(env, settings, pointer)
         check_picker(root, env, settings, pointer)
         check_real_keyboard(env, settings, pointer, Keyboard(root / env["WAYLAND_DISPLAY"]))
-        check_spoken_settings(root, env, settings, pointer, empty)
+        check_spoken_settings(root, env, settings, pointer)
         check_turning(root, env, settings)
         check_screens(root, env, settings)
         check_speech(root, env, settings, empty)

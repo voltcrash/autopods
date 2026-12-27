@@ -146,6 +146,12 @@ osk switch   # type with one button: bind this to a key, see below
 - **Split keyboard.** Choose *Split* under *Look → Layout* to bring the two halves toward your
   thumbs. Swipe across the gap or slide along the continuous space bar to move the cursor. The
   address shortcuts split too. The number pad stays together.
+- **Speak scan targets** under *Sound* names each highlight before selection. Groups use the
+  first and last targets. Suggestions and picker items use numbers to avoid reading their contents.
+  This needs `espeak-ng` and works independently of *Say what is typed*. A new highlight interrupts
+  the previous announcement. Slow down the scan or use manual steps if speech gets cut short.
+  Scan speech stops in password and PIN fields when the app reports them. If an app does not
+  identify sensitive fields, turn this off before entering secrets.
 - **One switch** lets you type without pointing. Bind `osk switch` to what your switch
   sends, for example `bindsym --no-repeat F13 exec osk switch` in Sway. Press it to show the keyboard. Then
   rows light up in turn: press to choose one, then a part of a long row, and then a key. By default, after two
@@ -257,6 +263,7 @@ in the file. osk reads it each time it shows.
 | `reduce_motion` | `false` | Skip the opening wave and transitions on the keyboard and speech controls |
 | `sound_volume` | `0` | How loud the keys sound, 1 to 100; 0 is off |
 | `speak_keys` | `false` | Read typed keys, toggle states and numeric adjustments aloud |
+| `speak_scan` | `false` | Announce switch highlights before selection |
 | `speech_voice` | `""` | A voice of eSpeak NG (the File column of `espeak-ng --voices`), or the full path of a Piper `.onnx` voice |
 | `speech_rate` | `0` | -100 is half the normal speed, 100 double |
 | `speech_controls` | `true` | Show the controls while something is read aloud |

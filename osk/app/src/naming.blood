@@ -19,7 +19,7 @@ pub fn control(c: system.Control) -> str {
     }
 }
 
-fn modifier(m: layout.Modifier) -> str {
+pub fn modifier(m: layout.Modifier) -> str {
     match m { .Shift => "shift", .Control => "control", .Option => "option", .Command => "command", .Fn => "function" }
 }
 
@@ -42,16 +42,17 @@ pub fn toggle(c: config.Config, which: config.Switch) -> str {
         .HighContrast => "high contrast"
         .MagnifyKeys => "magnify keys"
         .ReduceMotion => "reduce motion"
-        .SpeakKeys => return "speaking keys"
+        .SpeakKeys => "speaking keys"
+        .SpeakScan => "spoken scanning"
         .SpeechControls => "speech controls"
     }
+    if which == .SpeakKeys && c.speak_keys { return name }
     if c.is_on(which) { "$name on" } else { "$name off" }
 }
 
 /// Say units in full because the key reader pronounces punctuation and abbreviations.
-pub fn adjustment(c: config.Config, which: config.Number) -> str {
-    let value = c.number(which)
-    let name = match which {
+pub fn setting(which: config.Number) -> str {
+    match which {
         .RepeatTime => "ignore repeated clicks"
         .HoldTime => "hold for accents"
         .RepeatDelay => "repeat delay"
@@ -68,6 +69,11 @@ pub fn adjustment(c: config.Config, which: config.Number) -> str {
         .SoundVolume => "key sounds"
         .SpeechRate => "speaking rate"
     }
+}
+
+pub fn adjustment(c: config.Config, which: config.Number) -> str {
+    let value = c.number(which)
+    let name = setting(which)
     let amount = match which {
         .SpeechRate => "${std.f64.round(100.0 * speech.speed(value, 1.0)).to_i64()} percent"
         .ScanPasses => "$value"

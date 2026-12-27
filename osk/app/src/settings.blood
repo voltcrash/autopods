@@ -295,7 +295,13 @@ fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
             hairline(mut v, s)
             line(mut v, s, "Speaking rate", h) { mut v => stepper(mut v, s, .SpeechRate) }
         }
-        card(mut v, s, "controls", h) { mut v => switch(mut v, s, "Show controls while speaking", h, .SpeechControls) }
+        card(mut v, s, "controls", h) { mut v => v.row("choices", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: s.unit * 0.24 }) { mut v =>
+            text(mut v, "scan", "Speak scan targets", s.unit * 0.29, s.colors().ink)
+            toggle(mut v, s, .SpeakScan)
+            v.space()
+            text(mut v, "controls", "Speech controls", s.unit * 0.29, s.colors().ink)
+            v.row("right", ui.Box { w: .Hug, h: .Hug }) { mut v => toggle(mut v, s, .SpeechControls) }
+        } }
 
         hint(mut v, s, "Select text in any app, then click the speaker on the keyboard.", h - between)
     }
