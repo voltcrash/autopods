@@ -49,7 +49,7 @@ fn State.start_scan(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.scanning = false
     s.model.suggest.refresh(MAX_SUGGESTIONS)
     s.targets = s.scan_rows()
-    s.scan_to(scanning.start(s.scan_sizes()), true, mut cmds)
+    s.scan_to(scanning.start(s.scan_sizes(), s.config.scan_passes.to_u64()), true, mut cmds)
 }
 
 /// Whether the row at `row` is as it was. The others may have changed, as suggestions do.
