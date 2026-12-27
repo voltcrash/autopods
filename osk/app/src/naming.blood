@@ -5,8 +5,8 @@ namespace naming
 pub fn code(code: u32) -> str {
     match code {
         1 => "escape", layout.BACKSPACE => "delete", layout.TAB => "tab", layout.RETURN => "return", layout.SPACE => "space"
-        102 => "home", 103 => "up", 104 => "page up", layout.LEFT => "left", layout.RIGHT => "right"
-        107 => "end", 108 => "down", 109 => "page down", 111 => "forward delete"
+        102 => "home", layout.UP => "up", 104 => "page up", layout.LEFT => "left", layout.RIGHT => "right"
+        107 => "end", layout.DOWN => "down", 109 => "page down", 111 => "forward delete"
         _ => ""
     }
 }

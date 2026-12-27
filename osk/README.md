@@ -61,6 +61,8 @@ osk switch   # type with one button: bind this to a key, see below
   field that osk knows of. You can turn that off in the settings, which deletes the list. The skin
   tone is in the settings too. Emoji show in colour if there is a font for them, like Noto Color
   Emoji, and Cairo, which most desktops have.
+- **Hold an arrow** for half a second to move repeatedly at a steady pace. Release it or slide
+  off to stop. Shift selects as you move. This also works with Left on the number pad.
 - **Hold backspace** to delete faster and faster, also on the number pad. Let go or slide off
   the key to stop. With Control on, most apps delete a word at a time.
 - **Swipe over the letters** of a word to type it: press the first one, slide to the others and

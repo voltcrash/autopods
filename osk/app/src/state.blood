@@ -20,7 +20,7 @@ const TELL_MS: i64 = 100
 /// this much longer, or it could keep pace with someone who types.
 const RELISTENS: u32 = 8
 const RELISTEN_MS: i64 = 37
-/// How long backspace is held before it repeats. Then it gets faster, from the first of these to the last.
+/// Navigation stays at the initial pace. Deletion speeds up as the key stays down.
 const REPEAT_AFTER_MS: i64 = 500
 const REPEAT_SLOW_MS: i64 = 100
 const REPEAT_FAST_MS: i64 = 30
@@ -284,17 +284,23 @@ fn State.end_swipe(mut s: State) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     s.type_text(text)
 }
 
-/// Whether holding `action` does it again and again.
-fn State.is_repeater(s: State, action: Action) -> bool {
+/// The original key determines the pace even when Fn changes the emitted code.
+fn State.repeat_code(s: State, action: Action) -> u32 {
     match action {
-        .Key { row, key } => s.rows[row].keys[key].code == layout.BACKSPACE
-        .Edit(code) => code == layout.BACKSPACE
-        _ => false
+        .Key { row, key } => s.rows[row].keys[key].code
+        .Edit(code) => code
+        _ => 0
     }
+}
+
+fn State.is_repeater(s: State, action: Action) -> bool {
+    let code = s.repeat_code(action)
+    code == layout.BACKSPACE || layout.arrow(code)
 }
 
 /// Types the held key once more, and again a little later.
 fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
+    let navigation = layout.arrow(s.repeat_code(action))
     let again = s.repeating ?? {
         // Modifiers that wait for a key count for all of them.
         let first = match action {
@@ -302,7 +308,11 @@ fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sy
                 .Stroke { code, mask } => Repeat { physical: true, code, mask }
                 _ => return
             }
-            .Edit(code) => { s.model.release_latched(); s.model.suggest.backspace(); Repeat { physical: false, code, mask: 0 } }
+            .Edit(code) => {
+                s.model.release_latched()
+                if code == layout.BACKSPACE { s.model.suggest.backspace() }
+                Repeat { physical: false, code, mask: 0 }
+            }
             _ => return
         }
         s.sound(false)
@@ -314,7 +324,7 @@ fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sy
     s.repeating = .Some(again)
     s.stroke(again.physical, again.code, again.mask)
     s.repeats += 1
-    let wait = std.num.max(REPEAT_FAST_MS, REPEAT_SLOW_MS - 2 * s.repeats.to_i64())
+    let wait = if navigation { REPEAT_SLOW_MS } else { std.num.max(REPEAT_FAST_MS, REPEAT_SLOW_MS - 2 * s.repeats.to_i64()) }
     cmds.after(std.time.millis(wait), .Held(s.press_turn))
 }
 

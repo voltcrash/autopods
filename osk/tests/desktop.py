@@ -395,6 +395,48 @@ def keys_heard(listener, name):
     return [keymap.rpartition(b"<" + name + b">")[2].partition(b"};")[0] for keymap in maps]
 
 
+def check_arrows(root, env, settings, pointer):
+    settings.write_text("fade_seconds = 0\nread_fields = false\nrepeat_ms = 0\n")
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    presses = root / "arrows"
+    presses.touch()
+    # Sway keycodes are the Linux codes plus eight. Count actual presses only.
+    arrows = [(113, 1146, 340), (114, 1238, 340), (111, 1192, 318), (116, 1192, 340)]
+    try:
+        for code, _, _ in arrows:
+            swaymsg(root, env, f"bindcode --no-repeat {code} exec echo {code} >> ~/arrows")
+        with running(env, OSK, "show"):
+            settled(env, empty, True)
+            for code, x, y in arrows:
+                presses.write_text("")
+                pointer.drag(x, y)
+                if presses.read_text().splitlines() != [str(code)]:
+                    raise AssertionError(f"tap on {code} should send one press")
+                pointer.move_to(x, y)
+                pointer.button(1)
+                deadline = time.monotonic() + 3
+                while len(presses.read_text().splitlines()) < 4 and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                if code == 113:
+                    pointer.move_to(900, 300)
+                else:
+                    pointer.button(0)
+                time.sleep(0.3)
+                sent = presses.read_text().splitlines()
+                time.sleep(0.4)
+                if code == 113:
+                    pointer.button(0)
+                if len(sent) < 4 or set(sent) != {str(code)} or presses.read_text().splitlines() != sent:
+                    raise AssertionError(f"arrow {code} should repeat only while held on the key")
+    finally:
+        for code, _, _ in arrows:
+            swaymsg(root, env, f"unbindcode {code}")
+        pointer.move_to(5, 715)
+    print("arrows tap once and repeat until released or left")
+
+
 def check_switches(env, settings, pointer):
     settings.write_text("fade_seconds = 0\nread_fields = false\nrepeat_ms = 0\n")
     pointer.move_to(5, 715)
@@ -693,6 +735,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_arrows(root, env, settings, pointer)
         check_switches(env, settings, pointer)
         check_pointer_entry(root, env, settings, pointer)
         check_key_release(env, settings, pointer)
