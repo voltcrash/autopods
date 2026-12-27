@@ -793,7 +793,10 @@ def check_profiles(env, settings, pointer):
     other = settings.with_name("profile-large.toml")
     if other.read_text() != original:
         raise AssertionError("profile copy lost file-only settings")
-    other.write_text("high_contrast = true\n" + original)
+    other.write_text("high_contrast = true\nrecent_emoji = false\n" + original)
+    history = Path(env["HOME"]) / ".local/state/osk/emoji"
+    history.parent.mkdir(parents=True, exist_ok=True)
+    history.write_text("😀\n", encoding="utf-8")
     profile("create", "large", ok=False)
     profile("use", "../large", ok=False)
     profile("use", "missing", ok=False)
@@ -817,6 +820,8 @@ def check_profiles(env, settings, pointer):
         pointer.drag(1128, 121)
         if "scan_passes = 1" not in other.read_text() or settings.read_text() != original:
             raise AssertionError("setting not isolated to the active profile")
+        if history.read_text(encoding="utf-8") != "😀\n":
+            raise AssertionError("unrelated settings erased shared emoji history")
         profile("use", "default")
         deadline = time.monotonic() + 5
         while capture(env) != plain:
