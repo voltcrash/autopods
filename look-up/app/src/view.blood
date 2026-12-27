@@ -23,7 +23,7 @@ const GLIDE_PT: f32 = 6.0
 const LONGEST_NAME: u64 = 80
 
 @derive(Copy, Eq)
-enum Paging { Card, Settings, Recent, Edit }
+enum Paging { Card, Settings, Recent, Edit, Exclusions }
 
 @derive(Copy, Eq)
 enum Visit { New, Reopened, Navigation }
@@ -52,6 +52,7 @@ struct Shown {
     trouble: Option<look.Trouble> = .None
     now: dates.Now = dates.Now { today: std.time.Date { year: 1970, month: 1, day: 1 }, month_first: true }
     tab: flow.Tab = .Main
+    exclusion_error: str = ""
     draft: edit.Draft = edit.Draft {}
     paging: Paging = .Card
     recent: history.Recent = history.Recent {}
@@ -404,6 +405,8 @@ fn State.compose(mut s: State) needs { System } {
     s.popover.tab = if shown.paging == .Card && (article || demand_tab) && (!t.entries.is_empty() || demand_tab) { .Some(shown.tab) } else { .None }
     s.popover.card = if shown.paging == .Edit {
         cards.correction(move fonts, shown.draft, width)
+    } else if shown.paging == .Exclusions {
+        cards.exclusions(move fonts, shown.draft, shown.exclusion_error, width)
     } else if shown.paging == .Recent {
         cards.recent(move fonts, shown.recent, width)
     } else if shown.paging == .Settings {
@@ -535,12 +538,13 @@ fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
 fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.Problem } {
     if input is .Gone { s.vanish()?; return }
     if s.phase != .Shown { return }
-    if s.shown.paging == .Edit && input is .Key(k) {
+    if (s.shown.paging is .Edit | .Exclusions) && input is .Key(k) {
         match k {
             .Escape => s.act(.Back)?
-            .Enter => s.act(.Submit)?
+            .Enter => s.act(if s.shown.paging == .Exclusions { .SaveExclusions } else { .Submit })?
             .Read => speak(s.popover.reading, s.config.british)
             _ => {
+                s.shown.exclusion_error = ""
                 s.shown.draft.apply(k)
                 s.compose()
             }
@@ -684,6 +688,27 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
             s.shown.paging = .Settings
             s.popover.rewind()
         }
+        .Exclusions => {
+            s.config.exclude_apps = config.load().exclude_apps
+            s.shown.draft = edit.start(s.config.exclude_apps)
+            s.shown.exclusion_error = ""
+            s.shown.paging = .Exclusions
+            s.pinned = false
+            s.popover.rewind()
+        }
+        .SaveExclusions => {
+            let value = s.shown.draft.text.trim()
+            if !config.is_app_list(value) { return }
+            let saved = config.save_exclusions(s.config.exclude_apps, value) ?? false
+            if saved {
+                s.config.exclude_apps = value.clone()
+                s.shown.draft = edit.Draft {}
+                s.shown.paging = .Settings
+                s.popover.rewind()
+            } else {
+                s.shown.exclusion_error = "Could not save. Reopen Excluded Apps to check the current list."
+            }
+        }
         .Edit => {
             s.shown.draft = edit.start(s.shown.target.text)
             s.shown.paging = .Edit
@@ -700,7 +725,7 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         }
         .Back => {
             s.shown.draft = edit.Draft {}
-            s.shown.paging = if s.shown.paging == .Recent { .Settings } else { .Card }
+            s.shown.paging = if s.shown.paging is .Recent | .Exclusions { .Settings } else { .Card }
             s.shown.recent = history.Recent {}
             s.popover.rewind()
         }
