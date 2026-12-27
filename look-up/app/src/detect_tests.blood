@@ -125,3 +125,15 @@ test "resolution detection leaves prices and grouped dimensions intact" {
     assert at("2560x1440,^1920x1080") == "converted 1920 × 1080: 1920x1080"
     assert at("300 × ^200 × 150 mm") == "none"
 }
+
+test "resolution pairs respect currency and physical unit detectors" {
+    for price in ["¥^500 x 120", "$$ ^500 x 120", "120 x ^500 USD"] {
+        assert at(price).starts_with("converted ₹")
+    }
+    for price in ["Rs. ^500 x 120", "Rs ^500 x 120"] {
+        assert at(price).starts_with("converted $$")
+    }
+    assert at("300 × ^200 mm") == "converted 7.874 in: 200 mm"
+    assert at("^640x480,800x600") == "converted 640 × 480: 640x480"
+    assert at("640x480,^800x600") == "converted 800 × 600: 800x600"
+}
