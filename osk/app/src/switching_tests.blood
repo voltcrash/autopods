@@ -1,0 +1,20 @@
+namespace view
+
+test "a switch can reach six broken keys in the order requested" {
+    let rows = layout.rows()
+    let keys = first_keys(rows, " m j   u 7 left equal m unknown ", true)
+    assert keys.len() == 6
+    let codes: [u32; 6] = [50, 36, 22, 8, layout.LEFT, 13]
+    for i in 0..keys.len() {
+        let .Key { row, key } = keys[i] else { assert false; return }
+        assert rows[row].keys[key].code == codes[i]
+    }
+}
+
+test "scan shortcuts skip hidden functions and empty groups" {
+    let rows = layout.rows()
+    assert first_keys(rows, "", true).is_empty()
+    assert first_keys(rows, "typo F1 power escape", false).is_empty()
+    assert first_keys(rows, "escape F1 m power", true).len() == 4
+    assert first_keys(rows, "escape F1 m power", false) == first_keys(rows, "m", true)
+}

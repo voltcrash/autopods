@@ -210,6 +210,7 @@ in the file. osk reads it each time it shows.
 | `dwell_ms` | `1000` | How long the pointer rests before it clicks, 200 to 5000 |
 | `dwell_extra_ms` | `0` | How much longer that is for keys and buttons that type nothing, up to 3000 |
 | `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
+| `scan_first` | `""` | [Keys to scan first](#keys-to-scan-first), separated by spaces |
 | `scan_ms` | `1000` | How long each row or key is lit for `osk switch`, 400 to 5000 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
@@ -231,6 +232,25 @@ section after these:
 size = "120.0%"
 position = "50.0% 100.0%"
 ```
+
+### Keys to scan first
+
+If you use switch scanning to replace a few broken keys, put their names near the top of
+`~/.config/osk/config.toml`, before any section headers. Hide and show osk to reload it.
+
+```toml
+scan_first = "m j u 7 left equal"
+```
+
+Start with `osk switch` or `osk switch next`. Those six keys light up together, in their
+usual places. Choose the group to start on M, or let the scan continue to the normal rows.
+After you type a letter, the group lights up again. To type + on a US layout, choose Shift
+and then `equal`.
+
+Use the [same names as for dwell times](#individual-dwell-times). Unknown names, duplicates
+and hidden keys are skipped. A single key can be chosen directly. More than six keys
+divide into smaller groups like a long row. The number pad, picker and menus keep their
+own scans. Remove the line to restore the usual order.
 
 ### Individual dwell times
 

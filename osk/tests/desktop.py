@@ -395,7 +395,7 @@ def keys_heard(listener, name):
     return [keymap.rpartition(b"<" + name + b">")[2].partition(b"};")[0] for keymap in maps]
 
 
-def check_scan_back(env, settings, pointer):
+def check_switches(env, settings, pointer):
     settings.write_text("fade_seconds = 0\nread_fields = false\nrepeat_ms = 0\n")
     pointer.move_to(5, 715)
     time.sleep(0.2)
@@ -432,7 +432,23 @@ def check_scan_back(env, settings, pointer):
         time.sleep(0.5)
         if capture(env) != empty:
             raise AssertionError("switch back opened a hidden keyboard")
-    print("switch back returns to the block, row and idle keyboard")
+        settings.write_text(settings.read_text() + 'scan_first = "m j u 7 left equal"\n')
+        subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+        plain = settled(env, empty, True)
+        switch("next")
+        group = changed(plain)
+        switch()
+        first = changed(group)
+        bounds = ImageChops.difference(first, plain).getbbox()
+        if not bounds or not (965 <= bounds[0] < 995 < bounds[2] <= 1025 and 255 <= bounds[1] < 283 < bounds[3] <= 310):
+            raise AssertionError(f"expected only M to light up, got {bounds}")
+        switch("back")
+        if changed(first) != group:
+            raise AssertionError("switch back did not restore the shortcut group")
+        switch("next")
+        if changed(group) != row:
+            raise AssertionError("shortcut group displaced the first ordinary row")
+    print("switch back restores each level and shortcuts precede the normal rows")
 
 
 def check_pointer_entry(root, env, settings, pointer):
@@ -653,7 +669,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
-        check_scan_back(env, settings, pointer)
+        check_switches(env, settings, pointer)
         check_pointer_entry(root, env, settings, pointer)
         check_key_release(env, settings, pointer)
         check_accents(env, settings, pointer)

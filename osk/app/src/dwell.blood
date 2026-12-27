@@ -1,4 +1,4 @@
-/// Stable names for dwell times. A shifted key or a new system layout keeps
+/// Stable names for dwell times and switch scanning. A shifted key or a new system layout keeps
 /// the same setting as the original key at that position.
 namespace view
 
@@ -6,7 +6,7 @@ fn edit_name(code: u32) -> str {
     if code == layout.BACKSPACE { "backspace" } else { naming.code(code) }
 }
 
-fn dwell_key(k: layout.Key) -> str {
+fn key_name(k: layout.Key) -> str {
     match k.kind {
         .Char => match k.base {
             96 => "grave", 45 => "minus", 61 => "equal", 91 => "left_bracket"
@@ -33,7 +33,7 @@ fn State.dwell_wait(s: State, action: Action) -> i64 {
     let wait = s.config.dwell_ms + if s.writes(action) { 0 } else { s.config.dwell_extra_ms }
     if s.config.dwell_keys.is_empty() { return wait }
     let name = match action {
-        .Key { row, key } => dwell_key(s.rows[row].keys[key])
+        .Key { row, key } => key_name(s.rows[row].keys[key])
         .Edit(code) => edit_name(code)
         .Insert(.Number, i) => match DIGITS[i] {
             "-" => "minus", "." => "period", _ => DIGITS[i].clone()

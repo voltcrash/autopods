@@ -135,6 +135,9 @@ fn State.scan_rows(s: State) -> Vec<Vec<Action>> {
         rows.push(title)
         return rows
     }
+    let functions = context is .None || s.config.suggestions
+    let first = first_keys(s.rows, s.config.scan_first, functions)
+    if !first.is_empty() { rows.push(move first) }
     if context is .Some(p) {
         rows.push([.Insert(p, i) for i in 0..EMAIL.len()])
     } else if s.config.suggestions {
@@ -143,7 +146,7 @@ fn State.scan_rows(s: State) -> Vec<Vec<Action>> {
     for row in 2..s.rows.len() { rows.push(s.scan_keys(row)) }
     rows.push(title)
     // The address keys take the place of the first row when there is no room for both.
-    if context is .None || s.config.suggestions { rows.push(s.scan_keys(0)) }
+    if functions { rows.push(s.scan_keys(0)) }
     rows.push(s.scan_keys(1))
     rows
 }
@@ -183,4 +186,28 @@ fn State.scan_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock }
     if s.phase != .Shown || s.is_bounce() { return }
     if !s.still_lit(scan.row()) { return s.start_scan(mut cmds) }
     s.scan_to(scan.back(s.scan_sizes()), true, mut cmds)
+}
+
+/// A shortcut group in addition to the normal rows. Never offer a hidden function row.
+fn first_keys(rows: Vec<layout.Row>, names: str, functions: bool) -> Vec<Action> {
+    let out: Vec<Action> = []
+    if names.is_empty() { return out }
+    let positions: Vec<(str, Action)> = []
+    for row in 0..rows.len() {
+        if row == 0 && !functions { continue }
+        for key in 0..rows[row].keys.len() {
+            positions.push((key_name(rows[row].keys[key]), Action.Key { row, key }))
+        }
+    }
+    for name in names.split(" ") {
+        if name.is_empty() { continue }
+        for (position, action) in positions {
+            if position != name { continue }
+            let seen = false
+            for previous in out { if previous == action { seen = true } }
+            if !seen { out.push(action) }
+            break
+        }
+    }
+    out
 }
