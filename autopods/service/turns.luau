@@ -13,7 +13,9 @@ return function()
 		local source = state.source
 		local playing = player and player.status == "Playing" and player.busName
 		local started = playing and playing ~= lastPlayer
-		lastPlayer = playing
+		-- During a gap, defer a new start until we know which device
+		-- is playing. A stop still clears the previous player immediately.
+		if source or not gap or not playing then lastPlayer = playing end
 		-- Without MPRIS, audio revive itself checks for a running PipeWire stream.
 		local current = if player == nil then true else playing
 		if not state.shared or (source and source.use == "call") or owner ~= current then

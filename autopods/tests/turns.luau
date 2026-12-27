@@ -78,3 +78,11 @@ turns(phone, nil, 0)
 turns(gap, nil, 100)
 assert(turns(phone, player, 300) == "pause")
 assert(turns(phone, player, 400) == nil)
+
+-- An audio update can reveal the new player before the source is known.
+turns = newTurns()
+turns(phone, nil, 0)
+turns(gap, nil, 100)
+assert(turns(gap, player, 200) == nil)
+assert(turns(phone, player, 300) == "pause")
+assert(turns(phone, player, 400) == nil)
