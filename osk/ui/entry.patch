@@ -17,13 +17,15 @@
      reg->avoid_pointer = popup != 0;
      // A callback already in flight belongs to the previous placement.
      reg->skip_frame = s->frame_cb != NULL;
-@@ -740,6 +743,10 @@
+@@ -740,8 +743,10 @@
      double us = (double)ui_scale_of(s);
      s->ptr_x = wl_fixed_to_double(x) / us;
      s->ptr_y = wl_fixed_to_double(y) / us;
+-    // Report the entry point so hover and a wheel before motion hit what is under the pointer.
+-    push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
 +    // A jump from another surface can end here without a motion event.
 +    WaylandRegistry *reg = wayland_registry(s);
-+    if (reg && reg->accept_entry && !s->ptr_down && !s->touching && !reg->drag.on)
++    if (reg && reg->accept_entry && !s->ptr_buttons && !s->touching && !reg->drag.on)
 +        push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
  }
  // Layer-shell never tells where a panel is, or how much of the screen the bars leave. But a surface that
@@ -39,7 +41,7 @@
 +    reg->accept_entry = true;
 +    if (!reg->avoid_pointer) return;
      reg->avoid_pointer = false;
-     if (!s->ptr_inside || s->ptr_down || !reg->surface) return;
+     if (!s->ptr_inside || s->ptr_buttons || !reg->surface) return;
 @@ -2000,4 +2010,5 @@
          if (s->dead) return 0;
          wayland_drop_frame(s);

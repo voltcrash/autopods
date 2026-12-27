@@ -57,9 +57,9 @@
  static bool apply_cursor(LinuxShell *s, uint32_t kind) {
      static const uint32_t shapes[] = {
 @@ -550,6 +588,7 @@
-     bool dragging = s->ptr_down;
+     bool dragging = s->ptr_buttons != 0u;
      s->ptr_inside = false;
-     s->ptr_down = false;
+     s->ptr_buttons = 0u;
 +    if (s->no_key) set_real_mods(s, 0);
      if (!dragging) push_point(s, EV_MOVE, xkb_mods(s->xkb_st), -1.0, -1.0);
  }

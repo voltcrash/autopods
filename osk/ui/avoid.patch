@@ -32,7 +32,7 @@
 +}
  #endif
 
- #define WL_CLIP_MAX              (4u * 1024u * 1024u)
+ #define WL_CLIP_MAX                   (4u * 1024u * 1024u)
 @@ -1316,11 +1335,42 @@
      else if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
  }
@@ -44,7 +44,7 @@
 +    if (!reg || !reg->avoid_pointer) return;
 +    if (reg->skip_frame) { reg->skip_frame = false; return; }
 +    reg->avoid_pointer = false;
-+    if (!s->ptr_inside || s->ptr_down || !reg->surface) return;
++    if (!s->ptr_inside || s->ptr_buttons || !reg->surface) return;
 +
 +    const LayerRequest *r = &reg->request;
 +    const uint32_t top = ZWLR_LAYER_SURFACE_V1_ANCHOR_TOP;
