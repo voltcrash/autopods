@@ -23,3 +23,11 @@ test "removing a recent lookup targets just that occurrence and preserves other 
     assert r.without(2) == "2026-12-23\tbank\ninvalid\n2026-12-24\triver\n"
     assert r.without(0) == "invalid\n2026-12-24\triver\n2026-12-25\tbank\n"
 }
+
+test "history search keeps original indices across hidden rows and duplicate terms" {
+    let r = recent("2026-12-23\tCafé\n2026-12-24\triver\n2026-12-25\tcafé\n")
+    assert r.matches(" AFÉ ") == [2, 0]
+    assert r.matches("12-24") == [1]
+    assert r.matches("missing").is_empty()
+    assert r.matches("") == [2, 1, 0]
+}

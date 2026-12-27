@@ -79,9 +79,12 @@ look-up quit         # close the popover, and forget what was copied from it
 ```
 
 When saved entries exist, open *Settings → Recent Lookups* to see them by
-date, newest first. Select a term to look it up again using current online
+date, newest first. Opening the list unpins the popover for keyboard input.
+Type part of a term or a date (YYYY-MM-DD) to filter the list
+locally. Escape clears the filter. Backspace edits it, then returns to Settings
+when the field is empty. Select a term to look it up again using current online
 permissions without recording a duplicate. Delete removes that occurrence
-from the local log. Backspace returns to Settings. Turning history off stops
+from the local log. Turning history off stops
 new recording and leaves existing entries available until you clear them.
 
 Bind `look-up --no-history` to a second keyboard shortcut to skip the local
