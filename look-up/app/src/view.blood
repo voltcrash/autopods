@@ -744,7 +744,10 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .Recent => {
             s.shown.draft = edit.Draft {}
             s.shown.recent = history.load_recent()
-            if !s.shown.recent.rows.is_empty() { s.shown.paging = .Recent }
+            if !s.shown.recent.rows.is_empty() {
+                s.shown.paging = .Recent
+                s.pinned = false
+            }
             s.popover.rewind()
         }
         .Reopen(i) => {
