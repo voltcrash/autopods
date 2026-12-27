@@ -19,3 +19,9 @@ test "spoken adjustments distinguish units and disabled values" {
     assert adjustment(config.Config { speech_rate: -100 }, .SpeechRate) == "speaking rate 50 percent"
     assert adjustment(config.Config { speech_rate: 100 }, .SpeechRate) == "speaking rate 200 percent"
 }
+
+test "emoji swatches have spoken labels without configuration punctuation" {
+    assert tone(.None) == "default emoji skin tone"
+    assert tone(.MediumLight) == "emoji skin tone medium light"
+    assert tone(.MediumDark) == "emoji skin tone medium dark"
+}
