@@ -74,3 +74,22 @@ test "back skips the block level on short rows and leaves repeat mode" {
     let whole = single.again().back(rows) ?? { assert false; return }
     assert whole.row() == 1 && whole.back(rows) is .None
 }
+
+test "custom scan rounds apply at every level and after backing out" {
+    let rows: Vec<u64> = [0, 14, 4]
+    assert start(rows, 0) is .None
+    for passes in [1u64, 3, 10] {
+        let row = start(rows, passes) ?? { assert false; return }
+        let block = closer(row.choose(rows))
+        let key = closer(block.choose(rows))
+        assert row.left == 2 * passes - 1
+        assert block.left == 3 * passes - 1
+        assert key.left == 4 * passes - 1
+        assert key.back(rows) == .Some(block) && block.back(rows) == .Some(row)
+        let at = key
+        for _ in 0..4 * passes { at = at.next(rows) ?? { assert false; return } }
+        assert at == row
+        for _ in 0..row.left { at = at.next(rows) ?? { assert false; return } }
+        assert at.next(rows) is .None
+    }
+}
