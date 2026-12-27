@@ -59,7 +59,9 @@ pub fn split_at(row: u64) -> f32 {
 }
 
 fn offset(unit: f32, hand: config.Hand, row: u64, start: f32) -> f32 {
-    if hand == .Right || hand == .Split && start >= split_at(row) { spare(unit, hand) } else { 0.0 }
+    // In split mode the space bar absorbs the gap even when widened arrows shorten it.
+    let right = if row == 5 { start > 4.25 } else { start >= split_at(row) }
+    if hand == .Right || hand == .Split && right { spare(unit, hand) } else { 0.0 }
 }
 
 /// Where the key in `row` sits that starts `start` units from the left, on the whole keyboard.
