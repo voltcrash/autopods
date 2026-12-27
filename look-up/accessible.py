@@ -16,10 +16,16 @@ def contains(rect, x, y):
 
 
 def window_at(x, y):
-    # The capture uses output-local points. Don't guess a global origin.
-    output, = [o for o in query("outputs") if o["enabled"]]
-    if output["position"] != {"x": 0, "y": 0}:
-        return None
+    # Umbriel reports global logical points, including fractional-scale outputs.
+    matches = []
+    for output in query("outputs"):
+        if not output["enabled"]:
+            continue
+        pos, size = output["position"], output["logical_size"]
+        if (pos["x"] <= x < pos["x"] + size["width"] and
+                pos["y"] <= y < pos["y"] + size["height"]):
+            matches.append(output)
+    output, = matches
     for layer in query("layers"):
         if (layer["mapped"] and layer["layer"] in ("overlay", "top")
                 and layer["pid"] != os.getppid() and contains(layer, x, y)):
