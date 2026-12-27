@@ -30,8 +30,16 @@ def window_at(x, y):
         if (layer["mapped"] and layer["layer"] in ("overlay", "top")
                 and layer["pid"] != os.getppid() and contains(layer, x, y)):
             return None
-    window, = [w for w in query("windows")
-               if w["visible"] and w["output"] == output["name"] and contains(w, x, y)]
+    candidates = []
+    for w in query("windows"):
+        if not w["visible"] or not contains(w, x, y):
+            continue
+        if w["output"] == output["name"]:
+            candidates.append(w)
+        elif w["floating"] or w["pinned"]:
+            # Only ignore scrolled-off tiles. A float may cover the target.
+            return None
+    window, = candidates
     if window["focused"] and window["pid"] > 0:
         return window
     return None
