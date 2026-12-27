@@ -147,3 +147,19 @@ test "magnification needs field type even when reading text is off" {
     assert preview.needs_helper() && preview.asks_fields() && !preview.reads()
     assert !preview.same_helper(c)
 }
+
+test "release tolerance can follow steady pointer or override it in either direction" {
+    let c = Config {}
+    assert c.release_percent() == 0 && c.shown(.Tolerance) == "Auto"
+    c.steady_ms = 100
+    assert c.release_percent() == 30
+    c.step(.Tolerance, true)
+    assert c.release_percent() == 0 && c.shown(.Tolerance) == "0%"
+    c.steady_ms = 0
+    c.step(.Tolerance, true)
+    assert c.release_percent() == 5 && parse(c.written(""), "") == c
+    c.step(.Tolerance, false)
+    c.step(.Tolerance, false)
+    assert c.tolerance_percent == -1
+    assert parse("tolerance_percent = 999", "").release_percent() == 50
+}
