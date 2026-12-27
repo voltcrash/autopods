@@ -725,7 +725,11 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .NavBack => { s.navigate(false)?; return }
         .NavForward => { s.navigate(true)?; return }
         .Pin => s.pinned = !s.pinned
-        .Expand => { s.resized = .None; s.expanded = !s.expanded }
+        .Expand => {
+            if s.config.popover_width != 0 || s.config.popover_max_height != 0 { s.remember_size(0, 0) }
+            s.resized = .None
+            s.expanded = !s.expanded
+        }
         .ClearHistory => {
             try { history.clear()? } catch {
                 std.sys.IoError { path, kind } => log("can't clear history: $path: $kind")
