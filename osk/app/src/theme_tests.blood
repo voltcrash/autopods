@@ -24,3 +24,12 @@ test "high contrast is 7 to 1 for everything there is to read" {
     // What shows where a control is needs less.
     for edge in [c.key.border, c.line, c.off.fill, c.light_off] { assert contrast(edge, c.panel) >= 3.0 }
 }
+
+test "reduced motion keeps dwell feedback without easing the button" {
+    let look = colors(false).key
+    let idle = button(look, true, 6.0, 0.0, transition(true))
+    let halfway = button(look, true, 6.0, 0.5, transition(true))
+    let normal = button(look, true, 6.0, 0.5, transition(false))
+    assert halfway.transition == .Snap && normal.transition == .Curve(EASE)
+    assert halfway.bg != idle.bg && halfway.bg == normal.bg
+}
