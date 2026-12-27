@@ -1,22 +1,22 @@
 namespace scanning
 
-fn closer(c: Choice) -> Scan { if c is .Closer(s) { s } else { Scan { stage: .Rows, row: 99, left: 0 } } }
+fn closer(c: Choice) -> Scan { if c is .Closer(s) { s } else { Scan { passes: 2, stage: .Rows, row: 99, left: 0 } } }
 
 test "rows light up in turn, without the empty ones, and it ends after two rounds" {
     let rows: Vec<u64> = [0, 14, 0, 3]
-    let s = start(rows)
+    let s = start(rows, 2)
     for row in [1u64, 3, 1, 3] {
         assert s is .Some(now) && now.row() == row && now.lit(rows) == (0, rows[row])
         s = (s ?? break).next(rows)
     }
-    assert s is .None && start([0, 0]) is .None
+    assert s is .None && start([0, 0], 2) is .None
 }
 
 test "every key of a row can be reached, however long it is" {
     for n in 1..20u64 {
         let rows: Vec<u64> = [n]
         let seen: Vec<bool> = Vec.filled(n, false)
-        let row = start(rows) ?? break
+        let row = start(rows, 2) ?? break
         for b in 0..blocks(n) {
             let s = row
             if blocks(n) > 1 {
@@ -38,7 +38,7 @@ test "every key of a row can be reached, however long it is" {
 
 test "without a press it goes back from the keys to the rows" {
     let rows: Vec<u64> = [4, 2]
-    let s = closer((start(rows) ?? return).choose(rows))
+    let s = closer((start(rows, 2) ?? return).choose(rows))
     for i in 0..8u64 {
         assert s.lit(rows) == (i % 4, i % 4 + 1)
         s = s.next(rows) ?? return
@@ -48,14 +48,14 @@ test "without a press it goes back from the keys to the rows" {
 
 test "a key can be chosen again right away, and then it goes back to the rows" {
     let rows: Vec<u64> = [1, 5]
-    let row = start(rows) ?? return
+    let row = start(rows, 2) ?? return
     assert row.again().choose(rows) == .Key { row: 0, key: 0 }
     assert (row.again().next(rows) ?? return).is_fresh(rows)
 }
 
 test "back keeps the current block and row and stops at the top" {
     let rows: Vec<u64> = [0, 2, 14, 0]
-    let row = (start(rows) ?? { assert false; return }).next(rows) ?? { assert false; return }
+    let row = (start(rows, 2) ?? { assert false; return }).next(rows) ?? { assert false; return }
     let block = closer(row.choose(rows)).next(rows) ?? { assert false; return }
     let key = closer(block.choose(rows)).next(rows) ?? { assert false; return }
     let parent = key.back(rows) ?? { assert false; return }
@@ -68,9 +68,28 @@ test "back keeps the current block and row and stops at the top" {
 
 test "back skips the block level on short rows and leaves repeat mode" {
     let rows: Vec<u64> = [4, 1]
-    let short = start(rows) ?? { assert false; return }
+    let short = start(rows, 2) ?? { assert false; return }
     assert closer(short.choose(rows)).back(rows) == .Some(short)
     let single = short.next(rows) ?? { assert false; return }
     let whole = single.again().back(rows) ?? { assert false; return }
     assert whole.row() == 1 && whole.back(rows) is .None
+}
+
+test "custom scan rounds apply at every level and after backing out" {
+    let rows: Vec<u64> = [0, 14, 4]
+    assert start(rows, 0) is .None
+    for passes in [1u64, 3, 10] {
+        let row = start(rows, passes) ?? { assert false; return }
+        let block = closer(row.choose(rows))
+        let key = closer(block.choose(rows))
+        assert row.left == 2 * passes - 1
+        assert block.left == 3 * passes - 1
+        assert key.left == 4 * passes - 1
+        assert key.back(rows) == .Some(block) && block.back(rows) == .Some(row)
+        let at = key
+        for _ in 0..4 * passes { at = at.next(rows) ?? { assert false; return } }
+        assert at == row
+        for _ in 0..row.left { at = at.next(rows) ?? { assert false; return } }
+        assert at.next(rows) is .None
+    }
 }

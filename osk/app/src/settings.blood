@@ -171,7 +171,7 @@ fn settings(mut v: ui.View<Msg>, s: State) {
         card(mut v, s, "corner", pair) { mut v =>
             line(mut v, s, "Hot corner", h) { mut v => corners(mut v, s) }
             hairline(mut v, s)
-            line(mut v, s, "Switch scanning time", h) { mut v => stepper(mut v, s, .ScanTime) }
+            scan_choices(mut v, s, h)
         }
         card(mut v, s, "dwell", pair) { mut v =>
             line(mut v, s, "Dwell clicking", h) { mut v => toggle(mut v, s, .Dwell) }
@@ -292,5 +292,16 @@ fn speech_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f3
         card(mut v, s, "controls", h) { mut v => switch(mut v, s, "Show controls while speaking", h, .SpeechControls) }
 
         hint(mut v, s, "Select text in any app, then click the speaker on the keyboard.", h - between)
+    }
+}
+
+fn scan_choices(mut v: ui.View<Msg>, s: State, h: f32) {
+    let u = s.unit
+    v.row("scan", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: u * 0.24 }) { mut v =>
+        text(mut v, "time", "Switch scan time", u * 0.29, s.colors().ink)
+        stepper(mut v, s, .ScanTime)
+        v.space()
+        text(mut v, "count", "Rounds", u * 0.29, s.colors().ink)
+        v.row("rounds", ui.Box { w: .Hug, h: .Hug }) { mut v => stepper(mut v, s, .ScanPasses) }
     }
 }

@@ -49,7 +49,7 @@ fn State.start_scan(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.scanning = false
     s.model.suggest.refresh(MAX_SUGGESTIONS)
     s.targets = s.scan_rows()
-    s.scan_to(scanning.start(s.scan_sizes()), true, mut cmds)
+    s.scan_to(scanning.start(s.scan_sizes(), s.config.scan_passes.to_u64()), true, mut cmds)
 }
 
 /// Whether the row at `row` is as it was. The others may have changed, as suggestions do.
@@ -173,7 +173,7 @@ fn State.scan_settings(s: State) -> Vec<Vec<Action>> {
         .TypingOptions => [[.Flip(.OpenInFields)], [.Flip(.HideOnTyping)], changes(.RepeatTime), changes(.HoldTime), [.Tone(tone) for tone in config.TONES], [.Flip(.RecentEmoji)]]
         .WordOptions => [[.Flip(.Suggestions)], [.Flip(.ReadFields)], [.Flip(.Swipe)], [.Flip(.Autocorrect)]]
         .SpeechOptions => [changes(.SoundVolume), [.Flip(.SpeakKeys)], [.Voice { up: false }, .Voice { up: true }], changes(.SpeechRate), [.Flip(.SpeechControls)]]
-        _ => [[.HotCorner(corner) for corner in config.CORNERS], changes(.ScanTime), [.Flip(.Dwell)], changes(.DwellTime), changes(.DwellExtra), changes(.Steady)]
+        _ => [[.HotCorner(corner) for corner in config.CORNERS], changes(.ScanTime), changes(.ScanPasses), [.Flip(.Dwell)], changes(.DwellTime), changes(.DwellExtra), changes(.Steady)]
     }
     rows.push([.Open(.Options), .Open(.LookOptions), .Open(.TypingOptions), .Open(.WordOptions), .Open(.SpeechOptions)])
     rows.push([.Open(.Closed), .Close])

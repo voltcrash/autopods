@@ -130,9 +130,10 @@ osk switch   # type with one button: bind this to a key, see below
   address shortcuts split too. The number pad stays together.
 - **One switch** lets you type without pointing. Bind `osk switch` to what your switch
   sends, for example `bindsym --no-repeat F13 exec osk switch` in Sway. Press it to show the keyboard. Then
-  rows light up in turn: press to choose one, then a part of a long row, and then a key. After two
+  rows light up in turn: press to choose one, then a part of a long row, and then a key. By default, after two
   rounds without a press it stops, until the next one. Delete, arrows and the like can be chosen
-  again at once. Set how long each one is lit in the settings, under *General*. A switch that
+  again at once. Under *General*, set *Switch scan time* for each highlight and *Rounds*
+  for how many times to cycle through each level (1 to 10). A new scan uses the new count. A switch that
   bounces is ignored for as long as repeated clicks are. With **two switches**, bind `osk switch next` to the
   other one to advance manually. If you have a spare button, bind it to `osk switch back`.
   It backs out of a group to its row, or from a single key to its group. On a short row
@@ -212,6 +213,7 @@ in the file. osk reads it each time it shows.
 | `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
 | `scan_first` | `""` | [Keys to scan first](#keys-to-scan-first), separated by spaces |
 | `scan_ms` | `1000` | How long each row or key is lit for `osk switch`, 400 to 5000 |
+| `scan_passes` | `2` | Rounds per scan level before returning to rows or stopping, 1 to 10 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |
 | `hand` | `"full"` | `"left"` or `"right"` shortens reach by 20%. `"split"` puts the gap in the middle. Horizontal gaps are capped to keep labels readable. |

@@ -412,6 +412,18 @@ def check_switches(env, settings, pointer):
                 return screen
         raise AssertionError("switch did not change the highlight")
 
+    def expect_rounds(count, source):
+        # A command only queues a press. A repaint can precede the atomic save.
+        deadline = time.monotonic() + 3
+        while True:
+            lines = settings.read_text().splitlines()
+            if f"scan_passes = {count}" in lines:
+                return
+            if time.monotonic() >= deadline:
+                actual = next((line for line in lines if line.startswith("scan_passes")), "missing")
+                raise AssertionError(f"{source} should save {count} rounds, got {actual}")
+            time.sleep(0.02)
+
     switch("back")  # Must return even with no keyboard process.
     with running(env, OSK, "show"):
         plain = settled(env, empty, True)
@@ -448,7 +460,19 @@ def check_switches(env, settings, pointer):
         switch("next")
         if changed(group) != row:
             raise AssertionError("shortcut group displaced the first ordinary row")
-    print("switch back restores each level and shortcuts precede the normal rows")
+        switch("back")
+        changed(row)
+        pointer.drag(1245, 32)  # General settings
+        pointer.drag(1128, 121)  # One fewer round
+        expect_rounds(1, "pointer")
+        # Advance past hot corners and scan time, then select the plus button.
+        for args in (("next",), ("next",), ("next",), (), ("next",)):
+            before = capture(env)
+            switch(*args)
+            changed(before)
+        switch()
+        expect_rounds(2, "switch")
+    print("switch back, shortcut groups and scan round controls work")
 
 
 def check_pointer_entry(root, env, settings, pointer):
