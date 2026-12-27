@@ -40,3 +40,14 @@ test "every setting can be changed and changed back" {
     for _ in 0..5u64 { r.change(.Reads) }
     assert r == Config {}
 }
+
+test "Wikipedia edition changes preserve privacy settings and custom editions" {
+    let c = Config { offline: true, wikipedia: false }
+    for expected in ["hi", "de", "fr", "es", "en"] {
+        c.change(.WikipediaLanguage)
+        assert parse(written(c, "")) == Config { offline: true, wikipedia: false, wikipedia_language: expected.clone() }
+    }
+    c.wikipedia_language = "ta"
+    c.change(.WikipediaLanguage)
+    assert c.wikipedia_language == "ta"
+}
