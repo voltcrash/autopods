@@ -425,6 +425,7 @@ fn State.compose(mut s: State) needs { System } {
     let h = s.popover.height()
     s.popover.place = if s.resized is .Some(r) { r } else if t.place is .Some(word) { place.beside(word, width, h, spot.wide, spot.tall, tallest) } else { place.middle(width, h, spot.wide, spot.tall, tallest) }
     if s.resized is .None { s.popover.left_grip = s.popover.place.left_grip(spot.wide) }
+    s.popover.focus = .None
     s.popover.set()
     s.is_stale = true
 }
@@ -536,6 +537,7 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
             }
         }
         .Press => {
+            s.popover.focus = .None
             if !s.popover.is_under() {
                 if !s.pinned { s.dismiss() }
                 return
@@ -563,6 +565,25 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
             s.is_stale = true
         }
         .Let => s.popover.let_go(between(s.scrolled, std.sys.Clock.now()))
+        .Key(.Tab) | .Key(.Down) | .Key(.Up) => {
+            s.popover.step(input is .Key(.Up))
+            s.is_stale = true
+        }
+        .Key(.Enter) => {
+            if s.popover.focus is .Some(action) {
+                s.popover.focus = .None
+                s.is_stale = true
+                s.act(action)?
+                if action is .Change(_) || action is .HardPress(_) || action == .Expand {
+                    s.popover.focus = .Some(action)
+                }
+            }
+        }
+        .Key(.PageDown) | .Key(.PageUp) => {
+            s.popover.scroll(s.popover.place.at.h * (if input is .Key(.PageUp) { -0.24 } else { 0.24 }), false, 0.0)
+            s.is_stale = true
+        }
+        .Key(.Read) => speak(s.popover.reading, s.config.british)
         .Key(.Escape) => s.dismiss()
         .Key(.BackSpace) => {
             if s.shown.paging == .Settings {
