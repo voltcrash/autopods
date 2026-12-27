@@ -707,7 +707,7 @@ def check_spoken_settings(root, env, settings, pointer, empty):
     engine = root / "espeak-ng"
     engine.write_text('''#!/bin/sh
 case "$1" in
-    --voices*) echo "5 en M Test_Voice gmw/en" ;;
+    --voices*) echo "5 en M English_(Great_Britain) gmw/en" ;;
     --stdin) echo "$(cat)" >> "$HOME/feedback" ;;
 esac
 ''')
@@ -737,7 +737,7 @@ esac
         expect("keyboard layout split")
         pointer.drag(1106, 32)  # Sound
         pointer.drag(1224, 177)
-        expect("voice Test Voice")
+        expect("voice English Great Britain")
         pointer.drag(1224, 177)
         expect("voice Default")
         pointer.drag(1224, 121)
