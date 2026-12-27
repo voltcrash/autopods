@@ -60,7 +60,7 @@ pub fn middle(w: f32, h: f32, wide: f32, tall: f32, tallest: f32 = TALLEST) -> P
 /// Resize away from the word. Use the left corner when the right edge
 /// has less room, so even a card against the screen edge can grow.
 @derive(Copy)
-pub struct Drag { start: Place, x: f32, y: f32, left: bool }
+pub struct Drag { pub start: Place, x: f32, y: f32, left: bool }
 
 pub fn Place.left_grip(p: Place, wide: f32) -> bool { p.at.x > wide - p.at.right() + 1.0 }
 
