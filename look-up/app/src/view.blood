@@ -578,7 +578,12 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
                 let b = s.popover.place.at
                 if b.w != d.start.at.w || b.h != d.start.at.h {
                     let width = if b.w != d.start.at.w { b.w.to_u64() } else { s.config.popover_width }
-                    let height = if b.h != d.start.at.h { b.h.to_u64() } else { s.config.popover_max_height }
+                    // A short card fits its content. Growing it must not lower the limit for longer cards.
+                    let height = s.config.popover_max_height
+                    let limit = if height > 0 { height.to_f32() } else { place.TALLEST }
+                    if b.h != d.start.at.h && (b.h > limit || b.h < std.f32.floor(s.popover.height())) {
+                        height = b.h.to_u64()
+                    }
                     s.remember_size(width, height)
                 }
                 s.drag = .None
