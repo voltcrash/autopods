@@ -673,7 +673,7 @@ test "a search without an answer changes nothing" {
         s.d.work()
         s.d.bluez.expire(NEVER)
         s.d.on_bluez()
-        assert s.d.step == .Idle && s.d.powered && s.d.status == .NoDevice && s.d.next_discover <= sys.now() + DISCOVER
+        assert s.d.step == .Idle && s.d.powered && s.d.status == .NoDevice && s.d.next_discover <= sys.now() + FRESH
         s.end()?
     }
 }
