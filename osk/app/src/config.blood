@@ -480,3 +480,8 @@ pub fn save(c: Config) needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError
     if !std.sys.Fs.exists(folder())? { std.sys.Fs.create_dir(folder())? }
     std.sys.Fs.write_atomic("${folder()}/config.toml", std.bytes.of_str(t))?
 }
+
+/// Keep the previous release margin unless an explicit distance is set.
+pub fn Config.release_percent(c: Config) -> i64 {
+    if c.tolerance_percent >= 0 { c.tolerance_percent } else if c.steady_ms > 0 { 30 } else { 0 }
+}
