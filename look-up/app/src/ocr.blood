@@ -97,7 +97,7 @@ pub fn words(table: str, x: f32, y: f32, scale: f32) -> Vec<Word> {
 
 /// Check language availability without capturing any text.
 pub fn check_languages(language: str) -> Option<Problem> needs { sys.C } {
-    let list = job.start(["tesseract", "--list-langs"]) ?? return .Some(.Missing)
+    let list = job.start(["tesseract", "--list-langs"]) ?? return .Some(.Failed)
     let said = list.finish(LIMIT_MS) ?? return .Some(.Missing)
     let known: str = std.text.from_utf8_lossy(said.view_of())
     for wanted in language.split("+") {
