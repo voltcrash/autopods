@@ -1,5 +1,7 @@
 """Run real screen recognition and check the rendered definition on private Sway."""
+import argparse
 import io
+import statistics
 import os
 from pathlib import Path
 import subprocess
@@ -78,6 +80,7 @@ def check(root, env, font, pointer, light):
               f"definition {visible:.3f}s, peak app RSS {peak} KiB")
         if visible > 3 or peak > 96 * 1024:
             raise AssertionError("lookup exceeded desktop budget")
+        return feedback, highlight, visible, peak
 
 
 def readable(card, light):
@@ -90,7 +93,7 @@ def readable(card, light):
     return "dictionary" in text and "fortunate discoveries" in " ".join(text.split())
 
 
-def run(root):
+def run(root, runs):
     env = dict(HOME=str(root), PATH=os.environ["PATH"], XDG_RUNTIME_DIR=str(root),
                WLR_BACKENDS="headless", WLR_RENDERER="pixman", WLR_LIBINPUT_NO_DEVICES="1")
     font = next(Path(os.getenv("LOOK_UP_FONT_DIR", "/usr/share/fonts")).rglob("DejaVuSans.ttf"))
@@ -113,9 +116,20 @@ def run(root):
         env["WAYLAND_DISPLAY"] = sockets[0].name
         pointer = Pointer(sockets[0])
         for light in (False, True):
-            check(root, env, font, pointer, light)
+            samples = [check(root, env, font, pointer, light) for _ in range(runs)]
+            if runs > 1:
+                theme = "light" if light else "dark"
+                for name, values in zip(("feedback_s", "highlight_s", "definition_s", "rss_KiB"),
+                                        zip(*samples)):
+                    print(f"{theme} {name} median={statistics.median(values):.3f} "
+                          f"max={max(values):.3f}")
 
 
 if __name__ == "__main__":
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("--runs", type=int, default=1, help="fresh launches per theme")
+    args = parser.parse_args()
+    if args.runs < 1:
+        parser.error("--runs must be positive")
     with tempfile.TemporaryDirectory(dir="/tmp") as directory:
-        run(Path(directory))
+        run(Path(directory), args.runs)
