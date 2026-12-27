@@ -52,6 +52,7 @@ struct Shown {
     trouble: Option<look.Trouble> = .None
     now: dates.Now = dates.Now { today: std.time.Date { year: 1970, month: 1, day: 1 }, month_first: true }
     tab: flow.Tab = .Main
+    exclusion_base: str = ""
     exclusion_error: str = ""
     draft: edit.Draft = edit.Draft {}
     paging: Paging = .Card
@@ -689,8 +690,8 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
             s.popover.rewind()
         }
         .Exclusions => {
-            s.config.exclude_apps = config.load().exclude_apps
-            s.shown.draft = edit.start(s.config.exclude_apps)
+            s.shown.exclusion_base = config.load().exclude_apps
+            s.shown.draft = edit.start(s.shown.exclusion_base)
             s.shown.exclusion_error = ""
             s.shown.paging = .Exclusions
             s.pinned = false
@@ -699,7 +700,7 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .SaveExclusions => {
             let value = s.shown.draft.text.trim()
             if !config.is_app_list(value) { return }
-            let saved = config.save_exclusions(s.config.exclude_apps, value) ?? false
+            let saved = config.save_exclusions(s.shown.exclusion_base, value) ?? false
             if saved {
                 s.config.exclude_apps = value.clone()
                 s.shown.draft = edit.Draft {}
