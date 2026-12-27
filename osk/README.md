@@ -385,7 +385,7 @@ Each value is the **total** wait in milliseconds, including for editing keys on 
 Use 200 to 5000. Other keys keep the usual delay and any extra time for non-typing keys.
 Remove a line to restore that default. Unknown names and invalid times have no effect.
 
-Names follow US key positions even with Shift, Fn or another system layout active.
+Names follow US key positions even with Shift, Fn or another system layout active. Swapped keys keep their names.
 
 - Use lowercase letters, digits, `F1` through `F12`, `power`, `escape`, `tab`, `caps_lock`,
   `backspace`, `return`, `space`, `fn`, `left`, `right`, `up` and `down`.
