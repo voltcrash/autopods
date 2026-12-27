@@ -205,8 +205,8 @@ fallback. The same online lookup settings apply to application text.
 
 ## Building
 
-Needs Blood 0.0.22, Clang 19+, the development packages of FreeType, HarfBuzz, Cairo and Fontconfig (on Fedora
-`freetype-devel harfbuzz-devel cairo-devel fontconfig-devel`), and Python 3 for the dictionary.
+Needs Blood 0.0.24, Clang 19+, the development packages of FreeType, HarfBuzz, Cairo and Fontconfig (on Fedora
+`freetype-devel harfbuzz-devel cairo-devel fontconfig-devel`), and Python 3 for setup and the dictionary.
 
 ```sh
 ./setup.sh                    # once, and again after updating look-up or Blood
