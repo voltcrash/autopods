@@ -754,6 +754,11 @@ esac
     settings.write_text("speak_keys = true\nread_fields = false\nfade_seconds = 0\nrepeat_ms = 0\n")
     with running(env, OSK, "show"):
         settled(env, empty, True)
+        subprocess.run([OSK, "switch", "next"], env=env, check=True, timeout=5)
+        for words in ("scan resumed", "scan paused"):
+            subprocess.run([OSK, "switch", "pause"], env=env, check=True, timeout=5)
+            expect(words)
+        subprocess.run([OSK, "switch", "back"], env=env, check=True, timeout=5)
         pointer.drag(1149, 32)
         expect("emoji picker Recent")
         pointer.drag(1149, 32)
