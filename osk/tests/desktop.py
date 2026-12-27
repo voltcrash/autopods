@@ -430,6 +430,25 @@ def check_arrows(root, env, settings, pointer):
                     pointer.button(0)
                 if len(sent) < 4 or set(sent) != {str(code)} or presses.read_text().splitlines() != sent:
                     raise AssertionError(f"arrow {code} should repeat only while held on the key")
+            # Reload with automatic repeat off. A long press should act only on release.
+            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+            settled(env, empty, False)
+            settings.write_text(settings.read_text() + "repeat_delay_ms = 0\n")
+            subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+            settled(env, empty, True)
+            presses.write_text("")
+            pointer.move_to(1146, 340)
+            pointer.button(1)
+            time.sleep(1)
+            if presses.read_text():
+                raise AssertionError("holding Left typed before release with repeat off")
+            pointer.button(0)
+            deadline = time.monotonic() + 3
+            while not presses.read_text() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            time.sleep(0.3)
+            if presses.read_text().splitlines() != ["113"]:
+                raise AssertionError("releasing Left with repeat off should send one press")
     finally:
         for code, _, _ in arrows:
             swaymsg(root, env, f"unbindcode {code}")
