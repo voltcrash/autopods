@@ -117,7 +117,11 @@ pub fn technical(text: str, at: u64) -> Option<Found> {
 
 /// A comma group like 1,280 must not produce a partial dimension of 280.
 fn grouped_at(parts: Vec<scan.Part>, comma: u64) -> bool {
-    comma > 0 && comma + 1 < parts.len() && parts[comma].text == "," && parts[comma].joined
+    if comma == 0 || comma + 1 >= parts.len() || parts[comma].text != "," { return false }
+    // Adjacent display pairs such as 640x480,800x600 share a list separator.
+    if comma >= 2 && comma + 2 < parts.len() && parts[comma - 2].text is "x" | "×"
+        && parts[comma + 2].text is "x" | "×" { return false }
+    parts[comma].joined
         && parts[comma - 1].kind == .Number && parts[comma - 1].text.len() <= 3
         && parts[comma + 1].joined && parts[comma + 1].kind == .Number && parts[comma + 1].text.len() == 3
 }
@@ -132,7 +136,7 @@ fn resolution(text: str, at: u64) -> Option<Found> {
         let to = parts[i + 1].to
         if to + 1 < text.len() && text.byte(to) == '.' && letters.is_digit_byte(text.byte(to + 1)) { continue }
         if at < from || at >= to { continue }
-        if i > 1 && parts[i - 1].joined && (parts[i - 2].kind == .Word || parts[i - 2].text is "." | "_" | "-" | "$$" | "€" | "£" | "₹") { continue }
+        if i > 1 && parts[i - 1].joined && (parts[i - 2].kind == .Word || parts[i - 2].text is "." | "_" | "-") { continue }
         if i + 2 < parts.len() && parts[i + 2].joined && (parts[i + 2].kind == .Word || parts[i + 2].text == "_") { continue }
         if (i > 2 && grouped_at(parts, i - 2)) || grouped_at(parts, i + 2) { continue }
         if i > 1 && parts[i - 2].text is "x" | "×" { continue }
@@ -140,6 +144,10 @@ fn resolution(text: str, at: u64) -> Option<Found> {
         let width = parts[i - 1].number() ?? continue
         let height = parts[i + 1].number() ?? continue
         if width < 100 || height < 100 || width > 99999 || height > 99999 { continue }
+        // Check both sides independently, even when x touches the digits.
+        let right = text[parts[i + 1].from..].clone()
+        if currency(text[..parts[i - 1].to].clone(), from) is .Some(_)
+            || currency(right, 0) is .Some(_) || units(right, 0) is .Some(_) { continue }
         let a = width
         let b = height
         while b != 0 {
