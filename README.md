@@ -20,7 +20,7 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 - **Listening Modes & Audio** — Switch between Off, Transparency, Adaptive, and Noise Cancellation, adjust Adaptive strength, and toggle Conversation Awareness, Personalized Volume, and One-Bud ANC.
 - **High-Quality Audio with Mic** — Use your AirPods' own microphone while they keep playing in stereo, or your computer's microphone with no change in sound at all. A live red mic indicator in the bar shows which app is recording.
 - **Controls & Accessibility** — Customize press-and-hold actions and cycle modes, stem volume swipe, press speed, hold duration, tone volume, case sounds, microphone selection, sleep detection, and optimized charge limit.
-- **Switching Between Devices** — Play something on your computer and your AirPods move over from your iPhone by themselves; stop, and the iPhone can have them again. With a one-time setup they stay connected to both and switch instantly.
+- **Switching Between Devices** — Pause playback on one device before starting on the other. With a one-time setup the AirPods stay connected to both.
 - **Heart Rate** — On AirPods with a heart rate sensor, see your live heart rate and the last two hours in the panel.
 - **Desktop Integration** — Auto-pause media when you remove an AirPod, rename your AirPods directly from the panel, Control Center shortcut tile, and full keybind/CLI support.
 
@@ -199,8 +199,10 @@ autopods moves the AirPods between your computer and another device, such as you
 | | Out of the box | [Shared](#share-them-with-an-iphone) (one-time setup) |
 | --- | --- | --- |
 | **Connected to** | One device at a time | Both at once |
-| **Play on the computer** | They move here in about 5 seconds; playback waits for them | Instant |
-| **Play on the iPhone** | They move there once your computer has been silent for 30 seconds, or after **Disconnect** in the panel | Instant, and your computer pauses |
+| **Play on the computer** | They move here in about 5 seconds if the other device is idle | Pause the iPhone first |
+| **Play on the iPhone** | They move there once your computer has been silent for 30 seconds, or after **Disconnect** in the panel | Pause the computer first |
+
+With sharing enabled, the device already playing keeps its turn. If the iPhone is playing, autopods pauses a new computer player that Noctalia can control through MPRIS. If the iPhone interrupts a playing computer, autopods tries to restore the running stream. You may hear a brief gap. Paused players stay paused and calls take priority.
 
 Out of the box, a notification offers to **Move back** after they moved here. In both cases autopods never connects them during a call on the other device. While they are elsewhere, the panel shows what they are doing there and has a **Move here** button.
 
@@ -249,7 +251,7 @@ All plugin and bar widget options can be changed in Noctalia's settings UI:
 | **Low battery notification** | `On` | Send a desktop notification when an AirPod drops to 15% |
 | **Show mode changes on screen** | `On` | Display an on-screen popup (OSD) when cycling listening modes |
 | **Connect when you open the case** | `On` | Connect the AirPods as soon as they turn up near your computer, unless another device already has them; next to an iPhone they are [shared](#share-them-with-an-iphone) with, also then. Never during a call |
-| **Move the AirPods here when you play something** | `On` | Connect AirPods you wear on another device when playback starts here, and pause what plays there; never during a call |
+| **Move the AirPods here when you play something** | `On` | Connect worn AirPods when playback starts here and the other device is idle |
 | **Let the AirPods go after silence (seconds)** | `30` | Disconnect the AirPods after this long without sound from your computer, so an iPhone can take them (`0` = never). Not used while they are [shared](#share-them-with-an-iphone), unless [a third device](#with-an-apple-watch-or-another-third-device) is around: then it is 5 seconds after playback |
 | **Bar: Show battery** | `On` | Show the lowest AirPod battery percentage next to the bar icon |
 | **Bar: Show listening mode** | `Off` | Show the active listening-mode icon next to the bar icon |

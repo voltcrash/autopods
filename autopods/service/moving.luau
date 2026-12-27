@@ -38,7 +38,7 @@ local takeSince = nil -- when playback started, while looking for the AirPods
 local move = nil -- the move in progress: player, from, deadline, connecting, pushed, waiting
 local silentSince = nil
 local played = false -- something played on them since they connected
-local wasAway = nil -- whether they play for another device, nil while not connected
+local takeTurns = require("./turns.luau")()
 local sentAway = false -- disconnected on request: don't join them again
 local joinAt = 0
 local hereAt = 0 -- when they were connected last
@@ -65,9 +65,7 @@ local function moveHere(use)
 	M.run({ "reconnect" })
 end
 
--- Playback started here while the AirPods are elsewhere: take them, even if that
--- stops music there. Never during a call. What was heard shortly before the start
--- counts too: waiting for more would take seconds, with the sound on the speakers.
+-- Only take idle AirPods. Move here in the panel is still an explicit override.
 local function considerTaking(state)
 	local near = state.nearby
 	if takeSince == nil or state.connected or state.status ~= "no_device" or type(near) ~= "table" then
@@ -77,7 +75,7 @@ local function considerTaking(state)
 		return -- still time to put one in
 	end
 	takeSince = nil
-	if near.use == "idle" or near.use == "none" or near.use == "music" then
+	if near.use == "idle" or near.use == "none" then
 		moveHere(near.use)
 	end
 end
@@ -104,7 +102,7 @@ local function finishMove(state, now)
 	local source = type(state.source) == "table" and state.source.here == false and state.source.use or nil
 	if done.pushed and not ready then
 		lookAgain() -- they are gone: don't go on from the speakers
-	elseif source == "call" or (done.pushed and source ~= nil) then
+	elseif source ~= nil then
 		lookAgain() -- in use there by now
 	elseif done.player ~= nil then
 		if media.playing() ~= done.player then
@@ -115,7 +113,7 @@ local function finishMove(state, now)
 	end
 	-- Shared AirPods go back by themselves when the other device plays.
 	if state.connected and not state.shared and done.from ~= "none" then
-		noctalia.notify(noctalia.tr("notify.moved_title"), noctalia.tr(done.from == "music" and "notify.moved_body_playing" or "notify.moved_body"), {
+		noctalia.notify(noctalia.tr("notify.moved_title"), noctalia.tr("notify.moved_body"), {
 			actions = { { id = "back", label = noctalia.tr("notify.move_back") } },
 			onAction = "onMoveBack",
 		})
@@ -167,6 +165,7 @@ local function watchPlayback(state, now)
 		return
 	end
 	if connected and state.shared then
+		if state.source and state.source.here == false then return end
 		-- The other device's turn can leave a player's sound stuck.
 		M.run({ "audio", "revive" })
 	elseif not connected and mayTake() then
@@ -219,20 +218,6 @@ end
 
 -- ── Shared ─────────────────────────────────────────────────────────────────
 
--- AirPods shared with another device play for whichever started last. Pause here
--- when that is the other one, or this computer plays on unheard.
-local function takeTurns(state)
-	if not state.connected then
-		wasAway = nil
-		return
-	end
-	local away = type(state.source) == "table" and state.source.here == false
-	if away and wasAway == false and move == nil and media.pause() ~= nil then
-		lookAgain()
-	end
-	wasAway = away
-end
-
 -- They can only be shared while this computer is connected to them too, so join
 -- them once someone wears them on another device. Joining doesn't stop anything
 -- there.
@@ -247,6 +232,8 @@ local function considerJoining(state, now)
 		return
 	end
 	heardAt = now
+	-- Joining with a running stream could take playback from the phone.
+	if near.use == "music" and media.playing() ~= nil then return end
 	-- They take two devices: a third would push one out.
 	if now - joinAt >= JOIN_MS and mayJoin(state) and near.worn == true and near.hosts < 2 and near.use ~= "other" and not common.inCall(state) then
 		joinAt = now
@@ -276,13 +263,25 @@ function M.helperStarted()
 	watchAt = 0
 end
 
+-- Check both when the AirPods report a change and when a local player starts.
+local function checkTurn(state, now)
+	local action = takeTurns(state, noctalia.mediaPlayer(), now)
+	if move ~= nil or sentAway then return end
+	if action == "revive" then
+		lookAgain()
+		M.run({ "audio", "revive" })
+	elseif action == "pause" and media.pause() ~= nil then
+		lookAgain()
+	end
+end
+
 -- The state changed from `old` to `new`.
 function M.changed(old, new, now)
 	finishMove(new, now)
 	watchPlace(old, new, now)
 	considerReturning(new, now)
 	considerTaking(new)
-	takeTurns(new)
+	checkTurn(new, now)
 	if new.connected and not old.connected then
 		sentAway = false
 		hereAt = now
@@ -295,9 +294,12 @@ function M.changed(old, new, now)
 	considerJoining(new, now)
 end
 
--- Every second. What an old state didn't allow may be allowed by now.
+-- Between reports. What an old state didn't allow may be allowed by now.
 function M.tick(state, now)
 	finishMove(state, now)
+	if state.shared and state.source and state.source.here == false then
+		checkTurn(state, now)
+	end
 	watchPlayback(state, now)
 	considerTaking(state)
 	considerJoining(state, now)

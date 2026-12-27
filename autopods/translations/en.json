@@ -112,7 +112,6 @@
     "low_battery_title": "AirPods battery low",
     "move_back": "Move back",
     "moved_body": "They were connected to another device.",
-    "moved_body_playing": "What played on the other device is paused.",
     "moved_title": "AirPods moved here"
   },
   "panel": {
@@ -173,7 +172,7 @@
       "label": "Show listening mode"
     },
     "take_on_play": {
-      "description": "When playback starts on this computer while you wear the AirPods on another device, connect them here and pause what plays there. Never during a call.",
+      "description": "When playback starts on this computer, connect the AirPods you are wearing if the other device is idle.",
       "label": "Move the AirPods here when you play something"
     }
   },

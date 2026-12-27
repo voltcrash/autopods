@@ -36,7 +36,16 @@ local function shellQuote(s)
 	return "'" .. string.gsub(s, "'", "'\\''") .. "'"
 end
 
+-- One second is long enough for a new laptop player to interrupt the phone.
+-- Only check the player more frequently while the other device has audio.
+local watchingPhone = false
+
 local function publish()
+	local away = state.connected and state.shared and type(state.source) == "table" and state.source.here == false
+	if watchingPhone ~= away then
+		watchingPhone = away
+		noctalia.setUpdateInterval(away and 100 or 1000)
+	end
 	local out = table.clone(state)
 	if commandError ~= "" and noctalia.nowMs() < commandErrorUntil then
 		out.commandError = commandError
