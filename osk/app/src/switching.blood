@@ -85,9 +85,9 @@ fn State.scan_on(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
 fn State.scan_to(mut s: State, to: Option<scanning.Scan>, pressed: bool, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     s.stop_scan()
     s.faded = false
-    let ms = s.config.scan_ms
     if to is .Some(scan) {
         s.scan = to
+        let ms = scan.interval(s.config.scan_ms, s.config.scan_group_ms, s.config.scan_key_ms)
         let (from, end) = scan.lit(s.scan_sizes())
         for i in from..end { s.marked.push(s.targets[scan.row()][i]) }
         if s.config.speak_scan && !s.secret {

@@ -147,3 +147,12 @@ pub fn start_in_group(rows: Vec<u64>, passes: u64) -> Option<Scan> {
     if row.choose(rows) is .Closer(group) { return .Some(group) }
     .Some(row)
 }
+
+/// Use the current level even when a row has only one target.
+pub fn Scan.interval(s: Scan, rows: i64, groups: i64, keys: i64) -> i64 {
+    match s.stage {
+        .Blocks if groups > 0 => groups
+        .Keys if keys > 0 => keys
+        _ => rows
+    }
+}
