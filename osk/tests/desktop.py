@@ -821,6 +821,7 @@ esac
             if feedback.read_text():
                 raise AssertionError("scan announced a secret field target")
             channel.sendto(b"field", mailbox)
+            expect("j")
             scan("previous")
             expect("m")
     settled(env, empty, False)

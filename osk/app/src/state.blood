@@ -732,8 +732,11 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.U
             .Order(.Previous) => s.scan_back(true, mut cmds)
             .Order(.Pause) => s.pause_scan(mut cmds)
             .Field(f) => {
+                let resume = s.secret && s.config.speak_scan && s.by_hand && s.scan is .Some(_)
+                let turn = s.scan_turn
                 s.field_changed(f)
                 s.follow_page(mut cmds)
+                if resume && !s.secret && turn == s.scan_turn { cmds.after(std.time.millis(0), .ScanCue(turn)) }
             }
             .Speaking(on) => s.speaks(on, mut cmds)
         }
