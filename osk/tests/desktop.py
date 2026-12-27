@@ -643,6 +643,34 @@ def check_pointer_entry(root, env, settings, pointer):
     print("entering on a key starts dwell, opening under the pointer does not")
 
 
+def check_wide_keys(root, env, settings, pointer):
+    normal = "fade_seconds = 0\nread_fields = false\n"
+    settings.write_text(normal + 'wide_keys = "m j u 7 left equal"\n')
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    sent = root / "wide"
+    try:
+        for code in (58, 59, 113):
+            swaymsg(root, env, f"bindcode --no-repeat {code} exec echo {code} >> ~/wide")
+        with running(env, OSK, "show"):
+            settled(env, empty, True)
+            pointer.drag(1028, 283)  # Normally comma, now inside M.
+            pointer.drag(1112, 340)  # Left extends into the old Option cell.
+            subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+            settled(env, empty, False)
+            settings.write_text(normal)
+            subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+            settled(env, empty, True)
+            pointer.drag(1028, 283)
+            if sent.read_text().splitlines() != ["58", "113", "59"]:
+                raise AssertionError(f"unexpected keys after resizing and restoring: {sent.read_text()}")
+    finally:
+        for code in (58, 59, 113):
+            swaymsg(root, env, f"unbindcode {code}")
+    print("wide M and Left take clicks across their old edges and reset on show")
+
+
 def check_magnifier(env, settings, pointer):
     settings.write_text("magnify_keys = true\nread_fields = false\nfade_seconds = 0\n")
     pointer.move_to(5, 715)
@@ -996,6 +1024,7 @@ def run(root):
         check_arrows(root, env, settings, pointer)
         check_switches(env, settings, pointer)
         check_pointer_entry(root, env, settings, pointer)
+        check_wide_keys(root, env, settings, pointer)
         check_magnifier(env, settings, pointer)
         check_key_release(env, settings, pointer)
         check_accents(env, settings, pointer)
