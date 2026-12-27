@@ -38,7 +38,7 @@ local takeSince = nil -- when playback started, while looking for the AirPods
 local move = nil -- the move in progress: player, from, deadline, connecting, pushed, waiting
 local silentSince = nil
 local played = false -- something played on them since they connected
-local wasAway = nil -- whether they play for another device, nil while not connected
+local takeTurns = require("./turns.luau")()
 local sentAway = false -- disconnected on request: don't join them again
 local joinAt = 0
 local hereAt = 0 -- when they were connected last
@@ -217,20 +217,6 @@ end
 
 -- ── Shared ─────────────────────────────────────────────────────────────────
 
--- AirPods shared with another device play for whichever started last. Pause here
--- when that is the other one, or this computer plays on unheard.
-local function takeTurns(state)
-	if not state.connected then
-		wasAway = nil
-		return
-	end
-	local away = type(state.source) == "table" and state.source.here == false
-	if away and wasAway == false and move == nil and media.pause() ~= nil then
-		lookAgain()
-	end
-	wasAway = away
-end
-
 -- They can only be shared while this computer is connected to them too, so join
 -- them once someone wears them on another device. Joining doesn't stop anything
 -- there.
@@ -280,7 +266,14 @@ function M.changed(old, new, now)
 	watchPlace(old, new, now)
 	considerReturning(new, now)
 	considerTaking(new)
-	takeTurns(new)
+	local action = takeTurns(new, noctalia.mediaPlayer(), now)
+	if move == nil and not sentAway then
+		if action == "revive" then
+			M.run({ "audio", "revive" })
+		elseif action == "pause" and media.pause() ~= nil then
+			lookAgain()
+		end
+	end
 	if new.connected and not old.connected then
 		sentAway = false
 		hereAt = now
