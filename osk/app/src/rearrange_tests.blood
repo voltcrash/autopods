@@ -22,3 +22,10 @@ test "malformed swaps and fixed controls leave other valid swaps intact" {
     assert rows[2].keys[1].base == ',' && rows[4].keys[8].base == 'q'
     assert rows[5].keys[7].code == layout.LEFT
 }
+
+test "swipe centres follow a letter exchanged with punctuation" {
+    let rows = layout.rows()
+    rearrange(mut rows, "m:comma")
+    let centres = swipe.letters(rows)
+    assert centres[12] is .Some(point) && point.x == 9.75
+}
