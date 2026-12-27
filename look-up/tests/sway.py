@@ -25,6 +25,11 @@ def wait_for_frame(env, ready):
     raise AssertionError("expected frame did not appear")
 
 
+def has_yellow(image):
+    # Allow antialiasing and the entrance fade over the greyscale fixture.
+    return any(min(r, g) - b > 50 for _, (r, g, b) in image.getcolors(image.width * image.height))
+
+
 def check(root, env, font, pointer, light):
     theme = "light" if light else "dark"
     config = root / ".config/look-up/config.toml"
@@ -45,33 +50,44 @@ def check(root, env, font, pointer, light):
         pointer.move_to(640, 180)
         started = time.monotonic()
         with running(env, ROOT / "look-up") as app:
-            # The highlighted line and pointer cue are above the definition.
+            feedback = highlight = None
+            frames = []
             paper = (246, 246, 248) if light else (42, 42, 45)
-            wait_for_frame(env, lambda im: im.getpixel((640, 230)) == paper)
-            elapsed = time.monotonic() - started
-            time.sleep(0.2)
-            screen = capture(env)
-            check_card(screen, light)
+            while time.monotonic() - started < 3:
+                screen = capture(env)
+                elapsed = time.monotonic() - started
+                # Both the cue and the highlight are yellow. Only the latter
+                # extends well beyond the 20 px pointer cue.
+                if feedback is None and has_yellow(screen.crop(box)):
+                    feedback = elapsed
+                if highlight is None and has_yellow(screen.crop((575, 165, 620, 195))):
+                    highlight = elapsed
+                if screen.getpixel((640, 230)) == paper:
+                    frames.append((elapsed, screen.crop((458, 235, 820, 363))))
+                    if elapsed - frames[0][0] >= 0.2:
+                        break
+            if not frames or feedback is None or highlight is None:
+                raise AssertionError(f"missing card or feedback: {feedback=} {highlight=}")
             status = Path(f"/proc/{app.pid}/status").read_text().splitlines()
             peak = int(next(row for row in status if row.startswith("VmHWM:")).split()[1])
-            print(f"{theme} visible in {elapsed:.3f}s, peak app RSS {peak} KiB")
-            if elapsed > 3 or peak > 96 * 1024:
-                raise AssertionError("lookup exceeded desktop budget")
+        # Read the captured frames after sampling so OCR cannot delay the next frame.
+        if not readable(frames[-1][1], light):
+            raise AssertionError("missing dictionary heading or definition")
+        visible = next(t for t, card in frames if t == frames[-1][0] or readable(card, light))
+        print(f"{theme} feedback {feedback:.3f}s, highlight {highlight:.3f}s, "
+              f"definition {visible:.3f}s, peak app RSS {peak} KiB")
+        if visible > 3 or peak > 96 * 1024:
+            raise AssertionError("lookup exceeded desktop budget")
 
 
-def check_card(screen, light):
-    # Read the actual rendered card, with room for small font metric differences.
-    # Check both its position below the word and the definition, since a
-    # "No entries found" card has the same background as a successful lookup.
-    card = screen.crop((458, 235, 820, 363))
+def readable(card, light):
     if not light:
         card = ImageOps.invert(card)
     data = io.BytesIO()
     card.resize((724, 256)).save(data, "PNG")
     text = subprocess.check_output(["tesseract", "stdin", "stdout", "--psm", "6"],
                                    input=data.getvalue(), timeout=10).decode().lower()
-    if "dictionary" not in text or "fortunate discoveries" not in " ".join(text.split()):
-        raise AssertionError(f"missing dictionary heading or definition in {text!r}")
+    return "dictionary" in text and "fortunate discoveries" in " ".join(text.split())
 
 
 def run(root):
