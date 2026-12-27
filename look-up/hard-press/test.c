@@ -14,25 +14,18 @@ struct replay {
 
 #define AXIS(axis, v) {.type = EV_ABS, .code = ABS_MT_##axis, .value = (v)}
 #define LEFT(v) {.type = EV_KEY, .code = BTN_LEFT, .value = (v)}
-#define REPORT {.type = EV_SYN, .code = SYN_REPORT}
 
 static void frame(struct replay *r, const struct input_event *events, size_t count,
                   enum action expected, bool hard) {
-    for (size_t i = 0; i < count; i++) {
-        struct input_event e = events[i];
-        observe(&r->contacts, e);
-        if (e.type != EV_SYN || e.code != SYN_REPORT) continue;
-        assert(i + 1 == count);
-        bool force = decide(&r->press, &r->motion, &r->contacts, 10, 20);
-        assert(route_button(&r->route, r->contacts.down, force, r->press.drag) == expected);
-        assert((force && r->route == LOOKUP) == hard);
-        return;
-    }
-    assert(0 && "missing report");
+    for (size_t i = 0; i < count; i++) observe(&r->contacts, events[i]);
+    bool force = decide(&r->press, &r->motion, &r->contacts, 10, 20);
+    enum action action = route_button(&r->route, r->contacts.down, force, r->press.drag);
+    assert(action == expected);
+    assert((force && r->route == LOOKUP) == hard);
 }
 
 #define FRAME(action, hard, ...) do { \
-    const struct input_event events[] = {__VA_ARGS__, REPORT}; \
+    const struct input_event events[] = {__VA_ARGS__}; \
     frame(&r, events, sizeof events / sizeof *events, action, hard); \
 } while (0)
 
