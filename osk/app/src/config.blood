@@ -177,9 +177,8 @@ pub fn Config.same_window(c: Config, other: Config) -> bool {
     c.size == other.size && c.position == other.position && c.suggestions == other.suggestions
 }
 
-/// Whether the keyboard has to know what kind of field it types into. For speaking keys, that is not to say
-/// a password.
-pub fn Config.asks_fields(c: Config) -> bool { c.reads() || c.speak_keys }
+/// Ask for field type so spoken keys and enlarged previews can avoid passwords.
+pub fn Config.asks_fields(c: Config) -> bool { c.reads() || c.speak_keys || c.magnify_keys }
 
 /// Whether the helper has the same to do as with `other`.
 pub fn Config.same_helper(c: Config, other: Config) -> bool {
