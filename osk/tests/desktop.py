@@ -430,6 +430,8 @@ def check_arrows(root, env, settings, pointer):
                     pointer.button(0)
                 if len(sent) < 4 or set(sent) != {str(code)} or presses.read_text().splitlines() != sent:
                     raise AssertionError(f"arrow {code} should repeat only while held on the key")
+            # Some compositors include the cursor in the empty desktop comparison.
+            pointer.move_to(5, 715)
             # Reload with automatic repeat off. A long press should act only on release.
             subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
             settled(env, empty, False)
