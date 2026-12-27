@@ -109,6 +109,8 @@ osk switch   # type with one button: bind this to a key, see below
 - **Wider gaps** between keys make it harder to hit the wrong one, and **larger labels** easier to
   read them. Both are in the settings, under *Look*. The keyboard keeps its size: with wider gaps the keys get
   smaller, and labels only grow as far as they fit.
+- **Magnify keys** under *Look* shows a larger copy of the key under the pointer. The keys stay
+  in place. The preview hides during swipes, accent selection and recognized password fields.
 - **Reduce motion** under *Look* makes the keyboard appear in place and switches change
   immediately. Dwell progress and scan highlights stay visible. The keyboard still dims
   after the chosen idle time. Set *Fade after* to *Never* to keep it at full brightness.
@@ -247,6 +249,7 @@ in the file. osk reads it each time it shows.
 | `key_spacing` | `100` | How wide the gaps between keys are, in percent of the usual, 100 to 300 |
 | `label_size` | `100` | How large what is printed on the keys is, in percent of the usual, 100 to 160 |
 | `high_contrast` | `false` | White on black, with thicker outlines |
+| `magnify_keys` | `false` | Preview the hovered key on the main keyboard |
 | `reduce_motion` | `false` | Skip the opening wave and transitions on the keyboard and speech controls |
 | `sound_volume` | `0` | How loud the keys sound, 1 to 100; 0 is off |
 | `speak_keys` | `false` | Read typed keys, toggle states and numeric adjustments aloud |
