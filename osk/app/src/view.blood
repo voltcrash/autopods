@@ -543,7 +543,11 @@ fn magnifier(mut v: ui.View<Msg>, s: State) {
     let left = std.num.clamp(metrics.round(center - side / 2.0), 0.0, metrics.width(u) - side)
     let top = if y >= side { y - side } else { y + metrics.row_height(layout.HEIGHTS[row], u) }
     let preview: Face = match key_face(s, k, u) {
-        .Text { text: words, .. } => .Text { text: words.clone(), size: if words.len() > 2 { 0.48 * u } else { 0.95 * u } }
+        .Text { text: words, .. } => {
+            let count: u64 = 0
+            for _ in words.chars() { count += 1 }
+            .Text { text: words.clone(), size: if count > 2 { 0.48 * u } else { 0.95 * u } }
+        }
         .Pair { below, .. } => .Text { text: below.clone(), size: 0.95 * u }
         .Icon { path, .. } | .Light { path, .. } => .Icon { path: path.clone(), size: 0.9 * u }
         _ => return
