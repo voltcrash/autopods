@@ -3,10 +3,13 @@
 # against its lock.
 set -eu
 cd "$(dirname -- "$0")"
-rm -rf pkg pin/.blood/pkgs
 (cd pin && blood pkg fetch)
+# Ask Blood for the verified package, including when the cache is relocated.
+decoder=$(cd pin && blood pkg info image --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["cache_path"])')
+test -n "$decoder" && test -f "$decoder/package.blood" || exit 1
+rm -rf pkg
 mkdir pkg
-cp -r pin/.blood/pkgs/*/ pkg/image
+cp -R "$decoder" pkg/image
 chmod -R u+w pkg/image
 # Its tests need more packages.
 find pkg/image -name '*_tests.blood' -delete
