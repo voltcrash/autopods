@@ -3,7 +3,56 @@
 
 #include <assert.h>
 
+// Synthetic input reports exercise the same contact, gesture and routing
+// decisions as the relay without grabbing a device or driving the motor.
+struct replay {
+    struct contacts contacts;
+    struct motion motion;
+    struct press press;
+    enum route route;
+};
+
+#define AXIS(axis, v) {.type = EV_ABS, .code = ABS_MT_##axis, .value = (v)}
+#define LEFT(v) {.type = EV_KEY, .code = BTN_LEFT, .value = (v)}
+#define REPORT {.type = EV_SYN, .code = SYN_REPORT}
+
+static void frame(struct replay *r, const struct input_event *events, size_t count,
+                  enum action expected, bool hard) {
+    for (size_t i = 0; i < count; i++) {
+        struct input_event e = events[i];
+        observe(&r->contacts, e);
+        if (e.type != EV_SYN || e.code != SYN_REPORT) continue;
+        assert(i + 1 == count);
+        bool force = decide(&r->press, &r->motion, &r->contacts, 10, 20);
+        assert(route_button(&r->route, r->contacts.down, force, r->press.drag) == expected);
+        assert((force && r->route == LOOKUP) == hard);
+        return;
+    }
+    assert(0 && "missing report");
+}
+
+#define FRAME(action, hard, ...) do { \
+    const struct input_event events[] = {__VA_ARGS__, REPORT}; \
+    frame(&r, events, sizeof events / sizeof *events, action, hard); \
+} while (0)
+
+static void replay_clicks(void) {
+    struct replay r = {0};
+    FRAME(NONE, false, AXIS(TRACKING_ID, 7), AXIS(PRESSURE, 230), LEFT(1));
+    FRAME(CLICK, false, LEFT(0));
+    // Pressure briefly spikes within one frame. Only the final sample counts.
+    FRAME(NONE, false, LEFT(1), AXIS(PRESSURE, 800), AXIS(PRESSURE, 490));
+    FRAME(NONE, true, AXIS(PRESSURE, 500));
+    FRAME(NONE, true, AXIS(PRESSURE, 350));
+    FRAME(NONE, false, AXIS(PRESSURE, 349));
+    FRAME(NONE, false, AXIS(PRESSURE, 700));
+    FRAME(NONE, false, LEFT(0));
+    FRAME(NONE, true, LEFT(1));
+    FRAME(NONE, false, LEFT(0), AXIS(TRACKING_ID, -1));
+}
+
 int main(void) {
+    replay_clicks();
     struct press p = {0};
     // 10 units a mm
 #define PRESS(down, pressure, x) step(&p, (struct touch){down, 1, pressure, x, 0}, 10, 10)
