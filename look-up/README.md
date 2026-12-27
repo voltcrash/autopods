@@ -110,8 +110,10 @@ activate it. Page Up and Page Down scroll. F6 requests a spoken reading of up to
 release the keyboard to the desktop, so unpin with the pointer first.
 
 Drag the dotted corner to resize the current popover. The grip sits on the side
-with more room and away from the word. The size stays in effect while navigating
-inside this popover. Use the expand button to return to a preset.
+with more room and away from the word. When you release the grip, Look Up remembers
+the width and maximum height you changed. Short cards still fit their content,
+and the popover fits the current display. Use the expand button to clear both
+saved dimensions and return to a preset.
 
 | On | It shows |
 | --- | --- |
@@ -220,6 +222,8 @@ restarting.
 | `history` | `false` | Save a local lookup log at `~/.local/share/look-up/history.txt` (off by default) |
 | `reads` | `"eng"` | The languages Tesseract reads, such as `eng+deu`. Each needs its Tesseract package and takes longer. |
 | `atspi` | `false` | Ask the focused application for text first on Umbriel |
+| `popover_width` | `0` | Saved width in logical points (340–16384). Zero uses the default. |
+| `popover_max_height` | `0` | Saved height limit in logical points (140–16384). Zero uses the default. |
 | `theme` | `"system"` | `"system"`, `"dark"` or `"light"` popover and map appearance |
 
 When the word under the pointer is uncertain, Look Up can read the same
