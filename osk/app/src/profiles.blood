@@ -33,7 +33,7 @@ fn change_profile(args: [str]) -> u8 needs { sys.System } fails { std.sys.IoErro
     }
     let name = args[2]
     let path = profile_path(name)
-    if !std.sys.Fs.exists(folder())? { std.sys.Fs.create_dir(folder())? }
+    std.sys.Fs.make_dir_all(folder())?
     if args[1] == "create" {
         if name == "default" || std.sys.Fs.exists(path)? {
             log.say("profile already exists: $name")
