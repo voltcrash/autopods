@@ -122,7 +122,9 @@ osk switch   # type with one button: bind this to a key, see below
   on *Say what is typed* in the settings, under *Sound*. When you toggle a setting or use its
   minus or plus button, osk also says the new state or value, such as “reduce motion on” or
   “scan rounds 3”. It also names the keyboard size, layout, hot corner, emoji skin tone and
-  voice you choose. Turning spoken keys off stops speech feedback immediately.
+  voice you choose. As you move around, it announces settings tabs, power prompts and the
+  current emoji group and page. Returning to the keys announces “keyboard”. Turning spoken
+  keys off stops speech feedback immediately.
   Spoken keys need `espeak-ng`. Piper voices are
   too slow to start for this. In password and PIN fields, osk doesn't say the characters. It only knows
   them where the app tells the compositor what a field is for, which terminals, for one, don't.
