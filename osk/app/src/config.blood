@@ -103,6 +103,7 @@ pub struct Config {
     pub label_size: i64 = 100
     /// Black, white and strong colours, with thicker outlines.
     pub high_contrast: bool = false
+    pub reduce_motion: bool = false
     /// Say what each click types.
     pub speak_keys: bool = false
     /// How loud the keys sound; 0 is silent.
@@ -189,21 +190,21 @@ pub fn Config.needs_helper(c: Config) -> bool { c.hot_corner != .Off || c.open_i
 
 /// The settings that are on or off.
 @derive(Copy, Eq, Show)
-pub enum Switch { Suggestions, ReadFields, Swipe, Autocorrect, RecentEmoji, OpenInFields, HideOnTyping, Dwell, HighContrast, SpeakKeys, SpeechControls }
+pub enum Switch { Suggestions, ReadFields, Swipe, Autocorrect, RecentEmoji, OpenInFields, HideOnTyping, Dwell, HighContrast, ReduceMotion, SpeakKeys, SpeechControls }
 
-const SWITCHES: [Switch; 11] = [.Suggestions, .ReadFields, .Swipe, .Autocorrect, .RecentEmoji, .OpenInFields, .HideOnTyping, .Dwell, .HighContrast, .SpeakKeys, .SpeechControls]
+const SWITCHES: [Switch; 12] = [.Suggestions, .ReadFields, .Swipe, .Autocorrect, .RecentEmoji, .OpenInFields, .HideOnTyping, .Dwell, .HighContrast, .ReduceMotion, .SpeakKeys, .SpeechControls]
 
 fn Switch.name(w: Switch) -> str {
     match w {
         .Suggestions => "suggestions", .ReadFields => "read_fields", .Swipe => "swipe", .Autocorrect => "autocorrect", .RecentEmoji => "recent_emoji"
-        .OpenInFields => "open_in_fields", .HideOnTyping => "hide_on_typing", .Dwell => "dwell", .HighContrast => "high_contrast", .SpeakKeys => "speak_keys", .SpeechControls => "speech_controls"
+        .OpenInFields => "open_in_fields", .HideOnTyping => "hide_on_typing", .Dwell => "dwell", .HighContrast => "high_contrast", .ReduceMotion => "reduce_motion", .SpeakKeys => "speak_keys", .SpeechControls => "speech_controls"
     }
 }
 
 pub fn Config.is_on(c: Config, w: Switch) -> bool {
     match w {
         .Suggestions => c.suggestions, .ReadFields => c.read_fields, .Swipe => c.swipe, .Autocorrect => c.autocorrect, .RecentEmoji => c.recent_emoji
-        .OpenInFields => c.open_in_fields, .HideOnTyping => c.hide_on_typing, .Dwell => c.dwell, .HighContrast => c.high_contrast, .SpeakKeys => c.speak_keys, .SpeechControls => c.speech_controls
+        .OpenInFields => c.open_in_fields, .HideOnTyping => c.hide_on_typing, .Dwell => c.dwell, .HighContrast => c.high_contrast, .ReduceMotion => c.reduce_motion, .SpeakKeys => c.speak_keys, .SpeechControls => c.speech_controls
     }
 }
 
@@ -218,6 +219,7 @@ pub fn Config.turn(mut c: Config, w: Switch, on: bool) {
         .HideOnTyping => c.hide_on_typing = on
         .Dwell => c.dwell = on
         .HighContrast => c.high_contrast = on
+        .ReduceMotion => c.reduce_motion = on
         .SpeakKeys => c.speak_keys = on
         .SpeechControls => c.speech_controls = on
     }
@@ -437,6 +439,7 @@ fn Config.entries(c: Config) -> Vec<(str, str)> {
         ("faded_percent", "${c.faded_percent}"),
         ("key_spacing", "${c.key_spacing}"),
         ("label_size", "${c.label_size}"),
+        ("reduce_motion", "${c.reduce_motion}"),
         ("high_contrast", "${c.high_contrast}"),
         ("speak_keys", "${c.speak_keys}"),
         ("sound_volume", "${c.sound_volume}"),

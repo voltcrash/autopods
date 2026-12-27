@@ -40,9 +40,9 @@ fn toggle(mut v: ui.View<Msg>, s: State, which: config.Switch) {
     let track = v.style(s.marked_style(action, ui.Style {
         corners: .Capsule
         bg: .Some(ui.Color.mix_srgb(theme.rgb(fill), theme.rgb(look.pressed), progress))
-        transition: .Curve(theme.EASE)
+        transition: theme.transition(s.config.reduce_motion)
     }))
-    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(look.ink)), animate: true, transition: .Curve(theme.EASE) })
+    let knob = v.style(ui.Style { corners: .Circle, bg: .Some(theme.rgb(look.ink)), animate: !s.config.reduce_motion, transition: theme.transition(s.config.reduce_motion) })
     let box = ui.Box {
         style: track, w: .Fixed(metrics.round(s.unit * 0.92)), h: .Fixed(h), pad: ui.Insets.all(2.0), align: .Center
         justify: if on { .End } else { .Start }
@@ -201,7 +201,7 @@ fn look_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32)
         card(mut v, s, "size", pair) { mut v =>
             layout_choices(mut v, s, h)
             hairline(mut v, s)
-            switch(mut v, s, "High contrast", h, .HighContrast)
+            appearance_switches(mut v, s, h)
         }
         card(mut v, s, "keys", pair) { mut v =>
             line(mut v, s, "Gaps between keys", h) { mut v => stepper(mut v, s, .KeySpacing) }
@@ -303,5 +303,15 @@ fn paired_steps(mut v: ui.View<Msg>, s: State, h: f32, left: str, first: config.
         v.space()
         text(mut v, "right", right, u * 0.29, s.colors().ink)
         v.row("second", ui.Box { w: .Hug, h: .Hug }) { mut v => stepper(mut v, s, second) }
+    }
+}
+
+fn appearance_switches(mut v: ui.View<Msg>, s: State, h: f32) {
+    v.row("appearance", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: s.unit * 0.24 }) { mut v =>
+        text(mut v, "contrast", "High contrast", s.unit * 0.29, s.colors().ink)
+        toggle(mut v, s, .HighContrast)
+        v.space()
+        text(mut v, "motion", "Reduce motion", s.unit * 0.29, s.colors().ink)
+        v.row("reduce", ui.Box { w: .Hug, h: .Hug }) { mut v => toggle(mut v, s, .ReduceMotion) }
     }
 }

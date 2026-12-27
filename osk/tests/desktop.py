@@ -395,6 +395,26 @@ def keys_heard(listener, name):
     return [keymap.rpartition(b"<" + name + b">")[2].partition(b"};")[0] for keymap in maps]
 
 
+def check_reduced_motion(env, settings, pointer):
+    settings.write_text("fade_seconds = 0\nread_fields = false\nreduce_motion = true\n")
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    with running(env, OSK, "show"):
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            first = capture(env)
+            if first != empty:
+                break
+        else:
+            raise AssertionError("keyboard did not appear with reduced motion")
+        time.sleep(0.7)
+        if first != capture(env):
+            raise AssertionError("keyboard moved or faded after appearing with reduced motion")
+    settled(env, empty, False)
+    print("reduced motion shows the keyboard in its final position immediately")
+
+
 def check_arrows(root, env, settings, pointer):
     settings.write_text("fade_seconds = 0\nread_fields = false\nrepeat_ms = 0\n")
     pointer.move_to(5, 715)
@@ -756,6 +776,7 @@ def run(root):
         pointer = Pointer(root / env["WAYLAND_DISPLAY"])
         check_drag(env, settings, pointer)
         check_resize(env, settings, pointer)
+        check_reduced_motion(env, settings, pointer)
         check_arrows(root, env, settings, pointer)
         check_switches(env, settings, pointer)
         check_pointer_entry(root, env, settings, pointer)

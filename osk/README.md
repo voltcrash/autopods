@@ -109,6 +109,9 @@ osk switch   # type with one button: bind this to a key, see below
 - **Wider gaps** between keys make it harder to hit the wrong one, and **larger labels** easier to
   read them. Both are in the settings, under *Look*. The keyboard keeps its size: with wider gaps the keys get
   smaller, and labels only grow as far as they fit.
+- **Reduce motion** under *Look* makes the keyboard appear in place and switches change
+  immediately. Dwell progress and scan highlights stay visible. The keyboard still dims
+  after the chosen idle time. Set *Fade after* to *Never* to keep it at full brightness.
 - **High contrast** draws the keyboard and the speech controls in white on black with thick outlines.
   What is on is black on white or yellow. Turn it on in the settings, under *Look*. If the faded
   keyboard is hard to read, raise its opacity there too, or let it never fade.
@@ -226,6 +229,7 @@ in the file. osk reads it each time it shows.
 | `key_spacing` | `100` | How wide the gaps between keys are, in percent of the usual, 100 to 300 |
 | `label_size` | `100` | How large what is printed on the keys is, in percent of the usual, 100 to 160 |
 | `high_contrast` | `false` | White on black, with thicker outlines |
+| `reduce_motion` | `false` | Skip the opening wave and transitions on the keyboard and speech controls |
 | `sound_volume` | `0` | How loud the keys sound, 1 to 100; 0 is off |
 | `speak_keys` | `false` | Whether what you type is said aloud |
 | `speech_voice` | `""` | A voice of eSpeak NG (the File column of `espeak-ng --voices`), or the full path of a Piper `.onnx` voice |
