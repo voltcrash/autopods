@@ -1,6 +1,6 @@
 --!nonstrict
 -- The AirPods can stop the local output and report no source just before
--- reporting the phone. Remember which player had the output across that gap.
+-- reporting the phone. Remember the playing app across that short gap.
 local GAP_MS = 2000
 
 return function()
@@ -12,27 +12,29 @@ return function()
 		end
 		local source = state.source
 		local playing = player and player.status == "Playing" and player.busName
-		if not state.shared or (source and source.use == "call") then
+		-- Without MPRIS, audio revive itself checks for a running PipeWire stream.
+		local current = if player == nil then true else playing
+		if not state.shared or (source and source.use == "call") or owner ~= current then
 			owner = nil
-		elseif source and source.here then
-			-- Without a media player, revive checks for a running PipeWire stream.
-			owner = playing or (player == nil and true or nil)
-			gap = nil
-		elseif not source then
+		end
+		if not source then
 			gap = gap or now
+			-- Ignore a brief source flicker during recovery, too.
+			if away == nil then away = false end
+			return
 		end
-		if (gap and now - gap > GAP_MS) or (owner ~= true and owner ~= playing) or (owner == true and player) then
-			owner = nil
+		if gap and now - gap > GAP_MS then
+			owner, away = nil, false
 		end
+		gap = nil
 		local wasAway = away
-		away = source ~= nil and source.here == false
-		if away and wasAway == false then
-			if owner then
-				owner = nil
-				return "revive"
-			elseif playing then
-				return "pause"
-			end
+		away = if source.here == false then source.use else false
+		if not away then
+			if state.shared and source.use == "music" then owner = current end
+		elseif owner and wasAway == false then
+			return "revive"
+		elseif playing and (wasAway == false or wasAway == "music" and source.use == "call") then
+			return "pause"
 		end
 	end
 end
