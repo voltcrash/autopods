@@ -120,6 +120,7 @@ pub enum Msg {
     Dragged
     /// Time to light up the next row or key.
     Scan(u64)
+    ScanCue(u64)
     /// The screen was turned, or has another scale or resolution.
     Screen
 }
@@ -190,6 +191,7 @@ pub struct State {
     repeats: u32 = 0
     /// The process that says what was typed, or 0. It may have ended.
     saying: i32 = 0
+    scan_speaking: bool = false
     /// Where the pointer or finger on the space bar last moved the cursor.
     grip: i64 = 0
     /// Where the pointer or finger has been since it pressed a letter, on the whole keyboard, and whether
@@ -394,7 +396,7 @@ fn State.save(s: State) needs { std.sys.Env, std.sys.Fs, std.sys.Stdio } {
 /// Saves the settings that a click has changed from `before`, and goes by them from now on.
 fn State.settle(mut s: State, before: config.Config, mut cmds: ui.Cmds<Msg>) needs { sys.System } {
     s.save()
-    if !s.config.speak_keys { s.be_quiet() }
+    if !s.config.speak_keys || s.scan_speaking && !s.config.speak_scan { s.be_quiet() }
     sys.C.ignore_repeats(s.config.repeat_ms.to_u32())
     if s.config.reads() != before.reads() || s.config.asks_fields() != before.asks_fields() || s.config.open_in_fields != before.open_in_fields { s.field_changed(.None) }
     if !s.config.recent_emoji { try { recent.forget()? } catch { std.sys.IoError { path, kind } => log.say("can't forget the recent emoji: $path: $kind") } }
@@ -571,7 +573,7 @@ fn State.dwell_progress(s: State, action: Action, now: u64) -> f32 {
 
 /// Makes the keyboard ready to open again with the settings it has now. The timers and the pointer
 /// went away with the old window.
-pub fn State.renew(mut s: State) {
+pub fn State.renew(mut s: State) needs { sys.C } {
     s.wanted = s.wanted || s.phase != .Hidden
     s.next = .None
     s.phase = .Hidden
@@ -859,6 +861,13 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             s.fade_later(mut cmds)
         }
         .Scan(turn) => if turn == s.scan_turn { s.scan_on(mut cmds) }
+        .ScanCue(turn) => if turn == s.scan_turn && s.config.speak_scan && s.phase == .Shown {
+            let words = s.scan_words()
+            if !words.trim().is_empty() {
+                s.speak_now(words)
+                s.scan_speaking = true
+            }
+        }
         .Unlight(turn) => if turn == s.lit_turn { s.lit = .None }
         .DwellTick(turn) => {
             if turn != s.dwell_turn || !s.dwelling() || s.phase != .Shown { return }
