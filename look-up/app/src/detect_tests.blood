@@ -107,3 +107,13 @@ test "modern Unix timestamps preserve milliseconds and leave phone numbers alone
     assert at("call ^9876543210") == "phone 9876543210: 9876543210"
     assert at("^1700000000.25") == "none"
 }
+
+test "display dimensions preserve orientation and exact pixel counts" {
+    assert at("screen 1920^×1080.") == "converted 1920 × 1080: 1920×1080"
+    assert at("^2560x1600") == "converted 2560 × 1600: 2560x1600"
+    let t = find("1080 X 1920", 8, now()) ?? { assert false; return }
+    assert t.kind is .Converted(r) && r.rows[0].1 == "9:16" && r.rows[1].1 == "2073600" && r.rows[2].1 == "2.07"
+    assert at("id^123x456") == "none"
+    assert at("^1920x1080.5") == "none"
+    assert at("0x^123456") == "converted 1193046: 0x123456"
+}
