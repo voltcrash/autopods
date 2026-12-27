@@ -119,7 +119,7 @@ pub fn technical(text: str, at: u64) -> Option<Found> {
 fn grouped_at(parts: Vec<scan.Part>, comma: u64) -> bool {
     if comma == 0 || comma + 1 >= parts.len() || parts[comma].text != "," { return false }
     // Adjacent display pairs such as 640x480,800x600 share a list separator.
-    if comma >= 2 && comma + 2 < parts.len() && parts[comma - 2].text is "x" | "×"
+    if comma >= 2 && comma + 2 < parts.len() && parts[comma - 1].text.len() == 3 && parts[comma - 2].text is "x" | "×"
         && parts[comma + 2].text is "x" | "×" { return false }
     parts[comma].joined
         && parts[comma - 1].kind == .Number && parts[comma - 1].text.len() <= 3
@@ -136,7 +136,7 @@ fn resolution(text: str, at: u64) -> Option<Found> {
         let to = parts[i + 1].to
         if to + 1 < text.len() && text.byte(to) == '.' && letters.is_digit_byte(text.byte(to + 1)) { continue }
         if at < from || at >= to { continue }
-        if i > 1 && parts[i - 1].joined && (parts[i - 2].kind == .Word || parts[i - 2].text is "." | "_" | "-") { continue }
+        if i > 1 && parts[i - 1].joined && (parts[i - 2].kind == .Word || parts[i - 2].text is "." | "_" | "-" | "$$" | "€" | "£" | "₹" | "¥") { continue }
         if i + 2 < parts.len() && parts[i + 2].joined && (parts[i + 2].kind == .Word || parts[i + 2].text == "_") { continue }
         if (i > 2 && grouped_at(parts, i - 2)) || grouped_at(parts, i + 2) { continue }
         if i > 1 && parts[i - 2].text is "x" | "×" { continue }
