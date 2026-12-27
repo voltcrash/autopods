@@ -351,7 +351,7 @@ fn strip(mut v: ui.View<Msg>, s: State) {
 /// that the keyboard sits at, and settles the later the further away it is, so that a wave runs
 /// over the keys. They work from the start.
 fn State.entrance(s: State, now: u64, x: f32, y: f32) -> ui.Style {
-    if now >= s.arriving_until { return ui.Style {} }
+    if s.config.reduce_motion || now >= s.arriving_until { return ui.Style {} }
     let p = s.config.position
     let dx = if p.left() { x } else if p.right() { 1.0 - x } else { 2.0 * (x - 0.5).abs() }
     let dy = if p.top() { y } else if p.bottom() { 1.0 - y } else { 2.0 * (y - 0.5).abs() }
@@ -494,7 +494,7 @@ fn draw_panel(mut v: ui.View<Msg>, s: State) {
     }
     let panel = theme.panel(s.colors(), u * 0.15 + metrics.padding_h(u) * 0.6)
     panel.opacity = opacity
-    panel.transition = if s.phase == .Hidden { .Snap } else { .Curve(motion.Spring { duration: seconds, bounce: 0.0 }) }
+    panel.transition = if s.config.reduce_motion || s.phase == .Hidden { .Snap } else { .Curve(motion.Spring { duration: seconds, bounce: 0.0 }) }
     let box = ui.Box {
         style: v.style(panel), w: .Fill, h: .Fill, gap: metrics.gap(u)
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
