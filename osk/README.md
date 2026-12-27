@@ -282,7 +282,7 @@ After you type a letter, the group lights up again. To type + on a US layout, ch
 and then `equal`.
 
 To save a press, add `scan_first_direct = true` beside `scan_first`. With the six keys above,
-the scan starts on M. Press `osk switch` to type it or advance to J. After typing a letter,
+the scan starts on M. Use `osk switch` to type M or `osk switch next` to highlight J. After typing a letter,
 scanning starts on M again. Use `osk switch back` or let the configured rounds finish to
 reach the whole group and the ordinary rows. Longer lists start on the first block. A
 single shortcut still waits for a press, and an empty list leaves scanning unchanged.
