@@ -448,7 +448,20 @@ def check_switches(env, settings, pointer):
         switch("next")
         if changed(group) != row:
             raise AssertionError("shortcut group displaced the first ordinary row")
-    print("switch back restores each level and shortcuts precede the normal rows")
+        switch("back")
+        changed(row)
+        pointer.drag(1245, 32)  # General settings
+        pointer.drag(1128, 121)  # One fewer round
+        if "scan_passes = 1" not in settings.read_text().splitlines():
+            raise AssertionError("Rounds did not save a pointer change")
+        # Advance past hot corners and scan time, then select the plus button.
+        for args in (("next",), ("next",), ("next",), (), ("next",), ()):
+            before = capture(env)
+            switch(*args)
+            changed(before)
+        if "scan_passes = 2" not in settings.read_text().splitlines():
+            raise AssertionError("Rounds did not save a switch change")
+    print("switch back, shortcut groups and scan round controls work")
 
 
 def check_pointer_entry(root, env, settings, pointer):
