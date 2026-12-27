@@ -275,6 +275,7 @@ in the file. osk reads it each time it shows.
 | `dwell_extra_ms` | `0` | How much longer that is for keys and buttons that type nothing, up to 3000 |
 | `tolerance_percent` | `-1` | Extra release distance on the main keyboard, 0 to 50 percent of a key unit. `-1` selects Auto |
 | `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
+| `swap_keys` | `""` | [Custom layouts](#custom-layouts) using pairs of character keys |
 | `wide_keys` | `""` | [Wider keys](#wider-keys) for frequently used or broken keys |
 | `scan_first` | `""` | [Keys to scan first](#keys-to-scan-first), separated by spaces |
 | `scan_first_direct` | `false` | Start inside the shortcut group to save a switch press |
@@ -305,6 +306,25 @@ section after these:
 size = "120.0%"
 position = "50.0% 100.0%"
 ```
+
+### Custom layouts
+
+To bring hard-to-reach keys together, add pairs to the active profile before
+the first section header. This moves M, J and U onto the usual F, D and S keys
+and puts F, D and S in their old places. The physical keyboard stays unchanged.
+
+```toml
+swap_keys = "m:f j:d u:s"
+wide_keys = "m j u"
+```
+
+Hide and show the keyboard after editing. Remove `swap_keys` to restore the
+standard order. Swaps run left to right, so `m:f f:j` moves M to F, F to J
+and J to M. Use lowercase US key names, including names like `comma` and
+`equal`, even when the system layout shows different characters. Shifted
+symbols, dwell times, scan shortcuts and optional wider keys follow each key.
+Only letters, digits and punctuation can move. OSK skips malformed pairs,
+unknown names and pairs containing controls such as Shift or Return.
 
 ### Wider keys
 
