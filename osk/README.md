@@ -227,9 +227,30 @@ Only one input method can run at a time. With Fcitx or IBus running, osk works b
 too. It only takes the place of one while the keyboard shows, or all the time with
 *Open in text fields* on.
 
+## Accessibility profiles
+
+Save separate settings for different ways of typing. For example, to set up switch scanning
+without changing your usual keyboard, run these commands once.
+
+```sh
+osk profile create switches
+osk profile use switches
+```
+
+Now adjust the keyboard in the ⋯ menu. Bind `osk profile use switches` and
+`osk profile use default` to two shortcuts to move between them. A visible keyboard
+reopens with the new settings. Switching closes menus and clears latched modifiers.
+Run `osk profile` to print the active name.
+
+Creation copies the current settings, including per-screen positions and file-only options.
+It leaves the original active and refuses an existing name. Names accept 1 to 64 ASCII
+letters, digits, hyphens and underscores. The default uses `config.toml`. Named profiles
+use `profile-NAME.toml` alongside it, with the selection in `active-profile`. The choice
+persists across launches. Recent emoji history is shared across profiles.
+
 ## Settings
 
-Use the ⋯ menu or edit `~/.config/osk/config.toml`. Set Piper voices and individual dwell times
+Use the ⋯ menu or edit the active profile (normally `~/.config/osk/config.toml`). Set Piper voices and individual dwell times
 in the file. osk reads it each time it shows.
 
 | Setting | Default | |
@@ -286,7 +307,7 @@ position = "50.0% 100.0%"
 ### Keys to scan first
 
 If you use switch scanning to replace a few broken keys, put their names near the top of
-`~/.config/osk/config.toml`, before any section headers. Hide and show osk to reload it.
+the active settings file, before any section headers. Hide and show osk to reload it.
 
 ```toml
 scan_first = "m j u 7 left equal"
