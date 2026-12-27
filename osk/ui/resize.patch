@@ -146,7 +146,7 @@
 +// Lets the press that is on now move the panel, or resize it by these edges, as in osk_edges().
 +void osk_drag(uint64_t handle, uint32_t edges) {
      BORROW_SHELL(s, handle);
-     if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !(s->ptr_down || s->touching)) return;
+     if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !(s->ptr_buttons || s->touching)) return;
      WaylandRegistry *reg = wayland_registry(s);
 @@ -859,6 +945,8 @@
      reg->drag.touch = s->touching;

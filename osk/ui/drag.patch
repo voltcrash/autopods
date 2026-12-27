@@ -40,9 +40,11 @@
      char app_id[256]; // from the opening title: later titles do not rename the app
  } WaylandRegistry;
  
-@@ -675,10 +701,196 @@
+@@ -675,12 +701,198 @@
      s->ptr_x = wl_fixed_to_double(x) / us;
      s->ptr_y = wl_fixed_to_double(y) / us;
+     // Report the entry point so hover and a wheel before motion hit what is under the pointer.
+     push_point(s, EV_MOVE, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
  }
 +// Layer-shell never tells where a panel is, or how much of the screen the bars leave. But a surface that
 +// asks for all of it is told how large that is. This one never shows: it gets no buffer.
@@ -188,7 +190,7 @@
 +// Lets the press that is on now move the panel.
 +void osk_drag(uint64_t handle) {
 +    BORROW_SHELL(s, handle);
-+    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !(s->ptr_down || s->touching)) return;
++    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !(s->ptr_buttons || s->touching)) return;
 +    WaylandRegistry *reg = wayland_registry(s);
 +    if (!reg || !reg->surface || reg->drag.on || !measure_room(s, reg)) return;
 +    const LayerRequest *r = &reg->request;
@@ -232,10 +234,10 @@
  // Nothing is under a pointer that has left: the scene sees it move outside the window. As on macOS,
  // not while the button is down, when the move would drag what it holds there.
  static void pointer_left(LinuxShell *s) {
-     bool dragging = s->ptr_down;
+     bool dragging = s->ptr_buttons != 0u;
 +    if (drag_end(s, false)) dragging = false;
      s->ptr_inside = false;
-     s->ptr_down = false;
+     s->ptr_buttons = 0u;
      if (s->no_key) set_real_mods(s, 0);
 @@ -693,6 +905,7 @@
  static void ptr_motion(void *d, struct wl_pointer *p, uint32_t t, wl_fixed_t x, wl_fixed_t y) {
@@ -248,9 +250,9 @@
 @@ -728,6 +941,7 @@
          // Together with its release.
          if (s->press_ignored) return;
-         s->ptr_down = pressed;
+         s->ptr_buttons = pressed;
 +        if (!pressed && drag_end(s, false)) return;
-         push_point(s, s->ptr_down ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
+         push_point(s, s->ptr_buttons ? EV_DOWN : EV_UP, xkb_mods(s->xkb_st), s->ptr_x, s->ptr_y);
      }
  }
 @@ -762,6 +976,7 @@
