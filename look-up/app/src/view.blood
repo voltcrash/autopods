@@ -23,7 +23,7 @@ const GLIDE_PT: f32 = 6.0
 const LONGEST_NAME: u64 = 80
 
 @derive(Copy, Eq)
-enum Paging { Card, Settings, Recent }
+enum Paging { Card, Settings, Recent, Edit }
 
 @derive(Copy, Eq)
 enum Visit { New, Reopened, Navigation }
@@ -52,6 +52,7 @@ struct Shown {
     trouble: Option<look.Trouble> = .None
     now: dates.Now = dates.Now { today: std.time.Date { year: 1970, month: 1, day: 1 }, month_first: true }
     tab: flow.Tab = .Main
+    draft: edit.Draft = edit.Draft {}
     paging: Paging = .Card
     recent: history.Recent = history.Recent {}
     all_meanings: bool = false
@@ -401,7 +402,9 @@ fn State.compose(mut s: State) needs { System } {
     let article = s.online.article is .Some(_)
     let demand_tab = !s.config.offline && s.config.wikipedia && s.config.wikipedia_on_demand && t.thing is .None && !t.text.is_empty() && t.text.len() <= LONGEST_NAME
     s.popover.tab = if shown.paging == .Card && (article || demand_tab) && (!t.entries.is_empty() || demand_tab) { .Some(shown.tab) } else { .None }
-    s.popover.card = if shown.paging == .Recent {
+    s.popover.card = if shown.paging == .Edit {
+        cards.correction(move fonts, shown.draft, width)
+    } else if shown.paging == .Recent {
         cards.recent(move fonts, shown.recent, width)
     } else if shown.paging == .Settings {
         let show_back = !t.text.is_empty() || shown.trouble is .Some(_)
@@ -532,6 +535,18 @@ fn State.refresh(mut s: State) -> bool needs { System } fails { wire.Problem } {
 fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.Problem } {
     if input is .Gone { s.vanish()?; return }
     if s.phase != .Shown { return }
+    if s.shown.paging == .Edit && input is .Key(k) {
+        match k {
+            .Escape => s.act(.Back)?
+            .Enter => s.act(.Submit)?
+            .Read => speak(s.popover.reading, s.config.british)
+            _ => {
+                s.shown.draft.apply(k)
+                s.compose()
+            }
+        }
+        return
+    }
     let over = s.popover.over
     match input {
         .Point { x, y } => {
@@ -610,6 +625,8 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
         }
         .Key(.Left) => s.turn_to(.Main)
         .Key(.Right) => s.turn_to(.Wikipedia)
+        .Key(.Edit) => if s.shown.paging == .Card { s.act(.Edit)? }
+        .Key(_) => {}
         .Shown | .Gone | .Replaced => {}
     }
     if s.popover.over != over { s.is_stale = true }
@@ -644,7 +661,22 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
             s.shown.paging = .Settings
             s.popover.rewind()
         }
+        .Edit => {
+            s.shown.draft = edit.start(s.shown.target.text)
+            s.shown.paging = .Edit
+            s.pinned = false
+            s.popover.rewind()
+        }
+        .Submit => {
+            let text = s.shown.draft.text.trim()
+            if text.is_empty() { return }
+            let now = today()
+            let t = s.given(text, now)
+            s.show(move t, now, .None, .New)?
+            return
+        }
         .Back => {
+            s.shown.draft = edit.Draft {}
             s.shown.paging = if s.shown.paging == .Recent { .Settings } else { .Card }
             s.shown.recent = history.Recent {}
             s.popover.rewind()
