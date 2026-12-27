@@ -101,7 +101,8 @@ text in place. Use Left, Right, Home, End, Backspace and Delete to edit. Press
 Enter to run the corrected lookup or Escape to return without submitting it.
 Only submitted corrections use your normal history and online settings. Typing
 uses the active keyboard layout and accepts up to 1024 bytes of UTF-8. Opening
-the editor unpins the popover so it can receive keystrokes.
+the editor unpins the popover so it can receive keystrokes. Held keys do
+not repeat in the editor.
 
 Use Tab or Down to focus the next action, Up for the previous one, and Enter to
 activate it. Page Up and Page Down scroll. F6 requests a spoken reading of up to
