@@ -77,3 +77,8 @@ pub fn adjustment(c: config.Config, which: config.Number) -> str {
     }
     "$name $amount"
 }
+
+/// The first swatch removes the skin tone modifier.
+pub fn tone(t: config.Tone) -> str {
+    if t == .None { "default emoji skin tone" } else { "emoji skin tone ${t.name().replace("_", " ")}" }
+}
