@@ -107,3 +107,39 @@ test "modern Unix timestamps preserve milliseconds and leave phone numbers alone
     assert at("call ^9876543210") == "phone 9876543210: 9876543210"
     assert at("^1700000000.25") == "none"
 }
+
+test "display dimensions preserve orientation and exact pixel counts" {
+    assert at("screen 1920^×1080.") == "converted 1920 × 1080: 1920×1080"
+    assert at("^2560x1600") == "converted 2560 × 1600: 2560x1600"
+    let t = find("1080 X 1920", 8, now()) ?? { assert false; return }
+    assert t.kind is .Converted(r) && r.rows[0].1 == "9:16" && r.rows[1].1 == "2073600" && r.rows[2].1 == "2.07"
+    assert at("id^123x456") == "none"
+    assert at("^1920x1080.5") == "none"
+    assert at("0x^123456") == "converted 1193046: 0x123456"
+}
+
+test "resolution detection leaves prices and grouped dimensions intact" {
+    assert at("$$^500 x 120") == "converted ₹42,500.00: $$500"
+    assert at("1,^280 x 720") == "none"
+    assert at("1920x^108,000") == "none"
+    assert at("2560x1440,^1920x1080") == "converted 1920 × 1080: 1920x1080"
+    assert at("300 × ^200 × 150 mm") == "none"
+}
+
+test "resolution pairs respect currency and physical unit detectors" {
+    for price in ["¥^500 x 120", "$$ ^500 x 120", "120 x ^500 USD"] {
+        assert at(price).starts_with("converted ₹")
+    }
+    for price in ["Rs. ^500 x 120", "Rs ^500 x 120"] {
+        assert at(price).starts_with("converted $$")
+    }
+    assert at("300 × ^200 mm") == "converted 7.874 in: 200 mm"
+    assert at("^640x480,800x600") == "converted 640 × 480: 640x480"
+    assert at("640x480,^800x600") == "converted 800 × 600: 800x600"
+}
+
+test "display lists cannot start inside a price or a grouped dimension" {
+    for text in ["US$$^500 x 120", "CA$$^500 x 120", "2 x 1,^280 x 720", "2x 1,^280x720", "100 x 1,^200 x 300"] {
+        assert at(text) == "none"
+    }
+}
