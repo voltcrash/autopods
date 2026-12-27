@@ -58,6 +58,7 @@ pub fn adjustment(c: config.Config, which: config.Number) -> str {
         .DwellTime => "dwell time"
         .DwellExtra => "extra dwell time"
         .Steady => "steady pointer"
+        .Tolerance => "release tolerance"
         .ScanTime => "switch scan time"
         .ScanPasses => "scan rounds"
         .FadeAfter => "fade after"
@@ -70,6 +71,7 @@ pub fn adjustment(c: config.Config, which: config.Number) -> str {
     let amount = match which {
         .SpeechRate => "${std.f64.round(100.0 * speech.speed(value, 1.0)).to_i64()} percent"
         .ScanPasses => "$value"
+        .Tolerance => if value < 0 { "automatic" } else { "$value percent" }
         .FadeAfter => if value == 0 { "never" } else if value == 1 { "one second" } else { "$value seconds" }
         .DwellExtra if value == 0 => "none"
         .SoundVolume if value == 0 => "off"
