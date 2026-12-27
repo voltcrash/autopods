@@ -15,6 +15,8 @@ pub enum Action {
     Task(u64)
     Settings
     Edit
+    Exclusions
+    SaveExclusions
     Submit
     Back
     NavBack

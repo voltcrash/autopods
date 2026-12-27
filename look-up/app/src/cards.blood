@@ -93,6 +93,7 @@ pub fn settings(move fonts: font.Fonts, s: config.Config, hp: hardpress.Settings
     c.setting("Pronunciation", if s.british { "British" } else { "American" }, .Pronunciation)
 
     c.section("PRIVACY & ONLINE")
+    c.action_row("Excluded Apps", if s.exclude_apps.trim().is_empty() { "None" } else { "Edit" }, .Exclusions)
     c.setting("Offline Mode", if s.offline { "On" } else { "Off" }, .Offline)
     let wiki_label = if !s.wikipedia { "Off" } else if s.wikipedia_on_demand { "On demand" } else { "On" }
     c.setting("Wikipedia", wiki_label, .Wikipedia)
@@ -230,6 +231,13 @@ pub fn recent(move fonts: font.Fonts, list: history.Recent, width: f32) -> Card 
 pub fn correction(move fonts: font.Fonts, d: edit.Draft, width: f32) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
     c.panel_heading("Edit Lookup", true)
+    c.input(d)
+    c.page.line(sans("Enter to look up · Esc to cancel", 12.0, .Dim), LEFT, right, 22.0)
+    if !d.text.trim().is_empty() { c.row("Look Up", icons.SEARCH, .Submit) }
+    c
+}
+
+fn Card.input(mut c: Card, d: edit.Draft) needs { sys.C, font.C } {
     let right = c.right()
     let before = d.text[..d.cursor]
     let points = letters.points(before)
@@ -242,7 +250,20 @@ pub fn correction(move fonts: font.Fonts, d: edit.Draft, width: f32) -> Card nee
     let prefix = if low == 0 { before.clone() } else if low == points.len() { "…" } else { "…${before[points[low].1..]}" }
     c.page.space(14.0)
     c.page.line(sans("$prefix│${d.text[d.cursor..]}", 17.0, .Title), LEFT, right, 26.0)
-    c.page.line(sans("Enter to look up · Esc to cancel", 12.0, .Dim), LEFT, right, 22.0)
-    if !d.text.trim().is_empty() { c.row("Look Up", icons.SEARCH, .Submit) }
+}
+
+pub fn exclusions(move fonts: font.Fonts, d: edit.Draft, problem: str, width: f32) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts, width)
+    c.panel_heading("Excluded Apps", true)
+    let right = c.right()
+    c.page.space(8.0)
+    c.page.paragraph([sans("Umbriel only. Skip windows whose app ID or title contains any of these comma-separated names.", 13.0, .Dim)], LEFT, LEFT, right, 18.0)
+    c.input(d)
+    let hint = if !problem.is_empty() { problem.clone() } else if !config.is_app_list(d.text) { "Remove double quotes and # to save." } else { "Enter to save · Esc to cancel" }
+    c.page.paragraph([sans(hint, 13.0, .Dim)], LEFT, LEFT, right, 18.0)
+    c.page.space(8.0)
+    if config.is_app_list(d.text) {
+        c.row(if d.text.trim().is_empty() { "Clear Exclusions" } else { "Save Exclusions" }, icons.FORWARD, .SaveExclusions)
+    }
     c
 }
