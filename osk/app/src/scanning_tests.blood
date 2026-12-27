@@ -118,3 +118,23 @@ test "previous stays within an uneven block and reverses an overshoot" {
     assert second.previous(rows) == key
     assert last.back(rows) == .Some(block)
 }
+
+test "direct shortcut scanning highlights a key then returns to ordinary row scanning" {
+    let rows: Vec<u64> = [6, 0, 13]
+    let first = start_in_group(rows, 1) ?? { assert false; return }
+    assert first.lit(rows) == (0, 1)
+    assert first.back(rows) == start(rows, 1)
+    let scan = first
+    for _ in 0..6 { scan = scan.next(rows) ?? { assert false; return } }
+    assert start(rows, 1) == .Some(scan)
+    assert (scan.next(rows) ?? { assert false; return }).row() == 2
+}
+
+test "direct start keeps single keys unpressed and long groups split into blocks" {
+    assert start_in_group([], 2) is .None
+    assert start_in_group([1, 12], 2) == start([1, 12], 2)
+    let rows: Vec<u64> = [14, 12]
+    let block = start_in_group(rows, 2) ?? { assert false; return }
+    assert block.lit(rows) == (0, 4)
+    assert closer(block.choose(rows)).lit(rows) == (0, 1)
+}

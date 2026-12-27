@@ -241,6 +241,7 @@ in the file. osk reads it each time it shows.
 | `dwell_extra_ms` | `0` | How much longer that is for keys and buttons that type nothing, up to 3000 |
 | `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
 | `scan_first` | `""` | [Keys to scan first](#keys-to-scan-first), separated by spaces |
+| `scan_first_direct` | `false` | Start inside the shortcut group to save a switch press |
 | `scan_ms` | `1000` | How long each row or key is lit for `osk switch`, 400 to 5000 |
 | `scan_passes` | `2` | Rounds per scan level before returning to rows or stopping, 1 to 10 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
@@ -279,6 +280,12 @@ Start with `osk switch` or `osk switch next`. Those six keys light up together, 
 usual places. Choose the group to start on M, or let the scan continue to the normal rows.
 After you type a letter, the group lights up again. To type + on a US layout, choose Shift
 and then `equal`.
+
+To save a press, add `scan_first_direct = true` beside `scan_first`. With the six keys above,
+the scan starts on M. Use `osk switch` to type M or `osk switch next` to highlight J. After typing a letter,
+scanning starts on M again. Use `osk switch back` or let the configured rounds finish to
+reach the whole group and the ordinary rows. Longer lists start on the first block. A
+single shortcut still waits for a press, and an empty list leaves scanning unchanged.
 
 Use the [same names as for dwell times](#individual-dwell-times). Unknown names, duplicates
 and hidden keys are skipped. A single key can be chosen directly. More than six keys

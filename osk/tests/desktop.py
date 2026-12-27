@@ -569,6 +569,19 @@ def check_switches(env, settings, pointer):
             raise AssertionError("shortcut group displaced the first ordinary row")
         switch("back")
         changed(row)
+        subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
+        settled(env, empty, False)
+        settings.write_text("scan_first_direct = true\n" + settings.read_text())
+        subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
+        plain = settled(env, empty, True)
+        switch("next")
+        if changed(plain) != first:
+            raise AssertionError("direct scanning did not start on M")
+        switch("back")
+        if changed(first) != group:
+            raise AssertionError("direct scanning lost the shortcut row")
+        switch("back")
+        changed(group)
         pointer.drag(1245, 32)  # General settings
         pointer.drag(1128, 121)  # One fewer round
         expect_rounds(1, "pointer")

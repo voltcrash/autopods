@@ -119,6 +119,14 @@ test "saving settings preserves the global scan list and ignores per-screen list
     assert parse("", "").scan_first.is_empty()
 }
 
+test "direct shortcut scanning is opt-in, global and preserved on save" {
+    let text = "scan_first_direct = true\n[screen.DP-1]\nscan_first_direct = false\n"
+    let c = parse(text, "DP-1")
+    assert c.scan_first_direct && parse(c.written(text), "DP-1") == c
+    assert !parse("", "").scan_first_direct
+    assert !parse("scan_first_direct = maybe", "").scan_first_direct
+}
+
 test "switch rounds default to two and stay within one to ten" {
     let c = parse("scan_passes = invalid", "")
     assert c.scan_passes == 2

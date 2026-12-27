@@ -140,3 +140,10 @@ pub fn Scan.previous(s: Scan, rows: Vec<u64>) -> Scan {
     }
     to
 }
+
+/// Enter a shortcut row without activating a key, even if only one shortcut is available.
+pub fn start_in_group(rows: Vec<u64>, passes: u64) -> Option<Scan> {
+    let row = start(rows, passes) ?? return .None
+    if row.choose(rows) is .Closer(group) { return .Some(group) }
+    .Some(row)
+}
