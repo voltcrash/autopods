@@ -47,6 +47,7 @@ fn State.words_after(s: State, action: Action) -> str {
             }
         }
         .Flip(which) => naming.toggle(s.config, which)
+        .Step { number, .. } => naming.adjustment(s.config, number)
         _ => ""
     }
 }
