@@ -72,8 +72,15 @@ Super+D. `wev` shows whether a hard press arrives as a key.
 look-up              # show what is under the pointer
 look-up word TEXT    # look up TEXT
 look-up settings     # open settings inside the Look Up popover
+look-up doctor       # check local lookup requirements without reading the screen
 look-up quit         # close the popover, and forget what was copied from it
 ```
+
+Run `look-up doctor` inside the desktop session to check advertised Wayland
+interfaces, a readable nonempty dictionary and the configured Tesseract
+languages. It prints diagnostics to stderr and exits with 1 if any required
+check fails. Trackpad detection and live settings access are informational.
+It does not capture pixels, test a physical click or contact online providers.
 
 Use Tab or Down to focus the next action, Up for the previous one, and Enter to
 activate it. Page Up and Page Down scroll. F6 requests a spoken reading of up to
