@@ -1,8 +1,14 @@
 namespace instance
 
 test "orders arrive as they were given" {
-    for text in ["bucket", "word  für word"] { assert order_in(Order.Word { text: text.clone() }.written()) == .Some(.Word { text: text.clone() }) }
-    assert order_in(Order.Look.written()) == .Some(.Look)
+    for skip_history in [false, true] {
+        let look = Order.Look { skip_history }
+        assert order_in(look.written()) == .Some(look)
+        for text in ["bucket", "word  für word", "no-history look"] {
+            let word = Order.Word { text: text.clone(), skip_history }
+            assert order_in(word.written()) == .Some(word)
+        }
+    }
 }
 
 test "anything else is no order" {

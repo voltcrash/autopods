@@ -1,11 +1,11 @@
 namespace lookup
 
 test "without anything it looks" {
-    assert command([]) is .Give(.Look)
+    assert command([]) is .Give(.Look { skip_history }) && !skip_history
 }
 
 test "a text may have spaces" {
-    assert command(["word", "New", "York"]) is .Give(.Word { text }) && text == "New York"
+    assert command(["word", "New", "York"]) is .Give(.Word { text, skip_history }) && !skip_history && text == "New York"
 }
 
 test "what it doesn't know isn't an order" {
