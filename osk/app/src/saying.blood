@@ -53,10 +53,11 @@ fn State.words_after(s: State, action: Action) -> str {
             .TypingOptions => "typing settings"
             .WordOptions => "words settings"
             .SpeechOptions => "sound settings"
-            .Picker => "emoji picker"
+            .Picker => "emoji picker ${naming.destination(s.group, s.page, s.pages)}"
             .Power => "power menu"
             .Confirm(which) => if which == .Restart { "confirm restart or cancel" } else { "confirm shut down or cancel" }
         }
+        .Group(_) | .Turn { .. } => naming.destination(s.group, s.page, s.pages)
         .Size(_) => "keyboard size ${s.config.size.name().replace("_", " ")}"
         .Hand(_) => "keyboard layout ${s.config.hand.name()}"
         .HotCorner(_) => "hot corner ${s.config.hot_corner.name().replace("_", " ")}"

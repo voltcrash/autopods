@@ -135,6 +135,7 @@ fn State.scroll(mut s: State, by: i64) needs { sys.C, std.sys.Clock, ui.WindowHo
     s.turned = now
     s.scrolled = 0
     s.turn_page(by > 0)
+    if s.config.speak_keys { s.say(naming.destination(s.group, s.page, s.pages)) }
     // Resting on what came under the pointer isn't choosing it.
     s.rest_clicked()
     if s.hovered is .Some(.Pick(i)) && i >= s.picks.len() { s.lose_pointer(.Some(.Panel)) }

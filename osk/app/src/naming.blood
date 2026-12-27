@@ -92,3 +92,8 @@ pub fn voice(label: str) -> str {
     }
     std.text.join(words, " ")
 }
+
+/// A picker destination, without reading the contents of recent emoji.
+pub fn destination(group: picker.Group, page: u64, pages: u64) -> str {
+    if pages == 1 { group.name() } else { "${group.name()} page ${page + 1} of $pages" }
+}
