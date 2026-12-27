@@ -391,9 +391,9 @@ fn State.compose(mut s: State) needs { System } {
     let shown = s.shown
     let t = shown.target
     if s.resized is .Some(r) && (r.at.x < 0.0 || r.at.y < 0.0 || r.at.right() > spot.wide || r.at.bottom() > spot.tall) { s.resized = .None }
-    let width = if s.resized is .Some(r) { r.at.w } else if s.expanded { cards.WIDE } else { cards.WIDTH }
+    let width = if s.resized is .Some(r) { r.at.w } else if s.expanded { cards.WIDE } else if s.config.popover_width > 0 { s.config.popover_width.to_f32() } else { cards.WIDTH }
     width = std.num.min(width, std.num.max(1.0, spot.wide - 20.0))
-    let tallest = if s.expanded { place.TALLEST_WIDE } else { place.TALLEST }
+    let tallest = if s.expanded { place.TALLEST_WIDE } else if s.config.popover_max_height > 0 { s.config.popover_max_height.to_f32() } else { place.TALLEST }
     s.popover.palette = s.desktop.colours(s.light())
     s.popover.can_back = shown.paging == .Card && !s.back.is_empty()
     s.popover.can_forward = shown.paging == .Card && !s.forward.is_empty()
