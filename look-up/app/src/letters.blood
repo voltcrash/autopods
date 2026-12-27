@@ -63,3 +63,18 @@ pub fn share(s: str, from: u64, to: u64) -> (f32, f32) {
     }
     if all > 0.0 { (start / all, end / all) } else { (0.0, 1.0) }
 }
+
+/// The byte of the word that is at `share` of its width.
+pub fn byte_at(word: str, share: f32) -> u64 {
+    let last: u64 = 0
+    let chars = points(word)
+    let total: f32 = 0.0
+    for p in chars { total += width(p.0) }
+    let end: f32 = 0.0
+    for p in chars {
+        last = p.1
+        end += width(p.0)
+        if share < end / total { break }
+    }
+    last
+}
