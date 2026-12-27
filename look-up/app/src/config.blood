@@ -29,7 +29,19 @@ pub struct Config {
 
 /// What the popover can change.
 @derive(Copy, Eq, Show)
-pub enum Setting { Thesaurus, Pronunciation, Wikipedia, Previews, Maps, Offline, History, AtSpi, Reads, Theme }
+pub enum Setting { Thesaurus, Pronunciation, Wikipedia, WikipediaLanguage, Previews, Maps, Offline, History, AtSpi, Reads, Theme }
+
+/// Keep a manually configured edition outside the preset cycle.
+pub fn wikipedia_edition(code: str) -> Option<(str, str)> {
+    match code {
+        "en" => .Some(("English", "hi"))
+        "hi" => .Some(("Hindi", "de"))
+        "de" => .Some(("German", "fr"))
+        "fr" => .Some(("French", "es"))
+        "es" => .Some(("Spanish", "en"))
+        _ => .None
+    }
+}
 
 pub fn Config.change(mut c: Config, s: Setting) {
     match s {
@@ -45,6 +57,9 @@ pub fn Config.change(mut c: Config, s: Setting) {
                 c.wikipedia = true
                 c.wikipedia_on_demand = false
             }
+        }
+        .WikipediaLanguage => {
+            if wikipedia_edition(c.wikipedia_language) is .Some(edition) { c.wikipedia_language = edition.1.clone() }
         }
         .Previews => c.previews = !c.previews
         .Maps => c.maps = !c.maps

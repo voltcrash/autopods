@@ -183,8 +183,8 @@ Wikipedia to *On demand* or *Off*, and toggle *Link Previews* and *Address Maps*
 
 Most settings live inside the Look Up popover itself (click *Settings* at the bottom of any word
 card, or run `look-up settings`) — no separate settings window is opened. Look Up stores its own
-preferences in `~/.config/look-up/config.toml` (where `wikipedia_language` and `exclude_apps` are
-edited directly) and reads them on each lookup. When live Force Click settings are enabled
+preferences in `~/.config/look-up/config.toml` and reads them on each lookup.
+Edit `exclude_apps` directly in that file. When live Force Click settings are enabled
 (`sudo sh hard-press/install.sh 144 direct live`), the same popover also lets you adjust Force
 Click sensitivity, haptic strength, pulse shape and minimum gap immediately without sudo or
 restarting.
@@ -195,7 +195,7 @@ restarting.
 | `pronunciation` | `"us"` | `us` or `uk` |
 | `wikipedia` | `true` | Look words up on Wikipedia too |
 | `wikipedia_on_demand` | `false` | Only fetch Wikipedia when you open the Wikipedia tab |
-| `wikipedia_language` | `"en"` | Which Wikipedia, as in `en.wikipedia.org` |
+| `wikipedia_language` | `"en"` | Cycle through English, Hindi, German, French and Spanish for the next lookup. Other codes set in the file appear as Custom and are preserved. |
 | `previews` | `true` | Previews of links |
 | `maps` | `true` | OpenStreetMap maps of addresses |
 | `offline` | `false` | Block all network requests (Wikipedia, link previews and maps) |
