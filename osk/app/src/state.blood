@@ -21,7 +21,6 @@ const TELL_MS: i64 = 100
 const RELISTENS: u32 = 8
 const RELISTEN_MS: i64 = 37
 /// Navigation stays at the initial pace. Deletion speeds up as the key stays down.
-const REPEAT_AFTER_MS: i64 = 500
 const REPEAT_SLOW_MS: i64 = 100
 const REPEAT_FAST_MS: i64 = 30
 /// How many of the last points of a swipe show.
@@ -781,8 +780,8 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
             let repeats = s.is_repeater(action)
             // To notice when a finger slides off the key.
             if repeats { sys.C.follow_touch(1) }
-            let wait = if repeats { REPEAT_AFTER_MS } else { s.config.hold_ms }
-            cmds.after(std.time.millis(wait), .Held(s.press_turn))
+            let wait = if repeats { s.config.repeat_delay_ms } else { s.config.hold_ms }
+            if wait > 0 { cmds.after(std.time.millis(wait), .Held(s.press_turn)) }
         }
         .Grab { action, x, y } => {
             if s.phase != .Shown { return }
