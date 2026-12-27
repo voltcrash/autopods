@@ -1,0 +1,21 @@
+namespace naming
+
+test "spoken settings use the new state and the bounded value" {
+    assert toggle(config.Config {}, .ReduceMotion) == "reduce motion off"
+    assert toggle(config.Config { reduce_motion: true }, .ReduceMotion) == "reduce motion on"
+    let c = config.Config { scan_passes: 9 }
+    c.step(.ScanPasses, true)
+    c.step(.ScanPasses, true)
+    assert adjustment(c, .ScanPasses) == "scan rounds 10"
+}
+
+test "spoken adjustments distinguish units and disabled values" {
+    let c = config.Config { fade_seconds: 0, repeat_delay_ms: 500, dwell_extra_ms: 0, sound_volume: 0 }
+    assert adjustment(c, .FadeAfter) == "fade after never"
+    assert adjustment(c, .RepeatDelay) == "repeat delay 500 milliseconds"
+    assert adjustment(c, .DwellExtra) == "extra dwell time none"
+    assert adjustment(c, .SoundVolume) == "key sounds off"
+    assert adjustment(c, .SpeechRate) == "speaking rate 100 percent"
+    assert adjustment(config.Config { speech_rate: -100 }, .SpeechRate) == "speaking rate 50 percent"
+    assert adjustment(config.Config { speech_rate: 100 }, .SpeechRate) == "speaking rate 200 percent"
+}
