@@ -14,21 +14,29 @@ const LONGEST: u64 = 4096
 @derive(Eq, Show)
 pub enum Order {
     /// Shows what the pointer is on.
-    Look
+    Look { skip_history: bool }
     /// Shows what a text means.
-    Word { text: str }
+    Word { text: str, skip_history: bool }
     /// Opens the in-window settings view.
     Settings
 }
 
 /// The order as it is sent.
-fn Order.written(o: Order) -> str { match o { .Look => "look", .Word { text } => "word $text", .Settings => "settings" } }
+fn Order.written(o: Order) -> str {
+    match o {
+        .Look { skip_history } => if skip_history { "no-history look" } else { "look" }
+        .Word { text, skip_history } => if skip_history { "no-history word $text" } else { "word $text" }
+        .Settings => "settings"
+    }
+}
 
 /// The order that was sent, if it is one.
 fn order_in(sent: str) -> Option<Order> {
-    if sent == "look" { return .Some(.Look) }
     if sent == "settings" { return .Some(.Settings) }
-    if sent.starts_with("word ") { .Some(.Word { text: sent[5..].clone() }) } else { .None }
+    let skip_history = sent.starts_with("no-history ")
+    let start: u64 = if skip_history { 11 } else { 0 }
+    if sent[start..] == "look" { return .Some(.Look { skip_history }) }
+    if sent[start..].starts_with("word ") { .Some(.Word { text: sent[start + 5..].clone(), skip_history }) } else { .None }
 }
 
 fn path(ending: str) -> str needs { std.sys.Env } {
