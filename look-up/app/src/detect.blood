@@ -261,5 +261,29 @@ pub fn find(text: str, at: u64, now: dates.Now) -> Option<Thing> {
     if flight(text, at) is .Some(t) { return .Some(move t) }
     if addresses.find(text, at) is .Some(a) { return .Some(Thing { from: a.0, to: a.1, kind: .Address }) }
     if convert.find(text, at) is .Some(c) { return .Some(Thing { from: c.from, to: c.to, kind: .Converted(move c.result) }) }
-    .None
+    epoch(text, at)
+}
+
+/// Restrict unlabelled epochs to contemporary values starting with 1, after
+/// phone, parcel, currency and calculation detection have had first refusal.
+fn epoch(text: str, at: u64) -> Option<Thing> {
+    let (from, to) = run(text, at, { b => letters.is_digit_byte(b) })
+    let size = to - from
+    if (size != 10 && size != 13) || text.byte(from) != '1' || is_cut(text, from, to) { return .None }
+    if from > 0 && text.byte(from - 1) is '+' | '-' | '_' | '.' { return .None }
+    if to < text.len() && text.byte(to) is '_' | '-' { return .None }
+    if to + 1 < text.len() && text.byte(to) == '.' && letters.is_digit_byte(text.byte(to + 1)) { return .None }
+    let seconds = std.num.parse_i64(text[from..from + 10]) ?? return .None
+    let stamp = std.time.Timestamp { ns: seconds * 1_000_000_000 }
+    let u = std.time.utc(stamp)
+    let date = "${u.date.year}-${dates.two(u.date.month.to_i64())}-${dates.two(u.date.day.to_i64())}"
+    let fraction = if size == 13 { ".${text[from + 10..to]}" } else { "" }
+    let clock = "${dates.two(u.time.hour.to_i64())}:${dates.two(u.time.minute.to_i64())}:${dates.two(u.time.second.to_i64())}$fraction"
+    let result = convert.Result {
+        title: "$date $clock UTC"
+        subtitle: if size == 13 { "Unix timestamp · milliseconds" } else { "Unix timestamp · seconds" }
+        rows: [("Seconds", "$seconds$fraction"), ("Milliseconds", if size == 13 { text[from..to].clone() } else { "${seconds}000" })]
+        copy: "${date}T${clock}Z"
+    }
+    .Some(Thing { from, to, kind: .Converted(move result) })
 }
