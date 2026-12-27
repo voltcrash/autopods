@@ -51,7 +51,28 @@ static void replay_clicks(void) {
     FRAME(NONE, false, LEFT(0), AXIS(TRACKING_ID, -1));
 }
 
+static void replay_gestures(void) {
+    struct replay r = {0};
+    // A heavy palm must neither fire nor count as a second moving finger.
+    FRAME(NONE, false, AXIS(TRACKING_ID, 10), AXIS(PRESSURE, 200), LEFT(1),
+          AXIS(SLOT, 1), AXIS(TRACKING_ID, 11), AXIS(TOOL_TYPE, MT_TOOL_PALM), AXIS(PRESSURE, 900));
+    FRAME(NONE, true, AXIS(POSITION_X, 100), AXIS(SLOT, 0), AXIS(PRESSURE, 600));
+    FRAME(NONE, false, LEFT(0), AXIS(PRESSURE, 200), AXIS(SLOT, 1), AXIS(TRACKING_ID, -1));
+
+    // Reuse the palm slot for a finger. At 20 units/mm on Y, crossing
+    // 40 units transfers the drag to the app even if the other finger presses.
+    FRAME(NONE, false, AXIS(TRACKING_ID, 12), AXIS(TOOL_TYPE, MT_TOOL_FINGER),
+          AXIS(PRESSURE, 100), LEFT(1));
+    FRAME(NONE, false, AXIS(POSITION_Y, 40));
+    FRAME(DOWN, false, AXIS(POSITION_Y, 41), AXIS(SLOT, 0), AXIS(PRESSURE, 800));
+    FRAME(NONE, false, AXIS(SLOT, 1), AXIS(TRACKING_ID, -1));
+    FRAME(UP, false, LEFT(0));
+    FRAME(NONE, true, LEFT(1));
+    FRAME(NONE, false, LEFT(0));
+}
+
 int main(void) {
+    replay_gestures();
     replay_clicks();
     struct press p = {0};
     // 10 units a mm
