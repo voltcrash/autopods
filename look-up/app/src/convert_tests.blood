@@ -147,3 +147,18 @@ test "a currency prefix scales the full quantity before conversion" {
         assert c.result.title == "$$176470.59"
     }
 }
+
+test "rupee abbreviations and compound scales use the full quantity" {
+    for pos in [0u64, 3, 8] {
+        let c = find("Rs.1.5 crore", pos) ?? { assert false; return }
+        assert c.result.title == "$$176470.59" && c.to == 12
+    }
+    let simple = find("Rs.5 lakh", 3) ?? { assert false; return }
+    assert simple.result.title == "$$5882.35"
+    for pos in [0u64, 5, 12] {
+        let compound = find("1.5 lakh crore", pos) ?? { assert false; return }
+        assert compound.result.copy == "1500000000000" && compound.to == 14
+    }
+    assert find("₹1000000 crore", 0) is .None
+    assert find("₹2.000001 lakh", 0) is .None
+}
