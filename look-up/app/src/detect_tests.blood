@@ -87,3 +87,9 @@ test "chmod mode explains permission bits only for three octal digits" {
     assert at("chmod ^888") == "none"
     assert at("chmod ^4755") == "none"
 }
+
+test "HTTP codes need the protocol label" {
+    assert at("got HTTP ^429 today") == "converted Too Many Requests: HTTP 429"
+    assert at("^HTTP 404") == "converted Not Found: HTTP 404"
+    assert at("got ^429 today") == "none"
+}
