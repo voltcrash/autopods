@@ -149,7 +149,13 @@ osk switch   # type with one button: bind this to a key, see below
   again at once. Under *General*, set *Switch scan time* for each highlight and *Rounds*
   for how many times to cycle through each level (1 to 10). A new scan uses the new count. A switch that
   bounces is ignored for as long as repeated clicks are. With **two switches**, bind `osk switch next` to the
-  other one to advance manually. If you have a spare button, bind it to `osk switch back`.
+  other one to advance manually.
+  If you overshoot, `osk switch previous` moves back one row, block or key at the same level.
+  For example, in the [shortcut group](#keys-to-scan-first), moving back from J highlights M.
+  From the first item it wraps to the last. It starts a fresh set of rounds and keeps timed
+  or manual scanning. It does nothing without an active scan.
+
+  To undo a selection instead, bind a spare button to `osk switch back`.
   It backs out of a group to its row, or from a single key to its group. On a short row
   it goes straight back to the row. Press it while rows are lit to stop scanning. It works
   with timed and manual scanning and leaves a hidden keyboard alone.
