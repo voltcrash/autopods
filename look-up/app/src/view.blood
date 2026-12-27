@@ -700,7 +700,10 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
         .SaveExclusions => {
             let value = s.shown.draft.text.trim()
             if !config.is_app_list(value) { return }
-            let saved = config.save_exclusions(s.shown.exclusion_base, value) ?? false
+            let saved = try { config.save_exclusions(s.shown.exclusion_base, value)? } catch {
+                std.sys.IoError { path, kind } => { log("can't save exclusions: $path: $kind"); false }
+                std.Malformed { .. } => { log("can't save exclusions: the file isn't text"); false }
+            }
             if saved {
                 s.config.exclude_apps = value.clone()
                 s.shown.draft = edit.Draft {}
