@@ -778,6 +778,53 @@ def check_real_keyboard(env, settings, pointer, keyboard):
     print("typing on a real keyboard hides it when it should")
 
 
+def check_profiles(env, settings, pointer):
+    def profile(*args, ok=True):
+        result = subprocess.run([OSK, "profile", *args], env=env, capture_output=True, text=True, timeout=5)
+        if (result.returncode == 0) != ok:
+            raise AssertionError(f"profile {args}: {result.stderr}")
+        return result.stdout.strip()
+
+    original = 'read_fields = false\nfade_seconds = 0\nscan_first = "m j"\n'
+    settings.write_text(original)
+    if profile() != "default":
+        raise AssertionError("expected default profile")
+    profile("create", "large")
+    other = settings.with_name("profile-large.toml")
+    if other.read_text() != original:
+        raise AssertionError("profile copy lost file-only settings")
+    other.write_text("high_contrast = true\n" + original)
+    profile("create", "large", ok=False)
+    profile("use", "../large", ok=False)
+    profile("use", "missing", ok=False)
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    with running(env, OSK, "show"):
+        plain = settled(env, empty, True)
+        profile("use", "large")
+        if profile() != "large":
+            raise AssertionError("profile did not change")
+        deadline = time.monotonic() + 5
+        while time.monotonic() < deadline:
+            screen = capture(env)
+            if screen.getpixel((985, 283)) == (0, 0, 0) and screen != empty:
+                break
+        else:
+            raise AssertionError("visible keyboard did not apply high contrast")
+        time.sleep(0.5)
+        pointer.drag(1245, 32)
+        pointer.drag(1128, 121)
+        if "scan_passes = 1" not in other.read_text() or settings.read_text() != original:
+            raise AssertionError("setting not isolated to the active profile")
+        profile("use", "default")
+        deadline = time.monotonic() + 5
+        while capture(env) != plain:
+            if time.monotonic() >= deadline:
+                raise AssertionError("default keyboard not restored")
+    print("profiles switch live and keep settings separate")
+
+
 def check_spoken_settings(root, env, settings, pointer):
     # The pointer is now parked outside the keyboard. Some compositors capture it too.
     empty = capture(env)
@@ -949,6 +996,7 @@ def run(root):
         check_accents(env, settings, pointer)
         check_picker(root, env, settings, pointer)
         check_real_keyboard(env, settings, pointer, Keyboard(root / env["WAYLAND_DISPLAY"]))
+        check_profiles(env, settings, pointer)
         check_spoken_settings(root, env, settings, pointer)
         check_turning(root, env, settings)
         check_screens(root, env, settings)
