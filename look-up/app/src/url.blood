@@ -43,3 +43,23 @@ pub fn absolute(link: str, base: str) -> str {
     let folder = std.text.rfind(base[..end], "/") ?? end
     "${base[..if folder > start { folder } else { site_end }]}/$link"
 }
+
+/// Offer an alternative copy without rewriting unrelated query fields or fragments.
+pub fn without_tracking(address: str) -> Option<str> {
+    let end = address.find("#") ?? address.len()
+    let start = address.find("?") ?? return .None
+    if start >= end { return .None }
+    let kept: Vec<str> = []
+    let changed = false
+    for field in address[start + 1..end].clone().split("&") {
+        let key = letters.fold(field[..field.find("=") ?? field.len()])
+        if key.starts_with("utm_") || key is "gclid" | "fbclid" | "msclkid" | "dclid" | "twclid" | "ttclid" {
+            changed = true
+        } else {
+            kept.push(field.clone())
+        }
+    }
+    if !changed { return .None }
+    let query = if kept.is_empty() { "" } else { "?${std.text.join(kept, "&")}" }
+    .Some("${address[..start]}$query${address[end..]}")
+}
