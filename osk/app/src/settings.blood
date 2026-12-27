@@ -201,7 +201,7 @@ fn look_settings(mut v: ui.View<Msg>, s: State, pair: f32, h: f32, between: f32)
         card(mut v, s, "size", pair) { mut v =>
             layout_choices(mut v, s, h)
             hairline(mut v, s)
-            switch(mut v, s, "High contrast", h, .HighContrast)
+            appearance_switches(mut v, s, h)
         }
         card(mut v, s, "keys", pair) { mut v =>
             line(mut v, s, "Gaps between keys", h) { mut v => stepper(mut v, s, .KeySpacing) }
@@ -303,5 +303,15 @@ fn paired_steps(mut v: ui.View<Msg>, s: State, h: f32, left: str, first: config.
         v.space()
         text(mut v, "right", right, u * 0.29, s.colors().ink)
         v.row("second", ui.Box { w: .Hug, h: .Hug }) { mut v => stepper(mut v, s, second) }
+    }
+}
+
+fn appearance_switches(mut v: ui.View<Msg>, s: State, h: f32) {
+    v.row("appearance", ui.Box { w: .Fill, h: .Fixed(h), align: .Center, gap: s.unit * 0.24 }) { mut v =>
+        text(mut v, "contrast", "High contrast", s.unit * 0.29, s.colors().ink)
+        toggle(mut v, s, .HighContrast)
+        v.space()
+        text(mut v, "motion", "Reduce motion", s.unit * 0.29, s.colors().ink)
+        v.row("reduce", ui.Box { w: .Hug, h: .Hug }) { mut v => toggle(mut v, s, .ReduceMotion) }
     }
 }
