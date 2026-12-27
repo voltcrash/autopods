@@ -198,6 +198,10 @@ fn currency(text: str, at: u64) -> Option<Found> {
             let (n_from, n_to) = scan_number(text, from + pair.0.len())
             if n_to <= n_from || at < from || at >= n_to { continue }
             if n_to < text.len() && letters.is_word(text.byte(n_to).to_u32()) { continue }
+            // Never convert the bare prefix if the scaled amount was unsupported.
+            let rest = text[n_to..].trim_start()
+            let stop = rest.skip_bytes(0, { c => letters.is_plain(c) })
+            if letters.fold(rest[..stop]) is "lakh" | "lakhs" | "crore" | "crores" { continue }
             let amt = parse_amount(text[n_from..n_to].clone()) ?? continue
             if amt >= 1.0e13 { continue }
             return .Some(Found { from, to: n_to, result: currency_card(pair.1, amt, text[from..n_to].clone()) })
@@ -972,6 +976,13 @@ fn indian_quantity(text: str, at: u64) -> Option<Found> {
             "lakh" | "lakhs" => 5
             "crore" | "crores" => 7
             _ => continue
+        }
+        if places == 5 && i + 1 < tokens.len() {
+            let (next, last) = tokens[i + 1]
+            if text[end..next].trim().is_empty() && letters.fold(text[next..last]) is "crore" | "crores" {
+                places = 12
+                end = last
+            }
         }
         let (from, to) = tokens[i - 1]
         if at >= end || !text[to..start].trim().is_empty() { continue }
