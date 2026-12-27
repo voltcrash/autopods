@@ -574,7 +574,16 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
         }
         .Release => {
             s.is_stale = true
-            if s.drag is .Some(_) { s.drag = .None; return }
+            if s.drag is .Some(d) {
+                let b = s.popover.place.at
+                if b.w != d.start.at.w || b.h != d.start.at.h {
+                    let width = if b.w != d.start.at.w { b.w.to_u64() } else { s.config.popover_width }
+                    let height = if b.h != d.start.at.h { b.h.to_u64() } else { s.config.popover_max_height }
+                    s.remember_size(width, height)
+                }
+                s.drag = .None
+                return
+            }
             if s.popover.release() is .Some(action) { s.act(action)? }
         }
         .Scroll { by, smooth } => {
@@ -630,6 +639,15 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
         .Shown | .Gone | .Replaced => {}
     }
     if s.popover.over != over { s.is_stale = true }
+}
+
+fn State.remember_size(mut s: State, width: u64, height: u64) needs { System } {
+    s.config.popover_width = width
+    s.config.popover_max_height = height
+    try { config.save_size(width, height)? } catch {
+        std.sys.IoError { path, kind } => log("can't save popover size: $path: $kind")
+        std.Malformed { .. } => log("can't read the settings")
+    }
 }
 
 fn State.turn_to(mut s: State, tab: flow.Tab) needs { System } {
