@@ -48,14 +48,19 @@ fn State.scans_again(s: State, action: Action) -> bool {
 fn State.start_scan(mut s: State, mut cmds: ui.Cmds<Msg>) {
     s.scanning = false
     s.model.suggest.refresh(MAX_SUGGESTIONS)
-    s.targets = s.scan_rows()
-    s.scan_to(scanning.start(s.scan_sizes(), s.config.scan_passes.to_u64()), true, mut cmds)
+    let (rows, shortcuts) = s.scan_rows()
+    s.targets = move rows
+    let passes = s.config.scan_passes.to_u64()
+    let start = if shortcuts && s.config.scan_first_direct {
+        scanning.start_in_group(s.scan_sizes(), passes)
+    } else { scanning.start(s.scan_sizes(), passes) }
+    s.scan_to(start, true, mut cmds)
 }
 
 /// Whether the row at `row` is as it was. The others may have changed, as suggestions do.
 fn State.still_lit(mut s: State, row: u64) -> bool {
     s.model.suggest.refresh(MAX_SUGGESTIONS)
-    let now = s.scan_rows()
+    let (now, _) = s.scan_rows()
     let same = now.len() == s.targets.len() && now[row] == s.targets[row]
     if same { s.targets = now }
     same
@@ -114,13 +119,14 @@ fn State.marked_style(s: State, action: Action, style: ui.Style) -> ui.Style {
 }
 
 /// What there is to click, row by row, what is needed most first. Rows can be empty.
-fn State.scan_rows(s: State) -> Vec<Vec<Action>> {
+/// The flag says whether the first row is a shortcut group.
+fn State.scan_rows(s: State) -> (Vec<Vec<Action>>, bool) {
     match s.menu {
         .Closed => {}
-        .Power => return [[.Session(.Lock)], [.Session(.Sleep)], [.Open(.Confirm(.Restart))], [.Open(.Confirm(.ShutDown))], [.Open(.Closed)]]
-        .Confirm(which) => return [[.Open(.Closed)], [.Session(which)]]
-        .Picker => return s.scan_picker()
-        _ => return s.scan_settings()
+        .Power => return ([[.Session(.Lock)], [.Session(.Sleep)], [.Open(.Confirm(.Restart))], [.Open(.Confirm(.ShutDown))], [.Open(.Closed)]], false)
+        .Confirm(which) => return ([[.Open(.Closed)], [.Session(which)]], false)
+        .Picker => return (s.scan_picker(), false)
+        _ => return (s.scan_settings(), false)
     }
     let title: Vec<Action> = [.Close, .Open(.Picker), .Speak, .Flip(.Dwell), .Open(.Options)]
     if s.purpose is .Some(_) { title.push(.Standard) }
@@ -133,11 +139,12 @@ fn State.scan_rows(s: State) -> Vec<Vec<Action>> {
             rows.push(line)
         }
         rows.push(title)
-        return rows
+        return (rows, false)
     }
     let functions = context is .None || s.config.suggestions
     let first = first_keys(s.rows, s.config.scan_first, functions)
-    if !first.is_empty() { rows.push(move first) }
+    let shortcuts = !first.is_empty()
+    if shortcuts { rows.push(move first) }
     if context is .Some(p) {
         rows.push([.Insert(p, i) for i in 0..EMAIL.len()])
     } else if s.config.suggestions {
@@ -148,7 +155,7 @@ fn State.scan_rows(s: State) -> Vec<Vec<Action>> {
     // The address keys take the place of the first row when there is no room for both.
     if functions { rows.push(s.scan_keys(0)) }
     rows.push(s.scan_keys(1))
-    rows
+    (rows, shortcuts)
 }
 
 fn State.scan_keys(s: State, row: u64) -> Vec<Action> { [.Key { row, key } for key in 0..s.rows[row].keys.len()] }
