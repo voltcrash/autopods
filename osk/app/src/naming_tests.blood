@@ -31,3 +31,9 @@ test "voice announcements keep regional names without reading punctuation" {
     assert voice("French (Belgium,  France)") == "voice French Belgium France"
     assert voice("Default") == "voice Default"
 }
+
+test "picker speech numbers pages from one and omits single page counts" {
+    assert destination(.Recent, 0, 1) == "Recent"
+    assert destination(.Nature, 0, 3) == "Animals and nature page 1 of 3"
+    assert destination(.Nature, 2, 3) == "Animals and nature page 3 of 3"
+}
