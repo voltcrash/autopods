@@ -7,17 +7,17 @@
 set -eu
 cd "$(dirname -- "$0")"
 if [ -z "${WGPU_NATIVE:-}" ]; then ./build-wgpu.sh; fi
-# Older versions would be copied along with the pinned one.
-rm -rf pkg ui/.blood/pkgs
 (cd ui && blood pkg fetch)
-for from in ui/.blood/pkgs/*/; do
-    name=$(sed -n 's/^ *name: "\([a-z_.]*\)".*/\1/p' "$from/package.blood" | head -n 1)
+rm -rf pkg
+for name in abi color gpu motion ui ui.authority ui.doc ui.handoff ui.render_plan ui.tokens; do
+    from=$(cd ui && blood pkg info "$name" --json | python3 -c 'import json, sys; print(json.load(sys.stdin)["cache_path"])')
+    test -n "$from" && test -f "$from/package.blood" || exit 1
     to=pkg/$(printf %s "$name" | tr . /)
     mkdir -p "$to"
     cp -r "$from/." "$to/"
 done
 chmod -R u+w pkg
 find pkg -name '*_tests.blood' -delete
-find pkg -name package.blood -exec sed -i -E '/^ *test_deps:/d; /marks: \[\.Test/d' {} +
+find pkg -name package.blood -exec sed -i -E '/^ *test_(deps|caps):/d; /marks: \[\.Test/d' {} +
 # What each patch is for is in README.md, under Building. The later ones build on the earlier ones.
 for patch in touch repeats modifiers unmap idle gpu memory atlas avoid layout drag resize screen output typing hold emoji sound entry; do git apply "ui/$patch.patch"; done
