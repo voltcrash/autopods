@@ -18,3 +18,10 @@ test "pictures are found from where the page is" {
     assert absolute("a.jpg", "http://x.y/news/story?q=/1") == "http://x.y/news/a.jpg" && absolute("/a", "http://x.y/news/story") == "http://x.y/a"
     assert absolute("", "http://x.y/z").is_empty()
 }
+
+test "removing click IDs preserves query values, order, repeated keys and the fragment" {
+    assert without_tracking("https://a.org/?UTM_source=news&q=x%26y&fbclid=1&q=a+b#top") == .Some("https://a.org/?q=x%26y&q=a+b#top")
+    assert without_tracking("https://a.org?gclid=x&utm_medium=email#section") == .Some("https://a.org#section")
+    assert without_tracking("https://a.org/#route?utm_source=x") is .None
+    assert without_tracking("https://a.org/?q=utm_source&ref=book&gclid_extra=yes") is .None
+}
