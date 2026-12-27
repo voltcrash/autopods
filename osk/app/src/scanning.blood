@@ -113,3 +113,30 @@ pub fn Scan.back(s: Scan, rows: Vec<u64>) -> Option<Scan> {
     row.row = s.row
     .Some(row)
 }
+
+/// Correct an overshoot without leaving this level. Give the new highlight a full set of passes.
+pub fn Scan.previous(s: Scan, rows: Vec<u64>) -> Scan {
+    let to = s
+    let n = rows[s.row]
+    match s.stage {
+        .Rows => {
+            let filled: u64 = 0
+            for size in rows { if size > 0 { filled += 1 } }
+            to.row = (s.row + rows.len() - 1) % rows.len()
+            while rows[to.row] == 0 { to.row = (to.row + rows.len() - 1) % rows.len() }
+            to.left = s.passes * filled - 1
+        }
+        .Blocks => {
+            let count = blocks(n)
+            to.block = (s.block + count - 1) % count
+            to.left = s.passes * count - 1
+        }
+        .Keys => {
+            let from = first(n, s.block)
+            let end = first(n, s.block + 1)
+            to.key = if s.key == from { end - 1 } else { s.key - 1 }
+            to.left = s.passes * (end - from) - 1
+        }
+    }
+    to
+}

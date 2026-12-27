@@ -180,12 +180,14 @@ fn State.scan_settings(s: State) -> Vec<Vec<Action>> {
     rows
 }
 
-/// Undo a selection without activating it or changing how the scan advances.
-fn State.scan_back(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock } {
+/// Step back within a level or leave it, keeping timed or manual scanning.
+fn State.scan_back(mut s: State, previous: bool, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock } {
     let .Some(scan) = s.scan else { return }
     if s.phase != .Shown || s.is_bounce() { return }
     if !s.still_lit(scan.row()) { return s.start_scan(mut cmds) }
-    s.scan_to(scan.back(s.scan_sizes()), true, mut cmds)
+    let rows = s.scan_sizes()
+    let to: Option<scanning.Scan> = if previous { .Some(scan.previous(rows)) } else { scan.back(rows) }
+    s.scan_to(to, true, mut cmds)
 }
 
 /// A shortcut group in addition to the normal rows. Never offer a hidden function row.
