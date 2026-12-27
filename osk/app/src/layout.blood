@@ -184,3 +184,8 @@ fn accent(label: str) -> str {
         _ => label.clone()
     }
 }
+
+/// The physical arrow stays a navigation key when Fn changes its meaning.
+pub fn arrow(code: u32) -> bool {
+    code == LEFT || code == RIGHT || code == UP || code == DOWN
+}
