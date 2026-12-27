@@ -82,7 +82,8 @@ fn wrapped(l: line.Line, around: line.Around, span: (u64, u64), book: [u8]) -> O
     let (from, to) = span
     let left = l.text[from..to].clone()
     let right = ""
-    if l.text[to..] is "-" | "‐" | "\u{ad}" {
+    let marker = l.text[to..].clone()
+    if marker is "-" | "‐" | "\u{ad}" {
         let next = line.tokens(around.below)
         if next.is_empty() || next[0].0 != 0 { return .None }
         right = around.below[..next[0].1].clone()
@@ -90,11 +91,14 @@ fn wrapped(l: line.Line, around: line.Around, span: (u64, u64), book: [u8]) -> O
         let prev = line.tokens(around.above)
         if prev.is_empty() { return .None }
         let (a, b) = prev[prev.len() - 1]
-        if !(around.above[b..] is "-" | "‐" | "\u{ad}") { return .None }
+        marker = around.above[b..].clone()
+        if !(marker is "-" | "‐" | "\u{ad}") { return .None }
         right = left.clone()
         left = around.above[a..b].clone()
     } else { return .None }
-    for text in ["$left-$right", "$left$right"] {
+    // A discretionary hyphen only marks the break, even when both forms exist.
+    let candidates: Vec<str> = if marker == "\u{ad}" { ["$left$right"] } else { ["$left-$right", "$left$right"] }
+    for text in candidates {
         let entries = dictionary.look(book, text)
         if entries.is_empty() { continue }
         return .Some(Target { text: text.clone(), entries: dictionary.rank(move entries, l.text, text), place: .Some(l.place(from, to)), around: l.text.clone() })

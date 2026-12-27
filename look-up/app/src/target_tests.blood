@@ -77,4 +77,5 @@ test "a dictionary word split across lines is available from either fragment" {
 test "preserve a lexical hyphen when both spellings exist" {
     let book = b"re-cover\tre-cover\t\tverb\x1e\x1e\x1e\x1e\x1ecover again\x1f\x1f\nrecover\trecover\t\tverb\x1e\x1e\x1e\x1e\x1eget better\x1f\x1f\n"
     assert whole(wrapped(at("^cover it"), line.Around { above: "re-" }, (0, 5), book)) == "re-cover"
+    assert whole(wrapped(at("^cover it"), line.Around { above: "re\u{ad}" }, (0, 5), book)) == "recover"
 }
