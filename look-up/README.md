@@ -107,6 +107,10 @@ inside this popover. Use the expand button to return to a preset.
 | a time with zone | Offline conversion to IST, UTC, EST and PST (`8 PM PST`, `14:00 UTC`). |
 | a calculation | Offline evaluation of percentages and arithmetic (`15% of 2400`, `128 * 45`, `2^10`). |
 | a colour | Live swatch with Hex, RGB and HSL (`#FF5733`, `rgb(255, 87, 51)`). |
+| a hexadecimal integer | Decimal, binary and octal for up to 16 hex digits (`0xFF`). |
+| a chmod mode | Read, write and execute permissions for owner, group and others (`chmod 755`). |
+| an HTTP status | Explanation of common response codes (`HTTP 429`). |
+| a Linux signal | Meaning of common signal names (`SIGSEGV`). |
 | an IPv4 address | Network scope, class, hex and CIDR host count (`192.168.1.1`, `10.0.0.0/24`). |
 | a common emoji | Name, meaning and Unicode codepoint (`🎉`, `🔥`). |
 
