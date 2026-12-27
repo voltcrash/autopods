@@ -232,6 +232,8 @@ local function considerJoining(state, now)
 		return
 	end
 	heardAt = now
+	-- Joining with a running stream could take playback from the phone.
+	if near.use == "music" and media.playing() ~= nil then return end
 	-- They take two devices: a third would push one out.
 	if now - joinAt >= JOIN_MS and mayJoin(state) and near.worn == true and near.hosts < 2 and near.use ~= "other" and not common.inCall(state) then
 		joinAt = now
