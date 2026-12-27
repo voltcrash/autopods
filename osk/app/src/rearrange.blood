@@ -1,0 +1,29 @@
+namespace view
+
+fn find_character(rows: Vec<layout.Row>, name: str) -> Option<(u64, u64)> {
+    for row in 1..5 {
+        for at in 0..rows[row].keys.len() {
+            let k = rows[row].keys[at]
+            if k.kind == .Char && key_name(k) == name { return .Some((row, at)) }
+        }
+    }
+    .None
+}
+
+/// Swap character identities in a fresh layout before applying system legends and widths.
+/// Each pair acts on the result of the previous pair, so a chain can express any permutation.
+fn rearrange(mut rows: Vec<layout.Row>, swaps: str) {
+    for pair in swaps.split(" ") {
+        if pair.is_empty() { continue }
+        let names = pair.split(":")
+        if names.len() != 2 { continue }
+        let .Some((r, i)) = find_character(rows, names[0]) else { continue }
+        let .Some((s, j)) = find_character(rows, names[1]) else { continue }
+        let a = rows[r].keys[i]
+        let b = rows[s].keys[j]
+        let first = layout.Key { kind: .Char, base: a.base, shifted: a.shifted, code: a.code }
+        let second = layout.Key { kind: .Char, base: b.base, shifted: b.shifted, code: b.code }
+        rows[r].keys[i] = move second
+        rows[s].keys[j] = move first
+    }
+}
