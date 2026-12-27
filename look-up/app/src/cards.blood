@@ -204,15 +204,23 @@ fn Card.panel_heading(mut c: Card, title: str, show_back: bool) needs { sys.C, f
     }
 }
 
-pub fn recent(move fonts: font.Fonts, list: history.Recent, width: f32) -> Card needs { sys.C, font.C } {
+pub fn recent(move fonts: font.Fonts, list: history.Recent, query: edit.Draft, width: f32) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
     c.panel_heading("Recent Lookups", true)
     let right = c.right()
-    let i = list.rows.len()
-    while i > 0 {
-        i -= 1
+    if query.text.is_empty() {
+        c.page.space(10.0)
+        c.page.line(sans("Type to search terms or dates", 13.0, .Dim), LEFT, right, 22.0)
+    } else { c.input(query) }
+    let matches = list.matches(query.text)
+    if matches.is_empty() { c.section("No matching lookups") }
+    let date = ""
+    for i in matches {
         let row = list.rows[i]
-        if i + 1 == list.rows.len() || row.0 != list.rows[i + 1].0 { c.section(row.0) }
+        if row.0 != date {
+            c.section(row.0)
+            date = row.0.clone()
+        }
         let top = c.page.y
         c.page.rule(LEFT, right)
         c.page.space(8.0)
