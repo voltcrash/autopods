@@ -47,6 +47,15 @@ fn change_profile(args: [str]) -> u8 needs { sys.System } fails { std.sys.IoErro
     // Check readability before moving the selector. The default may not have been saved yet.
     if name == "default" { let _ = text(name)? } else { let _ = std.sys.Fs.read_text(path)? }
     std.sys.Fs.write_atomic("${folder()}/active-profile", std.bytes.of_str("$name\n"))?
+    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(_) {
+        if instance.is_running(.Corner) || load("").needs_helper() && std.sys.Env.var_non_empty("WAYLAND_DISPLAY") is .Some(_) { system.osk("watch") }
+        if instance.is_running(.Keyboard) {
+            try { instance.tell(.Order(.Reload))? } catch { std.os.Errno { code } => {
+                log.failed("profile selected but the keyboard could not reload", code)
+                return 1
+            } }
+        }
+    }
     0
 }
 

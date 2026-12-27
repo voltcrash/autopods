@@ -705,7 +705,7 @@ pub fn State.hear(mut s: State) needs { sys.C } {
     while sys.next_datagram(s.inbox) is .Some(text) {
         match message.read(text) {
             .Some(.Order(o)) => {
-                if o is .Ready | .Back | .Previous | .Pause { continue }
+                if o is .Ready | .Back | .Previous | .Pause | .Reload { continue }
                 s.popup = o == .Popup
                 s.scanning = o is .Switch | .Next
                 s.by_hand = o == .Next
@@ -726,6 +726,18 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.U
             .Order(.Hide) => s.hide(mut cmds)
             .Order(.Toggle) => if s.phase == .Shown { s.hide(mut cmds) } else { s.show(mut cmds) }
             .Order(.Ready) => {}
+            .Order(.Reload) => if s.phase == .Shown {
+                let scanning = s.scan is .Some(_)
+                let secret = s.secret
+                s.drop_pictures()
+                s.forget()
+                s.secret = secret
+                s.config = config.load(s.config.screen)
+                s.scanning = scanning
+                s.wanted = true
+                s.next = .Some(.Reopen)
+                cmds.quit()
+            }
             .Order(.Switch) => s.switch(true, mut cmds)
             .Order(.Next) => s.switch(false, mut cmds)
             .Order(.Back) => s.scan_back(false, mut cmds)
