@@ -46,6 +46,8 @@ fn State.words_after(s: State, action: Action) -> str {
                 _ => ""
             }
         }
+        .Size(_) => "keyboard size ${s.config.size.name().replace("_", " ")}"
+        .Hand(_) => "keyboard layout ${s.config.hand.name()}"
         .Flip(which) => naming.toggle(s.config, which)
         .Step { number, .. } => naming.adjustment(s.config, number)
         _ => ""
