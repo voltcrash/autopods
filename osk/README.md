@@ -308,7 +308,7 @@ position = "50.0% 100.0%"
 
 ### Wider keys
 
-Put the keys you need most in the active profile, above any screen sections.
+Put the keys you need most in the active profile, before the first section header.
 For example, to make M, J, U, 7, Left and the =/+ key easier to hit, use
 
 ```toml
@@ -319,7 +319,8 @@ Hide and show the keyboard to apply changes. Remove the line to restore normal w
 The clickable area grows with the key. OSK does not record typing frequency.
 Use the same names as for dwell times. Letters, digits and punctuation can grow
 by up to half their width. They share space with other character keys on the same
-side of the row, which keep at least three quarters of their width. If too many
+side of the row. Those cells keep at least three quarters of their original width.
+Large key gaps reduce the clickable area further. If too many
 keys are selected there may be no room to grow. Arrows borrow from Space, with
 Up and Down widening together. Other controls and unknown names are ignored.
 
