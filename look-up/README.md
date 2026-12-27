@@ -351,3 +351,7 @@ word highlight and readable dictionary card, plus peak app RSS in KiB.
 Repeated runs report the median and maximum per theme. Frame capture and
 polling add delay. These timings exclude the physical press and RSS excludes
 child processes such as Tesseract. Compare runs on the same machine.
+
+Run `python3 tests/sway.py --mixed-dpi` to test two virtual displays
+side by side at 100% and 150%. Only the second display contains the word.
+The test checks its highlight and reads the definition back from that display.

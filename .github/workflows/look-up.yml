@@ -108,6 +108,7 @@ jobs:
         run: |
           sudo apt-get install -y --no-install-recommends sway swaybg grim fonts-dejavu-core fontconfig python3-pil tesseract-ocr tesseract-ocr-eng
           /usr/bin/python3 -B tests/sway.py
+          /usr/bin/python3 -B tests/sway.py --mixed-dpi
 
       - uses: actions/upload-artifact@v4
         with:
