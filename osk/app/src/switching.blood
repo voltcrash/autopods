@@ -213,3 +213,12 @@ fn first_keys(rows: Vec<layout.Row>, names: str, functions: bool) -> Vec<Action>
     }
     out
 }
+
+/// Hold the current highlight or restart the clock on it, without spending a scan step.
+fn State.pause_scan(mut s: State, mut cmds: ui.Cmds<Msg>) needs { std.sys.Clock } {
+    let .Some(scan) = s.scan else { return }
+    if s.phase != .Shown || s.is_bounce() { return }
+    s.by_hand = !s.by_hand
+    if !s.still_lit(scan.row()) { return s.start_scan(mut cmds) }
+    s.scan_to(.Some(scan), true, mut cmds)
+}
