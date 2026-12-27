@@ -99,9 +99,16 @@ fn application(spot: screen.Spot) -> Vec<ocr.Word> needs { sys.C, std.sys.Fs, st
     if std.sys.Env.var_non_empty("UMBRIEL_SOCKET") is .None { return [] }
     let path = dictionary.beside_program("accessible.py")
     if path.is_empty() { return [] }
-    let reader = job.start(["python3", "-I", path, "${spot.x.to_i32()}", "${spot.y.to_i32()}"]) ?? return []
+    let x = spot.origin_x.to_i32() + spot.x.to_i32()
+    let y = spot.origin_y.to_i32() + spot.y.to_i32()
+    let reader = job.start(["python3", "-I", path, "$x", "$y"]) ?? return []
     let table = reader.finish(150) ?? return []
-    let words = ocr.words(std.text.from_utf8_lossy(table.view_of()), 0.0, 0.0, 1.0)
+    application_words(spot, std.text.from_utf8_lossy(table.view_of()))
+}
+
+fn application_words(spot: screen.Spot, table: str) -> Vec<ocr.Word> {
+    // Application boxes are already logical points. Only the origin changes.
+    let words = ocr.words(table, -spot.origin_x, -spot.origin_y, 1.0)
     if line.find(words, spot.x, spot.y) is .None { return [] }
     move words
 }
