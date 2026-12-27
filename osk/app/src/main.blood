@@ -19,6 +19,11 @@ const HELP: str = """
       osk speak      read the selected text aloud, or stop
       osk speak pause | back | forward | speed
                      pause or go on, go a sentence back or forward, or change the speed
+      osk profile    print the active profile
+      osk profile create NAME
+                     copy the current settings to a new profile
+      osk profile use NAME
+                     switch profiles (use default for config.toml)
       osk watch      show and hide it with the hot corner and the text fields, from now on
       osk quit       end the keyboard. It keeps running while it is hidden, to come back at once
 
@@ -60,7 +65,9 @@ pub fn main() -> u8 {
     provide {
         sys.Live, std.Unsafe, ui.WindowHost, ui.WaylandHost
     } {
-        let asked = command(std.os.args()) ?? {
+        let args = std.os.args()
+        if !args.is_empty() && args[0] == "profile" { return config.profile_command(args) }
+        let asked = command(args) ?? {
             std.sys.Stdio.eprintln(HELP.trim_end())
             return 2
         }

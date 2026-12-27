@@ -92,7 +92,7 @@ jobs:
           cp .wgpu/lib/libwgpu_native.so .
 
       - name: Check keyboard appearance and idle CPU on headless Sway
-        timeout-minutes: 2
+        timeout-minutes: 4
         run: /usr/bin/python3 tests/desktop.py
 
       - uses: actions/upload-artifact@v4

@@ -1,0 +1,67 @@
+/// Named settings files. The original config.toml is always the default profile.
+namespace config
+
+fn valid_profile(name: str) -> bool {
+    if name.is_empty() || name.len() > 64 { return false }
+    for i in 0..name.len() {
+        let c = name.byte(i)
+        if !(c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9' || c == '-' || c == '_') { return false }
+    }
+    true
+}
+
+fn profile_path(name: str) -> str needs { std.sys.Env } {
+    if name == "default" { "${folder()}/config.toml" } else { "${folder()}/profile-$name.toml" }
+}
+
+fn active_profile() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoError, std.Malformed } {
+    let path = "${folder()}/active-profile"
+    if !std.sys.Fs.exists(path)? { return "default" }
+    let name = std.sys.Fs.read_text(path)?.trim().clone()
+    if valid_profile(name) { name } else { "default" }
+}
+
+/// Copy an entire profile, including file-only settings and monitor sections, or select one.
+fn change_profile(args: [str]) -> u8 needs { sys.System } fails { std.sys.IoError, std.Malformed } {
+    if args.len() == 1 {
+        std.sys.Stdio.write_out("${active_profile()?}\n")?
+        return 0
+    }
+    if args.len() != 3 || args[1] != "create" && args[1] != "use" || !valid_profile(args[2]) {
+        log.say("expected profile create NAME or profile use NAME (1-64 letters, digits, underscores or hyphens)")
+        return 2
+    }
+    let name = args[2]
+    let path = profile_path(name)
+    std.sys.Fs.make_dir_all(folder())?
+    if args[1] == "create" {
+        if name == "default" || std.sys.Fs.exists(path)? {
+            log.say("profile already exists: $name")
+            return 1
+        }
+        let source = active_profile()?
+        let data = if source == "default" { text(source)? } else { std.sys.Fs.read_text(profile_path(source))? }
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(data))?
+        return 0
+    }
+    // Check readability before moving the selector. The default may not have been saved yet.
+    if name == "default" { let _ = text(name)? } else { let _ = std.sys.Fs.read_text(path)? }
+    std.sys.Fs.write_atomic("${folder()}/active-profile", std.bytes.of_str("$name\n"))?
+    if std.sys.Env.var_non_empty("XDG_RUNTIME_DIR") is .Some(_) {
+        if instance.is_running(.Corner) || load("").needs_helper() && std.sys.Env.var_non_empty("WAYLAND_DISPLAY") is .Some(_) { system.osk("watch") }
+        if instance.is_running(.Keyboard) {
+            try { instance.tell(.Order(.Reload))? } catch { std.os.Errno { code } => {
+                log.failed("profile selected but the keyboard could not reload", code)
+                return 1
+            } }
+        }
+    }
+    0
+}
+
+pub fn profile_command(args: [str]) -> u8 needs { sys.System } {
+    try { change_profile(args)? } catch {
+        std.sys.IoError { path, kind } => { log.say("profile error: $path: $kind"); 1 }
+        std.Malformed { .. } => { log.say("profile is not text"); 1 }
+    }
+}

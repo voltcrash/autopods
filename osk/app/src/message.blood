@@ -17,6 +17,7 @@ pub enum Order {
     Back
     Previous
     Pause
+    Reload
 }
 
 @derive(Eq, Show)
@@ -28,10 +29,10 @@ pub enum Message {
     Speaking(bool)
 }
 
-pub const ORDERS: [Order; 10] = [.Show, .Popup, .Hide, .Toggle, .Ready, .Switch, .Next, .Back, .Previous, .Pause]
+pub const ORDERS: [Order; 11] = [.Show, .Popup, .Hide, .Toggle, .Ready, .Switch, .Next, .Back, .Previous, .Pause, .Reload]
 
 pub fn Order.name(o: Order) -> str {
-    match o { .Show => "show", .Popup => "popup", .Hide => "hide", .Toggle => "toggle", .Ready => "ready", .Switch => "switch", .Next => "next", .Back => "switch-back", .Previous => "switch-previous", .Pause => "switch-pause" }
+    match o { .Show => "show", .Popup => "popup", .Hide => "hide", .Toggle => "toggle", .Ready => "ready", .Switch => "switch", .Next => "next", .Back => "switch-back", .Previous => "switch-previous", .Pause => "switch-pause", .Reload => "reload-profile" }
 }
 
 pub fn order(name: str) -> Option<Order> {
