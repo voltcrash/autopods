@@ -71,7 +71,37 @@ pub fn on(l: line.Line, around: line.Around, selection: Option<str>, book: [u8],
     let words = line.tokens(l.text)
     for i in 0..words.len() {
         if l.at < words[i].0 || l.at >= words[i].1 { continue }
+        if wrapped(l, around, words[i], book) is .Some(t) { return .Some(move t) }
         return .Some(word(l, words, i, book))
+    }
+    .None
+}
+
+/// Join only at a line-ending hyphen. Keep the highlight on the pointed fragment.
+fn wrapped(l: line.Line, around: line.Around, span: (u64, u64), book: [u8]) -> Option<Target> {
+    let (from, to) = span
+    let left = l.text[from..to].clone()
+    let right = ""
+    let marker = l.text[to..].clone()
+    if marker is "-" | "‐" | "\u{ad}" {
+        let next = line.tokens(around.below)
+        if next.is_empty() || next[0].0 != 0 { return .None }
+        right = around.below[..next[0].1].clone()
+    } else if from == 0 && !around.above.is_empty() {
+        let prev = line.tokens(around.above)
+        if prev.is_empty() { return .None }
+        let (a, b) = prev[prev.len() - 1]
+        marker = around.above[b..].clone()
+        if !(marker is "-" | "‐" | "\u{ad}") { return .None }
+        right = left.clone()
+        left = around.above[a..b].clone()
+    } else { return .None }
+    // A discretionary hyphen only marks the break, even when both forms exist.
+    let candidates: Vec<str> = if marker == "\u{ad}" { ["$left$right"] } else { ["$left-$right", "$left$right"] }
+    for text in candidates {
+        let entries = dictionary.look(book, text)
+        if entries.is_empty() { continue }
+        return .Some(Target { text: text.clone(), entries: dictionary.rank(move entries, l.text, text), place: .Some(l.place(from, to)), around: l.text.clone() })
     }
     .None
 }
