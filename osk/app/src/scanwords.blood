@@ -1,0 +1,54 @@
+/// Say the highlighted targets before selection, without reading suggestions or recent emoji.
+namespace view
+
+fn State.scan_label(s: State, action: Action) -> str {
+    match action {
+        .Key { row, key: at } => {
+            let k = s.rows[row].keys[at]
+            match k.kind {
+                .Modifier => naming.modifier(k.modifier)
+                .Caps => "caps lock"
+                _ => s.words_for(action)
+            }
+        }
+        .Edit(_) | .Insert(_, _) => s.words_for(action)
+        .Suggestion(i) => "suggestion ${i + 1}"
+        .Pick(i) => "item ${i + 1}"
+        .Open(menu) => match menu {
+            .Closed => if s.menu is .Power | .Confirm(_) { "cancel" } else { "keyboard" }
+            .Power => "power menu"
+            .Confirm(which) => if which == .Restart { "restart" } else { "shut down" }
+            .Options => "general settings"
+            .LookOptions => "look settings"
+            .TypingOptions => "typing settings"
+            .WordOptions => "words settings"
+            .SpeechOptions => "sound settings"
+            .Picker => "emoji picker"
+        }
+        .Session(which) => match which {
+            .Lock => "lock", .Sleep => "sleep", .Restart => "confirm restart", .ShutDown => "confirm shut down"
+        }
+        .Group(group) => group.name()
+        .Turn { up } => if up { "next page" } else { "previous page" }
+        .Standard => if s.standard { "field layout" } else { "standard keyboard" }
+        .Close => "hide keyboard"
+        .Speak => if s.speaking { "stop reading" } else { "read selection" }
+        .Flip(which) => naming.toggle(s.config, which)
+        .Step { number, up } => if up { "increase ${naming.setting(number)}" } else { "decrease ${naming.setting(number)}" }
+        .Voice { up } => if up { "next voice" } else { "previous voice" }
+        .Size(size) => "size ${size.name().replace("_", " ")}"
+        .Hand(hand) => "layout ${hand.name()}"
+        .HotCorner(corner) => "hot corner ${corner.name().replace("_", " ")}"
+        .Tone(tone) => naming.tone(tone)
+        .Panel | .Alternate(_) => ""
+    }
+}
+
+fn State.scan_words(s: State) -> str {
+    if s.secret || s.marked.is_empty() { return "" }
+    let first = s.marked[0]
+    if s.marked.len() == 1 { return s.scan_label(first) }
+    if first is .Step { number, .. } { return naming.setting(number) }
+    let last = s.marked[s.marked.len() - 1]
+    "${s.scan_label(first)} to ${s.scan_label(last)}"
+}
