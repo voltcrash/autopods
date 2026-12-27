@@ -184,6 +184,10 @@ test "group and key scan times step between row timing and bounded overrides" {
     for n in [Number.ScanGroup, .ScanKey] {
         assert c.shown(n) == "Row"
         c.step(n, true)
+        assert c.number(n) == 800 && c.shown(n) == "0.8 s"
+        c.step(n, false)
+        assert c.number(n) == 600
+        c.step(n, false)
         assert c.number(n) == 400 && c.shown(n) == "0.4 s"
         c.step(n, false)
         assert c.number(n) == 0

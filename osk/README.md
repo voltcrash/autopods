@@ -157,7 +157,8 @@ osk switch   # type with one button: bind this to a key, see below
   rows light up in turn: press to choose one, then a part of a long row, and then a key. By default, after two
   rounds without a press it stops, until the next one. Delete, arrows and the like can be chosen
   again at once. Under *General*, set *Row scan time*. Leave *Group scan time* and *Key scan time*
-  at *Row* to follow it, or set them separately. For example, try 0.8 s for rows, 1.2 s for
+  at *Row* to follow it. The first plus press copies the row time. Subsequent presses add
+  0.2 s. Press minus below 0.4 s to follow the row again. Try 0.8 s for rows, 1.2 s for
   groups and 1.6 s for keys if you need more time to confirm a letter. After a press the first
   highlight lasts half as long again. Manual stepping still waits for you. Set *Rounds*
   for how many times to cycle through each level (1 to 10). A new scan uses the new count. A switch that

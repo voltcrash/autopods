@@ -311,7 +311,11 @@ pub fn Config.step(mut c: Config, n: Number, up: bool) {
         low = 0
     }
     let at = c.number(n) - low
-    if (n is .ScanGroup | .ScanKey) && !up && at <= 400 { return c.set(n, 0) }
+    if n is .ScanGroup | .ScanKey {
+        // Unlink at the current speed, so pressing plus cannot shorten the next highlight.
+        if up && at == 0 { return c.set(n, c.scan_ms) }
+        if !up && at <= 400 { return c.set(n, 0) }
+    }
     c.set(n, low + if up { (at / by + 1) * by } else { (at - 1) / by * by })
 }
 
