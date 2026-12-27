@@ -284,23 +284,23 @@ fn State.end_swipe(mut s: State) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
     s.type_text(text)
 }
 
-/// Whether holding `action` does it again and again.
-fn State.is_repeater(s: State, action: Action) -> bool {
-    let code = match action {
+/// The original key determines the pace even when Fn changes the emitted code.
+fn State.repeat_code(s: State, action: Action) -> u32 {
+    match action {
         .Key { row, key } => s.rows[row].keys[key].code
         .Edit(code) => code
-        _ => return false
+        _ => 0
     }
+}
+
+fn State.is_repeater(s: State, action: Action) -> bool {
+    let code = s.repeat_code(action)
     code == layout.BACKSPACE || layout.arrow(code)
 }
 
 /// Types the held key once more, and again a little later.
 fn State.repeat(mut s: State, action: Action, mut cmds: ui.Cmds<Msg>) needs { sys.C, std.sys.Clock, std.sys.Stdio } {
-    let navigation = match action {
-        .Key { row, key } => layout.arrow(s.rows[row].keys[key].code)
-        .Edit(code) => layout.arrow(code)
-        _ => false
-    }
+    let navigation = layout.arrow(s.repeat_code(action))
     let again = s.repeating ?? {
         // Modifiers that wait for a key count for all of them.
         let first = match action {
