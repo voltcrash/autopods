@@ -129,3 +129,13 @@ test "common emoji report name, meaning, and codepoint" {
     assert heart.result.title == "Red Heart"
     assert heart.result.copy == "❤️"
 }
+
+test "lakh and crore quantities expand to whole units without floating point rounding" {
+    let c = find("total 1.5 crore", 11) ?? { assert false; return }
+    assert c.from == 6 && c.to == 15
+    assert c.result.title == "15,000,000" && c.result.rows[0].1 == "1,50,00,000"
+    assert c.result.copy == "15000000"
+    let l = find("2.00001 Lakhs", 0) ?? { assert false; return }
+    assert l.result.title == "200,001"
+    assert find("2.000001 lakh", 11) is .None
+}
