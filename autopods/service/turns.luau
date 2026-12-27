@@ -43,7 +43,8 @@ return function()
 			if state.shared and source.use == "music" then owner = current end
 		elseif owner and wasAway == false then
 			return "revive"
-		elseif playing and (wasAway == false or wasAway == "music" and source.use == "call") then
+		elseif playing and (wasAway == false or (state.shared and not owner and started)
+			or (wasAway == "music" and source.use == "call")) then
 			return "pause"
 		end
 	end

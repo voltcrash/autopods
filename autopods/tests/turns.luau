@@ -32,7 +32,7 @@ turns(gap, nil, 9600)
 assert(turns(phone, nil, 15000) == nil)
 turns(here, player, 16000)
 turns({ connected = false }, player, 16100)
-assert(turns(phone, player, 16200) == nil)
+assert(turns(phone, player, 16200) == "pause")
 
 -- A paused browser may keep its output open even after the user pauses.
 turns(here, player, 17000)
@@ -71,3 +71,10 @@ assert(turns(here, player, 200) == nil)
 assert(turns(phone, player, 300) == "revive")
 assert(turns(phone, player, 400) == nil)
 assert(turns(here, player, 500) == nil)
+
+-- The phone comes back between tracks before the competing player was seen.
+turns = newTurns()
+turns(phone, nil, 0)
+turns(gap, nil, 100)
+assert(turns(phone, player, 300) == "pause")
+assert(turns(phone, player, 400) == nil)
