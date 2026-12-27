@@ -172,7 +172,7 @@
       "label": "Show listening mode"
     },
     "take_on_play": {
-      "description": "When playback starts on this computer while you wear the AirPods on another device, connect them here and pause what plays there. Never during a call.",
+      "description": "When playback starts on this computer, connect the AirPods you are wearing if the other device is idle.",
       "label": "Move the AirPods here when you play something"
     }
   },
