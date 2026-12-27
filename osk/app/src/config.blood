@@ -95,6 +95,8 @@ pub struct Config {
     pub scan_passes: i64 = 2
     /// Space-separated keyboard positions to scan before the regular rows.
     pub scan_first: str = ""
+    /// Start inside the shortcut group when it is available.
+    pub scan_first_direct: bool = false
     /// 0 never fades.
     pub fade_seconds: i64 = 10
     pub faded_percent: i64 = 35
@@ -363,6 +365,7 @@ pub fn parse(text: str, screen: str) -> Config {
             "hot_corner" => for c2 in CORNERS { if c2.name() == value { c.hot_corner = c2 } }
             "skin_tone" => for t in TONES { if t.name() == value { c.skin_tone = t } }
             "scan_first" => c.scan_first = value.clone()
+            "scan_first_direct" => if value == "true" || value == "false" { c.scan_first_direct = value == "true" }
             "speech_voice" => c.speech_voice = value.clone()
             _ => {
                 for w in SWITCHES { if w.name() == key && (value == "true" || value == "false") { c.turn(w, value == "true") } }
