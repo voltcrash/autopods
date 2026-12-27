@@ -64,12 +64,14 @@ def check(root, env, font, pointer, light):
                     feedback = elapsed
                 if highlight is None and has_yellow(screen.crop((575, 165, 620, 195))):
                     highlight = elapsed
-                if screen.getpixel((640, 230)) == paper:
+                if screen.getpixel((640, 230)) != (bg,) * 3:
                     frames.append((elapsed, screen.crop((458, 235, 820, 363))))
                     if elapsed - frames[0][0] >= 0.2:
                         break
             if not frames or feedback is None or highlight is None:
                 raise AssertionError(f"missing card or feedback: {feedback=} {highlight=}")
+            if screen.getpixel((640, 230)) != paper:
+                raise AssertionError(f"expected settled {theme} card")
             status = Path(f"/proc/{app.pid}/status").read_text().splitlines()
             peak = int(next(row for row in status if row.startswith("VmHWM:")).split()[1])
         # Read the captured frames after sampling so OCR cannot delay the next frame.
