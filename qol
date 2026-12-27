@@ -49,7 +49,7 @@ doctor() {
     libs="fontconfig freetype2 harfbuzz"
     if [ "$1" = look-up ]; then
         need python3 fc-match tesseract
-        libs="$libs cairo"
+        libs="$libs cairo xkbcommon"
         if command -v tesseract >/dev/null && ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
             echo "  missing default OCR language: eng"
             missing=1
