@@ -703,6 +703,40 @@ def check_real_keyboard(env, settings, pointer, keyboard):
     print("typing on a real keyboard hides it when it should")
 
 
+def check_spoken_settings(root, env, settings, pointer, empty):
+    engine = root / "espeak-ng"
+    engine.write_text('#!/bin/sh\n[ "$1" = --stdin ] || exit 0\necho "$(cat)" >> "$HOME/feedback"\n')
+    engine.chmod(0o700)
+    env = dict(env, PATH=f"{root}:{env['PATH']}")
+    feedback = root / "feedback"
+    feedback.write_text("")
+
+    def expect(words):
+        deadline = time.monotonic() + 3
+        while not feedback.read_text() and time.monotonic() < deadline:
+            time.sleep(0.05)
+        if feedback.read_text().splitlines() != [words]:
+            raise AssertionError(f"expected {words!r}, heard {feedback.read_text()!r}")
+        feedback.write_text("")
+
+    settings.write_text("speak_keys = true\nread_fields = false\nfade_seconds = 0\nrepeat_ms = 0\n")
+    with running(env, OSK, "show"):
+        settled(env, empty, True)
+        pointer.drag(1245, 32)  # General
+        pointer.drag(1128, 121)
+        expect("scan rounds 1")
+        pointer.drag(836, 32)  # Look
+        pointer.drag(1224, 121)
+        expect("reduce motion on")
+        pointer.drag(1106, 32)  # Sound
+        pointer.drag(1224, 121)
+        pointer.drag(836, 32)
+        pointer.drag(1224, 121)
+        saved = settings.read_text()
+        if "speak_keys = false" not in saved or "reduce_motion = false" not in saved or feedback.read_text():
+            raise AssertionError("spoken settings did not go quiet")
+
+
 def check_speech(root, env, settings, empty):
     # Hold the first sentence until a command skips it. The next two must
     # advance on child exit alone, including when the engine exits immediately.
@@ -784,6 +818,7 @@ def run(root):
         check_accents(env, settings, pointer)
         check_picker(root, env, settings, pointer)
         check_real_keyboard(env, settings, pointer, Keyboard(root / env["WAYLAND_DISPLAY"]))
+        check_spoken_settings(root, env, settings, pointer, empty)
         check_turning(root, env, settings)
         check_screens(root, env, settings)
         check_speech(root, env, settings, empty)
