@@ -3,7 +3,70 @@
 
 #include <assert.h>
 
+// Synthetic input reports exercise the same contact, gesture and routing
+// decisions as the relay without grabbing a device or driving the motor.
+struct replay {
+    struct contacts contacts;
+    struct motion motion;
+    struct press press;
+    enum route route;
+};
+
+#define AXIS(axis, v) {.type = EV_ABS, .code = ABS_MT_##axis, .value = (v)}
+#define LEFT(v) {.type = EV_KEY, .code = BTN_LEFT, .value = (v)}
+
+static void frame(struct replay *r, const struct input_event *events, size_t count,
+                  enum action expected, bool hard) {
+    for (size_t i = 0; i < count; i++) observe(&r->contacts, events[i]);
+    bool force = decide(&r->press, &r->motion, &r->contacts, 10, 20);
+    enum action action = route_button(&r->route, r->contacts.down, force, r->press.drag);
+    assert(action == expected);
+    assert((force && r->route == LOOKUP) == hard);
+}
+
+#define FRAME(action, hard, ...) do { \
+    const struct input_event events[] = {__VA_ARGS__}; \
+    frame(&r, events, sizeof events / sizeof *events, action, hard); \
+} while (0)
+
+static void replay_clicks(void) {
+    struct replay r = {0};
+    FRAME(NONE, false, AXIS(TRACKING_ID, 7), AXIS(PRESSURE, 230), LEFT(1));
+    FRAME(CLICK, false, LEFT(0));
+    // Pressure briefly spikes within one frame. Only the final sample counts.
+    FRAME(NONE, false, LEFT(1), AXIS(PRESSURE, 800), AXIS(PRESSURE, 490));
+    FRAME(NONE, true, AXIS(POSITION_X, 50), AXIS(PRESSURE, 500));
+    FRAME(NONE, true, AXIS(PRESSURE, 350));
+    FRAME(NONE, false, AXIS(PRESSURE, 349));
+    FRAME(NONE, false, AXIS(PRESSURE, 700));
+    FRAME(NONE, false, LEFT(0));
+}
+
+static void replay_gestures(void) {
+    struct replay r = {0};
+    // A heavy palm must neither fire nor count as a second moving finger.
+    FRAME(NONE, false, AXIS(TRACKING_ID, 10), AXIS(PRESSURE, 200), LEFT(1),
+          AXIS(SLOT, 1), AXIS(TRACKING_ID, 11), AXIS(TOOL_TYPE, MT_TOOL_PALM), AXIS(PRESSURE, 900));
+    FRAME(NONE, true, AXIS(POSITION_X, 100), AXIS(SLOT, 0), AXIS(PRESSURE, 600));
+    FRAME(NONE, false, LEFT(0), AXIS(PRESSURE, 200), AXIS(SLOT, 1), AXIS(TRACKING_ID, -1));
+
+    // Reuse the palm slot for a finger. At 20 units/mm on Y, crossing
+    // 40 units transfers the drag to the app even if the other finger presses.
+    FRAME(NONE, false, AXIS(TRACKING_ID, 12), AXIS(TOOL_TYPE, MT_TOOL_FINGER),
+          AXIS(PRESSURE, 100), LEFT(1));
+    FRAME(NONE, false, AXIS(POSITION_Y, 40));
+    // A replacement contact starts at its own position, even mid-press.
+    FRAME(NONE, false, AXIS(TRACKING_ID, 13), AXIS(POSITION_Y, 100));
+    FRAME(DOWN, false, AXIS(POSITION_Y, 141), AXIS(SLOT, 0), AXIS(PRESSURE, 800));
+    FRAME(NONE, false, AXIS(SLOT, 1), AXIS(TRACKING_ID, -1));
+    FRAME(UP, false, LEFT(0));
+    FRAME(NONE, true, LEFT(1));
+    FRAME(NONE, false, LEFT(0));
+}
+
 int main(void) {
+    replay_gestures();
+    replay_clicks();
     struct press p = {0};
     // 10 units a mm
 #define PRESS(down, pressure, x) step(&p, (struct touch){down, 1, pressure, x, 0}, 10, 10)
