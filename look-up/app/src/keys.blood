@@ -3,13 +3,13 @@
 namespace keys
 
 @derive(Copy, Eq, Show)
-pub enum Key { Escape, Left, Right, BackSpace, Tab, Up, Down, Enter, PageUp, PageDown, Read }
+pub enum Key { Escape, Left, Right, BackSpace, Tab, Up, Down, Enter, PageUp, PageDown, Read, Edit, Home, End, Delete, Character(u32) }
 
 /// The numbers of the keys, as the compositor sends them.
 pub struct Keys { list: Vec<(u32, Key)> }
 
 /// Those of an ordinary keyboard.
-pub fn usual() -> Keys { Keys { list: [(1, .Escape), (14, .BackSpace), (105, .Left), (106, .Right), (15, .Tab), (103, .Up), (108, .Down), (28, .Enter), (104, .PageUp), (109, .PageDown), (64, .Read)] } }
+pub fn usual() -> Keys { Keys { list: [(1, .Escape), (14, .BackSpace), (105, .Left), (106, .Right), (15, .Tab), (103, .Up), (108, .Down), (28, .Enter), (104, .PageUp), (109, .PageDown), (64, .Read), (60, .Edit), (102, .Home), (107, .End), (111, .Delete)] } }
 
 pub fn Keys.of(k: Keys, number: u32) -> Option<Key> {
     for one in k.list { if one.0 == number { return .Some(one.1) } }
@@ -26,6 +26,10 @@ fn meaning(symbol: str) -> Option<Key> {
         "Prior" | "Page_Up" => .Some(.PageUp)
         "Next" | "Page_Down" => .Some(.PageDown)
         "F6" => .Some(.Read)
+        "F2" => .Some(.Edit)
+        "Home" => .Some(.Home)
+        "End" => .Some(.End)
+        "Delete" => .Some(.Delete)
         "Escape" => .Some(.Escape), "Left" => .Some(.Left), "Right" => .Some(.Right), "BackSpace" => .Some(.BackSpace), _ => .None }
 }
 
