@@ -116,7 +116,6 @@ pub struct Window {
     cursor: u32 = 0
     keyboard: u32 = 0
     layout: u64 = 0
-    keys: keys.Keys = keys.Keys { list: [] }
     /// Which events of whom bring a file. Those of what has gone still may.
     carriers: Vec<(u32, u32)> = []
 
@@ -182,7 +181,6 @@ fn Window.listen(mut w: Window, has: u32) needs { sys.C } fails { wire.Problem }
         w.keyboard = w.wire.id()
         w.wire.send(w.seat, SEAT_GET_KEYBOARD, [w.keyboard])?
         w.carriers.push((w.keyboard, KEYBOARD_KEYMAP))
-        w.keys = keys.usual()
     } else if has & HAS_KEYBOARD == 0 && w.keyboard != 0 {
         w.wire.send(w.keyboard, KEYBOARD_RELEASE, [])?
         w.keyboard = 0
@@ -456,7 +454,7 @@ fn Window.typed(mut w: Window, e: wire.Event, file: Option<i32>) -> Option<Input
     if e.opcode == KEYBOARD_MODIFIERS { sys.C.keyboard_modifiers(w.layout, e.word(1), e.word(2), e.word(3), e.word(4)) }
     if e.opcode != KEYBOARD_KEY || e.word(3) != 1 { return .None }
     w.serial = e.word(0)
-    if w.layout == 0 { return .Some(.Key(w.keys.of(e.word(2)) ?? return .None)) }
+    if w.layout == 0 { return .Some(.Key(keys.usual().of(e.word(2)) ?? return .None)) }
     if keys.symbol(sys.C.keyboard_symbol(w.layout, e.word(2))) is .Some(key) { return .Some(.Key(key)) }
     let scalar = sys.C.keyboard_scalar(w.layout, e.word(2))
     if scalar >= 32 && scalar != 127 { .Some(.Key(.Character(scalar))) } else { .None }
