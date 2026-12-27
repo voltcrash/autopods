@@ -702,7 +702,7 @@ pub fn State.hear(mut s: State) needs { sys.C } {
     while sys.next_datagram(s.inbox) is .Some(text) {
         match message.read(text) {
             .Some(.Order(o)) => {
-                if o is .Ready | .Back { continue }
+                if o is .Ready | .Back | .Previous { continue }
                 s.popup = o == .Popup
                 s.scanning = o is .Switch | .Next
                 s.by_hand = o == .Next
@@ -725,7 +725,8 @@ fn State.receive(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, std.U
             .Order(.Ready) => {}
             .Order(.Switch) => s.switch(true, mut cmds)
             .Order(.Next) => s.switch(false, mut cmds)
-            .Order(.Back) => s.scan_back(mut cmds)
+            .Order(.Back) => s.scan_back(false, mut cmds)
+            .Order(.Previous) => s.scan_back(true, mut cmds)
             .Field(f) => {
                 s.field_changed(f)
                 s.follow_page(mut cmds)
