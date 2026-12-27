@@ -69,7 +69,7 @@ pub fn colors(high_contrast: bool) -> Colors {
 pub fn rgb(hex: u32) -> ui.Color { ui.Color.from_rgb(hex, 1.0) }
 
 /// How a colour or a place eases into the next one.
-pub const EASE: ui.motion.Spring = ui.motion.Spring { duration: 0.22, bounce: 0.0 }
+pub const EASE: motion.Spring = motion.Spring { duration: 0.22, bounce: 0.0 }
 
 /// A button. `progress`, from 0 to 1, is how close it is to looking pressed by itself.
 pub fn button(look: Look, bordered: bool, radius: f32, progress: f32) -> ui.Style {

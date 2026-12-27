@@ -358,7 +358,7 @@ fn State.entrance(s: State, now: u64, x: f32, y: f32) -> ui.Style {
     let from = s.unit * 0.45
     ui.Style {
         enter_dy: if p.top() { -from } else { from }
-        transition: .Curve(ui.motion.Spring { duration: 0.14 + 0.14 * (dx + dy), bounce: 0.25 })
+        transition: .Curve(motion.Spring { duration: 0.14 + 0.14 * (dx + dy), bounce: 0.25 })
     }
 }
 
@@ -494,7 +494,7 @@ fn draw_panel(mut v: ui.View<Msg>, s: State) {
     }
     let panel = theme.panel(s.colors(), u * 0.15 + metrics.padding_h(u) * 0.6)
     panel.opacity = opacity
-    panel.transition = if s.phase == .Hidden { .Snap } else { .Curve(ui.motion.Spring { duration: seconds, bounce: 0.0 }) }
+    panel.transition = if s.phase == .Hidden { .Snap } else { .Curve(motion.Spring { duration: seconds, bounce: 0.0 }) }
     let box = ui.Box {
         style: v.style(panel), w: .Fill, h: .Fill, gap: metrics.gap(u)
         pad: ui.Insets.xy(metrics.padding_h(u), metrics.padding_v(u))
