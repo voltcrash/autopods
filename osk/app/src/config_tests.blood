@@ -139,3 +139,11 @@ test "repeat delay is independent of accents and filtering duplicate clicks" {
     assert c.repeat_delay_ms == 100 && c.hold_ms == 0 && c.repeat_ms == 0
     assert parse("repeat_delay_ms = 9000", "").repeat_delay_ms == 3000
 }
+
+test "magnification needs field type even when reading text is off" {
+    let c = Config { read_fields: false, suggestions: false }
+    let preview = c.clone()
+    preview.turn(.MagnifyKeys, true)
+    assert preview.needs_helper() && preview.asks_fields() && !preview.reads()
+    assert !preview.same_helper(c)
+}

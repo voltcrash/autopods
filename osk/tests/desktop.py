@@ -616,6 +616,30 @@ def check_pointer_entry(root, env, settings, pointer):
     print("entering on a key starts dwell, opening under the pointer does not")
 
 
+def check_magnifier(env, settings, pointer):
+    settings.write_text("magnify_keys = true\nread_fields = false\nfade_seconds = 0\n")
+    pointer.move_to(5, 715)
+    time.sleep(0.2)
+    empty = capture(env)
+    with running(env, OSK, "show"):
+        before = settled(env, empty, True)
+        pointer.move_to(995, 283)  # M
+        deadline = time.monotonic() + 3
+        while time.monotonic() < deadline:
+            screen = capture(env)
+            bounds = ImageChops.difference(before, screen).getbbox()
+            if bounds and bounds[1] < 210 and bounds[0] < 975 and bounds[2] > 1015:
+                break
+        else:
+            raise AssertionError(f"missing enlarged preview above M: {bounds}")
+        pointer.move_to(5, 715)
+        deadline = time.monotonic() + 3
+        while capture(env) != before:
+            if time.monotonic() >= deadline:
+                raise AssertionError("preview stayed visible after leaving the keyboard")
+    print("hover magnification appears above M and clears on exit")
+
+
 def check_key_release(env, settings, pointer):
     settings.write_text("fade_seconds = 0\nread_fields = false\n")
     pointer.move_to(5, 715)
@@ -864,6 +888,7 @@ def run(root):
         check_arrows(root, env, settings, pointer)
         check_switches(env, settings, pointer)
         check_pointer_entry(root, env, settings, pointer)
+        check_magnifier(env, settings, pointer)
         check_key_release(env, settings, pointer)
         check_accents(env, settings, pointer)
         check_picker(root, env, settings, pointer)

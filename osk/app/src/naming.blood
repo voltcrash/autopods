@@ -40,6 +40,7 @@ pub fn toggle(c: config.Config, which: config.Switch) -> str {
         .HideOnTyping => "hide when typing"
         .Dwell => "dwell clicking"
         .HighContrast => "high contrast"
+        .MagnifyKeys => "magnify keys"
         .ReduceMotion => "reduce motion"
         .SpeakKeys => return "speaking keys"
         .SpeechControls => "speech controls"
