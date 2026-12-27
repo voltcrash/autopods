@@ -21,3 +21,5 @@ find pkg -name '*_tests.blood' -delete
 find pkg -name package.blood -exec sed -i -E '/^ *test_(deps|caps):/d; /marks: \[\.Test/d' {} +
 # What each patch is for is in README.md, under Building. The later ones build on the earlier ones.
 for patch in touch repeats modifiers unmap idle gpu memory atlas avoid layout drag resize screen output typing hold emoji sound entry; do git apply "ui/$patch.patch"; done
+# Only a complete, patched workspace can be reused on the next build.
+cp ui/package.lock pkg/ui.lock
