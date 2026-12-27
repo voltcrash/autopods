@@ -118,3 +118,14 @@ test "saving settings preserves the global scan list and ignores per-screen list
     assert parse(c.written(text), "DP-1") == c
     assert parse("", "").scan_first.is_empty()
 }
+
+test "switch rounds default to two and stay within one to ten" {
+    let c = parse("scan_passes = invalid", "")
+    assert c.scan_passes == 2
+    c.step(.ScanPasses, false)
+    c.step(.ScanPasses, false)
+    assert c.shown(.ScanPasses) == "1"
+    assert parse(c.written(""), "").scan_passes == 1
+    assert parse("scan_passes = 20", "").scan_passes == 10
+    assert parse("scan_passes = -2", "").scan_passes == 1
+}
