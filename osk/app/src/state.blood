@@ -506,7 +506,7 @@ fn State.next_voice(s: State, up: bool) -> str {
 
 /// Shows whether something is being read aloud, and looks later whether that is so.
 fn State.speaks(mut s: State, on: bool, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
-    if on && s.scan_speaking { s.be_quiet() }
+    if on && !s.speaking && s.scan_speaking { s.be_quiet() }
     s.speaking = on
     s.speech_turn += 1
     cmds.after(std.time.millis(SPEECH_CHECK_MS), .SpeechCheck(s.speech_turn))
@@ -938,8 +938,7 @@ pub fn State.update(mut s: State, msg: Msg, mut cmds: ui.Cmds<Msg>) needs { sys.
         }
         .SpeechCheck(turn) => {
             if turn != s.speech_turn || s.phase != .Shown { return }
-            s.speaking = instance.is_running(.Speech)
-            if s.speaking { s.speaks(true, mut cmds) }
+            if instance.is_running(.Speech) { s.speaks(true, mut cmds) } else { s.speaking = false }
         }
         .Fade(turn) => if turn == s.fade_turn && s.hovered is .None && s.menu is .Closed | .Picker {
             s.faded = true
