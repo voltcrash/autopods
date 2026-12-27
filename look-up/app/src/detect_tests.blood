@@ -93,3 +93,8 @@ test "HTTP codes need the protocol label" {
     assert at("^HTTP 404") == "converted Not Found: HTTP 404"
     assert at("got ^429 today") == "none"
 }
+
+test "signal names are case sensitive" {
+    assert at("caught SIG^SEGV.") == "converted SIGSEGV: SIGSEGV"
+    assert at("caught sig^segv.") == "none"
+}

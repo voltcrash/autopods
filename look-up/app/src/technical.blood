@@ -67,6 +67,25 @@ fn http_status(code: str) -> Option<Result> {
     .Some(Result { title, subtitle: "HTTP $code", rows: [("Meaning", detail)], copy: "HTTP $code $title" })
 }
 
+fn linux_signal(token: str) -> Option<Result> {
+    let detail = match token {
+        "SIGSEGV" => "Invalid memory reference"
+        "SIGABRT" => "Process abort"
+        "SIGFPE" => "Arithmetic exception"
+        "SIGILL" => "Illegal instruction"
+        "SIGBUS" => "Bus error"
+        "SIGPIPE" => "Write to a pipe with no readers"
+        "SIGINT" => "Interrupt from the terminal"
+        "SIGTERM" => "Request to terminate"
+        "SIGKILL" => "Forced termination"
+        "SIGSTOP" => "Suspend execution"
+        "SIGCONT" => "Resume execution"
+        "SIGHUP" => "Hangup"
+        _ => return .None
+    }
+    .Some(Result { title: token.clone(), subtitle: "Linux signal", rows: [("Meaning", detail)], copy: token.clone() })
+}
+
 pub fn technical(text: str, at: u64) -> Option<Found> {
     let words = line.tokens(text)
     for i in 0..words.len() {
@@ -84,7 +103,11 @@ pub fn technical(text: str, at: u64) -> Option<Found> {
                 }
             }
         }
-        if at >= from && at < to && hexadecimal(text[from..to]) is .Some(result) {
+        if at < from || at >= to { continue }
+        if hexadecimal(text[from..to]) is .Some(result) {
+            return .Some(Found { from, to, result: move result })
+        }
+        if linux_signal(text[from..to].clone()) is .Some(result) {
             return .Some(Found { from, to, result: move result })
         }
     }
