@@ -508,6 +508,7 @@ def check_switches(env, settings, pointer):
             time.sleep(0.02)
 
     switch("back")  # Must return even with no keyboard process.
+    switch("previous")
     with running(env, OSK, "show"):
         plain = settled(env, empty, True)
         switch("next")
@@ -524,9 +525,10 @@ def check_switches(env, settings, pointer):
         subprocess.run([OSK, "hide"], env=env, check=True, timeout=5)
         settled(env, empty, False)
         switch("back")
+        switch("previous")
         time.sleep(0.5)
         if capture(env) != empty:
-            raise AssertionError("switch back opened a hidden keyboard")
+            raise AssertionError("a reverse switch command opened a hidden keyboard")
         settings.write_text(settings.read_text() + 'scan_first = "m j u 7 left equal"\n')
         subprocess.run([OSK, "show"], env=env, check=True, timeout=5)
         plain = settled(env, empty, True)
@@ -537,6 +539,11 @@ def check_switches(env, settings, pointer):
         bounds = ImageChops.difference(first, plain).getbbox()
         if not bounds or not (965 <= bounds[0] < 995 < bounds[2] <= 1025 and 255 <= bounds[1] < 283 < bounds[3] <= 310):
             raise AssertionError(f"expected only M to light up, got {bounds}")
+        switch("next")
+        second = changed(first)
+        switch("previous")
+        if changed(second) != first:
+            raise AssertionError("previous did not recover M after advancing to J")
         switch("back")
         if changed(first) != group:
             raise AssertionError("switch back did not restore the shortcut group")
