@@ -20,3 +20,39 @@ fn active_profile() -> str needs { std.sys.Env, std.sys.Fs } fails { std.sys.IoE
     let name = std.sys.Fs.read_text(path)?.trim().clone()
     if valid_profile(name) { name } else { "default" }
 }
+
+/// Copy an entire profile, including file-only settings and monitor sections, or select one.
+fn change_profile(args: [str]) -> u8 needs { sys.System } fails { std.sys.IoError, std.Malformed } {
+    if args.len() == 1 {
+        std.sys.Stdio.write_out("${active_profile()?}\n")?
+        return 0
+    }
+    if args.len() != 3 || args[1] != "create" && args[1] != "use" || !valid_profile(args[2]) {
+        log.say("expected profile create NAME or profile use NAME (1-64 letters, digits, underscores or hyphens)")
+        return 2
+    }
+    let name = args[2]
+    let path = profile_path(name)
+    if !std.sys.Fs.exists(folder())? { std.sys.Fs.create_dir(folder())? }
+    if args[1] == "create" {
+        if name == "default" || std.sys.Fs.exists(path)? {
+            log.say("profile already exists: $name")
+            return 1
+        }
+        let source = active_profile()?
+        let data = if source == "default" { text(source)? } else { std.sys.Fs.read_text(profile_path(source))? }
+        std.sys.Fs.write_atomic(path, std.bytes.of_str(data))?
+        return 0
+    }
+    // Check readability before moving the selector. The default may not have been saved yet.
+    if name == "default" { let _ = text(name)? } else { let _ = std.sys.Fs.read_text(path)? }
+    std.sys.Fs.write_atomic("${folder()}/active-profile", std.bytes.of_str("$name\n"))?
+    0
+}
+
+pub fn profile_command(args: [str]) -> u8 needs { sys.System } {
+    try { change_profile(args)? } catch {
+        std.sys.IoError { path, kind } => { log.say("profile error: $path: $kind"); 1 }
+        std.Malformed { .. } => { log.say("profile is not text"); 1 }
+    }
+}
