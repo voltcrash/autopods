@@ -11,6 +11,11 @@ pub struct PollFd {
 }
 
 pub extern service C {
+    fn keyboard_open(data: [u8]) -> u64 = "look_up_keyboard_open";
+    fn keyboard_close(id: u64) = "look_up_keyboard_close";
+    fn keyboard_modifiers(id: u64, down: u32, latched: u32, locked: u32, group: u32) = "look_up_keyboard_modifiers";
+    fn keyboard_symbol(id: u64, key: u32) -> u32 = "look_up_keyboard_symbol";
+    fn keyboard_scalar(id: u64, key: u32) -> u32 = "look_up_keyboard_scalar";
     fn socket(domain: i32, kind: i32, proto: i32) -> i32 fails { std.os.Errno } = "socket";
     fn connect(fd: i32, @ptr addr: [u8], len: u32) -> i32 fails { std.os.Errno } = "connect";
     fn send(fd: i32, data: [u8], flags: i32) -> i64 fails { std.os.Errno } = "send";

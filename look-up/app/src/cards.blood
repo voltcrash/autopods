@@ -64,6 +64,7 @@ pub fn message(move fonts: font.Fonts, title: str, text: str, search: str, width
     if !search.is_empty() {
         c.does("Search the Web", icons.SEARCH, .Open { url: "https://duckduckgo.com/?q=${url.escaped(search)}" })
     }
+    c.row("Edit Lookup", icons.SEARCH, .Edit)
     c.row("Settings", icons.GEAR, .Settings)
     c
 }
@@ -222,5 +223,26 @@ pub fn recent(move fonts: font.Fonts, list: history.Recent, width: f32) -> Card 
         c.page.hits.push(flow.Hit { at: line.Box { x: right - 60.0, y: top, w: 60.0, h: 34.0 }, action: .RemoveRecent(i), row: true })
     }
     c.page.space(12.0)
+    c
+}
+
+/// Keep the insertion point visible as the draft grows past the card width.
+pub fn correction(move fonts: font.Fonts, d: edit.Draft, width: f32) -> Card needs { sys.C, font.C } {
+    let c = Card.new(move fonts, width)
+    c.panel_heading("Edit Lookup", true)
+    let right = c.right()
+    let before = d.text[..d.cursor]
+    let points = letters.points(before)
+    let low: u64 = 0
+    let high = points.len()
+    while low < high {
+        let mid = (low + high) / 2
+        if c.page.fonts.width(.Sans, 17.0, before[points[mid].1..].clone()) > right - LEFT - 50.0 { low = mid + 1 } else { high = mid }
+    }
+    let prefix = if low == 0 { before.clone() } else if low == points.len() { "…" } else { "…${before[points[low].1..]}" }
+    c.page.space(14.0)
+    c.page.line(sans("$prefix│${d.text[d.cursor..]}", 17.0, .Title), LEFT, right, 26.0)
+    c.page.line(sans("Enter to look up · Esc to cancel", 12.0, .Dim), LEFT, right, 22.0)
+    if !d.text.trim().is_empty() { c.row("Look Up", icons.SEARCH, .Submit) }
     c
 }

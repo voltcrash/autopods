@@ -14,6 +14,8 @@ pub enum Action {
     /// Does one of the page's tasks, by its number.
     Task(u64)
     Settings
+    Edit
+    Submit
     Back
     NavBack
     NavForward

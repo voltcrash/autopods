@@ -96,6 +96,14 @@ languages. It prints diagnostics to stderr and exits with 1 if any required
 check fails. Trackpad detection and live settings access are informational.
 It does not capture pixels, test a physical click or contact online providers.
 
+Press F2 on a result or choose Edit Lookup on a dictionary card to correct the
+text in place. Use Left, Right, Home, End, Backspace and Delete to edit. Press
+Enter to run the corrected lookup or Escape to return without submitting it.
+Only submitted corrections use your normal history and online settings. Typing
+uses the active keyboard layout and accepts up to 1024 bytes of UTF-8. Opening
+the editor unpins the popover so it can receive keystrokes. Held keys do
+not repeat in the editor.
+
 Use Tab or Down to focus the next action, Up for the previous one, and Enter to
 activate it. Page Up and Page Down scroll. F6 requests a spoken reading of up to
 8 KiB of the current card through the pronunciation helper. Pinned popovers
@@ -234,8 +242,8 @@ fallback. The same online lookup settings apply to application text.
 
 ## Building
 
-Needs Blood 0.0.24, Clang 19+, the development packages of FreeType, HarfBuzz, Cairo and Fontconfig (on Fedora
-`freetype-devel harfbuzz-devel cairo-devel fontconfig-devel`), and Python 3 for setup and the dictionary.
+Needs Blood 0.0.24, Clang 19+, the development packages of FreeType, HarfBuzz, Cairo, Fontconfig and libxkbcommon (on Fedora
+`freetype-devel harfbuzz-devel cairo-devel fontconfig-devel libxkbcommon-devel`), and Python 3 for setup and the dictionary.
 
 ```sh
 ./setup.sh                    # once, and again after updating look-up or Blood
