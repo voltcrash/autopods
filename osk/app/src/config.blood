@@ -100,8 +100,8 @@ pub struct Config {
     pub scan_group_ms: i64 = 0
     pub scan_key_ms: i64 = 0
     pub scan_passes: i64 = 2
-    /// Space-separated keyboard positions to scan before the regular rows.
     pub wide_keys: str = ""
+    /// Space-separated keyboard positions to scan before the regular rows.
     pub scan_first: str = ""
     /// Start inside the shortcut group when it is available.
     pub scan_first_direct: bool = false
