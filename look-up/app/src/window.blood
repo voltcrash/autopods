@@ -452,12 +452,12 @@ fn Window.typed(mut w: Window, e: wire.Event, file: Option<i32>) -> Option<Input
         w.layout = 0
         let map = sys.contents(file ?? return .None, std.num.min(e.word(1).to_u64(), LARGEST_KEYMAP)) ?? return .None
         if e.word(0) == 1 { w.layout = sys.C.keyboard_open(map.view_of()) }
-        w.keys = keys.read(std.text.from_utf8_lossy(map.view_of()))
     }
     if e.opcode == KEYBOARD_MODIFIERS { sys.C.keyboard_modifiers(w.layout, e.word(1), e.word(2), e.word(3), e.word(4)) }
     if e.opcode != KEYBOARD_KEY || e.word(3) != 1 { return .None }
     w.serial = e.word(0)
-    if w.keys.of(e.word(2)) is .Some(key) { return .Some(.Key(key)) }
+    if w.layout == 0 { return .Some(.Key(w.keys.of(e.word(2)) ?? return .None)) }
+    if keys.symbol(sys.C.keyboard_symbol(w.layout, e.word(2))) is .Some(key) { return .Some(.Key(key)) }
     let scalar = sys.C.keyboard_scalar(w.layout, e.word(2))
     if scalar >= 32 && scalar != 127 { .Some(.Key(.Character(scalar))) } else { .None }
 }

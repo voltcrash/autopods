@@ -31,3 +31,7 @@ uint32_t look_up_keyboard_scalar(uintptr_t id, uint32_t key) {
         || xkb_state_mod_name_is_active(state, XKB_MOD_NAME_LOGO, XKB_STATE_MODS_EFFECTIVE) > 0) return 0;
     return xkb_state_key_get_utf32(state, key + 8);
 }
+
+uint32_t look_up_keyboard_symbol(uintptr_t id, uint32_t key) {
+    return xkb_state_key_get_one_sym((struct xkb_state *)id, key + 8);
+}
