@@ -164,7 +164,10 @@ local function watchPlayback(state, now)
 	if not started then
 		return
 	end
-	if connected and state.shared then
+	if connected and state.shared and state.source and state.source.here == false then
+		-- Starting a new player here must not take the other device's turn.
+		media.pause()
+	elseif connected and state.shared then
 		-- The other device's turn can leave a player's sound stuck.
 		M.run({ "audio", "revive" })
 	elseif not connected and mayTake() then
@@ -269,6 +272,8 @@ function M.changed(old, new, now)
 	local action = takeTurns(new, noctalia.mediaPlayer(), now)
 	if move == nil and not sentAway then
 		if action == "revive" then
+			-- A player that started between ticks is already playing here.
+			lookAgain()
 			M.run({ "audio", "revive" })
 		elseif action == "pause" and media.pause() ~= nil then
 			lookAgain()
