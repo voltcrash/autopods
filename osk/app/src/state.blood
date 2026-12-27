@@ -144,6 +144,7 @@ struct Repeat { physical: bool, code: u32, mask: u32 }
 
 pub struct State {
     pub rows: Vec<layout.Row>
+    swap_keys: str = ""
     wide_keys: str = ""
     purpose: Option<field.Purpose> = .None
     /// It may be a password or a PIN.
@@ -622,8 +623,10 @@ fn State.show(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.System, ui.Windo
             return
         }
         s.wanted = false
-        if s.wide_keys != s.config.wide_keys {
+        if s.swap_keys != s.config.swap_keys || s.wide_keys != s.config.wide_keys {
             s.rows = layout.rows()
+            rearrange(mut s.rows, s.config.swap_keys)
+            s.swap_keys = s.config.swap_keys.clone()
             layout.relabel(mut s.rows)
             widen(mut s.rows, s.config.wide_keys)
             s.wide_keys = s.config.wide_keys.clone()
