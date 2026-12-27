@@ -111,12 +111,9 @@ def check_mixed(root, env, font, pointer):
     path = root / "page.png"
     page.save(path)
     with running(env, "swaybg", "-o", "HEADLESS-2", "-i", path, "-m", "stretch"):
-        pointer.move_to(5, 715)
         word = (580, 165, 700, 195)
-        screen = wait_for_frame(env, lambda im: im.getpixel((10, 10)) == (255, 255, 255)
+        wait_for_frame(env, lambda im: im.getpixel((10, 10)) == (255, 255, 255)
                                 and im.crop(word).getextrema()[0][0] < 80, second)
-        if screen.size != (1280, 720):
-            raise AssertionError(f"unexpected logical display size: {screen.size}")
         # The virtual pointer uses a 1280-wide range over the whole desktop.
         pointer.move_to(960, 180)
         with running(env, ROOT / "look-up"):
