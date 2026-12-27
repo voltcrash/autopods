@@ -205,3 +205,12 @@ test "saving settings preserves the global wide key list and ignores per-screen 
     assert parse(c.written(text), "DP-1") == c
     assert parse("", "").wide_keys.is_empty()
 }
+
+test "key swaps stay with a profile through a settings save" {
+    let text = "swap_keys = \"m:f j:d\"\n[screen.DP-1]\nswap_keys = \"a:b\"\n"
+    let c = parse(text, "DP-1")
+    assert c.swap_keys == "m:f j:d"
+    c.scan_ms = 800
+    assert parse(c.written(text), "DP-1") == c
+    assert parse("", "").swap_keys.is_empty()
+}
