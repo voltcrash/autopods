@@ -724,18 +724,28 @@ esac
             raise AssertionError(f"expected {words!r}, heard {feedback.read_text()!r}")
         feedback.write_text("")
 
+    recent = root / ".local/state/osk/emoji"
+    recent.parent.mkdir(parents=True, exist_ok=True)
+    recent.write_text("😀\n", encoding="utf-8")
     settings.write_text("speak_keys = true\nread_fields = false\nfade_seconds = 0\nrepeat_ms = 0\n")
     with running(env, OSK, "show"):
         settled(env, empty, True)
-        pointer.drag(1245, 32)  # General
+        pointer.drag(1149, 32)
+        expect("emoji picker Recent")
+        pointer.drag(1149, 32)
+        expect("keyboard")
+        pointer.drag(1245, 32)
+        expect("general settings")
         pointer.drag(1128, 121)
         expect("scan rounds 1")
-        pointer.drag(836, 32)  # Look
+        pointer.drag(836, 32)
+        expect("look settings")
         pointer.drag(1224, 121)
         expect("reduce motion on")
         pointer.drag(1224, 78)
         expect("keyboard layout split")
-        pointer.drag(1106, 32)  # Sound
+        pointer.drag(1106, 32)
+        expect("sound settings")
         pointer.drag(1224, 177)
         expect("voice English Great Britain")
         pointer.drag(1224, 177)
