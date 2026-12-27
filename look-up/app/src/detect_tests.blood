@@ -73,3 +73,10 @@ test "dates and addresses go before other numbers" {
 test "words are none of these" {
     for text in ["^hike", "We ^enjoyed it", "well-^known"] { assert at(text) == "none" }
 }
+
+test "explicit hexadecimal integers take precedence over bare numbers" {
+    assert at("mask (0x^FF)") == "converted 255: 0xFF"
+    assert at("^0Xffffffffffffffff") == "converted 18446744073709551615: 0Xffffffffffffffff"
+    assert at("0x^10000000000000000") == "none"
+    assert at("0x^ZZ") == "none"
+}

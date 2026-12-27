@@ -1,0 +1,37 @@
+/// Offline interpretations for explicit technical notation.
+namespace convert
+
+fn radix(value: u64, base: u64) -> str {
+    let n = value
+    let digits = ""
+    loop {
+        digits = "${n % base}$digits"
+        n /= base
+        if n == 0 { return digits }
+    }
+}
+
+fn hexadecimal(token: str) -> Option<Result> {
+    if token.len() < 3 || token.len() > 18 || !(token.starts_with("0x") || token.starts_with("0X")) { return .None }
+    let n: u64 = 0
+    for i in 2..token.len() {
+        let digit = hex_val(token.byte(i)) ?? return .None
+        n = n * 16 + digit.to_u64()
+    }
+    .Some(Result {
+        title: "$n", subtitle: "$token · hexadecimal"
+        rows: [("Decimal", "$n"), ("Binary", radix(n, 2)), ("Octal", radix(n, 8))]
+        copy: "$n"
+    })
+}
+
+pub fn technical(text: str, at: u64) -> Option<Found> {
+    let words = line.tokens(text)
+    for i in 0..words.len() {
+        let (from, to) = words[i]
+        if at >= from && at < to && hexadecimal(text[from..to]) is .Some(result) {
+            return .Some(Found { from, to, result: move result })
+        }
+    }
+    .None
+}
