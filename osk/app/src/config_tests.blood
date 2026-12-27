@@ -196,3 +196,12 @@ test "group and key scan times step between row timing and bounded overrides" {
     assert saved.scan_group_ms == 400 && saved.scan_key_ms == 5000
     assert parse(saved.written(""), "") == saved
 }
+
+test "saving settings preserves the global wide key list and ignores per-screen lists" {
+    let text = "wide_keys = \"m j u 7 left equal\"\n[screen.DP-1]\nwide_keys = \"a\"\n"
+    let c = parse(text, "DP-1")
+    assert c.wide_keys == "m j u 7 left equal"
+    c.scan_ms = 800
+    assert parse(c.written(text), "DP-1") == c
+    assert parse("", "").wide_keys.is_empty()
+}
