@@ -19,6 +19,9 @@ pub enum Action {
     NavForward
     Pin
     Expand
+    Recent
+    Reopen(u64)
+    RemoveRecent(u64)
     ClearHistory
     Change(config.Setting)
     HardPress(hardpress.Change)

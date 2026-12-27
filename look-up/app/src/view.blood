@@ -23,7 +23,10 @@ const GLIDE_PT: f32 = 6.0
 const LONGEST_NAME: u64 = 80
 
 @derive(Copy, Eq)
-enum Paging { Card, Settings }
+enum Paging { Card, Settings, Recent }
+
+@derive(Copy, Eq)
+enum Visit { New, Reopened, Navigation }
 
 /// A previous lookup to return to with back/forward navigation.
 struct Entry { text: str, tab: flow.Tab }
@@ -50,6 +53,7 @@ struct Shown {
     now: dates.Now = dates.Now { today: std.time.Date { year: 1970, month: 1, day: 1 }, month_first: true }
     tab: flow.Tab = .Main
     paging: Paging = .Card
+    recent: history.Recent = history.Recent {}
     all_meanings: bool = false
     all_synonyms: bool = false
 }
@@ -258,7 +262,7 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
     let now = today()
     match std.mem.replace(mut s.next, .Nothing) {
         .Nothing => {}
-        .Text(text) => s.show(s.given(text, now), now, .None, true)?
+        .Text(text) => s.show(s.given(text, now), now, .None, .New)?
         .OpenSettings => {
             s.start(Shown { now, paging: .Settings })
             s.appear()?
@@ -276,7 +280,7 @@ fn State.show_next(mut s: State) needs { System } fails { wire.Problem } {
                 .Ok(.None) => { if s.phase == .Hidden { s.window.hide()? } }
                 .Ok(.Some(found)) => {
                     s.dictionary.supplement(mut found.target)
-                    s.show(move found.target, now, move found.mark, true)?
+                    s.show(move found.target, now, move found.mark, .New)?
                 }
             }
         }
@@ -307,9 +311,9 @@ fn State.start(mut s: State, move next: Shown) needs { System } {
     s.shown = move next
 }
 
-fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Option<highlight.Highlight>, record: bool) needs { System } fails { wire.Problem } {
+fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Option<highlight.Highlight>, visit: Visit) needs { System } fails { wire.Problem } {
     let was_up = s.phase == .Shown
-    if was_up && record && !s.shown.target.text.is_empty() && s.shown.target.text != t.text {
+    if was_up && visit != .Navigation && !s.shown.target.text.is_empty() && s.shown.target.text != t.text {
         if s.back.len() >= MAX_HISTORY {
             let trimmed: Vec<Entry> = [s.back[i].clone() for i in 1..s.back.len()]
             s.back = move trimmed
@@ -318,7 +322,7 @@ fn State.show(mut s: State, move t: target.Target, now: dates.Now, move mark: Op
         s.forward = []
     }
     s.start(Shown { target: move t, now })
-    if record && !s.skip_history && s.config.history && !s.shown.target.text.is_empty() {
+    if visit == .New && !s.skip_history && s.config.history && !s.shown.target.text.is_empty() {
         try { history.record(s.shown.target.text, now.today)? } catch {
             std.sys.IoError { path, kind } => log("can't save history: $path: $kind")
             std.Malformed { .. } => log("can't save history: the file isn't text")
@@ -338,7 +342,7 @@ fn State.navigate(mut s: State, forward: bool) needs { System } fails { wire.Pro
     }
     let now = today()
     let target = s.given(entry.text, now)
-    s.show(move target, now, .None, false)?
+    s.show(move target, now, .None, .Navigation)?
     s.shown.tab = entry.tab
     if entry.tab == .Wikipedia && s.online.article is .None && !s.online.asks_wikipedia() {
         s.ask_wikipedia()
@@ -397,7 +401,9 @@ fn State.compose(mut s: State) needs { System } {
     let article = s.online.article is .Some(_)
     let demand_tab = !s.config.offline && s.config.wikipedia && s.config.wikipedia_on_demand && t.thing is .None && !t.text.is_empty() && t.text.len() <= LONGEST_NAME
     s.popover.tab = if shown.paging == .Card && (article || demand_tab) && (!t.entries.is_empty() || demand_tab) { .Some(shown.tab) } else { .None }
-    s.popover.card = if shown.paging == .Settings {
+    s.popover.card = if shown.paging == .Recent {
+        cards.recent(move fonts, shown.recent, width)
+    } else if shown.paging == .Settings {
         let show_back = !t.text.is_empty() || shown.trouble is .Some(_)
         cards.settings(move fonts, s.config, s.hardpress, cards.SettingsView { has_history: history.has_entries(), show_back }, width)
     } else if shown.trouble is .Some(trouble) {
@@ -588,7 +594,9 @@ fn State.take(mut s: State, input: window.Input) needs { System } fails { wire.P
         .Key(.Read) => speak(s.popover.reading, s.config.british)
         .Key(.Escape) => s.dismiss()
         .Key(.BackSpace) => {
-            if s.shown.paging == .Settings {
+            if s.shown.paging == .Recent {
+                s.act(.Back)?
+            } else if s.shown.paging == .Settings {
                 if !s.shown.target.text.is_empty() || s.shown.trouble is .Some(_) {
                     s.shown.paging = .Card
                     s.popover.rewind()
@@ -636,7 +644,34 @@ fn State.act(mut s: State, action: flow.Action) needs { System } fails { wire.Pr
             s.shown.paging = .Settings
             s.popover.rewind()
         }
-        .Back => { s.shown.paging = .Card; s.popover.rewind() }
+        .Back => {
+            s.shown.paging = if s.shown.paging == .Recent { .Settings } else { .Card }
+            s.shown.recent = history.Recent {}
+            s.popover.rewind()
+        }
+        .Recent => {
+            s.shown.recent = history.load_recent()
+            if !s.shown.recent.rows.is_empty() { s.shown.paging = .Recent }
+            s.popover.rewind()
+        }
+        .Reopen(i) => {
+            if i >= s.shown.recent.rows.len() { return }
+            let now = today()
+            let t = s.given(s.shown.recent.rows[i].1, now)
+            s.show(move t, now, .None, .Reopened)?
+            return
+        }
+        .RemoveRecent(i) => {
+            try { s.shown.recent.remove(i)? } catch {
+                std.sys.IoError { path, kind } => log("can't update history: $path: $kind")
+                std.Malformed { .. } => log("can't read history")
+            }
+            s.shown.recent = history.load_recent()
+            if s.shown.recent.rows.is_empty() {
+                s.shown.paging = .Settings
+                s.popover.rewind()
+            }
+        }
         .NavBack => { s.navigate(false)?; return }
         .NavForward => { s.navigate(true)?; return }
         .Pin => s.pinned = !s.pinned
