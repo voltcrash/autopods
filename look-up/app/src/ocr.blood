@@ -95,17 +95,17 @@ pub fn words(table: str, x: f32, y: f32, scale: f32) -> Vec<Word> {
     out
 }
 
-/// Why Tesseract didn't work.
-fn diagnose(language: str) -> Problem needs { sys.C } {
-    let list = job.start(["tesseract", "--list-langs"]) ?? return .Failed
-    let said = list.finish(LIMIT_MS) ?? return .Missing
+/// Check language availability without capturing any text.
+pub fn check_languages(language: str) -> Option<Problem> needs { sys.C } {
+    let list = job.start(["tesseract", "--list-langs"]) ?? return .Some(.Missing)
+    let said = list.finish(LIMIT_MS) ?? return .Some(.Missing)
     let known: str = std.text.from_utf8_lossy(said.view_of())
     for wanted in language.split("+") {
         let found = false
         for line in known.split("\n") { if line == wanted { found = true } }
-        if !found { return .Language(wanted.clone()) }
+        if !found { return .Some(.Language(wanted.clone())) }
     }
-    .Failed
+    .None
 }
 
 /// Tesseract at work. It takes a while to start, so that is done before there is a picture.
@@ -146,7 +146,7 @@ fn Reading.hold_back(mut r: Reading) needs { sys.C } {
 
 /// Waits for the words in `p`, the picture it was given.
 pub fn Reading.finish(r: Reading, p: screen.Picture) -> Result<Vec<Word>, Problem> needs { sys.C } {
-    let table = r.job.finish(LIMIT_MS) ?? return .Err(diagnose(r.language))
+    let table = r.job.finish(LIMIT_MS) ?? return .Err(check_languages(r.language) ?? .Failed)
     .Ok(words(std.text.from_utf8_lossy(table.view_of()), p.x, p.y + r.first.to_f32() / p.scale, p.scale * growth(p).to_f32()))
 }
 
