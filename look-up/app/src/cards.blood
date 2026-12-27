@@ -231,6 +231,7 @@ pub fn recent(move fonts: font.Fonts, list: history.Recent, width: f32) -> Card 
 pub fn correction(move fonts: font.Fonts, d: edit.Draft, width: f32) -> Card needs { sys.C, font.C } {
     let c = Card.new(move fonts, width)
     c.panel_heading("Edit Lookup", true)
+    let right = c.right()
     c.input(d)
     c.page.line(sans("Enter to look up · Esc to cancel", 12.0, .Dim), LEFT, right, 22.0)
     if !d.text.trim().is_empty() { c.row("Look Up", icons.SEARCH, .Submit) }
@@ -249,7 +250,7 @@ fn Card.input(mut c: Card, d: edit.Draft) needs { sys.C, font.C } {
     }
     let prefix = if low == 0 { before.clone() } else if low == points.len() { "…" } else { "…${before[points[low].1..]}" }
     c.page.space(14.0)
-    c.page.line(sans("$prefix│${d.text[d.cursor..]}", 17.0, .Title), LEFT, right, 26.0)
+    let _ = c.page.line(sans("$prefix│${d.text[d.cursor..]}", 17.0, .Title), LEFT, right, 26.0)
 }
 
 pub fn exclusions(move fonts: font.Fonts, d: edit.Draft, problem: str, width: f32) -> Card needs { sys.C, font.C } {
