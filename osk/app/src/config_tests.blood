@@ -171,3 +171,10 @@ test "release tolerance can follow steady pointer or override it in either direc
     assert c.tolerance_percent == -1
     assert parse("tolerance_percent = 999", "").release_percent() == 50
 }
+
+test "spoken scanning requests field type without enabling typed speech or text reading" {
+    let c = parse("speak_scan = true\nread_fields = false", "")
+    assert c.asks_fields() && !c.reads() && !c.speak_keys
+    assert c.speak_scan && parse(c.written(""), "") == c
+    assert !Config {}.speak_scan
+}
