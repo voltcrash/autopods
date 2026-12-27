@@ -104,7 +104,7 @@ pub fn technical(text: str, at: u64) -> Option<Found> {
             }
         }
         if at < from || at >= to { continue }
-        if hexadecimal(text[from..to]) is .Some(result) {
+        if !text[to..].starts_with("_") && hexadecimal(text[from..to]) is .Some(result) {
             return .Some(Found { from, to, result: move result })
         }
         if linux_signal(text[from..to].clone()) is .Some(result) {

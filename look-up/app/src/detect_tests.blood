@@ -79,6 +79,7 @@ test "explicit hexadecimal integers take precedence over bare numbers" {
     assert at("^0Xffffffffffffffff") == "converted 18446744073709551615: 0Xffffffffffffffff"
     assert at("0x^10000000000000000") == "none"
     assert at("0x^ZZ") == "none"
+    assert at("0x^DEAD_BEEF") == "none"
 }
 
 test "chmod mode explains permission bits only for three octal digits" {
