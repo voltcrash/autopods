@@ -85,9 +85,9 @@ fn State.scan_on(mut s: State, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
 fn State.scan_to(mut s: State, to: Option<scanning.Scan>, pressed: bool, mut cmds: ui.Cmds<Msg>) needs { sys.C } {
     s.stop_scan()
     s.faded = false
-    let ms = s.config.scan_ms
     if to is .Some(scan) {
         s.scan = to
+        let ms = scan.interval(s.config.scan_ms, s.config.scan_group_ms, s.config.scan_key_ms)
         let (from, end) = scan.lit(s.scan_sizes())
         for i in from..end { s.marked.push(s.targets[scan.row()][i]) }
         if s.config.speak_scan && !s.secret {
@@ -186,7 +186,7 @@ fn State.scan_settings(s: State) -> Vec<Vec<Action>> {
         .TypingOptions => [[.Flip(.OpenInFields)], [.Flip(.HideOnTyping)], changes(.RepeatTime), changes(.HoldTime), changes(.RepeatDelay), [.Tone(tone) for tone in config.TONES], [.Flip(.RecentEmoji)]]
         .WordOptions => [[.Flip(.Suggestions)], [.Flip(.ReadFields)], [.Flip(.Swipe)], [.Flip(.Autocorrect)]]
         .SpeechOptions => [changes(.SoundVolume), [.Flip(.SpeakKeys)], [.Voice { up: false }, .Voice { up: true }], changes(.SpeechRate), [.Flip(.SpeakScan)], [.Flip(.SpeechControls)]]
-        _ => [[.HotCorner(corner) for corner in config.CORNERS], changes(.ScanTime), changes(.ScanPasses), [.Flip(.Dwell)], changes(.DwellTime), changes(.DwellExtra), changes(.Steady), changes(.Tolerance)]
+        _ => [[.HotCorner(corner) for corner in config.CORNERS], changes(.ScanTime), changes(.ScanPasses), changes(.ScanGroup), changes(.ScanKey), [.Flip(.Dwell)], changes(.DwellTime), changes(.DwellExtra), changes(.Steady), changes(.Tolerance)]
     }
     rows.push([.Open(.Options), .Open(.LookOptions), .Open(.TypingOptions), .Open(.WordOptions), .Open(.SpeechOptions)])
     rows.push([.Open(.Closed), .Close])

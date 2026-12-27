@@ -156,7 +156,11 @@ osk switch   # type with one button: bind this to a key, see below
   sends, for example `bindsym --no-repeat F13 exec osk switch` in Sway. Press it to show the keyboard. Then
   rows light up in turn: press to choose one, then a part of a long row, and then a key. By default, after two
   rounds without a press it stops, until the next one. Delete, arrows and the like can be chosen
-  again at once. Under *General*, set *Switch scan time* for each highlight and *Rounds*
+  again at once. Under *General*, set *Row scan time*. Leave *Group scan time* and *Key scan time*
+  at *Row* to follow it. The first plus press copies the row time. Subsequent presses add
+  0.2 s. Press minus below 0.4 s to follow the row again. Try 0.8 s for rows, 1.2 s for
+  groups and 1.6 s for keys if you need more time to confirm a letter. After a press the first
+  highlight lasts half as long again. Manual stepping still waits for you. Set *Rounds*
   for how many times to cycle through each level (1 to 10). A new scan uses the new count. A switch that
   bounces is ignored for as long as repeated clicks are. With **two switches**, bind `osk switch next` to the
   other one to advance manually.
@@ -251,7 +255,9 @@ in the file. osk reads it each time it shows.
 | `steady_ms` | `0` | For how long a shaky pointer may slip off a key, up to 500; `0` is not at all |
 | `scan_first` | `""` | [Keys to scan first](#keys-to-scan-first), separated by spaces |
 | `scan_first_direct` | `false` | Start inside the shortcut group to save a switch press |
-| `scan_ms` | `1000` | How long each row or key is lit for `osk switch`, 400 to 5000 |
+| `scan_ms` | `1000` | Row highlight time in milliseconds, 400 to 5000 |
+| `scan_group_ms` | `0` | Time for each block of a long row, 400 to 5000 ms. Zero follows the row time |
+| `scan_key_ms` | `0` | Time for individual keys, 400 to 5000 ms. Zero follows the row time |
 | `scan_passes` | `2` | Rounds per scan level before returning to rows or stopping, 1 to 10 |
 | `fade_seconds` | `10` | How long without use before the keyboard fades; `0` never fades |
 | `faded_percent` | `35` | How opaque the faded keyboard is, 10 to 100 |

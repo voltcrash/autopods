@@ -37,3 +37,9 @@ test "picker speech numbers pages from one and omits single page counts" {
     assert destination(.Nature, 0, 3) == "Animals and nature page 1 of 3"
     assert destination(.Nature, 2, 3) == "Animals and nature page 3 of 3"
 }
+
+test "spoken scan times distinguish linked and explicit intervals" {
+    let c = config.Config { scan_group_ms: 800 }
+    assert adjustment(c, .ScanGroup) == "group scan time 800 milliseconds"
+    assert adjustment(c, .ScanKey) == "key scan time same as row"
+}
