@@ -1,12 +1,13 @@
 --- a/pkg/ui/linux/shell_linux.c
 +++ b/pkg/ui/linux/shell_linux.c
-@@ -1657,8 +1657,13 @@
-     }
+@@ -2032,9 +2032,14 @@ static uint64_t present_scene(
      if (s->kind == UI_SURFACE_WAYLAND) {
+         if (s->wl_exact_oversize) return 0;
          // A resize that arrived during the wait is queued, and this scene is laid out for the old size.
 +        // So is one from osk_resize(), which has changed the size already.
          uint32_t w = s->w_pt, h = s->h_pt;
-         if (!wayland_frame_ready(s) || s->w_pt != w || s->h_pt != h) return 0;
+         if (!wayland_frame_ready(s) || !ui_shell_core_is_visible(&s->core)
+             || s->wl_exact_oversize || s->w_pt != w || s->h_pt != h) return 0;
 +        pthread_mutex_lock(&s->mu);
 +        bool stale = resize_queued_locked(s);
 +        pthread_mutex_unlock(&s->mu);
@@ -14,8 +15,8 @@
          wayland_request_frame(s);
      }
      uint32_t tn = (uint32_t)(tri_count < UINT32_MAX ? tri_count : UINT32_MAX);
-@@ -2051,6 +2056,7 @@
-     if (h_pt > 16384u) h_pt = 16384u;
+@@ -2470,6 +2475,7 @@ void blood_ui_set_logical_size(uint64_t host, uint32_t w_pt, uint32_t h_pt) {
+     clamp_wayland_logical_size(s, &w_pt, &h_pt);
      s->w_pt = w_pt;
      s->h_pt = h_pt;
 +    if (s->kind == UI_SURFACE_WAYLAND && wayland_registry(s)) wayland_registry(s)->resized = true;
@@ -24,7 +25,7 @@
      pthread_mutex_lock(&s->mu);
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -66,6 +66,15 @@
+@@ -67,6 +67,15 @@ typedef struct {
          struct wl_proxy *motion;
      } drag;
      struct wl_proxy *motions; // zwp_relative_pointer_manager_v1
@@ -40,7 +41,7 @@
      char app_id[256]; // from the opening title: later titles do not rename the app
  } WaylandRegistry;
  
-@@ -673,6 +682,8 @@
+@@ -977,6 +986,8 @@ static bool apply_cursor(LinuxShell *s, uint32_t kind) {
          [UI_CURSOR_TEXT]      = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_TEXT,
          [UI_CURSOR_RESIZE_EW] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_EW_RESIZE,
          [UI_CURSOR_RESIZE_NS] = WP_CURSOR_SHAPE_DEVICE_V1_SHAPE_NS_RESIZE,
@@ -49,7 +50,7 @@
      };
      if (!s->cur_mgr || !s->wl_ptr || !s->ptr_inside) return true;
      if (!s->cur_dev) {
-@@ -802,12 +813,87 @@
+@@ -1109,12 +1120,87 @@ static void drag_step(LinuxShell *s, WaylandRegistry *reg) {
      if (reg->drag.sync) wl_callback_add_listener(reg->drag.sync, &drag_sync_l, s);
  }
  
@@ -137,7 +138,7 @@
      for (int i = 0; i < 2; i++) {
          double to = reg->drag.from[i] + reg->drag.gone[i];
          reg->drag.to[i] = to < 0.0 ? 0 : to > reg->room[i] ? reg->room[i] : (int32_t)lround(to);
-@@ -842,8 +928,8 @@
+@@ -1149,8 +1235,8 @@ static bool drag_to(LinuxShell *s, bool touch, double x, double y) {
      return true;
  }
  
@@ -148,7 +149,7 @@
      BORROW_SHELL(s, handle);
      if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND || !(s->ptr_buttons || s->touching)) return;
      WaylandRegistry *reg = wayland_registry(s);
-@@ -859,6 +945,8 @@
+@@ -1166,6 +1252,8 @@ void osk_drag(uint64_t handle) {
      reg->drag.touch = s->touching;
      reg->drag.on = true;
      reg->avoid_pointer = false;
@@ -157,7 +158,7 @@
      if (!s->touching && reg->motions && s->wl_ptr) {
          reg->drag.motion = wl_proxy_marshal_flags(reg->motions, 1, &relative_pointer_interface, 1, 0, NULL, s->wl_ptr);
          if (reg->drag.motion) wl_proxy_add_listener(reg->drag.motion, (void (**)(void))drag_motion_l, s);
-@@ -876,7 +964,7 @@
+@@ -1183,7 +1271,7 @@ static bool drag_end(LinuxShell *s, bool touch) {
      if (reg->drag.sync) wl_callback_destroy(reg->drag.sync);
      reg->drag.sync = NULL;
      if (reg->drag.moved) {
@@ -166,14 +167,18 @@
          if (reg->drag.sync) wl_callback_destroy(reg->drag.sync);
          ui_linux_push(s, (HostEvent){ .kind = UI_EV_HOTKEY, .a = 0x6f736b, .t_ns = mono_ns() });
      }
-@@ -1282,6 +1370,10 @@
-     if (wayland_registry(s)->unmapping) return;
-     zwlr_layer_surface_v1_ack_configure(surface, serial);
-     s->configured = true;
+@@ -1799,6 +1887,14 @@ static void layer_configure(void *data, struct zwlr_layer_surface_v1 *surface,
+     int32_t aw = fix_w ? (int32_t)(width > (uint32_t)INT32_MAX ? (uint32_t)INT32_MAX : width) : 0;
+     int32_t ah = fix_h ? (int32_t)(height > (uint32_t)INT32_MAX ? (uint32_t)INT32_MAX : height) : 0;
+     bool fixed = fix_w || fix_h;
 +    // This may still answer a size from before the panel got its own new one.
-+    WaylandRegistry *reg = wayland_registry(s);
-+    if (reg->resized && (wayland_points(s, width) != s->w_pt || wayland_points(s, height) != s->h_pt)) return;
-+    reg->resized = false;
++    if (reg && reg->resized) {
++        if (wayland_points_for(s, width, fix_w) != s->w_pt || wayland_points_for(s, height, fix_h) != s->h_pt) {
++            s->configured = true;
++            return;
++        }
++        reg->resized = false;
++    }
      // Each zero dimension independently leaves the size up to the client.
-     set_size(s, width ? wayland_points(s, width) : s->w_pt,
-                 height ? wayland_points(s, height) : s->h_pt);
+     apply_wayland_configure(s, aw, ah, fixed, fixed, width, height, fix_w, fix_h);
+ }
