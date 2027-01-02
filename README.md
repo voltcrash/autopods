@@ -61,6 +61,9 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 
 4. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for you.
 
+In a checkout of this repository, `./qol doctor` checks that the commands the plugin needs are there, and
+`./qol install` does the first step.
+
 ### Updating & Uninstalling
 
 Pull the latest version:
