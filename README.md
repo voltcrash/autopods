@@ -36,30 +36,6 @@ Native AirPods management for the Noctalia desktop shell on Linux. View battery 
 
 Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are included in the repository—no toolchain or build step is needed.
 
-## Installing the QoL tools together
-
-The checkout also contains [OSK](osk/README.md). [Look Up](https://github.com/voltcrash/look-up)
-has its own repository. From the repository root, select the components you want.
-
-```sh
-./qol doctor all
-./qol install osk autopods
-./qol update osk
-```
-
-Use `all` by itself to include the AirPods plugin. `doctor` checks common commands,
-development packages and install locations without installing anything. See each
-component's build instructions for toolchain versions and compositor requirements.
-
-For OSK, install and update rebuild from the current checkout. Update
-your checkout first to get newer sources. The scripts refresh generated dependencies,
-may download build inputs, and restart or stop existing instances. Set `PREFIX` to
-change the default `~/.local` destination.
-
-For `autopods`, install adds the Git source and enables the plugin in the running
-Noctalia session. Update asks Noctalia to refresh that source. Neither uses
-`PREFIX`. Configure your bar as described below.
-
 ## Installation
 
 1. **Add this repository as a plugin source and enable the plugin:**

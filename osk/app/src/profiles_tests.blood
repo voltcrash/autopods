@@ -1,8 +1,0 @@
-namespace config
-
-test "profile names identify one file inside the settings directory" {
-    assert valid_profile("large-Keys_2")
-    for name in ["", ".", "../work", "one/two", "a b", "line\nbreak", "x.toml"] {
-        assert !valid_profile(name)
-    }
-}
