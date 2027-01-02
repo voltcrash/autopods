@@ -61,6 +61,9 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 
 4. **Connect your AirPods** through your normal Bluetooth menu—the icon and settings appear automatically as soon as they connect. Once they are paired, the panel's **Reconnect** button connects them for you.
 
+In a checkout of this repository, `./qol doctor` checks that the commands the plugin needs are there, and
+`./qol install` does the first step.
+
 ### Updating & Uninstalling
 
 Pull the latest version:
@@ -293,6 +296,13 @@ CI builds release binaries for both `x86_64` and `aarch64` on every push. After 
    ```
 
 *(CI will flag a mismatch until the committed binaries match the current `autopodsd/` source.)*
+
+## Related
+
+Two other tools used to live in this repository, and have their own now:
+
+- [osk](https://github.com/voltcrash/osk), an on-screen keyboard for Wayland
+- [look-up](https://github.com/voltcrash/look-up), which looks up what the pointer is on, as on macOS
 
 ## Acknowledgments
 
