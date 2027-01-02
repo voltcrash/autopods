@@ -399,7 +399,7 @@ Names follow US key positions even with Shift, Fn or another system layout activ
 
 Run the commands below from `osk/` so the compiler wrapper finds `.wgpu/`.
 
-Needs Blood 0.0.24, Python 3, Clang 19+, Git, libclang, stable Rust with Cargo,
+Needs Blood 0.0.30, Python 3, Clang 19+, Git, libclang, stable Rust with Cargo,
 and the development packages for Wayland, XCB, xkbcommon, FreeType, HarfBuzz
 and Fontconfig. On Fedora those
 are `wayland-devel libxcb-devel libxkbcommon-devel freetype-devel harfbuzz-devel
@@ -429,7 +429,6 @@ It also applies these patches to that library:
 | `ui/repeats.patch` | Ignores a press that arrives twice |
 | `ui/modifiers.patch` | Tells which modifiers are held on a real keyboard |
 | `ui/layout.patch` | Reads the compositor keymap and active group, ignoring osk’s own virtual keyboards |
-| `ui/unmap.patch` | Ignores a size the compositor sends while the window hides. Answering it is a protocol error, and the compositor disconnects osk |
 | `ui/drag.patch` | Moves the panel with the pointer or a finger, and puts it back there later |
 | `ui/resize.patch` | Resizes the panel with the pointer or a finger while the opposite edge stays still |
 | `ui/screen.patch` | Finds out which screen the panel goes to before it shows |
@@ -439,6 +438,7 @@ It also applies these patches to that library:
 | `ui/emoji.patch` | Draws emoji in colour, with Cairo if it is installed |
 | `ui/sound.patch` | Plays the sound of a key, with ALSA if it is installed |
 | `ui/entry.patch` | Starts hover when a pointer lands directly on a key after the keyboard appears |
+| `ui/closed.patch` | Closes the window when its screen goes away, so that osk opens the next one with that screen's size and place |
 | `ui/avoid.patch` | Checks the pointer on the first frame of a field-triggered opening and moves the panel if needed |
 | `ui/idle.patch` | Sleeps until something happens or a timer is due, instead of waking up for every frame until then |
 | `ui/gpu.patch` | Loads fonts alongside Vulkan setup, allows nonconformant hardware drivers and falls back to software rendering |

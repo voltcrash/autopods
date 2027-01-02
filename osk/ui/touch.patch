@@ -1,6 +1,6 @@
 --- a/pkg/ui/linux/shell_linux.h
 +++ b/pkg/ui/linux/shell_linux.h
-@@ -144,6 +144,11 @@
+@@ -151,6 +151,11 @@ typedef struct LinuxShell {
      uint32_t              wl_seat_ver;
      struct wl_keyboard   *wl_kbd;
      struct wl_pointer    *wl_ptr;
@@ -14,7 +14,7 @@
      uint32_t              cur_kind;
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -596,6 +596,61 @@
+@@ -925,6 +925,61 @@ static const struct wl_pointer_listener ptr_l = {
      .frame = ptr_frame, .axis_source = ptr_source, .axis_stop = ptr_stop, .axis_discrete = ptr_discrete,
  };
  
@@ -76,7 +76,7 @@
  static void release_wl_keyboard(LinuxShell *s) {
      if (!s->wl_kbd) return;
      if (s->wl_seat_ver >= 3u) wl_keyboard_release(s->wl_kbd);
-@@ -632,6 +687,14 @@
+@@ -961,6 +1016,14 @@ static void seat_caps(void *d, struct wl_seat *seat, uint32_t caps) {
      } else if (s->wl_ptr) {
          release_wl_pointer(s);
      }
@@ -91,8 +91,8 @@
  }
  static void seat_name(void *d, struct wl_seat *seat, const char *name) { (void)d; (void)seat; (void)name; }
  static const struct wl_seat_listener seat_l = { .capabilities = seat_caps, .name = seat_name };
-@@ -1030,6 +1093,7 @@
-     wayland_drop_frame(s);
+@@ -1649,6 +1712,7 @@ UI_LINUX_INTERNAL void teardown_wayland(LinuxShell *s) {
+     s->wl_vp_h = 0;
      if (s->wl_surf) { wl_surface_destroy(s->wl_surf); s->wl_surf = NULL; }
      release_wl_keyboard(s);
 +    release_wl_touch(s);

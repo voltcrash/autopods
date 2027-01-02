@@ -1,6 +1,6 @@
 --- a/pkg/ui/window/run.blood
 +++ b/pkg/ui/window/run.blood
-@@ -64,12 +64,28 @@
+@@ -79,7 +79,8 @@ pub fn RunDriver.after_on<Msg>(mut d: RunDriver, mut w: ui.Scene<Msg>) -> ui.eng
  }
  
  priv fn run_present<Msg>(mut sh: ui.Window, mut w: ui.Scene<Msg>, kind: FrameKind) needs { ui.WindowHost } {
@@ -10,6 +10,8 @@
      if !(kind is FrameKind.Idle) || sh.has_pending_submit() || sh.needs_active_disarm(active) {
          let _ = ui.present_with_anim(mut sh, mut w, kind, active, w.wants_frame_now())
      }
+@@ -89,6 +90,21 @@ priv fn run_sync_cursor<Msg>(mut sh: ui.Window, w: ui.Scene<Msg>) needs { ui.Win
+     if sh.is_open() { let _ = sh.set_cursor(w.cursor()) }
  }
  
 +/// Reads the next events into `ev` and returns how many there are. While something moves the host sends
@@ -30,8 +32,8 @@
  priv fn run_advance<Msg: std.Clone>(
      move d: RunDriver,
      mut sh: ui.Window,
-@@ -104,10 +120,7 @@
-         }
+@@ -133,10 +149,7 @@ priv fn run_advance<Msg: std.Clone>(
+         let prev_frames = w.frames
          if d.poll_i >= d.poll_n {
              d.poll_i = 0u64
 -            d.poll_n = {

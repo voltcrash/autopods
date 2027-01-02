@@ -1,23 +1,23 @@
 --- a/pkg/ui/linux/wayland_linux.c
 +++ b/pkg/ui/linux/wayland_linux.c
-@@ -39,6 +39,7 @@
-     uint32_t requested_w, requested_h;
+@@ -40,6 +40,7 @@ typedef struct {
      bool closed;
-     bool unmapping;
+     bool remapping;
+     uint64_t remap_retry_ns;
 +    bool avoid_pointer, displaced, skip_frame;
      char app_id[256]; // from the opening title: later titles do not rename the app
  } WaylandRegistry;
-
-@@ -53,6 +54,24 @@
+ 
+@@ -56,6 +57,24 @@ uint64_t blood_linux_layer_active(uint64_t handle) {
      WaylandRegistry *reg = wayland_registry(s);
-     return reg && reg->surface;
+     return reg && reg->manager;
  }
 +
 +void osk_place_popup(uint64_t handle, uint32_t popup) {
 +    BORROW_SHELL(s, handle);
 +    if (!s || s->dead || s->kind != UI_SURFACE_WAYLAND) return;
 +    WaylandRegistry *reg = wayland_registry(s);
-+    if (!reg || !reg->surface) return;
++    if (!reg || !reg->manager) return;
 +    reg->avoid_pointer = popup != 0;
 +    // A callback already in flight belongs to the previous placement.
 +    reg->skip_frame = s->frame_cb != NULL;
@@ -31,12 +31,20 @@
 +    }
 +}
  #endif
-
+ 
  #define WL_CLIP_MAX                   (4u * 1024u * 1024u)
-@@ -1316,11 +1335,42 @@
+@@ -1498,6 +1517,7 @@ static void destroy_layer(WaylandRegistry *reg) {
+     if (!reg || !reg->surface) return;
+     zwlr_layer_surface_v1_destroy(reg->surface);
+     reg->surface = NULL;
++    reg->displaced = false; // the next one starts from the request
+     reg->requested_w = 0;
+     reg->requested_h = 0;
+ }
+@@ -1922,11 +1942,42 @@ UI_LINUX_INTERNAL void wayland_dispatch_pending(LinuxShell *s) {
      else if (wl_display_flush(s->wl_dpy) < 0 && errno != EAGAIN) shell_die(s);
  }
-
+ 
 +// Input-method v2 has no global caret coordinates. A pointer already inside
 +// the first frame may be over the field that opened us. Never chase later motion.
 +static void avoid_field(LinuxShell *s) {
@@ -76,10 +84,10 @@
      if (!s->frame_skipped) return;
      s->frame_skipped = false;
      // The host counts a skipped frame as shown; only a resize makes it paint again.
-@@ -1370,6 +1420,7 @@
- UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s) {
+@@ -1982,6 +2033,7 @@ UI_LINUX_INTERNAL uint64_t wayland_set_visible(LinuxShell *s) {
      WaylandRegistry *reg = wayland_registry(s);
      if (!ui_shell_core_is_visible(&s->core)) {
+         if (reg) reg->remap_retry_ns = 0uLL;
 +        if (reg) reg->avoid_pointer = reg->displaced = false;
          // Let the last presentation finish before unmapping. Otherwise the
          // Vulkan FIFO can wait forever for its frame callback on remap.
