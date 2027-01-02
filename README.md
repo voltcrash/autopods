@@ -297,6 +297,13 @@ CI builds release binaries for both `x86_64` and `aarch64` on every push. After 
 
 *(CI will flag a mismatch until the committed binaries match the current `autopodsd/` source.)*
 
+## Related
+
+Two other tools used to live in this repository, and have their own now:
+
+- [osk](https://github.com/voltcrash/osk), an on-screen keyboard for Wayland
+- [look-up](https://github.com/voltcrash/look-up), which looks up what the pointer is on, as on macOS
+
 ## Acknowledgments
 
 - Protocol documentation and Bluetooth LE broadcast format reference from the [LibrePods](https://github.com/librepods-org/librepods) project. No LibrePods code is used.
