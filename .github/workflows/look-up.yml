@@ -15,7 +15,7 @@ permissions:
 env:
   # Blood is pre-alpha and changes between releases: move this and the two
   # checksums below together.
-  BLOOD: 0.0.24
+  BLOOD: 0.0.30
 
 jobs:
   build:
@@ -28,11 +28,11 @@ jobs:
           - arch: x86_64
             runner: ubuntu-24.04
             blood: linux-x86_64
-            sha256: e17a873659d8efbc8b772a50fdfda5d4caa34918f03d69b7bbc519028aceda94
+            sha256: 634709a5df3dcea0b6922ad6d48c426cfe92987f1457c4a13e678ab4915cf1ab
           - arch: aarch64
             runner: ubuntu-24.04-arm
             blood: linux-arm64
-            sha256: 668b100fa33ad18a6ecd06977bf758c0c24eccdcdf2ea8f813d37d83c7f483d9
+            sha256: db755c912a1de54152ba1cb7bebcc0cf7266356416df4f29e650df3bae96a387
     runs-on: ${{ matrix.runner }}
     defaults:
       run:
