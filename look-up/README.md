@@ -257,7 +257,7 @@ fallback. The same online lookup settings apply to application text.
 
 ## Building
 
-Needs Blood 0.0.24, Clang 19+, the development packages of FreeType, HarfBuzz, Cairo, Fontconfig and libxkbcommon (on Fedora
+Needs Blood 0.0.30, Clang 19+, the development packages of FreeType, HarfBuzz, Cairo, Fontconfig and libxkbcommon (on Fedora
 `freetype-devel harfbuzz-devel cairo-devel fontconfig-devel libxkbcommon-devel`), and Python 3 for setup and the dictionary.
 
 ```sh
