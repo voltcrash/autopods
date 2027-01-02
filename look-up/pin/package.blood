@@ -1,6 +1,0 @@
-/// Pins the image decoder that look-up uses: `../setup.sh` fetches it from here, checked
-/// against `package.lock`. Update with `blood pkg lock` after changing the compiler version.
-Package {
-    name: "lookup.pin"
-    deps: [Dep { name: "image", source: .Blood, allow_ffi: true }]
-}
