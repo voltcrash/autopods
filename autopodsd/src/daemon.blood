@@ -308,7 +308,7 @@ fn Daemon.scan_target(mut d: Daemon, now: u64) -> Option<scan.Target> needs { st
 
 /// Tells the scanner what to look for, and picks up what it heard last. Returns whether what is
 /// shown changed.
-fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs, std.sys.Stdio } {
+fn Daemon.sync_scan(mut d: Daemon) -> bool needs { sys.C, std.sys.Clock, std.sys.Env, std.sys.Fs } {
     let now = sys.now()
     let want = d.scan_target(now)
     let listening = want is .Some(_) && !d.session.connected()
