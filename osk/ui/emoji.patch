@@ -1,14 +1,14 @@
 --- a/pkg/ui/linux/text_linux.c
 +++ b/pkg/ui/linux/text_linux.c
-@@ -16,6 +16,7 @@
+@@ -16,6 +16,7 @@ UI_LINUX_DEP_LIB("freetype");
  #include <stdlib.h>
  #include <string.h>
  #include <strings.h>
 +#include <dlfcn.h>
  #include <fontconfig/fontconfig.h>
+ #include "fc_linux.h"
  #include <ft2build.h>
- #include FT_FREETYPE_H
-@@ -780,6 +781,141 @@
+@@ -1168,6 +1169,141 @@ bool ui_text_font_metrics(UiText *t, float size_pt, uint32_t face, float out[4])
      return true;
  }
  
