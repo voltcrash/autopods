@@ -382,7 +382,9 @@ fn Microphone.sounds(mut m: Microphone, dictated: bool, now: u64) -> bool {
 
 /// Takes in a sound packet.
 pub fn Microphone.hear(mut m: Microphone, packet: [u8], now: u64) needs { sys.C } {
-    if m.sounds(false, now) { m.write(m.decode(packet)) }
+    if !m.sounds(false, now) { return }
+    let pcm = m.decode(packet)
+    m.write(pcm)
 }
 
 /// The same for dictation.
