@@ -1,2 +1,0 @@
-/// look-up, and a local copy of the image decoder it uses (see setup.sh).
-Workspace { members: ["app", "pkg/image"] }

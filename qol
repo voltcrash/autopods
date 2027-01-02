@@ -7,7 +7,7 @@ case ${WGPU_NATIVE:-} in ""|/*) ;; *) export WGPU_NATIVE="$PWD/$WGPU_NATIVE" ;; 
 cd "$(dirname -- "$0")"
 
 usage() {
-    echo 'Usage: ./qol install|update|doctor look-up|osk|autopods|all [...]'
+    echo 'Usage: ./qol install|update|doctor osk|autopods|all [...]'
 }
 
 case ${1:-} in
@@ -16,10 +16,11 @@ case ${1:-} in
     *) usage >&2; exit 2 ;;
 esac
 [ "$#" -gt 0 ] || { usage >&2; exit 2; }
-if [ "$1" = all ] && [ "$#" = 1 ]; then set -- look-up osk autopods; fi
+if [ "$1" = all ] && [ "$#" = 1 ]; then set -- osk autopods; fi
 for tool do
     case "$tool" in
-        look-up|osk|autopods) ;;
+        osk|autopods) ;;
+        look-up) echo "$tool is at https://github.com/voltcrash/$tool now" >&2; exit 2 ;;
         *) usage >&2; exit 2 ;;
     esac
 done
@@ -46,26 +47,12 @@ doctor() {
             missing=1
         fi
     fi
-    libs="fontconfig freetype2 harfbuzz"
-    if [ "$1" = look-up ]; then
-        need python3 fc-match tesseract
-        libs="$libs cairo xkbcommon"
-        if command -v tesseract >/dev/null && ! tesseract --list-langs 2>/dev/null | grep -qx eng; then
-            echo "  missing default OCR language: eng"
-            missing=1
-        fi
-        for name in curl espeak-ng gsettings; do
-            command -v "$name" >/dev/null || echo "  optional command unavailable: $name"
-        done
-        if [ -w /etc/hard-press.conf ]; then echo '  live Force Click settings available'; fi
-    else
-        libs="$libs wayland-client xcb xkbcommon"
-        if [ -z "${WGPU_NATIVE:-}" ]; then
-            need cargo
-        elif [ ! -f "$WGPU_NATIVE/lib/libwgpu_native.so" ]; then
-            echo "  missing library under WGPU_NATIVE"
-            missing=1
-        fi
+    libs="fontconfig freetype2 harfbuzz wayland-client xcb xkbcommon"
+    if [ -z "${WGPU_NATIVE:-}" ]; then
+        need cargo
+    elif [ ! -f "$WGPU_NATIVE/lib/libwgpu_native.so" ]; then
+        echo "  missing library under WGPU_NATIVE"
+        missing=1
     fi
     if command -v pkg-config >/dev/null; then
         for lib in $libs; do
@@ -84,12 +71,11 @@ fi
 
 for tool do
     case "$tool" in
-        look-up|osk)
+        osk)
             (
                 cd "$tool"
                 ./setup.sh
                 ./build.sh
-                if [ "$tool" = look-up ]; then python3 dictionary/build.py; fi
                 sh install.sh
             ) ;;
         autopods)

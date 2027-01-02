@@ -38,24 +38,23 @@ Prebuilt binaries for the lightweight background helper (`~2 MB` RAM) are includ
 
 ## Installing the QoL tools together
 
-The checkout also contains [Look Up](look-up/README.md) and [OSK](osk/README.md).
-From the repository root, select the components you want.
+The checkout also contains [OSK](osk/README.md). [Look Up](https://github.com/voltcrash/look-up)
+has its own repository. From the repository root, select the components you want.
 
 ```sh
 ./qol doctor all
-./qol install look-up osk
-./qol update look-up
+./qol install osk autopods
+./qol update osk
 ```
 
 Use `all` by itself to include the AirPods plugin. `doctor` checks common commands,
 development packages and install locations without installing anything. See each
 component's build instructions for toolchain versions and compositor requirements.
 
-For Look Up and OSK, install and update rebuild from the current checkout. Update
+For OSK, install and update rebuild from the current checkout. Update
 your checkout first to get newer sources. The scripts refresh generated dependencies,
 may download build inputs, and restart or stop existing instances. Set `PREFIX` to
-change the default `~/.local` destination. The optional system-wide Force Click
-helper has its own [installation instructions](look-up/README.md#pressing-hard).
+change the default `~/.local` destination.
 
 For `autopods`, install adds the Git source and enables the plugin in the running
 Noctalia session. Update asks Noctalia to refresh that source. Neither uses
