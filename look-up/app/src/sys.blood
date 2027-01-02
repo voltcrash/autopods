@@ -338,6 +338,11 @@ pub fn write_locked(path: str, text: str) needs { C } fails { std.os.Errno } {
 /// A file that is empty, and stays empty whatever is written to it.
 pub fn nothing() -> i32 needs { C } fails { std.os.Errno } { C.open(b"/dev/null\0", std.os.O_RDWR | std.os.O_CLOEXEC, 0)? }
 
+/// A word of a command as C wants it. It lasts as long as the arena.
+fn c_word(word: str) -> std.ffi.CStr needs { std.mem.Arena } fails { std.os.Errno } {
+    try { std.ffi.CStr.from_str(word)? } catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.EINVAL } }
+}
+
 /// Runs a program in a process group of its own. It reads `input` and writes to `output`, both
 /// open files, and what it complains about goes nowhere. It ends when we do. Returns its id.
 pub fn start(command: Vec<str>, input: i32, output: i32) -> i32 needs { C } fails { std.os.Errno } {
@@ -346,11 +351,9 @@ pub fn start(command: Vec<str>, input: i32, output: i32) -> i32 needs { C } fail
     defer close_fd(null)
     provide { std.mem.Arena } {
         // Between fork and exec nothing may be allocated, so everything is ready before.
-        let words: Vec<std.ffi.CStr> = []
-        for word in command {
-            words.push(try { std.ffi.CStr.from_str(word)? } catch { std.Malformed { .. } => fail std.os.Errno { code: std.os.EINVAL } })
-        }
-        let argv: Vec<u64> = [word.as_ptr() for word in words]
+        let program = c_word(command[0])?
+        let argv: Vec<u64> = []
+        for word in command { argv.push(c_word(word)?.as_ptr()) }
         argv.push(0)
         let parent = C.getpid()
         let pid = C.fork()?
@@ -364,7 +367,7 @@ pub fn start(command: Vec<str>, input: i32, output: i32) -> i32 needs { C } fail
         let _ = C.dup2(input, 0)
         let _ = C.dup2(output, 1)
         let _ = C.dup2(null, 2)
-        if C.getppid() == parent { let _ = C.execvp(words[0], argv) }
+        if C.getppid() == parent { let _ = C.execvp(program, argv) }
         C.exit_now(127)
         0
     }
